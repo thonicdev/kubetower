@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 )
 
@@ -22,14 +23,23 @@ import (
 // stubIdentities answers GetCallerIdentity without an AWS account, and counts.
 type stubIdentities struct {
 	calls atomic.Int32
+	// asked is the key of the last call, the credentials put on it by its options.
+	asked atomic.Value
 	arn   string
 	acct  string
 	err   error
 }
 
-func (s *stubIdentities) GetCallerIdentity(context.Context, *sts.GetCallerIdentityInput,
-	...func(*sts.Options)) (*sts.GetCallerIdentityOutput, error) {
+func (s *stubIdentities) GetCallerIdentity(_ context.Context, _ *sts.GetCallerIdentityInput,
+	options ...func(*sts.Options)) (*sts.GetCallerIdentityOutput, error) {
 	s.calls.Add(1)
+	var o sts.Options
+	for _, set := range options {
+		set(&o)
+	}
+	if signer, ok := o.Credentials.(credentials.StaticCredentialsProvider); ok {
+		s.asked.Store(signer.Value.AccessKeyID)
+	}
 	if s.err != nil {
 		return nil, s.err
 	}

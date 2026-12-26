@@ -180,3 +180,71 @@ func TestAPanicInAnExchangeIsAFailure(t *testing.T) {
 		}
 	}
 }
+
+// Credentials that live less than the renewal's margin are not asked for at
+// each request.
+func TestShortCredentialsAreNotAskedForAtEachRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &service{life: 2 * time.Minute}
+		h := s.held()
+		for range 30 {
+			if _, err := h.Retrieve(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Second)
+			synctest.Wait()
+		}
+		if s.asks() != 1 {
+			t.Errorf("30 requests in 30 s asked %d times, want 1", s.asks())
+		}
+	})
+}
+
+// Credentials about to end do not sign: the token would be refused before it is
+// replaced.
+func TestCredentialsAboutToEndWaitForTheNext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &service{life: time.Hour, takes: time.Second}
+		h := s.held()
+		_, _ = h.Retrieve(t.Context())
+		time.Sleep(time.Hour - mintInterval/2)
+		if creds, err := h.Retrieve(t.Context()); err != nil || creds.AccessKeyID != "KK" {
+			t.Errorf("%q, %v, want the renewed ones", creds.AccessKeyID, err)
+		}
+	})
+}
+
+// deaf is a provider that does not stop when its context ends.
+type deaf struct{ until chan struct{} }
+
+func (d deaf) Retrieve(context.Context) (aws.Credentials, error) {
+	<-d.until
+	return aws.Credentials{AccessKeyID: "LATE", SecretAccessKey: fakeSecret}, nil
+}
+
+// An exchange that never stops does not keep the next one from starting, and
+// its late answer does not replace a newer one.
+func TestAnExchangeThatDoesNotStopIsLeftBehind(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		stuck := deaf{until: make(chan struct{})}
+		good := &service{life: time.Hour}
+		opened := 0
+		h := &held{open: func(context.Context) (aws.CredentialsProvider, error) {
+			if opened++; opened == 1 {
+				return stuck, nil
+			}
+			return good, nil
+		}}
+		if _, err := h.Retrieve(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("the stuck exchange: %v, want its limit", err)
+		}
+		if creds, err := h.Retrieve(t.Context()); err != nil || creds.AccessKeyID != "K" {
+			t.Errorf("the next request: %q, %v", creds.AccessKeyID, err)
+		}
+		close(stuck.until)
+		synctest.Wait()
+		if creds, _ := h.Retrieve(t.Context()); creds.AccessKeyID != "K" {
+			t.Errorf("the late answer replaced the newer one: %q", creds.AccessKeyID)
+		}
+	})
+}

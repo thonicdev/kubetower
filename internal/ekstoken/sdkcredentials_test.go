@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/aws/aws-sdk-go-v2/aws"
 )
 
 // What this package takes from the AWS SDK's credentials handling, held here
@@ -319,14 +321,14 @@ func TestARenewedKeyIsLookedUpWithoutRepeatingTheLog(t *testing.T) {
 	p := provider(t, ids, "SSOProvider")
 	said := make(chan string, 8)
 	p.OnRefusal(func(note string) { said <- note })
-	p.refused()
+	p.refused(p.signer)
 	waitForReport(t, said)
 
 	p.mu.Lock()
 	p.signer.AccessKeyID = keyB
 	p.mu.Unlock()
 	for range 3 {
-		p.refused()
+		p.refused(p.signer)
 	}
 	for deadline := time.Now().Add(5 * time.Second); p.KnownIdentity() == ""; time.Sleep(time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -338,20 +340,90 @@ func TestARenewedKeyIsLookedUpWithoutRepeatingTheLog(t *testing.T) {
 	}
 }
 
-// A configuration refused when it is read again says so, and not that a
-// session expired.
-func TestAConfigurationRefusedOnTheSecondReadIsSaidAsSuch(t *testing.T) {
-	for _, role := range []string{"", deployRole} {
-		signedIn(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
-		p := prod(t, role)
-		if _, err := signedNow(p); err == nil {
-			t.Fatal("a token was signed with no credentials")
+// A configuration that can no longer be used once the console runs leaves the
+// cluster the one it started with, and signs as the same identity.
+func TestAConfigurationBrokenWhileRunningLosesNoCluster(t *testing.T) {
+	for name, edit := range map[string]func(*testing.T){
+		"static keys written over the SSO session": func(t *testing.T) { awsFiles(t, ssoSessionProfile, staticKeys("prod-devops")) },
+		"the profile is gone":                      func(t *testing.T) { awsFiles(t, "[profile another]\nregion = eu-west-3\n", "") },
+		"a file that does not parse":               func(t *testing.T) { awsFiles(t, "[profile prod-devops\n", "") },
+	} {
+		for _, role := range []string{"", deployRole} {
+			t.Run(name+" "+role, func(t *testing.T) {
+				var key atomic.Value
+				key.Store(keyA)
+				signedIn(t, func(w http.ResponseWriter, _ *http.Request) {
+					roleCredentials(w, key.Load().(string), time.Now().Add(time.Hour))
+				})
+				stsServer(t, new(atomic.Int32), func() int { return http.StatusOK })
+				p := prod(t, role)
+				if _, err := signedNow(p); err != nil {
+					t.Fatal(err)
+				}
+				edit(t)
+				if _, err := load(context.Background(), p.spec); err == nil {
+					t.Fatal("the edited configuration is accepted, so this proves nothing")
+				}
+				key.Store(keyB)
+				expire(p.base, -time.Second)
+				if h, ok := p.credentials.(*held); ok {
+					expire(h, -time.Second)
+				}
+				if _, err := signedNow(p); err != nil {
+					t.Fatalf("the cluster is lost: %v", err)
+				}
+				if got := p.base.creds.AccessKeyID; got != keyB {
+					t.Errorf("it signs with %q, not the SSO session's", got)
+				}
+			})
 		}
-		awsFiles(t, "[profile another]\nregion = eu-west-3\n", "")
-		if _, err := signedNow(p); err == nil || !strings.Contains(err.Error(), `reading the AWS configuration for "prod"`) ||
-			strings.Contains(strings.ToLower(err.Error()), "sso") {
-			t.Errorf("role %q: the refused configuration reads as %v", role, err)
-		}
+	}
+}
+
+// A 401 that comes after a renewal names who signed the refused token.
+func TestARefusalNamesWhoSignedTheRefusedToken(t *testing.T) {
+	ids := &stubIdentities{arn: "arn:aws:iam::1:user/x", acct: "1"}
+	p := provider(t, ids, "SSOProvider")
+	said := make(chan string, 1)
+	p.OnRefusal(func(note string) { said <- note })
+	rt := &RoundTripper{Provider: p, Base: roundTripperFunc(func(r *http.Request) (*http.Response, error) {
+		p.mu.Lock()
+		p.signer = aws.Credentials{AccessKeyID: keyB}
+		p.mu.Unlock()
+		return answering(http.StatusUnauthorized)(r)
+	})}
+	req, _ := http.NewRequest(http.MethodGet, "https://example/version", nil)
+	if _, err := rt.RoundTrip(req); err != nil {
+		t.Fatal(err)
+	}
+	waitForReport(t, said)
+	if got := ids.asked.Load(); got != fakeKeyID {
+		t.Errorf("STS was asked as %v, want the key of the refused token", got)
+	}
+	if known := p.KnownIdentity(); known != "" {
+		t.Errorf("the page names %q, which no longer signs", known)
+	}
+}
+
+// The diagnosis of a role names what it was assumed with.
+func TestTheIdentityNamesTheBaseOfARole(t *testing.T) {
+	p := provider(t, &stubIdentities{arn: "arn:aws:iam::1:user/x", acct: "1"}, "AssumeRoleProvider")
+	p.base = &held{creds: aws.Credentials{Source: "SSOProvider"}}
+	if found, err := p.Identity(context.Background()); err != nil || found.Base != "SSOProvider" {
+		t.Errorf("Identity: base %q, %v", found.Base, err)
+	}
+}
+
+// A token is not handed out once the credentials that signed it have ended.
+func TestATokenEndsWithItsCredentials(t *testing.T) {
+	p := provider(t, &stubIdentities{}, "SSOProvider")
+	p.credentials = (&service{err: errDown}).held()
+	if _, err := p.Token(context.Background()); err != nil {
+		t.Fatalf("a recent token was not reused: %v", err)
+	}
+	p.signer.CanExpire, p.signer.Expires = true, time.Now().Add(-time.Second)
+	if _, err := p.Token(context.Background()); !errors.Is(err, errDown) {
+		t.Errorf("Token: %v, want new credentials asked for", err)
 	}
 }
 

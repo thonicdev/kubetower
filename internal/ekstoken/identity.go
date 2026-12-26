@@ -80,7 +80,15 @@ func (i Identity) Sentence() string {
 // which a cached "could not tell" would outlive.
 func (p *Provider) Identity(ctx context.Context) (Identity, error) {
 	p.mu.Lock()
-	signer, known := p.signer, p.identity
+	signer := p.signer
+	p.mu.Unlock()
+	return p.identify(ctx, signer)
+}
+
+// identify is who these credentials belong to.
+func (p *Provider) identify(ctx context.Context, signer aws.Credentials) (Identity, error) {
+	p.mu.Lock()
+	known := p.identity
 	if p.identified != signer.AccessKeyID {
 		known = Identity{}
 	}
@@ -98,8 +106,11 @@ func (p *Provider) Identity(ctx context.Context) (Identity, error) {
 	found := Identity{ARN: aws.ToString(out.Arn), Account: aws.ToString(out.Account),
 		Source: signer.Source, Base: p.base.source()}
 
+	// Not kept for a key renewed since: the page names who signs now.
 	p.mu.Lock()
-	p.identity, p.identified = found, signer.AccessKeyID
+	if p.signer.AccessKeyID == signer.AccessKeyID {
+		p.identity, p.identified = found, signer.AccessKeyID
+	}
 	p.mu.Unlock()
 	return found, nil
 }
@@ -127,7 +138,8 @@ func (p *Provider) OnRefusal(report func(string)) {
 	p.report = report
 }
 
-// refused is what the RoundTripper calls when the API server answers 401.
+// refused is what the RoundTripper calls when the API server answers 401 to a
+// token signer signed: a renewal may have come since.
 //
 // Once for each key that signs, on a goroutine, with a context of its own:
 //
@@ -138,9 +150,9 @@ func (p *Provider) OnRefusal(report func(string)) {
 //     would be added to every failing request;
 //   - its own context, because the refused request's is usually canceled as
 //     soon as its answer is read, which would cancel the diagnosis too.
-func (p *Provider) refused() {
+func (p *Provider) refused(signer aws.Credentials) {
 	p.mu.Lock()
-	report, key := p.report, p.signer.AccessKeyID
+	report, key := p.report, signer.AccessKeyID
 	already := p.diagnosed != nil && *p.diagnosed == key
 	p.diagnosed = &key
 	p.mu.Unlock()
@@ -155,7 +167,7 @@ func (p *Provider) refused() {
 		ctx, cancel := context.WithTimeout(context.Background(), identityTimeout)
 		defer cancel()
 
-		found, err := p.Identity(ctx)
+		found, err := p.identify(ctx, signer)
 		if err != nil {
 			// Only as the first word: after a line that names who signed, or
 			// another failure, it says nothing new.

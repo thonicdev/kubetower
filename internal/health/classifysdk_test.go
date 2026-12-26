@@ -131,6 +131,21 @@ func TestTheSSOArmMatchesWhatTheAWSSDKActuallySays(t *testing.T) {
 	}
 }
 
+// Credentials that ended without a new one are neither unclassified nor, under a
+// role, a missing IAM grant.
+func TestExpiredCredentialsAreToBeRenewedOnTheHost(t *testing.T) {
+	const expired = "the AWS credentials have expired and could not be renewed"
+	for _, message := range []string{
+		`signing a token for "prod": ` + expired,
+		`signing a token for "prod": operation error STS: AssumeRole, get identity: get credentials: ` + expired,
+	} {
+		state, detail, _ := classify(errors.New(`Get "https://example.eks.amazonaws.com/version?timeout=32s": ` + message))
+		if state != StateSSO || !strings.Contains(detail, "renew them on the host") {
+			t.Errorf("%s\n  reads as %q, %q", message, state, detail)
+		}
+	}
+}
+
 // The SSO needle must not swallow the arms below it.
 //
 // The lesson is not "strip the URL" but *an ordered switch over text is a
