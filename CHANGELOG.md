@@ -13,6 +13,13 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **Cert Manager and KubeCron read better on a narrow screen.** On a phone a
+  certificate's expiry is read without scrolling, and the labels of the next
+  90 days no longer cover each other. In KubeCron, when a job last failed is
+  one line on a tablet (#867).
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed

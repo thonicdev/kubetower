@@ -205,7 +205,7 @@ function Answer({
 
       <section aria-label="At a glance" className="flex flex-wrap items-center gap-6 rounded-lg border border-line bg-panel p-3">
         <ReadyRing {...data.ring} />
-        <div className="min-w-64 flex-1">
+        <div className="min-w-0 flex-1 basis-64">
           <ExpiryStrip strip={data.strip} now={data.now} />
         </div>
       </section>
@@ -248,7 +248,7 @@ export function Certificates({ cluster, data, show, focus }: { cluster: string; 
   const drawn = rows.slice(0, limit);
   return (
     <section aria-label="Certificates" className="flex flex-col gap-2">
-      <div className="overflow-x-auto rounded-lg border border-line">
+      <div className="@container overflow-x-auto rounded-lg border border-line">
         <table className={`${TABLE} w-full`} data-rows={String(drawn.length)}>
           <thead className="bg-panel">
             <tr className={HEAD_ROW}>
@@ -285,11 +285,13 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
   const names = c.dnsNames.join(', ') + (c.moreNames > 0 ? ` +${String(c.moreNames)}` : '');
   return (
     <tr data-cert={`${c.namespace}/${c.name}`} data-band={c.band} className={ROW}>
-      <td className={bodyCell()}>
+      {/* On a phone the namespace goes under a name that may break, so that the
+          expiry beside it is on the screen. */}
+      <td className={`${bodyCell()} max-sm:min-w-32 @max-3xs:min-w-20 max-sm:whitespace-normal max-sm:wrap-anywhere`}>
         <Link to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} className={`text-fg hover:underline ${focusRing}`}>
           {c.name}
         </Link>
-        <span className="ml-1.5 text-muted">{c.namespace}</span>
+        <span className="text-muted max-sm:block sm:ml-1.5">{c.namespace}</span>
       </td>
       <td className={bodyCell()} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
         <DaysBar c={c} />
