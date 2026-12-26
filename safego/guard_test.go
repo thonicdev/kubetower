@@ -304,12 +304,12 @@ var bareGo = map[string]allowance{
 	// safego.
 	"internal/terminal/exec.go:Terminal.streamExec": {2, "closes stdin when the browser goes, and says how the stream ended once it has: " +
 		"waits on channels; the stream itself goes through safego"},
-	"internal/terminal/limit.go:Terminal.Close":             {1, "waits for every session's goroutines at shutdown"},
-	"internal/terminal/limit.go:farewellAll":                {1, "writes one closing frame to each socket at shutdown"},
-	"internal/terminal/stream.go:newTimedStream":            {1, "the socket's keep-alive pings"},
-	"internal/terminal/stream.go:stream.farewell":           {1, "writes one closing frame, bounded by farewellWait"},
-	"internal/terminal/terminal.go:relay":                   {2, "copies bytes between the browser's socket and a local PTY"},
-	"internal/terminal/pty_windows.go:startPTYSession":      {1, "reaps a local ConPTY process"},
+	"internal/terminal/limit.go:Terminal.Close":        {1, "waits for every session's goroutines at shutdown"},
+	"internal/terminal/limit.go:farewellAll":           {1, "writes one closing frame to each socket at shutdown"},
+	"internal/terminal/stream.go:newTimedStream":       {1, "the socket's keep-alive pings"},
+	"internal/terminal/stream.go:stream.farewell":      {1, "writes one closing frame, bounded by farewellWait"},
+	"internal/terminal/terminal.go:relay":              {2, "copies bytes between the browser's socket and a local PTY"},
+	"internal/terminal/pty_windows.go:startPTYSession": {1, "reaps a local ConPTY process"},
 
 	// A development tool, not shipped in the binary.
 	"cmd/devforward/main.go:supervise": {3, "the development port-forward supervisor (`task dev`): kubectl's own output, scanned for a log"},
