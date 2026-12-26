@@ -31,6 +31,11 @@ dialog draws it first, as a New extra line.
   at zero. A count over 1000 is not offered, and Scale does not take it: set it
   in the manifest editor. The Events column of the lists stays (#865).
 
+### Fixed
+
+- **Links are easier to read.** Their blue was too dark for text on the
+  console's surfaces, from 3.3:1 to 4.0:1; it is now over 4.5:1 on each (#866).
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed
