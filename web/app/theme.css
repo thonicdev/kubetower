@@ -100,7 +100,7 @@
   /* The cluster rail is the compact 56px strip, Tailwind's own `w-14`, so it
      needs no width token. */
 
-  /* --- the type scale (7 steps) ------------------------------------------
+  /* --- the type scale (9 steps) ------------------------------------------
      The load-bearing part of the file: it decides how large the whole console
      reads, and it moves the console together from one place rather than
      through hundreds of class edits.
