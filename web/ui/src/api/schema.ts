@@ -1019,48 +1019,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/c/{cluster}/apps": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The applications on this cluster.
-         * @description What a person deployed as one thing - a Helm release, an Argo CD application, workloads labelled part of one system, or a namespace's workloads nothing else claims - read off the labels and annotations of the workloads and what serves them, with the person's own rights. A kind that could not be read leaves the health of every application `unknown` rather than healthy, and is named in `unread`. A list too large to read across every namespace answers `unreadable` with `not_supported_here`: a namespace must be chosen.
-         *     **Off until it is turned on, per cluster** (`getAppsSetting`): where it is off this answers 404 `not_enabled`, never an empty list, and nothing is read on the cluster's behalf.
-         */
-        get: operations["listApplications"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/c/{cluster}/apps/{origin}/{namespace}/{name}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The page of one application.
-         * @description One application of `listApplications`, named by its origin, the namespace that scopes its name and its name - one path segment, percent-encoded, since a label or an Argo CD application name may hold what a path splits on. It is read in that namespace and in each `namespace` added (a Helm release's objects elsewhere), with the person's own rights, together with the NetworkPolicies, HTTPRoutes, cert-manager Certificates and CloudNativePG clusters the list does not read. A kind a cluster does not serve is read and empty; one the person may not list is named in `unread`, and every health part it feeds is unreadable.
-         *     Not found answers `absent` with `no_such_object`, or `unreadable` where a kind of workload could not be read. **Off until it is turned on, per cluster**: where it is off this answers 404 `not_enabled` and nothing is read.
-         */
-        get: operations["getApplication"];
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/c/{cluster}/helm/{namespace}/{name}": {
         parameters: {
             query?: never;
@@ -1228,30 +1186,6 @@ export interface paths {
          *     **The desktop only, and only where the settings writes are**: under the server profile the deployment's `KT_PROMETHEUS_SERVICE` is the source, and `MetricsSource.editable` is false.
          */
         put: operations["saveMetricsSource"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/c/{cluster}/settings/apps": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * The Applications page's switch on one cluster.
-         * @description Off on a cluster where nobody turned it on. Where it is off the menu has no Applications entry, the page's address answers the console's shell with a 404, and `listApplications` answers 404 `not_enabled`. Not enveloped: the console's own state.
-         */
-        get: operations["getAppsSetting"];
-        /**
-         * Turn the Applications page on or off on one cluster.
-         * @description Registered where an extension's switch is (`setExtensionEnabled`): not with several replicas, nor under the server profile without a state volume. Under the server profile it is reviewed as the verb `use` on `extras.kubetower.dev/applications` for the person signed in, and recorded in the audit log, as an extension's per-cluster setting is: 403 `rbac_denied` refused, 503 `access_unreviewable` when the review or the record could not be made. Takes effect at once; the menu follows on its next read.
-         */
-        put: operations["setAppsSetting"];
         post?: never;
         delete?: never;
         options?: never;
@@ -1700,50 +1634,6 @@ export interface paths {
         put?: never;
         /** Run the action, having previewed it. */
         post: operations["runAction"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/c/{cluster}/apps/{origin}/{namespace}/{name}/preview": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * What an application's Stop or Start would do. Touches nothing.
-         * @description **Stop** scales every Deployment and StatefulSet of the application to 0 and suspends every CronJob, keeping what each held in the annotation `kubetower.dev/stopped-replicas`; an object that already keeps one keeps it. **Start** puts back exactly what was kept and removes the annotation, a count past the scale's typed ceiling of 1000 included; an object at 0 or suspended with nothing kept, or whose kept value does not read (a count `spec.replicas` cannot hold), is `refused` and reported failed by the act. DaemonSets, bare pods, Jobs, CloudNativePG clusters, workloads owned by another controller and workloads another application shares are listed `left`, with the reason. Every target carries `before` and `after`.
-         *
-         *     Every object is read again for the person, through the write door's own review. **Refused before anything is written**: 403 `read_only` on a cluster marked read-only; 403 `rbac_denied` where the person, or the console's ServiceAccount, may not patch one of the objects; 409 `conflict` where an Argo CD Application with `selfHeal` (unless `ignoreDifferences` covers the field and `RespectIgnoreDifferences=true` is set) or a Flux Kustomization or HelmRelease that is not suspended manages one of them, or where whether one does cannot be read; 503 `access_unreviewable` where a kind it writes could not be read. 400 where there is nothing to do. Off until Applications is turned on: 404 `not_enabled`.
-         */
-        post: operations["previewApp"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/c/{cluster}/apps/{origin}/{namespace}/{name}/act": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Run an application's Stop or Start, having previewed it.
-         * @description The plan is read and decided again under the application's lock and compared with the one agreed to: changed, it is a 409 with the fresh plan. A second Stop or Start of the same application while one runs is a 409 `conflict`, as is a delivery tool that would now undo it. Each object is then written in turn through the same verbs as `runAction` (`scale`, `suspend`, `resume`), the field and the kept value in one patch, pinned to what the plan read and to the resourceVersion it is built on. The outcome is per object: an object gone or changed since is that object's failure, and the rest go on.
-         *
-         *     **Recorded**: one audit record for the act as a whole (act `app`, verb `stop` or `start`, resource `applications.kubetower.dev`), and each write its own record whose `operation` is that act's `id`.
-         */
-        post: operations["runApp"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2566,7 +2456,7 @@ export interface components {
              * @description Stable and branchable, as ReasonCode is for states.
              * @enum {string}
              */
-            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "cluster_disconnected" | "mcp_off" | "mcp_read_only" | "not_enabled";
+            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "cluster_disconnected" | "mcp_off" | "mcp_read_only";
             scope?: components["schemas"]["Scope"];
             /** @description On a `plan_changed` 409 only: the plan as it stands **now**, re-derived from the same request, so the operator reads what changed and confirms that rather than being handed a spent token and a sentence. */
             plan?: components["schemas"]["ConfirmationPlan"];
@@ -2784,8 +2674,6 @@ export interface components {
             /** @description Kinds were left out of this group because this console may not list them, in one sentence that says how many and that the read has to be granted. Drawn first in the group and in the warning tone, where the group is read - not as a line under its entries, where it is easily missed. Set only where kinds were left out; a group whose every kind was refused carries it with `items` and `groups` empty. */
             accessNote?: string;
             items: components["schemas"]["Ref"][];
-            /** @description A top-level entry rather than a heading: its one item is drawn as a row at the menu's top level, with no disclosure. Set on Applications and on nothing else. */
-            entry?: boolean;
             /** @description One nested level, and no more. It exists for exactly one thing: the cluster's custom resource kinds, grouped by API group inside a single heading. Flat, a cluster running cert-manager, Calico, Argo and Trivy contributes a hundred-odd entries under one disclosure - one production cluster serves 140 - and a menu that can nest arbitrarily is a menu that will. */
             groups?: components["schemas"]["NavGroup"][];
             /**
@@ -3169,7 +3057,7 @@ export interface components {
              * @enum {string}
              */
             source: "console" | "mcp";
-            /** @description write, exec, portforward, reveal, extension, mcp or app. */
+            /** @description write, exec, portforward, reveal, extension, mcp, or app in a file from 0.8.0 to 0.10.1. */
             act: string;
             who: string;
             via: string;
@@ -3188,7 +3076,7 @@ export interface components {
             extension?: string;
             change?: string;
             target?: string;
-            /** @description The `id` of the act this one is part of: an application's Stop or Start (act `app`), on each write it made. */
+            /** @description The `id` of the act this one is part of: set only in a file from 0.8.0 to 0.10.1, on each write of an application's Stop or Start (act `app`). */
             operation?: string;
             dryRun?: boolean;
             force?: boolean;
@@ -3251,17 +3139,6 @@ export interface components {
             /** @description The loopback desktop, where `kubetower mcp` is handed its session. False under the `shared` profile: no switch is drawn. */
             available: boolean;
             enabled: boolean;
-        };
-        AppsSetting: {
-            /** @description Whether Applications is on for this cluster. Off until it is turned on. */
-            enabled: boolean;
-            /** @description Whether the person asking may change it here: `setAppsSetting` is registered (one replica and a state volume, or the desktop) and, under the `shared` profile, they hold `use` on `extras.kubetower.dev/applications`. */
-            writable: boolean;
-            /**
-             * @description Why `writable` is false, absent where it is true: `replicas` - several replicas; `ephemeral` - no state volume; `forbidden` - no `use` on `extras.kubetower.dev/applications` for the person asking.
-             * @enum {string}
-             */
-            locked?: "replicas" | "ephemeral" | "forbidden";
         };
         CustomExtraList: {
             items: components["schemas"]["CustomExtra"][];
@@ -3399,9 +3276,6 @@ export interface components {
         };
         CustomPreviewEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["CustomPreview"];
-        };
-        AppsSettingWrite: {
-            enabled: boolean;
         };
         MCPSettingsWrite: {
             enabled: boolean;
@@ -4505,158 +4379,6 @@ export interface components {
             /** @description Something is stored for the Helm list's columns, as `ListPage.columnsCustomised` says for a kind. */
             columnsCustomised?: boolean;
         };
-        AppSummary: {
-            name: string;
-            /**
-             * @description The label or annotation the application was read from, highest first.
-             * @enum {string}
-             */
-            origin: "part-of" | "instance" | "helm" | "argo" | "namespace";
-            /** @description The namespace that scopes the name: the objects' own, or the release namespace for Helm. Two namespaces' `part-of=redis` are two applications. */
-            namespace: string;
-            /** @description Where its objects are, sorted. */
-            namespaces: string[];
-            /**
-             * @description `stopped` where every Deployment and StatefulSet wants no pod; `degraded` where a workload has fewer ready pods than it wants with no rollout to account for it, a rollout failed, a pod is crashing, or its controller has not read its new spec 10 minutes after it was written (dated by `managedFields`, which an edit that only removes fields does not move: such an edit can read `degraded` until the controller reads it, seconds when it is running); `unknown` where a part it is read from could not be read (`unread`) and nothing read is degraded; `progressing` where a workload is rolling out and nothing else is amiss. Never `healthy` over a part that was not read.
-             * @enum {string}
-             */
-            health: "healthy" | "degraded" | "progressing" | "stopped" | "unknown";
-            workloads: number;
-            /** @description The pods its workloads have ready, over the workloads whose wanted count was read. */
-            ready: number;
-            /** @description The pods those workloads want. */
-            desired: number;
-            /** @description What its health could not be read from. */
-            unread?: components["schemas"]["AppPart"][];
-            entry?: components["schemas"]["AppEntry"];
-            /** @description No entry point was found and the Ingresses or Services were not all read, so it is not known to have none. */
-            entryUnread?: boolean;
-            /** @description What its pods use, summed, in the lists' wording. Absent where nothing measured them. */
-            cpu?: string;
-            /** @description The same for memory. */
-            memory?: string;
-            /** @description How many of its pods `cpu` and `memory` are summed over, present only where that is fewer than all of them (`pods`). */
-            measured?: number;
-            /** @description How many pods it has, present beside `measured`. */
-            pods?: number;
-            /**
-             * Format: date-time
-             * @description Its workloads' most recent rollout: a Deployment's newest ReplicaSet, or the time a rollback brought an old one back; a StatefulSet's or DaemonSet's newest revision; a bare pod's creation. A scale does not move it, except during a rollback that has not finished: a rollback is dated by its Deployment's `Progressing` condition, which a scale rewrites until the rollback is complete, and which a pause then a resume rewrites even after (the date is then the resume's). Where that condition cannot date a rollback, the date is the creation of the ReplicaSet brought back, which can be weeks earlier: for example its progress deadline passed or is disabled, the Deployment is paused, or the rollback was made while it was stopped, or with one replica and `Recreate` or a `maxSurge` of 0.
-             */
-            deployedAt?: string;
-            /** @description `deployedAt` in the server's wording, "3d". Absent with it. */
-            deployedAge?: string;
-            /** @description The workload `deployedAt` was read from, `<Kind>/<name>`. */
-            deployedBy?: string;
-        };
-        AppPart: {
-            kind: string;
-            /** @description One workload whose wanted count is unknown; absent for a whole kind. */
-            name?: string;
-            /**
-             * @description What became of the kind's read. `narrowed`: read, but only in the namespaces the person may list, which left this application's out. Absent for one workload.
-             * @enum {string}
-             */
-            state?: "denied" | "unreviewable" | "choose-namespace" | "failed" | "narrowed";
-            /** @description The cluster's first line, where there is one. */
-            note?: string;
-        };
-        AppEntry: {
-            text: string;
-            /** @description The address a browser opens, for an Ingress or HTTPRoute host that is not a wildcard. */
-            href?: string;
-            /** @enum {string} */
-            kind: "Ingress" | "HTTPRoute" | "Service";
-            name: string;
-        };
-        AppListEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
-            items?: components["schemas"]["AppSummary"][];
-            /** @description The kinds that were not read: their objects are missing from every application. Absent where every kind was read, and on a failure. */
-            unread?: components["schemas"]["AppPart"][];
-            /** @description The access review narrowed a list, in one sentence. Absent on the cluster's whole answer, and on a failure. Built from the question, never from the rows. */
-            accessNote?: string;
-        };
-        AppKey: {
-            /** @enum {string} */
-            origin: "part-of" | "instance" | "helm" | "argo" | "namespace";
-            namespace: string;
-            name: string;
-        };
-        AppCheckItem: {
-            kind: string;
-            namespace: string;
-            name: string;
-            /** @enum {string} */
-            state: "ok" | "progressing" | "failing";
-            /** @description The item's own words, "1/3 updated", "Ready", a database cluster's phase. */
-            text?: string;
-        };
-        AppCheck: {
-            /** @enum {string} */
-            part: "pods" | "rollouts" | "certificates" | "databases";
-            /**
-             * @description The pods' part as the card reads it (`AppSummary.health`). Absent on the other parts.
-             * @enum {string}
-             */
-            health?: "healthy" | "degraded" | "progressing" | "stopped" | "unknown";
-            items: components["schemas"]["AppCheckItem"][];
-            /** @description What the part could not be read from. Set, the part is unreadable: neither healthy nor failing. */
-            unread?: components["schemas"]["AppPart"][];
-        };
-        AppComponent: {
-            kind: string;
-            namespace: string;
-            name: string;
-            /** @description Its kind as the console's addresses spell it, `deployments` or `certificates.cert-manager.io`. Absent where the console has no page for it. */
-            resource?: string;
-            /** @enum {string} */
-            via: "claim" | "namespace" | "selector" | "reference";
-            /** @description The other applications it is part of. */
-            sharedWith?: components["schemas"]["AppKey"][];
-            /** @description A workload's pods ready. */
-            ready?: number;
-            /** @description The pods it wants. */
-            desired?: number;
-            /**
-             * @description How its pods stand, beside `ready` and `desired`: `failing` where one is crashing, they are short with no rollout to account for it, or its controller has not read its new spec 10 minutes after it was written; `progressing` while it rolls out.
-             * @enum {string}
-             */
-            pods?: "ok" | "progressing" | "failing";
-            images?: string[];
-            /** @description Its `helm.sh/chart` label, the chart and its version. */
-            chart?: string;
-            /** @description A short reading of a kind without pods - a Service's type, a claim's phase and size, a CronJob's schedule, a policy's directions. Never a Secret's content: a Secret is its name. */
-            state?: string;
-            hosts?: string[];
-            check?: components["schemas"]["AppCheckItem"];
-        };
-        AppDetail: {
-            app: components["schemas"]["AppSummary"];
-            components: components["schemas"]["AppComponent"][];
-            /** @description Its pods, rollouts, Certificates and database clusters, in that order. */
-            health: components["schemas"]["AppCheck"][];
-            /** @description Every entry point, Ingresses first, then HTTPRoutes, then LoadBalancers. */
-            entries: components["schemas"]["AppEntry"][];
-            /** @description The kinds not read, their objects missing from `components`. */
-            unread?: components["schemas"]["AppPart"][];
-            /** @description The access review narrowed a list, in one sentence. */
-            accessNote?: string;
-            /** @description `stop` and `start`, each where it has something to do: Stop where an object runs or a CronJob is active, Start where an object keeps what Stop wrote. `permitted: false` carries the reason - a cluster marked read-only, a write the person or the console may not make, a delivery tool that would undo it, a kind not read. The plan and the act refuse for the same reasons whatever was drawn. Absent where this console has no write path. */
-            actions?: {
-                /** @enum {string} */
-                verb: "stop" | "start";
-                label: string;
-                permitted: boolean;
-                /** @default false */
-                destructive: boolean;
-                /** @default false */
-                irreversible: boolean;
-                reason?: components["schemas"]["Reason"];
-            }[];
-        };
-        AppDetailEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
-            data?: components["schemas"]["AppDetail"];
-        };
         HelmRevision: {
             revision: number;
             status?: string;
@@ -5354,14 +5076,8 @@ export interface components {
             namespace?: string;
             name: string;
             note?: string;
-            /** @description Set on a selection's preview for a target the person may not act on; `note` then carries the refusal's reason. On an application's Stop or Start, an object neither may decide for (nothing kept, or a kept value that does not read); it is reported failed in the outcome. */
+            /** @description Set on a selection's preview for a target the person may not act on; `note` then carries the refusal's reason. */
             refused?: boolean;
-            /** @description On an application's Stop or Start: the field as it is now ("3", "active"), or what an object left alone holds. */
-            before?: string;
-            /** @description On an application's Stop or Start: the field once written ("0", "suspended"), or, on an object left alone or refused, the server's word for why (`left running`, `stopped`, `nothing kept`) with `note` the reason. */
-            after?: string;
-            /** @description On an application's Stop or Start: the object is not written, and `note` says why. */
-            left?: boolean;
         };
         /** @description How the person is asked to agree. `count` means they type or confirm the number of targets rather than a name - a decision already taken in this product, carried here so that the front end cannot quietly choose an easier gesture. `number` is for a scale, which asks for a replica count: a value the act needs rather than a gesture proving intent. */
         Confirmation: {
@@ -5373,6 +5089,8 @@ export interface components {
             label?: string;
             /** @description The value in effect now, for a `number` gesture. */
             value?: number;
+            /** @description What the box of a `number` gesture starts on: the count a stopped workload ran. Absent, the box starts empty. */
+            suggested?: number;
             minimum?: number;
             maximum?: number;
         };
@@ -5540,12 +5258,6 @@ export interface components {
             verb: string;
             kind: string;
             targets: components["schemas"]["PlanTarget"][];
-        };
-        AppActRequest: {
-            /** @enum {string} */
-            verb: "stop" | "start";
-            /** @description The namespaces the application's page reads beside the one that scopes its name, as `getApplication`'s `namespace`. */
-            namespaces?: string[];
         };
         NodeShellRequest: {
             node: string;
@@ -7574,89 +7286,6 @@ export interface operations {
             404: components["responses"]["NotFound"];
         };
     };
-    listApplications: {
-        parameters: {
-            query?: {
-                /**
-                 * @description **Repeatable.** `?namespace=kube-system&namespace=ingress` narrows to both.
-                 *
-                 *     The namespace selector is a multiple selection - "pick another to add it" -
-                 *     and a list narrowed to four namespaces is how a cluster with thirty is
-                 *     actually read, which a single string could not express.
-                 *
-                 *     Absent means every namespace the caller may read. That is not the same as
-                 *     `default`, and a client that substitutes one for the other shows a fraction
-                 *     of a cluster with no sign that it did.
-                 */
-                namespace?: components["parameters"]["Namespace"];
-            };
-            header?: never;
-            path: {
-                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
-                cluster: components["parameters"]["Cluster"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The applications. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppListEnvelope"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Refused"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    getApplication: {
-        parameters: {
-            query?: {
-                /**
-                 * @description **Repeatable.** `?namespace=kube-system&namespace=ingress` narrows to both.
-                 *
-                 *     The namespace selector is a multiple selection - "pick another to add it" -
-                 *     and a list narrowed to four namespaces is how a cluster with thirty is
-                 *     actually read, which a single string could not express.
-                 *
-                 *     Absent means every namespace the caller may read. That is not the same as
-                 *     `default`, and a client that substitutes one for the other shows a fraction
-                 *     of a cluster with no sign that it did.
-                 */
-                namespace?: components["parameters"]["Namespace"];
-            };
-            header?: never;
-            path: {
-                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
-                cluster: components["parameters"]["Cluster"];
-                origin: "part-of" | "instance" | "helm" | "argo" | "namespace";
-                namespace: components["parameters"]["NamespacePath"];
-                name: components["parameters"]["Name"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The application. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppDetailEnvelope"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Refused"];
-            404: components["responses"]["NotFound"];
-        };
-    };
     getHelmRelease: {
         parameters: {
             query?: never;
@@ -7886,69 +7515,6 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
-        };
-    };
-    getAppsSetting: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
-                cluster: components["parameters"]["Cluster"];
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description The switch. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppsSetting"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Refused"];
-            404: components["responses"]["NotFound"];
-        };
-    };
-    setAppsSetting: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path: {
-                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
-                cluster: components["parameters"]["Cluster"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppsSettingWrite"];
-            };
-        };
-        responses: {
-            /** @description Set. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["AppsSetting"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Refused"];
-            404: components["responses"]["NotFound"];
-            500: components["responses"]["NotSaved"];
-            503: components["responses"]["CouldNotAct"];
         };
     };
     listCustomExtras: {
@@ -8606,92 +8172,6 @@ export interface operations {
             409: components["responses"]["PlanStale"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
-        };
-    };
-    previewApp: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path: {
-                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
-                cluster: components["parameters"]["Cluster"];
-                origin: "part-of" | "instance" | "helm" | "argo" | "namespace";
-                namespace: components["parameters"]["NamespacePath"];
-                name: components["parameters"]["Name"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["AppActRequest"];
-            };
-        };
-        responses: {
-            /** @description The plan. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ConfirmationPlan"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Refused"];
-            404: components["responses"]["NotFound"];
-            /** @description `conflict`: a delivery tool would undo it, the detail names which; or `limit_reached`: the console holds as many plans as it keeps. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
-            503: components["responses"]["CouldNotAct"];
-        };
-    };
-    runApp: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path: {
-                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
-                cluster: components["parameters"]["Cluster"];
-                origin: "part-of" | "instance" | "helm" | "argo" | "namespace";
-                namespace: components["parameters"]["NamespacePath"];
-                name: components["parameters"]["Name"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["ActRequest"];
-            };
-        };
-        responses: {
-            /** @description The outcome, per object. */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ActOutcome"];
-                };
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Refused"];
-            404: components["responses"]["NotFound"];
-            409: components["responses"]["PlanStale"];
-            503: components["responses"]["CouldNotAct"];
         };
     };
     previewBulk: {

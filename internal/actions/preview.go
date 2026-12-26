@@ -41,7 +41,8 @@ type Recap struct {
 	// Unchanged is true when before and after are the same value, so a no-op
 	// (uncordoning a schedulable node) is said rather than reported as done.
 	Unchanged bool
-	// Note is why there is no before/after. Set only when Field is empty.
+	// Note is why there is no before/after, or what the act changes beside the
+	// field (stoppedNote).
 	Note string
 	// ResourceVersion is the version this recap was read from, filled for
 	// every verb. The act is bound to the plan drawn from this preview, so what
@@ -51,6 +52,9 @@ type Recap struct {
 	// Pin is what the act is pinned to, read from the same object (pin.go).
 	// The plan states Pin.Value as its precondition and Pin.On as its field.
 	Pin Pin
+	// Stopped is, on a Scale's preview, the count the object ran before it was
+	// stopped (StoppedCount): what putting it back means. Nil on everything else.
+	Stopped *int64
 	// Subject is what the confirmation's line says about this object, read
 	// off the same object so it costs no request (subject.go).
 	Subject Subject
@@ -70,31 +74,25 @@ func (r Recap) Stated() bool { return r.Field != "" }
 // with no pin for the act. A read failure is returned, because a
 // confirmation that silently loses its recap looks like a no-op.
 func (r *Runner) Preview(ctx context.Context, req Request) (Recap, error) {
-	recap, _, err := r.preview(ctx, req)
-	return recap, err
-}
-
-// preview is Preview, answering the object it read as well (Inspect).
-func (r *Runner) preview(ctx context.Context, req Request) (Recap, *unstructured.Unstructured, error) {
 	if r.writer == nil {
-		return Recap{}, nil, edit.Refuse(edit.RefusedInput,
+		return Recap{}, edit.Refuse(edit.RefusedInput,
 			"this build has no write path, so there is nothing to preview")
 	}
 	where, err := r.writer.Locate(ctx, req.Target)
 	if err != nil {
-		return Recap{}, nil, err
+		return Recap{}, err
 	}
 	// The plan of a write is shown only to whoever may make it: the preview
 	// shows a field and the version, so it is reviewed first with the verb's
 	// own questions (Needs). Refused, the person is shown nothing of it.
 	for _, question := range Needs(req.Verb, where, req.Target) {
 		if err := edit.CheckRecorded(ctx, where, question, true); err != nil {
-			return Recap{}, nil, previewRefused(err)
+			return Recap{}, previewRefused(err)
 		}
 	}
 	object, err := edit.Live(ctx, where, req.Target)
 	if err != nil {
-		return Recap{}, nil, edit.WrapGet(err, where.Kind)
+		return Recap{}, edit.WrapGet(err, where.Kind)
 	}
 	version := object.GetResourceVersion()
 	pin := PinOf(where.Kind, object)
@@ -102,12 +100,17 @@ func (r *Runner) preview(ctx context.Context, req Request) (Recap, *unstructured
 
 	field, after, ok := FieldFor(req.Verb)
 	if !ok {
-		return Recap{Note: previewNote(req), ResourceVersion: version, Pin: pin, Subject: subject}, object, nil
+		return Recap{Note: previewNote(req), ResourceVersion: version, Pin: pin, Subject: subject}, nil
 	}
 	// Only where a count was stated. Otherwise FieldFor's placeholder stands,
 	// rather than the preview hiding the missing count behind a number.
 	if req.Verb == Scale && req.Replicas != nil {
 		after = strconv.FormatInt(*req.Replicas, 10)
+	}
+
+	var stopped *int64
+	if req.Verb == Scale {
+		stopped = StoppedCount(object)
 	}
 
 	before, absent := readField(object, field)
@@ -120,7 +123,9 @@ func (r *Runner) preview(ctx context.Context, req Request) (Recap, *unstructured
 		ResourceVersion: version,
 		Pin:             pin,
 		Subject:         subject,
-	}, object, nil
+		Stopped:         stopped,
+		Note:            stoppedNote(req, object),
+	}, nil
 }
 
 // previewRefused is the review's refusal in this package's vocabulary, as the

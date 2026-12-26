@@ -161,15 +161,12 @@ var order = []string{
 	"getMetricsSource", "saveMetricsSource",
 	"getMCPSettings", "setMCPSettings",
 	"getCustomExtraSchema", "validateCustomExtra", "proposeCustomExtra", "downloadCustomExtraSkill",
-	"getAppsSetting", "setAppsSetting",
 	"listCustomExtras", "installCustomExtra", "setCustomExtraEnabled", "getCustomView", "previewCustomQuery",
 	"removeCustomExtra",
 	"getAuditTrail",
 	"listNamespaces",
 	"listResources", "getFields", "getClusterScopedResource", "getNamespacedResource",
 	"listHelmReleases", "getHelmRelease", "revealHelmValues", "revealHelmNotes",
-	"listApplications",
-	"getApplication",
 	"getOverview", "getMetricsPanel", "getChangesPanel", "revealEnvValue",
 	"getDataPanel", "getManifest",
 	"previewData", "applyData",
@@ -177,7 +174,6 @@ var order = []string{
 	"getCreateTemplate", "previewCreate", "applyCreate",
 	"previewAction", "runAction",
 	"previewBulk", "runBulk",
-	"previewApp", "runApp",
 	"previewNodeShell",
 	"previewDebug",
 	"getPrereq", "previewPrereq", "installPrereq",
@@ -245,8 +241,6 @@ func exercises() map[string]exercise {
 		"downloadCustomExtraSkill": {status: 200, path: at("/api/extras/custom/skill")},
 		"setMCPSettings":           {status: 200, path: at("/api/settings/mcp"), body: sends(`{"enabled":true}`)},
 		"getAuditTrail":            {status: 200, path: at("/api/audit")},
-		"getAppsSetting":           {status: 200, path: at("/api/c/prod/settings/apps")},
-		"setAppsSetting":           {status: 200, path: at("/api/c/prod/settings/apps"), body: sends(`{"enabled":true}`)},
 		"listCustomExtras":         {status: 200, path: at("/api/extras/custom")},
 		"installCustomExtra": {status: 200, path: at("/api/extras/custom/up-board/install"),
 			body: sends(`{"version":"1.0.0","sha256":"` + fakeSum + `"}`)},
@@ -265,8 +259,6 @@ func exercises() map[string]exercise {
 		"getHelmRelease":           {status: 200, path: at("/api/c/prod/helm/default/ingress")},
 		"revealHelmValues":         {status: 200, path: at("/api/c/prod/helm/default/ingress/values?revision=41")},
 		"revealHelmNotes":          {status: 200, path: at("/api/c/prod/helm/default/ingress/notes?revision=41")},
-		"listApplications":         {status: 200, path: at("/api/c/prod/apps")},
-		"getApplication":           {status: 200, path: at("/api/c/prod/apps/part-of/games/a%2Fb%20c?namespace=games-db")},
 
 		"getOverview":     {status: 200, path: at("/api/c/prod/overview")},
 		"getMetricsPanel": {status: 200, path: at("/api/c/prod/metrics" + object + "&range=6h")},
@@ -311,10 +303,6 @@ func exercises() map[string]exercise {
 			body: func(state map[string]string) string {
 				return `{"token":` + strconv.Quote(state["bulk"]) + `,"confirmed":"2"}`
 			}},
-
-		"previewApp": {status: 200, path: at("/api/c/prod/apps/part-of/games/minigames/preview"),
-			body: sends(`{"verb":"stop","namespaces":["games-data"]}`), keep: keepToken("app")},
-		"runApp": {status: 200, path: at("/api/c/prod/apps/part-of/games/minigames/act"), body: spends("app")},
 
 		"previewNodeShell": {status: 200, path: at("/api/c/prod/nodeshell/preview"),
 			body: sends(`{"node":"node-1"}`)},
@@ -472,7 +460,7 @@ func contractMux() *http.ServeMux {
 		// checked against the contract.
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
-		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{}, Audit: fakeAudit{}, Apps: appsOnProd(),
+		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{}, Audit: fakeAudit{},
 		CustomExtras:     fakeCustomExtras{},
 		CustomExtraStore: fakeCustomStore{},
 		// Every channel on offer: this exercises every operation the contract
@@ -983,7 +971,7 @@ func TestEveryRequestBodyMatchesTheContract(t *testing.T) {
 		// checked against the contract.
 		SignIn:   fakeSignIn{password: true, sso: true, launch: true, handoffs: true},
 		Settings: fakeSettings{}, Prefs: fakePrefs{}, KindPrefs: fakeKindPrefs{}, Reads: fakeReads{},
-		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{}, Audit: fakeAudit{}, Apps: appsOnProd(),
+		Acts: fakeActs{}, Prereqs: fakePrereqs{}, Dock: fakeDock{}, Probe: fakeProbe{}, Updates: fakeUpdates{}, Installer: fakeInstaller{}, MetricsSources: fakeMetricsSources{}, MCP: &fakeMCP{}, Audit: fakeAudit{},
 		CustomExtras:     fakeCustomExtras{},
 		CustomExtraStore: fakeCustomStore{},
 	}).Mount(mux)
@@ -1119,7 +1107,7 @@ func TestEveryOperationTheOriginGuardRefusesDeclaresA403(t *testing.T) {
 
 // guardedOperations is how many operations of the contract another site is
 // refused (TestEveryOperationTheOriginGuardRefusesDeclaresA403).
-const guardedOperations = 66
+const guardedOperations = 63
 
 // notGuarded are the operations that change something and are not behind
 // the origin guard, each with its reason. handoffLaunch is a second launch on

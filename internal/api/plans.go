@@ -49,7 +49,6 @@ const (
 	planDebug     planKind = "debug"
 	planClear     planKind = "clear"
 	planPrereq    planKind = "prereq"
-	planApp       planKind = "app"
 )
 
 // plan is what was agreed to, and everything needed to re-derive it.
@@ -67,7 +66,6 @@ type plan struct {
 	data     *DataWrite
 	manifest *ManifestWrite
 	debug    *DebugRequest
-	app      *AppActRequest
 	clear    string
 	// prereq is the key of the prerequisite a planPrereq installs.
 	prereq string
@@ -240,20 +238,13 @@ type planRecord struct {
 	Data                  *DataWrite     `json:"data,omitempty"`
 	Manifest              *ManifestWrite `json:"manifest,omitempty"`
 	Debug                 *DebugRequest  `json:"debug,omitempty"`
-	App                   *AppActRequest `json:"app,omitempty"`
-	AppKey                *AppKey        `json:"appKey,omitempty"`
 	Clear                 string         `json:"clear,omitempty"`
 	Prereq                string         `json:"prereq,omitempty"`
 }
 
 func recordOf(p *plan) planRecord {
 	r := planRecord{Kind: p.kind, Cluster: p.cluster, ExpiresAt: p.expiresAt, Facts: p.facts,
-		Action: p.action, Bulk: p.bulk, Data: p.data, Manifest: p.manifest, Debug: p.debug, App: p.app, Clear: p.clear, Prereq: p.prereq}
-	if p.app != nil {
-		// The key is off the wire on the request; the plan keeps it by name.
-		key := p.app.Key
-		r.AppKey = &key
-	}
+		Action: p.action, Bulk: p.bulk, Data: p.data, Manifest: p.manifest, Debug: p.debug, Clear: p.clear, Prereq: p.prereq}
 	if p.action != nil {
 		r.ActionPrecondition, r.ActionStage = p.action.Precondition, p.action.Stage
 		r.ActionPreconditionUID = p.action.PreconditionUID
@@ -263,10 +254,7 @@ func recordOf(p *plan) planRecord {
 
 func (r planRecord) plan() *plan {
 	p := &plan{kind: r.Kind, cluster: r.Cluster, expiresAt: r.ExpiresAt, facts: r.Facts,
-		action: r.Action, bulk: r.Bulk, data: r.Data, manifest: r.Manifest, debug: r.Debug, app: r.App, clear: r.Clear, prereq: r.Prereq}
-	if p.app != nil && r.AppKey != nil {
-		p.app.Key = *r.AppKey
-	}
+		action: r.Action, bulk: r.Bulk, data: r.Data, manifest: r.Manifest, debug: r.Debug, clear: r.Clear, prereq: r.Prereq}
 	if p.action != nil {
 		p.action.Precondition, p.action.Stage = r.ActionPrecondition, r.ActionStage
 		p.action.PreconditionUID = r.ActionPreconditionUID
@@ -384,11 +372,7 @@ func (a *API) planFrom(ctx context.Context, p *plan) (ConfirmationPlan, error) {
 		ExpiresIn: int(planLife / time.Second),
 		Facts:     p.facts,
 	}
-	// An application's Stop or Start is its table of objects, before and
-	// after: a sentence over it would be a third telling of the same rows.
-	if p.kind != planApp {
-		out.Sentence = strPtr(sentenceFor(p.facts))
-	}
+	out.Sentence = strPtr(sentenceFor(p.facts))
 	// Escaped: an EKS context is an ARN holding `/`. net/http decodes it once
 	// on the way back in.
 	switch p.kind {

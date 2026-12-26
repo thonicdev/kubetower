@@ -1119,9 +1119,9 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
   });
 
   it('draws no tab, and no failure, when the listing cannot be read', async () => {
-    // No stub for the listing: the harness answers 404. The Applications
-    // switch is read on its own and answers, so a failure here is the listing's.
-    stubFetch(shell({ ...profile('shared'), [`/api/c/${inCluster}/settings/apps`]: { body: { enabled: false, writable: true } } }));
+    // No stub for the listing: the harness answers 404. So a
+    // failure here is the listing's.
+    stubFetch(shell(profile('shared')));
     mountApp('/settings/general');
 
     await waitFor(() => {
