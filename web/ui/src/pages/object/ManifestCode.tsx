@@ -364,7 +364,7 @@ function extensions(label: string): Extension {
  * plain key too: `8080:`, `true:`, `null:`.
  */
 const tones = HighlightStyle.define([
-  { tag: t.definition(t.propertyName), color: 'var(--color-accent)' },
+  { tag: t.definition(t.propertyName), color: 'var(--text-color-accent)' },
   { tag: t.string, color: 'var(--color-ok)' },
   { tag: t.lineComment, color: 'var(--color-muted)', fontStyle: 'italic' },
   { tag: [t.labelName, t.typeName], color: 'var(--color-bad)' },
@@ -478,7 +478,7 @@ const theme = EditorView.theme(
     },
     '.cm-lineNumbers .cm-gutterElement': { padding: '0 0 0 calc(var(--spacing) * 3)' },
     '.cm-yaml-scalar': { color: 'var(--color-warn)' },
-    '.cm-yaml-key': { color: 'var(--color-accent)' },
+    '.cm-yaml-key': { color: 'var(--text-color-accent)' },
     '.cm-yaml-dash': { color: 'var(--color-muted)' },
   },
   { dark: true },

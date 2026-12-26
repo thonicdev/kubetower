@@ -157,10 +157,6 @@ func (f fakeClusters) Connection(ctx context.Context, name string, act Connectio
 // whose items are somewhere else entirely.
 func (fakeClusters) Nav(context.Context, string) (NavMenu, *Failure) {
 	return NavMenu{Groups: []NavGroup{{
-		// A top-level entry, as `internal/web` makes Applications.
-		Key: "apps", Label: "Applications", Entry: true,
-		Items: []Ref{{Text: "Applications", Href: "/c/prod/apps", Namespaced: true}},
-	}, {
 		Key: "workloads", Label: "Workloads",
 		// `namespaced`, as `internal/web` sets it on a namespaced kind's row.
 		Items: []Ref{{Text: "Pods", Href: "/c/prod/pods", Namespaced: true, Aliases: []string{"po", "pod", "pods"}}},
@@ -979,78 +975,6 @@ func (fakeReads) HelmReleases(context.Context, string, []string) (HelmReleaseRea
 		}}, nil
 }
 
-// Every member of `AppSummary`, `AppPart` and `AppEntry` carried at least
-// once, as `TestTheApplicationPayloadsCarryEveryMemberTheContractDeclares`
-// asserts against `api/openapi.yaml`: a healthy application reached through an
-// Ingress, and one whose Pods could not be read and whose Deployment's pods
-// stand for it.
-func (fakeReads) Applications(context.Context, string, []string) (AppReading, *Failure) {
-	deployed := testMoment
-	denied := AppPart{Kind: "Pod", State: "denied", Note: `pods is forbidden: cannot list resource "pods"`}
-	return AppReading{
-		Apps: []AppSummary{
-			{Name: "minigames", Origin: "part-of", Namespace: "games", Namespaces: []string{"games"},
-				Health: "healthy", Workloads: 2, Ready: 2, Desired: 2,
-				Entry: &AppEntry{Text: "map.home.lan", Href: "https://map.home.lan", Kind: "Ingress", Name: "map"},
-				CPU:   "1.2", Memory: "3.1 GiB", Measured: ptrTo(2), Pods: ptrTo(3),
-				DeployedAt: &deployed, DeployedAge: "3d", DeployedBy: "Deployment/server"},
-			{Name: "wiki", Origin: "instance", Namespace: "wiki", Namespaces: []string{"wiki"},
-				Health: "unknown", Workloads: 1, Ready: 0, Desired: 0,
-				Unread:      []AppPart{{Kind: "Deployment", Name: "wiki"}, denied},
-				EntryUnread: true},
-		},
-		Unread:     []AppPart{denied},
-		AccessNote: "You may not list pods in every namespace, so this shows only the namespaces where you may.",
-	}, nil
-}
-
-// Every member of `AppDetail`, `AppComponent`, `AppCheck`, `AppCheckItem`
-// and `AppKey` carried at least once, as
-// `TestTheApplicationPagePayloadCarriesEveryMemberTheContractDeclares`
-// asserts: minigames's page, its database cluster's certificate unread.
-func (fakeReads) Application(context.Context, AppQuery) (AppDetail, *Failure) {
-	ready, desired := 1, 1
-	deployed := testMoment
-	deniedCerts := AppPart{Kind: "Certificate", State: "denied", Note: `certificates.cert-manager.io is forbidden`}
-	server := AppCheckItem{Kind: "Deployment", Namespace: "games", Name: "mg-server", State: "ok", Text: "1/1"}
-	rollout := AppCheckItem{Kind: "Deployment", Namespace: "games", Name: "mg-server", State: "progressing", Text: "0/1 updated"}
-	return AppDetail{
-		App: AppSummary{Name: "minigames", Origin: "part-of", Namespace: "games", Namespaces: []string{"games"},
-			Health: "healthy", Workloads: 1, Ready: 1, Desired: 1,
-			Entry: &AppEntry{Text: "mg.home.lan:25565", Kind: "Service", Name: "mg"},
-			CPU:   "1.2", Memory: "3.1 GiB", DeployedAt: &deployed, DeployedAge: "3d", DeployedBy: "Deployment/mg-server"},
-		Components: []AppComponent{
-			{Kind: "Deployment", Namespace: "games", Name: "mg-server", Resource: "deployments", Via: "claim",
-				Ready: &ready, Desired: &desired, Pods: "ok", Images: []string{"example/minigames-server:2026.12"},
-				Chart: "minigames-4.2.0", Check: &rollout},
-			{Kind: "Service", Namespace: "games", Name: "mg", Resource: "services", Via: "selector", State: "LoadBalancer"},
-			{Kind: "Ingress", Namespace: "games", Name: "map", Resource: "ingresses", Via: "selector",
-				Hosts: []string{"map.home.lan"}},
-			{Kind: "NetworkPolicy", Namespace: "games", Name: "default-deny", Resource: "networkpolicies", Via: "selector",
-				State: "Ingress", SharedWith: []AppKey{{Origin: "namespace", Namespace: "games", Name: "games"}}},
-		},
-		Health: []AppCheck{
-			{Part: "pods", Health: "healthy", Items: []AppCheckItem{server}},
-			{Part: "rollouts", Items: []AppCheckItem{rollout}},
-			{Part: "certificates", Items: []AppCheckItem{}, Unread: []AppPart{deniedCerts}},
-			{Part: "databases", Items: []AppCheckItem{}},
-		},
-		Entries: []AppEntry{
-			{Text: "map.home.lan", Href: "https://map.home.lan", Kind: "Ingress", Name: "map"},
-			{Text: "mg.home.lan:25565", Kind: "Service", Name: "mg"},
-		},
-		Unread:     []AppPart{deniedCerts},
-		AccessNote: "You may not list pods in every namespace, so this shows only the namespaces where you may.",
-		// Start offered, Stop disabled with its reason: both shapes a button takes.
-		Actions: []DetailAction{
-			{Verb: "start", Label: "Start", Permitted: true, Destructive: boolPtr(false), Irreversible: boolPtr(false)},
-			{Verb: "stop", Label: "Stop", Permitted: false, Destructive: boolPtr(true),
-				Reason: &Reason{Code: CodeNotSupportedHere,
-					Message: "Argo CD Application argocd/minigames has selfHeal: it would put Deployment mg-server back"}},
-		},
-	}, nil
-}
-
 // The release page, in its two shapes.
 //
 // `payloadNote` cannot appear beside `notes` and `values` on one answer: it is
@@ -1526,43 +1450,6 @@ func (fakeActs) PreviewDebug(_ context.Context, _ string, req DebugRequest) (Pla
 	}, nil
 }
 
-// PreviewApp is a Stop over every shape a row takes: written, left running
-// with its reason, and refused, so the members' test finds each member set.
-func (fakeActs) PreviewApp(_ context.Context, _ string, req AppActRequest) (PlanFacts, error) {
-	if req.Verb != "stop" && req.Verb != "start" {
-		return PlanFacts{}, fmt.Errorf("%w: verb is stop or start", ErrInvalid)
-	}
-	return PlanFacts{
-		Verb: req.Verb, Count: 2, Destructive: req.Verb == "stop",
-		Targets: []PlanTarget{
-			{Kind: "Deployment", Namespace: req.Key.Namespace, Name: "api", Before: "3", After: "0"},
-			{Kind: "CronJob", Namespace: req.Key.Namespace, Name: "backup", Before: "active", After: "suspended"},
-			{Kind: "DaemonSet", Namespace: req.Key.Namespace, Name: "exporter", Before: "2/2", After: "left running",
-				Left: true, Note: "a DaemonSet has no replica count: it runs one pod per node"},
-			{Kind: "StatefulSet", Namespace: req.Key.Namespace, Name: "db", Before: "0", After: "kept value unreadable",
-				Refused: true, Note: "kubetower.dev/stopped-replicas holds \"x\", which is not a value of spec.replicas"},
-		},
-		Button:         "Stop 2",
-		Precondition:   "0123456789abcdef",
-		PreconditionOn: "the replica counts, suspend values and kept values of its objects",
-		Confirmation:   &Confirmation{Kind: "acknowledge"},
-	}, nil
-}
-
-// RunApp half works, as a Stop that half worked must be able to say.
-func (fakeActs) RunApp(_ context.Context, _ string, req AppActRequest) (ActOutcome, error) {
-	gone := Because(CodeNoSuchObject, "this cronjob no longer exists")
-	return ActOutcome{
-		Succeeded: 1, Failed: 1, Summary: "Stopped 1 of 2: partial.",
-		Results: []ActResult{
-			{Target: PlanTarget{Kind: "Deployment", Namespace: req.Key.Namespace, Name: "api", Before: "3", After: "0"}, OK: true,
-				Message: "Scaled Deployment api to 0 replica(s)."},
-			{Target: PlanTarget{Kind: "CronJob", Namespace: req.Key.Namespace, Name: "backup", Before: "active", After: "suspended"},
-				Message: gone.Message, Reason: &gone},
-		},
-	}, nil
-}
-
 type fakeDock struct{}
 
 func (fakeDock) LogContainers(context.Context, ObjectRef) ([]Container, *Failure) {
@@ -1745,26 +1632,6 @@ func (fakeAudit) AuditTrail(context.Context) AuditTrail {
 			Recorded: AuditBoth, Source: AuditFromConsole, Act: "write", Who: "operator", Via: "launch", Cluster: "prod",
 			Verb: "delete", Resource: "pods", Namespace: "shop", Name: "api-1", Decision: "allowed", Outcome: "applied"},
 	}}
-}
-
-// fakeApps is the Applications switch: on for the clusters in on.
-type fakeApps struct{ on map[string]bool }
-
-// appsOnProd is the switch with Applications on for prod alone.
-func appsOnProd() *fakeApps { return &fakeApps{on: map[string]bool{testCluster: true}} }
-
-func (f *fakeApps) AppsEnabled(cluster string) bool { return f.on[cluster] }
-
-func (f *fakeApps) AppsSetting(_ context.Context, cluster string) AppsSetting {
-	return AppsSetting{Enabled: f.on[cluster], Writable: true}
-}
-
-func (f *fakeApps) SetAppsEnabled(_ context.Context, cluster string, enabled bool) error {
-	if f.on == nil {
-		f.on = map[string]bool{}
-	}
-	f.on[cluster] = enabled
-	return nil
 }
 
 // fakeMCP is the switch of `kubetower mcp` on a desktop.

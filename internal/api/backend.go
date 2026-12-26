@@ -51,11 +51,6 @@ var (
 	// `rbac_not_in_profile`, never `rbac_denied`: nobody's rights said no, and
 	// no RoleBinding changes the answer.
 	ErrRBACNotInProfile = errors.New("RBAC changes are not available in the server profile in this version")
-	// ErrClusterDisconnected — the operator disconnected the cluster from the
-	// rail, so nothing was sent to it. A 409 with its own code,
-	// `cluster_disconnected`: connecting it again is the remedy, not anybody's
-	// rights.
-	ErrClusterDisconnected = errors.New("cluster disconnected")
 	// ErrConflict — the object moved under the write.
 	ErrConflict = errors.New("conflict")
 	// ErrLimitReached — a process-wide limit is full.
@@ -141,10 +136,6 @@ type Deps struct {
 	// Audit reads the console's audit records back for its audit view. Nil
 	// leaves the route unregistered.
 	Audit AuditReader
-	// Apps is the Applications page's switch, per cluster. Nil is off on every
-	// cluster: the applications are refused `not_enabled` and the switch's
-	// routes are not registered.
-	Apps AppsSwitch
 	// CustomExtraStore is the desktop's installed custom extras. Nil under the server
 	// profile, and their routes are then not registered.
 	CustomExtraStore CustomExtraStore
@@ -546,16 +537,6 @@ type Reads interface {
 	// Empty means every namespace the caller may read, which is not `default`.
 	HelmReleases(ctx context.Context, cluster string, namespaces []string) (HelmReleaseReading, *Failure)
 	HelmRelease(ctx context.Context, cluster, namespace, name string) (HelmReleaseDetail, *Failure)
-	// Applications is the cluster's applications in a selection of namespaces,
-	// as the person may read them; empty is every namespace. A list too large
-	// across the cluster is refused with `not_supported_here`: a namespace
-	// must be chosen.
-	Applications(ctx context.Context, cluster string, namespaces []string) (AppReading, *Failure)
-	// Application is the page of one application, read in the namespace that
-	// scopes its name and in q.Namespaces, as the person may read them. One
-	// not found is `absent`, unless a kind it would be read from was not
-	// read: then it is `unreadable`.
-	Application(ctx context.Context, q AppQuery) (AppDetail, *Failure)
 	// RevealHelmValues is the one door a release's supplied values reach a
 	// view through: reviewed for the person and recorded,
 	// like RevealEnv.
@@ -614,15 +595,6 @@ type Acts interface {
 	// touches nothing: the change happens on the debug channel, which spends the
 	// plan.
 	PreviewDebug(ctx context.Context, cluster string, req DebugRequest) (PlanFacts, error)
-
-	// PreviewApp and RunApp are an application's Stop or Start: every object
-	// it writes before and after, the ones it leaves alone and why, refused
-	// before anything is written on a read-only cluster, without the rights
-	// to write every object, or where a delivery tool would undo it. RunApp
-	// writes one object at a time through the same verbs as RunAction, and
-	// answers per object: a Stop that half worked says which half.
-	PreviewApp(ctx context.Context, cluster string, req AppActRequest) (PlanFacts, error)
-	RunApp(ctx context.Context, cluster string, req AppActRequest) (ActOutcome, error)
 }
 
 // LogQuery is what the stream was asked for.

@@ -1812,75 +1812,6 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
-  /api/c/{cluster}/apps:
-    get:
-      operationId: listApplications
-      tags: [resources]
-      summary: The applications on this cluster.
-      description: >-
-        What a person deployed as one thing - a Helm release, an Argo CD application,
-        workloads labelled part of one system, or a namespace's workloads nothing
-        else claims - read off the labels and annotations of the workloads and what
-        serves them, with the person's own rights. A kind that could not be read
-        leaves the health of every application `unknown` rather than healthy, and is
-        named in `unread`. A list too large to read across every namespace answers
-        `unreadable` with `not_supported_here`: a namespace must be chosen.
-
-        **Off until it is turned on, per cluster** (`getAppsSetting`): where it
-        is off this answers 404 `not_enabled`, never an empty list, and nothing
-        is read on the cluster's behalf.
-      parameters:
-        - $ref: '#/components/parameters/Cluster'
-        - $ref: '#/components/parameters/Namespace'
-      responses:
-        '200':
-          description: The applications.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AppListEnvelope' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Refused' }
-        '404': { $ref: '#/components/responses/NotFound' }
-
-  /api/c/{cluster}/apps/{origin}/{namespace}/{name}:
-    get:
-      operationId: getApplication
-      tags: [resources]
-      summary: The page of one application.
-      description: >-
-        One application of `listApplications`, named by its origin, the namespace
-        that scopes its name and its name - one path segment, percent-encoded, since
-        a label or an Argo CD application name may hold what a path splits on. It is
-        read in that namespace and in each `namespace` added (a Helm release's objects
-        elsewhere), with the person's own rights, together with the NetworkPolicies,
-        HTTPRoutes, cert-manager Certificates and CloudNativePG clusters the list does
-        not read. A kind a cluster does not serve is read and empty; one the person may
-        not list is named in `unread`, and every health part it feeds is unreadable.
-
-        Not found answers `absent` with `no_such_object`, or `unreadable` where a kind
-        of workload could not be read. **Off until it is turned on, per cluster**: where
-        it is off this answers 404 `not_enabled` and nothing is read.
-      parameters:
-        - $ref: '#/components/parameters/Cluster'
-        - name: origin
-          in: path
-          required: true
-          schema: { type: string, enum: [part-of, instance, helm, argo, namespace] }
-        - $ref: '#/components/parameters/NamespacePath'
-        - $ref: '#/components/parameters/Name'
-        - $ref: '#/components/parameters/Namespace'
-      responses:
-        '200':
-          description: The application.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AppDetailEnvelope' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Refused' }
-        '404': { $ref: '#/components/responses/NotFound' }
-
   /api/c/{cluster}/helm/{namespace}/{name}:
     get:
       operationId: getHelmRelease
@@ -2134,63 +2065,6 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
-
-  /api/c/{cluster}/settings/apps:
-    get:
-      operationId: getAppsSetting
-      tags: [session]
-      summary: The Applications page's switch on one cluster.
-      description: >-
-        Off on a cluster where nobody turned it on. Where it is off the menu has
-        no Applications entry, the page's address answers the console's shell
-        with a 404, and `listApplications` answers 404 `not_enabled`. Not
-        enveloped: the console's own state.
-      parameters:
-        - $ref: '#/components/parameters/Cluster'
-      responses:
-        '200':
-          description: The switch.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AppsSetting' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Refused' }
-        '404': { $ref: '#/components/responses/NotFound' }
-    put:
-      operationId: setAppsSetting
-      tags: [session]
-      summary: Turn the Applications page on or off on one cluster.
-      description: >-
-        Registered where an extension's switch is (`setExtensionEnabled`): not
-        with several replicas, nor under the server profile without a state
-        volume. Under the server profile it is reviewed as the verb `use` on
-        `extras.kubetower.dev/applications` for the person signed in, and
-        recorded in the audit log, as an extension's per-cluster setting is:
-        403 `rbac_denied` refused, 503 `access_unreviewable` when the review or
-        the record could not be made. Takes effect at once; the menu follows on
-        its next read.
-      parameters:
-        - $ref: '#/components/parameters/RequestMarker'
-        - $ref: '#/components/parameters/Cluster'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/AppsSettingWrite' }
-      responses:
-        '200':
-          description: Set.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/AppsSetting' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        # No `use` on applications under the server profile.
-        '403': { $ref: '#/components/responses/Refused' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '500': { $ref: '#/components/responses/NotSaved' }
-        '503': { $ref: '#/components/responses/CouldNotAct' }
 
   /api/extras/custom:
     get:
@@ -2873,114 +2747,6 @@ paths:
         '409': { $ref: '#/components/responses/PlanStale' }
         '503': { $ref: '#/components/responses/CouldNotAct' }
         '504': { $ref: '#/components/responses/NotAnswered' }
-
-  /api/c/{cluster}/apps/{origin}/{namespace}/{name}/preview:
-    post:
-      operationId: previewApp
-      tags: [act]
-      summary: What an application's Stop or Start would do. Touches nothing.
-      description: >-
-        **Stop** scales every Deployment and StatefulSet of the application to 0
-        and suspends every CronJob, keeping what each held in the annotation
-        `kubetower.dev/stopped-replicas`; an object that already keeps one keeps it.
-        **Start** puts back exactly what was kept and removes the annotation, a
-        count past the scale's typed ceiling of 1000 included; an object at 0 or
-        suspended with nothing kept, or whose kept value does not read (a count
-        `spec.replicas` cannot hold), is `refused` and reported failed by the act. DaemonSets, bare pods,
-        Jobs, CloudNativePG clusters, workloads owned by another controller and
-        workloads another application shares are listed `left`, with the reason.
-        Every target carries `before` and `after`.
-
-
-        Every object is read again for the person, through the write door's own
-        review. **Refused before anything is written**: 403 `read_only` on a
-        cluster marked read-only; 403 `rbac_denied` where the person, or the console's
-        ServiceAccount, may not patch one of the objects; 409 `conflict` where an
-        Argo CD Application with `selfHeal` (unless `ignoreDifferences` covers
-        the field and `RespectIgnoreDifferences=true` is set) or a Flux Kustomization or HelmRelease that is not suspended
-        manages one of them, or where whether one does cannot be read; 503
-        `access_unreviewable` where a kind it writes could not be read. 400 where
-        there is nothing to do. Off until Applications is turned on: 404
-        `not_enabled`.
-      parameters:
-        - $ref: '#/components/parameters/Cluster'
-        - name: origin
-          in: path
-          required: true
-          schema: { type: string, enum: [part-of, instance, helm, argo, namespace] }
-        - $ref: '#/components/parameters/NamespacePath'
-        - $ref: '#/components/parameters/Name'
-        - $ref: '#/components/parameters/RequestMarker'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/AppActRequest' }
-      responses:
-        '200':
-          description: The plan.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ConfirmationPlan' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Refused' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409':
-          description: >-
-            `conflict`: a delivery tool would undo it, the detail names which; or
-            `limit_reached`: the console holds as many plans as it keeps.
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
-        '503': { $ref: '#/components/responses/CouldNotAct' }
-
-  /api/c/{cluster}/apps/{origin}/{namespace}/{name}/act:
-    post:
-      operationId: runApp
-      tags: [act]
-      summary: Run an application's Stop or Start, having previewed it.
-      description: >-
-        The plan is read and decided again under the application's lock and
-        compared with the one agreed to: changed, it is a 409 with the fresh plan.
-        A second Stop or Start of the same application while one runs is a 409
-        `conflict`, as is a delivery tool that would now undo it.
-        Each object is then written in turn through the same verbs as `runAction`
-        (`scale`, `suspend`, `resume`), the field and the kept value in one patch,
-        pinned to what the plan read and to the resourceVersion it is built on.
-        The outcome is per object: an object gone or changed since is that object's
-        failure, and the rest go on.
-
-
-        **Recorded**: one audit record for the act as a whole (act `app`, verb
-        `stop` or `start`, resource `applications.kubetower.dev`), and each write
-        its own record whose `operation` is that act's `id`.
-      parameters:
-        - $ref: '#/components/parameters/Cluster'
-        - name: origin
-          in: path
-          required: true
-          schema: { type: string, enum: [part-of, instance, helm, argo, namespace] }
-        - $ref: '#/components/parameters/NamespacePath'
-        - $ref: '#/components/parameters/Name'
-        - $ref: '#/components/parameters/RequestMarker'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ActRequest' }
-      responses:
-        '200':
-          description: The outcome, per object.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/ActOutcome' }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Refused' }
-        '404': { $ref: '#/components/responses/NotFound' }
-        '409': { $ref: '#/components/responses/PlanStale' }
-        '503': { $ref: '#/components/responses/CouldNotAct' }
 
   /api/c/{cluster}/bulk/preview:
     post:
@@ -4447,11 +4213,6 @@ components:
         the change took effect and could not be written down, so it is in effect
         now and gone at the next start. It is never `invalid_request`, which
         says nothing happened.
-
-        `cluster_disconnected` is a **409** from `openDesktopTerminal` when the
-        operator disconnected the cluster from the rail: the cluster may be
-        fine, nothing reached it, and Connect is the remedy. It is never
-        `rbac_denied`, since nobody's rights said no.
       required: [status, title, code]
       properties:
         type: { type: string, format: uri-reference, default: "about:blank" }
@@ -4500,9 +4261,6 @@ components:
             # A change to RBAC under the server profile, which this version
             # does not make: a 403 before any review, never `rbac_denied`.
             - rbac_not_in_profile
-            # A request on a cluster the operator disconnected from the rail:
-            # a 409, nothing was sent, and Connect is the remedy.
-            - cluster_disconnected
             # A request of `kubetower mcp` while its switch in Settings is
             # off: a 403, and the switch ends every MCP session at once.
             - mcp_off
@@ -4510,10 +4268,6 @@ components:
             # (any method but GET and HEAD, an upgrade, a reveal, an
             # extension's route other than the one it reads): a 403.
             - mcp_read_only
-            # A page of the console that is off on this cluster until it is
-            # turned on in Settings (Applications): its address and its reads
-            # answer this 404, never an empty list.
-            - not_enabled
         scope: { $ref: '#/components/schemas/Scope' }
         plan:
           $ref: '#/components/schemas/ConfirmationPlan'
@@ -5019,12 +4773,6 @@ components:
         items:
           type: array
           items: { $ref: '#/components/schemas/Ref' }
-        entry:
-          type: boolean
-          description: >-
-            A top-level entry rather than a heading: its one item is drawn as a row
-            at the menu's top level, with no disclosure. Set on Applications and
-            on nothing else.
         groups:
           type: array
           description: >-
@@ -5722,7 +5470,7 @@ components:
           description: >-
             `mcp` for an act made for a session of `kubetower mcp` (its records
             carry `"mcp":true`), `console` for one made from the console's pages.
-        act: { type: string, maxLength: 64, description: 'write, exec, portforward, reveal, extension, mcp or app.' }
+        act: { type: string, maxLength: 64, description: 'write, exec, portforward, reveal, extension, mcp, or app in a file from 0.8.0 to 0.10.1.' }
         who: { type: string, maxLength: 2048 }
         via: { type: string, maxLength: 64 }
         onBehalfOf: { type: string, maxLength: 2048 }
@@ -5742,8 +5490,9 @@ components:
           type: string
           maxLength: 512
           description: >-
-            The `id` of the act this one is part of: an application's Stop or
-            Start (act `app`), on each write it made.
+            The `id` of the act this one is part of: set only in a
+            file from 0.8.0 to 0.10.1, on each write of an application's Stop or Start
+            (act `app`).
         dryRun: { type: boolean }
         force: { type: boolean }
         decision: { type: string, maxLength: 2048 }
@@ -5834,28 +5583,6 @@ components:
             The loopback desktop, where `kubetower mcp` is handed its session.
             False under the `shared` profile: no switch is drawn.
         enabled: { type: boolean }
-    AppsSetting:
-      type: object
-      additionalProperties: false
-      required: [enabled, writable]
-      properties:
-        enabled:
-          type: boolean
-          description: Whether Applications is on for this cluster. Off until it is turned on.
-        writable:
-          type: boolean
-          description: >-
-            Whether the person asking may change it here: `setAppsSetting` is
-            registered (one replica and a state volume, or the desktop) and,
-            under the `shared` profile, they hold `use` on
-            `extras.kubetower.dev/applications`.
-        locked:
-          type: string
-          enum: [replicas, ephemeral, forbidden]
-          description: >-
-            Why `writable` is false, absent where it is true: `replicas` -
-            several replicas; `ephemeral` - no state volume; `forbidden` - no
-            `use` on `extras.kubetower.dev/applications` for the person asking.
     CustomExtraList:
       type: object
       additionalProperties: false
@@ -6097,12 +5824,6 @@ components:
         - type: object
           properties:
             data: { $ref: '#/components/schemas/CustomPreview' }
-    AppsSettingWrite:
-      type: object
-      additionalProperties: false
-      required: [enabled]
-      properties:
-        enabled: { type: boolean }
     MCPSettingsWrite:
       type: object
       additionalProperties: false
@@ -8352,285 +8073,6 @@ components:
                 Something is stored for the Helm list's columns, as
                 `ListPage.columnsCustomised` says for a kind.
 
-    AppSummary:
-      type: object
-      required: [name, origin, namespace, namespaces, health, workloads, ready, desired]
-      properties:
-        name: { type: string }
-        origin:
-          type: string
-          enum: [part-of, instance, helm, argo, namespace]
-          description: The label or annotation the application was read from, highest first.
-        namespace:
-          type: string
-          description: >-
-            The namespace that scopes the name: the objects' own, or the release
-            namespace for Helm. Two namespaces' `part-of=redis` are two applications.
-        namespaces:
-          type: array
-          items: { type: string }
-          description: Where its objects are, sorted.
-        health:
-          type: string
-          enum: [healthy, degraded, progressing, stopped, unknown]
-          description: >-
-            `stopped` where every Deployment and StatefulSet wants no pod; `degraded`
-            where a workload has fewer ready pods than it wants with no rollout to
-            account for it, a rollout failed, a pod is crashing, or its controller has
-            not read its new spec 10 minutes after it was written (dated by `managedFields`,
-            which an edit that only removes fields does not move: such an edit can read
-            `degraded` until the controller reads it, seconds when it is running); `unknown` where a part
-            it is read from could not be read (`unread`) and nothing read is degraded;
-            `progressing` where a workload is rolling out and nothing else is amiss.
-            Never `healthy` over a part that was not read.
-        workloads: { type: integer, minimum: 0 }
-        ready:
-          type: integer
-          minimum: 0
-          description: The pods its workloads have ready, over the workloads whose wanted count was read.
-        desired:
-          type: integer
-          minimum: 0
-          description: The pods those workloads want.
-        unread:
-          type: array
-          items: { $ref: '#/components/schemas/AppPart' }
-          description: What its health could not be read from.
-        entry: { $ref: '#/components/schemas/AppEntry' }
-        entryUnread:
-          type: boolean
-          description: >-
-            No entry point was found and the Ingresses or Services were not all read,
-            so it is not known to have none.
-        cpu:
-          type: string
-          description: What its pods use, summed, in the lists' wording. Absent where nothing measured them.
-        memory:
-          type: string
-          description: The same for memory.
-        measured:
-          type: integer
-          minimum: 1
-          description: >-
-            How many of its pods `cpu` and `memory` are summed over, present only where
-            that is fewer than all of them (`pods`).
-        pods:
-          type: integer
-          minimum: 1
-          description: How many pods it has, present beside `measured`.
-        deployedAt:
-          type: string
-          format: date-time
-          description: >-
-            Its workloads' most recent rollout: a Deployment's newest ReplicaSet,
-            or the time a rollback brought an old one back; a StatefulSet's or
-            DaemonSet's newest revision; a bare pod's creation. A scale does not
-            move it, except during a rollback that has not finished: a rollback is
-            dated by its Deployment's `Progressing` condition, which a scale rewrites
-            until the rollback is complete, and which a pause then a resume rewrites
-            even after (the date is then the resume's). Where that condition cannot
-            date a rollback, the date is the creation of the ReplicaSet brought back,
-            which can be weeks earlier: for example its progress deadline passed or is
-            disabled, the Deployment is paused, or the rollback was made while it was
-            stopped, or with one replica and `Recreate` or a `maxSurge` of 0.
-        deployedAge:
-          type: string
-          description: '`deployedAt` in the server''s wording, "3d". Absent with it.'
-        deployedBy:
-          type: string
-          description: The workload `deployedAt` was read from, `<Kind>/<name>`.
-
-    AppPart:
-      type: object
-      required: [kind]
-      properties:
-        kind: { type: string }
-        name:
-          type: string
-          description: One workload whose wanted count is unknown; absent for a whole kind.
-        state:
-          type: string
-          enum: [denied, unreviewable, choose-namespace, failed, narrowed]
-          description: >-
-            What became of the kind's read. `narrowed`: read, but only in the namespaces
-            the person may list, which left this application's out. Absent for one workload.
-        note:
-          type: string
-          description: The cluster's first line, where there is one.
-
-    AppEntry:
-      type: object
-      required: [text, kind, name]
-      properties:
-        text: { type: string }
-        href:
-          type: string
-          description: The address a browser opens, for an Ingress or HTTPRoute host that is not a wildcard.
-        kind: { type: string, enum: [Ingress, HTTPRoute, Service] }
-        name: { type: string }
-
-    AppListEnvelope:
-      allOf:
-        - $ref: '#/components/schemas/Envelope'
-        - $ref: '#/components/schemas/ListArms'
-        - type: object
-          properties:
-            items:
-              type: array
-              items: { $ref: '#/components/schemas/AppSummary' }
-            unread:
-              type: array
-              items: { $ref: '#/components/schemas/AppPart' }
-              description: >-
-                The kinds that were not read: their objects are missing from every
-                application. Absent where every kind was read, and on a failure.
-            accessNote:
-              type: string
-              description: >-
-                The access review narrowed a list, in one sentence. Absent on the
-                cluster's whole answer, and on a failure. Built from the question,
-                never from the rows.
-
-    AppKey:
-      type: object
-      required: [origin, namespace, name]
-      properties:
-        origin: { type: string, enum: [part-of, instance, helm, argo, namespace] }
-        namespace: { type: string }
-        name: { type: string }
-
-    AppCheckItem:
-      type: object
-      required: [kind, namespace, name, state]
-      properties:
-        kind: { type: string }
-        namespace: { type: string }
-        name: { type: string }
-        state:
-          type: string
-          enum: [ok, progressing, failing]
-        text:
-          type: string
-          description: The item's own words, "1/3 updated", "Ready", a database cluster's phase.
-
-    AppCheck:
-      type: object
-      required: [part, items]
-      properties:
-        part:
-          type: string
-          enum: [pods, rollouts, certificates, databases]
-        health:
-          type: string
-          enum: [healthy, degraded, progressing, stopped, unknown]
-          description: The pods' part as the card reads it (`AppSummary.health`). Absent on the other parts.
-        items:
-          type: array
-          items: { $ref: '#/components/schemas/AppCheckItem' }
-        unread:
-          type: array
-          items: { $ref: '#/components/schemas/AppPart' }
-          description: >-
-            What the part could not be read from. Set, the part is unreadable: neither
-            healthy nor failing.
-
-    AppComponent:
-      type: object
-      required: [kind, namespace, name, via]
-      properties:
-        kind: { type: string }
-        namespace: { type: string }
-        name: { type: string }
-        resource:
-          type: string
-          description: >-
-            Its kind as the console's addresses spell it, `deployments` or
-            `certificates.cert-manager.io`. Absent where the console has no page for it.
-        via:
-          type: string
-          enum: [claim, namespace, selector, reference]
-        sharedWith:
-          type: array
-          items: { $ref: '#/components/schemas/AppKey' }
-          description: The other applications it is part of.
-        ready: { type: integer, minimum: 0, description: A workload's pods ready. }
-        desired: { type: integer, minimum: 0, description: The pods it wants. }
-        pods:
-          type: string
-          enum: [ok, progressing, failing]
-          description: >-
-            How its pods stand, beside `ready` and `desired`: `failing` where one is crashing,
-            they are short with no rollout to account for it, or its controller has not read
-            its new spec 10 minutes after it was written; `progressing` while it rolls out.
-        images:
-          type: array
-          items: { type: string }
-        chart:
-          type: string
-          description: Its `helm.sh/chart` label, the chart and its version.
-        state:
-          type: string
-          description: >-
-            A short reading of a kind without pods - a Service's type, a claim's phase
-            and size, a CronJob's schedule, a policy's directions. Never a Secret's
-            content: a Secret is its name.
-        hosts:
-          type: array
-          items: { type: string }
-        check: { $ref: '#/components/schemas/AppCheckItem' }
-
-    AppDetail:
-      type: object
-      required: [app, components, health, entries]
-      properties:
-        app: { $ref: '#/components/schemas/AppSummary' }
-        components:
-          type: array
-          items: { $ref: '#/components/schemas/AppComponent' }
-        health:
-          type: array
-          items: { $ref: '#/components/schemas/AppCheck' }
-          description: Its pods, rollouts, Certificates and database clusters, in that order.
-        entries:
-          type: array
-          items: { $ref: '#/components/schemas/AppEntry' }
-          description: Every entry point, Ingresses first, then HTTPRoutes, then LoadBalancers.
-        unread:
-          type: array
-          items: { $ref: '#/components/schemas/AppPart' }
-          description: The kinds not read, their objects missing from `components`.
-        accessNote:
-          type: string
-          description: The access review narrowed a list, in one sentence.
-        actions:
-          type: array
-          items:
-            type: object
-            required: [verb, label, permitted]
-            properties:
-              verb: { type: string, enum: [stop, start] }
-              label: { type: string }
-              permitted: { type: boolean }
-              destructive: { type: boolean, default: false }
-              irreversible: { type: boolean, default: false }
-              reason: { $ref: '#/components/schemas/Reason' }
-          description: >-
-            `stop` and `start`, each where it has something to do: Stop where an
-            object runs or a CronJob is active, Start where an object keeps what
-            Stop wrote. `permitted: false` carries the reason - a cluster marked
-            read-only, a write the person or the console may not make, a delivery
-            tool that would undo it, a kind not read. The plan and the act refuse
-            for the same reasons whatever was drawn. Absent where this console has
-            no write path.
-
-    AppDetailEnvelope:
-      allOf:
-        - $ref: '#/components/schemas/Envelope'
-        - $ref: '#/components/schemas/ValueArms'
-        - type: object
-          properties:
-            data: { $ref: '#/components/schemas/AppDetail' }
-
     HelmRevision:
       type: object
       required: [revision]
@@ -9951,26 +9393,7 @@ components:
           type: boolean
           description: >-
             Set on a selection's preview for a target the person may not act on;
-            `note` then carries the refusal's reason. On an application's Stop or
-            Start, an object neither may decide for (nothing kept, or a kept value
-            that does not read); it is reported failed in the outcome.
-        before:
-          type: string
-          description: >-
-            On an application's Stop or Start: the field as it is now ("3",
-            "active"), or what an object left alone holds.
-        after:
-          type: string
-          description: >-
-            On an application's Stop or Start: the field once written ("0",
-            "suspended"), or, on an object left alone or refused, the server's
-            word for why (`left running`, `stopped`, `nothing kept`) with
-            `note` the reason.
-        left:
-          type: boolean
-          description: >-
-            On an application's Stop or Start: the object is not written, and
-            `note` says why.
+            `note` then carries the refusal's reason.
 
     Confirmation:
       type: object
@@ -9999,6 +9422,11 @@ components:
         value:
           type: integer
           description: The value in effect now, for a `number` gesture.
+        suggested:
+          type: integer
+          description: >-
+            What the box of a `number` gesture starts on: the count a stopped
+            workload ran. Absent, the box starts empty.
         minimum: { type: integer }
         maximum: { type: integer }
 
@@ -10113,7 +9541,9 @@ components:
             unchanged: { type: boolean, default: false }
             note:
               type: string
-              description: The sentence where neither a field change nor a target set describes it.
+              description: >-
+                What neither the field change nor the target set says: why there is
+                no field to show, or what the act changes beside the field.
         diff:
           type: string
           description: Where a dry run produced one.
@@ -10336,20 +9766,6 @@ components:
           minItems: 1
           maxItems: 5000
           items: { $ref: '#/components/schemas/PlanTarget' }
-
-    AppActRequest:
-      type: object
-      additionalProperties: false
-      required: [verb]
-      properties:
-        verb: { type: string, enum: [stop, start] }
-        namespaces:
-          type: array
-          maxItems: 256
-          items: { type: string, maxLength: 63 }
-          description: >-
-            The namespaces the application's page reads beside the one that scopes
-            its name, as `getApplication`'s `namespace`.
 
     NodeShellRequest:
       type: object

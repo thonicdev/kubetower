@@ -139,7 +139,8 @@ func TestAnExtrasFileThatCannotBeReadIsARefusal(t *testing.T) {
 
 // A file that can be read again gives its choices back with the next change:
 // the listing and the menu read after that one press show every extra the file
-// names, and Applications, not only the one pressed.
+// names, not only the one pressed. The switch an older console kept there for a
+// page that is gone is passed over.
 func TestAnExtrasFileReadAgainShowsEveryExtraAfterOnePress(t *testing.T) {
 	t.Setenv(extras.EnvExtras, "")
 	server, h, _ := railServerOn(t)
@@ -153,7 +154,8 @@ func TestAnExtrasFileReadAgainShowsEveryExtraAfterOnePress(t *testing.T) {
 
 	get := func(at string, into any) {
 		t.Helper()
-		rec := getApps(h, "/api/c/my-k3s/"+at)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/c/my-k3s/"+at, nil))
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s answered %d: %s", at, rec.Code, rec.Body)
 		}
@@ -214,8 +216,8 @@ func TestAnExtrasFileReadAgainShowsEveryExtraAfterOnePress(t *testing.T) {
 	if len(on) != 3 {
 		t.Errorf("on in the listing: %v, want the three", on)
 	}
-	if !strings.Contains(menu, appsNavGroup("my-k3s").Items[0].Href+"\n") {
-		t.Errorf("the menu has no Applications:\n%s", menu)
+	if strings.Contains(menu, "/apps") {
+		t.Errorf("the menu names the page that is gone:\n%s", menu)
 	}
 }
 
