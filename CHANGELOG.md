@@ -13,6 +13,11 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **An object whose name holds a `\` opens.** Kubernetes admits one in the name
+  of a ClusterRole, and its page answered that the address was refused (#880).
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed
