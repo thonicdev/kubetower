@@ -40,6 +40,7 @@ var (
 	nodeGVR        = schema.GroupVersionResource{Version: "v1", Resource: "nodes"}
 	deploymentGVR  = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "deployments"}
 	daemonSetGVR   = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "daemonsets"}
+	replicaSetGVR  = schema.GroupVersionResource{Group: "apps", Version: "v1", Resource: "replicasets"}
 	cronJobGVR     = schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "cronjobs"}
 	jobGVR         = schema.GroupVersionResource{Group: "batch", Version: "v1", Resource: "jobs"}
 	applicationGVR = schema.GroupVersionResource{Group: "argoproj.io", Version: "v1alpha1", Resource: "applications"}
@@ -136,6 +137,8 @@ func (f fakeResolver) Locate(_ context.Context, _, kind string) (edit.Location, 
 		return edit.Location{Cluster: f.cluster, Resource: deploymentGVR, Kind: "Deployment", Namespaced: true, Dynamic: f.dyn}, nil
 	case "daemonsets", "daemonset":
 		return edit.Location{Cluster: f.cluster, Resource: daemonSetGVR, Kind: "DaemonSet", Namespaced: true, Dynamic: f.dyn}, nil
+	case "replicasets", "replicaset":
+		return edit.Location{Cluster: f.cluster, Resource: replicaSetGVR, Kind: "ReplicaSet", Namespaced: true, Dynamic: f.dyn}, nil
 	case "cronjobs", "cronjob":
 		return edit.Location{Cluster: f.cluster, Resource: cronJobGVR, Kind: "CronJob", Namespaced: true, Dynamic: f.dyn}, nil
 	case "applications.argoproj.io":
@@ -154,6 +157,7 @@ func newHarness(t *testing.T, readOnly func(string) bool, objects ...*unstructur
 		nodeGVR:        "NodeList",
 		deploymentGVR:  "DeploymentList",
 		daemonSetGVR:   "DaemonSetList",
+		replicaSetGVR:  "ReplicaSetList",
 		cronJobGVR:     "CronJobList",
 		jobGVR:         "JobList",
 		applicationGVR: "ApplicationList",

@@ -112,10 +112,11 @@ func (a apiActs) PreviewAction(ctx context.Context, name string, req api.ActionR
 		// (`actions.Request.Replicas` is a pointer to tell zero from unstated), and a
 		// maximum would invent a quota the cluster enforces itself.
 		facts.Confirmation = &api.Confirmation{
-			Kind:    "number",
-			Value:   replicasNow(recap),
-			Minimum: int64Of(0),
-			Label:   scaleLabel(recap),
+			Kind:      "number",
+			Value:     replicasNow(recap),
+			Suggested: recap.Stopped,
+			Minimum:   int64Of(0),
+			Label:     scaleLabel(recap),
 		}
 	}
 	// One line about this object and its own warnings (actionline.go); the line
@@ -297,6 +298,10 @@ func replicasNow(recap actions.Recap) *int64 {
 // scaleLabel is the sentence above the box, so "Type 12" reads as a check rather
 // than an obstacle.
 func scaleLabel(recap actions.Recap) string {
+	if recap.Stopped != nil {
+		return fmt.Sprintf("It was stopped at %s. How many replicas?",
+			plural(int(*recap.Stopped), "replica", "replicas"))
+	}
 	if now := replicasNow(recap); now != nil {
 		return fmt.Sprintf("It is running %s. How many replicas?", plural(int(*now), "replica", "replicas"))
 	}
