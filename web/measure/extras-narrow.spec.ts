@@ -18,15 +18,17 @@ for (const width of [320, 390, 768, 1024, 1280]) {
   });
 }
 
-for (const width of [320, 390, 1280]) {
-  test(`at ${String(width)}, every expiry is whole on the screen`, async ({ page }) => {
+for (const [width, spacing] of [[320, '0'], [320, '0.08em'], [390, '0'], [390, '0.08em'], [1280, '0']] as const) {
+  test(`at ${String(width)}, every expiry is whole on the screen${spacing === '0' ? '' : ', glyphs widened'}`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/?scene=console-extra-certmanager');
     await expect(page.locator('[data-cert]').first()).toBeVisible();
     // The longest words an expiry has, a certificate forgotten for years.
-    await page.locator('[data-days] > span').first().evaluate((e) => {
+    await page.locator('[data-days] > span').first().evaluate((e, wider) => {
       e.textContent = 'expired 1234 days ago';
-    });
+      // A machine without this one's font may draw a wider one.
+      (e.closest('table') as HTMLElement).style.letterSpacing = wider;
+    }, spacing);
     const cut = await page.locator('[data-days] > span').evaluateAll((all) =>
       all
         .filter((e) => {
