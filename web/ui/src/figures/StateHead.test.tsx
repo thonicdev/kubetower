@@ -41,6 +41,15 @@ describe('StateHead', () => {
     expect(verdict(draw({ parts: failing }).container)).toBe('44out of sync, WAL archiving failing, OutOfSync/ 50 clusters');
   });
 
+  it.each([
+    ['Not ready', 'not ready'],
+    ['I/O errors', 'I/O errors'],
+    ['N/A', 'N/A'],
+    ['WAL', 'WAL'],
+  ])('says %s as %s in its sentence', (label, said) => {
+    expect(verdict(draw({ parts: [{ key: 'one', level: 'bad', label, count: 2 }] }).container)).toBe(`2${said}/ 2 clusters`);
+  });
+
   it('counts one in the singular, and never a floor of one', () => {
     const parts: readonly Part[] = [{ key: 'healthy', level: 'ok', label: 'Healthy', count: 1 }];
     expect(verdict(draw({ parts, one: 'cluster' }).container)).toBe('1healthy/ 1 cluster');
@@ -119,11 +128,29 @@ describe('StateHead', () => {
     expect(screen.getByRole('button', { name: /Healthy/ }).textContent).toBe('≥ 6Healthy');
   });
 
-  it('draws its name and nothing else of an empty population', () => {
-    const { container } = draw({ parts: [], extra: [] });
+  it('says a population with nobody in it is a zero, and one that was not read is not', () => {
+    const empty = draw({ parts: [], extra: [] }).container;
     expect(screen.getByRole('heading', { name: 'Postgres' })).toBeTruthy();
-    expect(verdict(container)).toBeUndefined();
-    expect(container.querySelector('[data-share]')).toBeNull();
-    expect(screen.queryByRole('list')).toBeNull();
+    expect(verdict(empty)).toBe('0clusters');
+    expect(verdict(draw({ parts: [], extra: [], floor: true }).container)).toBe('≥ 0clusters');
+    const unread = draw({ parts: null, extra: [] }).container;
+    expect(verdict(unread)).toBe('Not read');
+    expect(unread.querySelector('[data-mark="unknown"]')).not.toBeNull();
+    for (const each of [empty, unread]) {
+      expect(each.querySelector('[data-share]')).toBeNull();
+      expect(each.querySelector('ul')).toBeNull();
+    }
+  });
+
+  it.each([
+    ['a population', PARTS],
+    ['nobody', []],
+    ['one that was not read', null],
+  ])('lets go of a filter that names no part, over %s', (_, parts) => {
+    const { onPick } = draw({ parts, extra: [], picked: 'gone' });
+    const chip = screen.getByRole('button', { name: /gone/ });
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(chip);
+    expect(onPick).toHaveBeenLastCalledWith('');
   });
 });

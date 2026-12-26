@@ -147,7 +147,7 @@ export function StatePill({ g }: { g: Group }): ReactNode {
       </Pill>
     );
   }
-  if (g.state === 'Stable') return <Pill tone="ok">Stable</Pill>;
+  if (g.state === 'Stable') return <Pill>Stable</Pill>;
   return g.state === 'Empty' ? <Pill neutral="muted">Empty</Pill> : <Pill tone="warn">{g.state ?? DASH}</Pill>;
 }
 

@@ -10,18 +10,19 @@ export interface Part {
   count: number;
 }
 
-/** A label inside a sentence: "Not ready" is "not ready", "WAL archiving" and "OutOfSync" stay as they are. */
-const inline = (label: string): string => label.replace(/^\p{Lu}(?=\p{Ll}*(?:\P{L}|$))/u, (first) => first.toLowerCase());
+/** A label inside a sentence: "Not ready" is "not ready", "WAL archiving", "OutOfSync" and "I/O errors" stay as they are. */
+const inline = (label: string): string => label.replace(/^\p{Lu}(?=\p{Ll}+(?:[\s-]|$))/u, (first) => first.toLowerCase());
 
 /**
  * The live head of a page: its name, the worst thing it has to say as one
  * large figure - all that is in the worst state, under each of its names - and
  * one bar for the whole population, cut by state. Each part is a filter; `extra` are filters that cut across the states. A count over a
- * list that was cut short is a floor (`≥`).
+ * list that was cut short is a floor (`≥`). A population with nobody in it is a
+ * zero, and one that was not read is neither: it has no figure.
  */
 export function StateHead({
   title,
-  parts,
+  parts: read,
   extra = [],
   picked,
   onPick,
@@ -31,7 +32,8 @@ export function StateHead({
   aside,
 }: {
   title: string;
-  parts: readonly Part[];
+  /** Null for a population that was not read. */
+  parts: readonly Part[] | null;
   extra?: readonly Part[];
   picked: string;
   onPick: (key: string) => void;
@@ -42,9 +44,12 @@ export function StateHead({
   one?: string;
   aside?: ReactNode;
 }): ReactNode {
+  const parts = read ?? [];
+  // A filter from an address that names no part still has to be let go of.
+  const stray: readonly Part[] = picked === '' || [...parts, ...extra].some((p) => p.key === picked) ? [] : [{ key: picked, level: 'unknown', label: picked, count: 0 }];
   // The part picked stays while it counts nothing: it is the way out of its filter.
   const offered = (p: Part) => p.count > 0 || p.key === picked;
-  const chips = [...parts.filter(offered).sort((a, b) => rank(a.level) - rank(b.level)), ...extra.filter(offered)];
+  const chips = [...parts.filter(offered).sort((a, b) => rank(a.level) - rank(b.level)), ...extra.filter(offered), ...stray];
   const drawn = parts.filter((p) => p.count > 0).sort((a, b) => rank(a.level) - rank(b.level));
   const total = drawn.reduce((n, p) => n + p.count, 0);
   const level = drawn[0]?.level;
@@ -75,7 +80,14 @@ export function StateHead({
         <h1 tabIndex={-1} className={`min-w-0 text-sm font-medium wrap-anywhere text-muted ${focusRing}`}>{title}</h1>
         {aside}
       </div>
-      {level === undefined ? null : (
+      {level === undefined ? (
+        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1" data-verdict={read === null ? 'unread' : 'empty'}>
+          <span className="flex items-center gap-3 text-4xl font-semibold tabular-nums">
+            {read === null ? <Mark level="unknown" size={30} /> : `${ge}0`}
+          </span>
+          <span className="min-w-0 text-base wrap-anywhere text-muted">{read === null ? 'Not read' : noun}</span>
+        </p>
+      ) : (
         <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1" data-verdict={level}>
           <span className="flex items-center gap-3 text-4xl font-semibold tabular-nums">
             <Mark level={level} size={30} label={SAID[level]} />
