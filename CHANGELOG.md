@@ -13,6 +13,8 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.10.2 — Clearer AWS errors
+
 ### Fixed
 
 - **The errors of an AWS profile are short.** When a profile's
