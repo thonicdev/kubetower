@@ -18,6 +18,12 @@ dialog draws it first, as a New extra line.
 - **Links are easier to read.** Their blue was too dark for text on the
   console's surfaces, from 3.3:1 to 4.0:1; it is now over 4.5:1 on each (#866).
 
+### Added
+
+- **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
+  while the extra is on, an outline while it is off; a custom extra gets one
+  made from its name (#872).
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed

@@ -24,7 +24,7 @@ import {
   type CustomViewDecl,
   type ShownState,
 } from '../custom/data';
-import { ExtraGlyph, failure, NotRefreshed, WriteFailure } from './extraParts';
+import { EmblemBox, failure, NotRefreshed, WriteFailure } from './extraParts';
 
 /**
  * Settings › Extra › Custom: the person's own extras (`pages/custom/data.ts`).
@@ -146,7 +146,7 @@ export function CustomExtras({ cluster }: { cluster: string }): ReactNode {
       {write.error === null ? null : <WriteFailure error={write.error} />}
 
       {items.length === 0 ? null : (
-        <TileGrid label="Custom extras">
+        <TileGrid label="Custom extras" density="emblem">
           {items.map((extra) => (
             <CustomCard
               key={`${extra.id}@${extra.version}@${extra.state}`}
@@ -215,8 +215,10 @@ const PRIMARY = `rounded-md border border-accent/50 bg-accent/10 px-3 py-1 text-
 const DANGER = `rounded-md border border-bad/50 bg-bad/10 px-3 py-1 text-xs text-bad disabled:opacity-50 ${focusRingTight}`;
 const CANCEL = `rounded-md border border-line px-3 py-1 text-xs text-muted ${focusRingTight}`;
 
-const STATE_TONE: Readonly<Record<ShownState, 'ok' | 'info' | 'bad' | undefined>> = {
-  active: 'ok',
+/** Active is neutral like a build's extra that is on: beside an emblem a green
+ *  badge would read as a health. */
+const STATE_TONE: Readonly<Record<ShownState, 'info' | 'bad' | undefined>> = {
+  active: undefined,
   disabled: undefined,
   'to review': 'info',
   modified: 'bad',
@@ -266,13 +268,11 @@ function CustomCard({
     <li
       data-custom-extra={extra.id}
       data-custom-version={extra.version}
-      className={`flex min-w-0 flex-col gap-2.5 rounded-lg border p-3 ${
-        active ? 'border-ok/40 bg-panel' : state === 'to review' ? 'border-accent bg-accent/10' : 'border-line bg-panel'
-      }`}
+      className={`flex min-w-0 flex-col rounded-xl border bg-panel ${state === 'to review' ? 'border-accent' : 'border-line'}`}
     >
-      <div className="flex items-start gap-3">
-        <ExtraGlyph name="extra" on={active} />
-        <div className="min-w-0 flex-1">
+      <EmblemBox of={extra.id} state={active ? 'on' : 'off'} />
+      <div className="flex flex-1 flex-col gap-2.5 p-3">
+        <div className="min-w-0">
           <h3 className="truncate text-sm font-medium text-fg" title={extra.name}>
             {extra.name}
           </h3>
@@ -314,53 +314,53 @@ function CustomCard({
             )}
           </div>
         </div>
-      </div>
 
-      <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
-        {state === 'to review' ? (
-          <button type="button" onClick={onReview} disabled={pending} data-custom-review="" className={BUTTON}>
-            <Icon name="info" />
-            Review
-          </button>
-        ) : null}
-        {extra.update !== undefined && (active || state === 'disabled') ? (
-          <button type="button" onClick={onUpdate} disabled={pending} data-custom-update="" className={BUTTON}>
-            <Icon name="refresh" />
-            Update
-          </button>
-        ) : null}
-        {active ? (
-          <button type="button" onClick={() => onEnable(false)} disabled={pending} data-custom-disable="" className={BUTTON}>
-            <Icon name="pause" />
-            Disable
-          </button>
-        ) : null}
-        {state === 'disabled' ? (
-          <button type="button" onClick={() => onEnable(true)} disabled={pending} data-custom-enable="" className={BUTTON}>
-            <Icon name="play" />
-            Enable
-          </button>
-        ) : null}
-        <button
-          type="button"
-          onClick={onRemove}
-          disabled={pending}
-          aria-label={`Remove ${extra.name}`}
-          data-custom-remove=""
-          className={BUTTON}
-        >
-          <Icon name="trash" />
-          Remove
-        </button>
-        {active ? (
-          <Link
-            to={`/c/${encodeURIComponent(cluster)}/x/custom/${encodeURIComponent(extra.id)}`}
-            data-custom-open=""
-            className={`ml-auto rounded-md text-xs text-accent underline-offset-2 hover:underline ${focusRingTight}`}
+        <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
+          {state === 'to review' ? (
+            <button type="button" onClick={onReview} disabled={pending} data-custom-review="" className={BUTTON}>
+              <Icon name="info" />
+              Review
+            </button>
+          ) : null}
+          {extra.update !== undefined && (active || state === 'disabled') ? (
+            <button type="button" onClick={onUpdate} disabled={pending} data-custom-update="" className={BUTTON}>
+              <Icon name="refresh" />
+              Update
+            </button>
+          ) : null}
+          {active ? (
+            <button type="button" onClick={() => onEnable(false)} disabled={pending} data-custom-disable="" className={BUTTON}>
+              <Icon name="pause" />
+              Disable
+            </button>
+          ) : null}
+          {state === 'disabled' ? (
+            <button type="button" onClick={() => onEnable(true)} disabled={pending} data-custom-enable="" className={BUTTON}>
+              <Icon name="play" />
+              Enable
+            </button>
+          ) : null}
+          <button
+            type="button"
+            onClick={onRemove}
+            disabled={pending}
+            aria-label={`Remove ${extra.name}`}
+            data-custom-remove=""
+            className={BUTTON}
           >
-            Open
-          </Link>
-        ) : null}
+            <Icon name="trash" />
+            Remove
+          </button>
+          {active ? (
+            <Link
+              to={`/c/${encodeURIComponent(cluster)}/x/custom/${encodeURIComponent(extra.id)}`}
+              data-custom-open=""
+              className={`ml-auto rounded-md text-xs text-accent underline-offset-2 hover:underline ${focusRingTight}`}
+            >
+              Open
+            </Link>
+          ) : null}
+        </div>
       </div>
     </li>
   );

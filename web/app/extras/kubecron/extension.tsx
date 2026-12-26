@@ -23,6 +23,7 @@ export const PAGE_PATH = `x/${KEY}`;
 export const kubecron: Extension = {
   key: KEY,
   icon: 'clock',
+  emblem: 'calendar',
   about,
   nav: { label: 'KubeCron', path: PAGE_PATH },
   routes: [

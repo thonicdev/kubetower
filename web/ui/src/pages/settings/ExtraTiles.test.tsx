@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -104,6 +104,24 @@ describe('the cards never grow', () => {
     );
     expect(tile('kubecron').querySelector('[data-extra-icon] use')?.getAttribute('href')).toBe('#i-clock');
     expect(tile('a').querySelector('[data-extra-icon] use')?.getAttribute('href')).toBe('#i-extra');
+  });
+
+  it("draws the extra's own emblem where it says one, and the one made from its key where it does not", () => {
+    const drawing = (key: string) => tile(key).querySelector('[data-emblem-name]')?.getAttribute('data-emblem-name');
+    draw();
+    expect(drawing('kubecron')).toBe('made');
+    cleanup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ShellProvider extensions={[{ key: 'kubecron', emblem: 'calendar', nav: { label: 'KubeCron', path: 'x/kubecron' }, routes: [] }]}>
+            <ExtraTab cluster="prod" clusters={[]} items={items} />
+          </ShellProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    expect(drawing('kubecron')).toBe('calendar');
+    expect(drawing('a')).toBe('made');
   });
 
   it('turns an extra on from the tile, without opening anything', async () => {
@@ -727,8 +745,8 @@ describe('an extra on and not usable on the picked cluster', () => {
     expect(off?.getAttribute('aria-checked')).toBe('true');
     expect(off?.className).toContain('bg-muted');
     expect(on?.className).not.toContain('bg-muted');
-    expect(tile('kubecron').className).not.toContain('border-ok');
-    expect(tile('d').className).toContain('border-ok');
+    const emblem = (key: string) => tile(key).querySelector('[data-emblem]')?.getAttribute('data-emblem');
+    expect([emblem('kubecron'), emblem('d'), emblem('a')]).toEqual(['unusable', 'on', 'off']);
   });
 
   it('counts none usable for a person with no use grant on the cluster, every extra on', () => {

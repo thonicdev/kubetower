@@ -17,6 +17,7 @@ export function clusterShortcut({ cluster, namespace, name }: ExtensionTabProps)
 export const kafka: Extension = {
   key: KEY,
   icon: 'stream',
+  emblem: 'messages',
   about,
   nav: { label: 'Kafka Explorer', path: PAGE_PATH },
   routes: [

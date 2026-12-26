@@ -16,6 +16,7 @@ export const PAGE_PATH = `x/${KEY}`;
 export const dns: Extension = {
   key: KEY,
   icon: 'globe',
+  emblem: 'signpost',
   about,
   nav: { label: 'DNS', path: PAGE_PATH },
   routes: [
