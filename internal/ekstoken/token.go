@@ -110,7 +110,8 @@ type callerIdentityAPI interface {
 // classifies it; failing at construction would drop the cluster from the
 // rail instead.
 func New(ctx context.Context, spec Spec) (*Provider, error) {
-	options := []func(*config.LoadOptions) error{config.WithRegion(spec.Region)}
+	options := []func(*config.LoadOptions) error{config.WithRegion(spec.Region),
+		config.WithAPIOptions([]func(*middleware.Stack) error{refuseEmptyRoleCredentials})}
 	if spec.Profile != "" {
 		options = append(options, config.WithSharedConfigProfile(spec.Profile))
 	}

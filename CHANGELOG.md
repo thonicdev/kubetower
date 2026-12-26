@@ -19,6 +19,8 @@ dialog draws it first, as a New extra line.
   `credential_process` gives no usable credentials, the console says so in one
   sentence.
   <!-- highlight -->
+- **An empty answer of the AWS sign-in portal is an error like the others.** The
+  cluster's page says that the portal answered without credentials.
 
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
