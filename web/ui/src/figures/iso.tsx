@@ -164,7 +164,7 @@ export function IsoScene({
             {s.top}
           </text>
         )}
-        {s.level === 'ok' || s.filled === null ? null : <MarkShape level={s.level} x={x} y={topY - a / 2 - Math.max(5, unit * 0.28) - 2} r={Math.max(5, unit * 0.28)} />}
+        {s.level === 'ok' || s.level === 'unknown' ? null : <MarkShape level={s.level} x={x} y={topY - a / 2 - Math.max(5, unit * 0.28) - 2} r={Math.max(5, unit * 0.28)} />}
       </g>
     );
   };

@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { focusRing } from '../focus';
 import { Mark, SAID, fill, rank, type Level } from './level';
@@ -52,8 +52,11 @@ export function StateHead({
   const chips = [...parts.filter(offered).sort((a, b) => rank(a.level) - rank(b.level)), ...extra.filter(offered), ...stray];
   const drawn = parts.filter((p) => p.count > 0).sort((a, b) => rank(a.level) - rank(b.level));
   const total = drawn.reduce((n, p) => n + p.count, 0);
-  const level = drawn[0]?.level;
-  const lead = drawn.filter((p) => p.level === level);
+  // A failure that cuts across the states comes before a population that is not
+  // failing: a healthy cluster whose archive is broken is not good news.
+  const across = drawn[0] === undefined || drawn[0].level === 'bad' ? [] : extra.filter((p) => p.level === 'bad' && p.count > 0).sort((a, b) => b.count - a.count).slice(0, 1);
+  const lead = across.length > 0 ? across : drawn.filter((p) => p.level === drawn[0]?.level);
+  const level = lead[0]?.level;
   // A filter that cuts across the states says nothing of the bar: it dims no part.
   const alone = drawn.some((p) => p.key === picked);
   const ge = floor ? '≥ ' : '';
@@ -114,9 +117,9 @@ export function StateHead({
         </div>
       )}
       {chips.length === 0 ? null : (
-        <ul className="flex flex-wrap gap-2" aria-label={`Filter the ${noun}`}>
+        <ChipLine label={`Filter the ${noun}`} picked={picked}>
           {chips.map((p) => (
-            <li key={p.key} className="max-w-full">
+            <li key={p.key} className="max-w-full max-sm:max-w-none max-sm:shrink-0">
               <button
                 type="button"
                 data-part={p.key}
@@ -135,12 +138,57 @@ export function StateHead({
                   {ge}
                   {p.count}
                 </span>
-                <span className="min-w-0 wrap-anywhere text-muted">{p.label}</span>
+                <span className="min-w-0 wrap-anywhere text-muted max-sm:whitespace-nowrap">{p.label}</span>
               </button>
             </li>
           ))}
-        </ul>
+        </ChipLine>
       )}
     </header>
+  );
+}
+
+const FADE = 'pointer-events-none absolute inset-y-0 w-10 from-bg to-transparent sm:hidden';
+
+/**
+ * The filters: on a phone one line that scrolls, faded at each side that holds
+ * more, and as many lines as they need above it. The one picked is brought into
+ * view, and one reached from the keyboard clears the fade.
+ */
+function ChipLine({ label, picked, children }: { label: string; picked: string; children: ReactNode }): ReactNode {
+  const line = useRef<HTMLUListElement>(null);
+  const [more, setMore] = useState({ before: false, after: false });
+  useEffect(() => {
+    const node = line.current;
+    if (node === null) return;
+    const read = () => {
+      const next = { before: node.scrollLeft > 1, after: node.scrollWidth - node.clientWidth - node.scrollLeft > 1 };
+      setMore((was) => (was.before === next.before && was.after === next.after ? was : next));
+    };
+    read();
+    node.addEventListener('scroll', read, { passive: true });
+    // Absent in jsdom, where nothing has a width.
+    const observer = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(read);
+    observer?.observe(node);
+    return () => {
+      node.removeEventListener('scroll', read);
+      observer?.disconnect();
+    };
+  }, [children]);
+  useEffect(() => {
+    const node = line.current;
+    const on = node?.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (node === null || on === null || on === undefined || node.scrollWidth <= node.clientWidth) return;
+    const [box, chip] = [node.getBoundingClientRect(), on.getBoundingClientRect()];
+    if (chip.left < box.left || chip.right > box.right) node.scrollLeft += chip.left - box.left - (box.width - chip.width) / 2;
+  }, [picked]);
+  return (
+    <div className="relative">
+      <ul ref={line} data-filters="" aria-label={label} className="flex gap-2 max-sm:-my-1 max-sm:scroll-px-10 max-sm:overflow-x-auto max-sm:px-0.5 max-sm:py-1 max-sm:[scrollbar-width:none] sm:flex-wrap">
+        {children}
+      </ul>
+      {more.before ? <span aria-hidden="true" data-more="before" className={`${FADE} left-0 bg-linear-to-r`} /> : null}
+      {more.after ? <span aria-hidden="true" data-more="after" className={`${FADE} right-0 bg-linear-to-l`} /> : null}
+    </div>
   );
 }

@@ -70,8 +70,8 @@ describe('a read that fails under an answer already drawn', () => {
     ['the storage', storage.routes, 'x/storage', EXTRA_SCENES['extra-storage'].answers, '[data-claim]', true],
     ['the certificates', certmanager.routes, 'x/certmanager', EXTRA_SCENES['extra-certmanager'].answers, '[data-cert]', true],
     ['one CronJob', kubecron.routes, 'x/kubecron/shop/nightly-export', { [`/x/${EXTRA_CLUSTER}/kubecron/cronjobs/shop/nightly-export`]: HISTORY }, '[data-square]', true],
-    ['the Postgres clusters', cnpg.routes, 'x/cnpg', CNPG_ANSWERS, '[data-instance]', false],
-    ['one Postgres cluster', cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, '[data-instance]', false],
+    ['the Postgres clusters', cnpg.routes, 'x/cnpg', CNPG_ANSWERS, '[data-stack]', false],
+    ['one Postgres cluster', cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, '[data-stack]', false],
     ['DNS', dns.routes, 'x/dns', EXTRA_SCENES['extra-dns'].answers, '[data-tile="qps"]', false],
   ] as const)('is said on %s, above it, until one succeeds', async (_, routes, at, answers, kept, button) => {
     const { reads, again } = draw(routes, at, answers);
