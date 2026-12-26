@@ -61,15 +61,12 @@ function inside(reading: Awaited<ReturnType<typeof measure>>, width: number): vo
 }
 
 for (const width of [1280, 420, 390]) {
-  test(`Settings › Infos opens every release, newest first, at ${String(width)}px (#446)`, async ({ page }) => {
+  test(`Settings › Infos opens on the newest release, each other one press away, at ${String(width)}px (#446)`, async ({ page }) => {
     await open(page, 'console-whats-new-failed', width);
     await page.locator('[data-whats-new-open]').click();
     await page.waitForSelector('[role="dialog"] [data-whats-new="news"]');
-    await expect(page.locator('[data-whats-new-release]')).toHaveCount(2);
-    expect(await page.$$eval('[data-whats-new-release]', (all) => all.map((one) => one.getAttribute('data-whats-new-release')))).toEqual([
-      '0.3.0',
-      '0.2.0',
-    ]);
+    await expect(page.locator('[data-whats-new-release]')).toHaveAttribute('data-whats-new-release', '0.3.0');
+    expect(await page.$$eval('[data-whats-new-pick]', (all) => all.map((one) => one.getAttribute('data-whats-new-pick')))).toEqual(['0.2.0', '0.3.0']);
     inside(await measure(page), width);
   });
 
@@ -81,13 +78,16 @@ for (const width of [1280, 420, 390]) {
     inside(await measure(page), width);
   });
 
-  test(`what's new lists both releases, a new extra first, at ${String(width)}px`, async ({ page }) => {
+  test(`what's new draws a release, a new extra first, then the one before, at ${String(width)}px`, async ({ page }) => {
     await open(page, 'console-whats-new-news', width);
     await page.waitForSelector('[role="dialog"] [data-whats-new="news"]');
-    await expect(page.locator('[data-whats-new-release]')).toHaveCount(2);
     await expect(page.locator('[data-whats-new-release="0.3.0"] [data-highlight]').first()).toHaveAttribute('data-highlight-extra', 'storage');
-    await expect(page.locator('[data-highlight]')).toHaveCount(7);
+    await expect(page.locator('[data-highlight]')).toHaveCount(5);
     await expect(page.locator('[data-whats-new-changelog]')).toHaveCount(1);
+    inside(await measure(page), width);
+    await page.locator('[data-whats-new-pick="0.2.0"]').click();
+    await expect(page.locator('[data-whats-new-release]')).toHaveAttribute('data-whats-new-release', '0.2.0');
+    await expect(page.locator('[data-highlight]')).toHaveCount(2);
     inside(await measure(page), width);
   });
 
@@ -106,4 +106,30 @@ for (const width of [1280, 420, 390]) {
     await expect(page.locator('[role="dialog"] [data-whats-new-failed]')).toHaveText('Not saved');
     inside(await measure(page), width);
   });
+
+  test(`every release of the real changelog holds in the dialog, the picked one in view, at ${String(width)}px`, async ({ page }) => {
+    await open(page, 'console-whats-new-real-all', width);
+    await expect(page.locator('[data-whats-new-done]')).toBeFocused();
+    const picks = await page.locator('[data-whats-new-pick]').count();
+    expect(picks).toBeGreaterThan(10);
+    await page.locator('[data-whats-new-pick][aria-selected="true"]').focus();
+    for (let i = 0; i < picks; i += 1) {
+      const row = await page.locator('[data-whats-new-row]').boundingBox();
+      const pick = await page.locator('[data-whats-new-pick]:focus').boundingBox();
+      if (row === null || pick === null) throw new Error('no release has the focus');
+      expect(pick.x).toBeGreaterThanOrEqual(row.x - 0.5);
+      expect(pick.x + pick.width).toBeLessThanOrEqual(row.x + row.width + 0.5);
+      inside(await measure(page), width);
+      await page.keyboard.press('ArrowLeft');
+    }
+  });
 }
+
+test('an extra that is on opens on its page, and the dialog closes', async ({ page }) => {
+  await open(page, 'console-whats-new-real-on', 1280);
+  const tile = page.locator('[data-highlight-extra="kafka"] a');
+  await expect(tile).toHaveAttribute('href', /\/x\/kafka$/);
+  await tile.click();
+  await expect(page.locator('[data-kafka-page]')).toBeVisible();
+  await expect(page.locator('[data-highlight-extra]')).toHaveCount(0);
+});

@@ -40,8 +40,8 @@ import { redis } from '../app/extras/redis';
 
 import { ACTIVITY_EXTRA, ACTIVITY_QUIET, EVENTS_COLUMN_ANSWERS, activityAnswers, activityPath } from './events.fixture';
 import { UPDATE_STEPS, updateSettings } from './update.fixture';
-import { replaceReleases } from '../ui/src/whatsnew/changelog';
-import { WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers } from './whatsnew.fixture';
+import { RELEASES, replaceReleases } from '../ui/src/whatsnew/changelog';
+import { NEXT_RELEASE, WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers, whatsNewRealAnswers } from './whatsnew.fixture';
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, type ExtraAnswer } from './extras.fixture';
@@ -160,8 +160,10 @@ import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
 
 const parameters = new URLSearchParams(window.location.search);
 const scene = parameters.get('scene') ?? '';
-// The What's new scenes draw from fake releases; no other scene states a release.
-if (scene.startsWith('console-whats-new-')) replaceReleases(WHATS_NEW_RELEASES);
+// The What's new scenes draw from fake releases, or from the real ones under one
+// to come; no other scene states a release.
+if (scene.startsWith('console-whats-new-real')) replaceReleases([NEXT_RELEASE, ...RELEASES]);
+else if (scene.startsWith('console-whats-new-')) replaceReleases(WHATS_NEW_RELEASES);
 
 /**
  * The panel the list scenes are drawn in, in pixels; 1290 by default.
@@ -1577,6 +1579,22 @@ const CONSOLES: Readonly<
     Object.entries(whatsNewAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>)).map(
       ([state, answers]) => [`console-whats-new-${state}`, { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...OVERVIEW_ANSWERS, ...answers } }],
     ),
+  ),
+  // The real changelog: a release that redraws extras, one with a new extra, a
+  // small one, a first look at all of them, and the extras on.
+  ...Object.fromEntries(
+    (
+      [
+        ['next', '99.0.0', '0.10.1'],
+        ['0100', '0.10.0', '0.9.2'],
+        ['0101', '0.10.1', '0.10.0'],
+        ['all', '99.0.0', '0.0.1'],
+        ['on', '99.0.0', '0.10.1', extras.map((each) => each.key)],
+      ] as const
+    ).map(([name, release, seen, enabled]) => [
+      `console-whats-new-real-${name}`,
+      { at: `/c/${OVERVIEW_CLUSTER}`, extensions: extras, answers: { ...OVERVIEW_ANSWERS, ...whatsNewRealAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>, release, seen, enabled, OVERVIEW_CLUSTER) } },
+    ]),
   ),
   // The same, its preferences unread, opened again from Settings › Infos (#183).
   'console-whats-new-failed': {

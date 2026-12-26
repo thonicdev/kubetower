@@ -123,6 +123,9 @@ const content = (): HTMLElement | null => document.querySelector<HTMLElement>('[
 /** The dialog itself: the one an extra's About opens. */
 const dialog = (): HTMLElement | null => content()?.closest<HTMLElement>('[role="dialog"]') ?? null;
 
+const release = (box: HTMLElement): string | null | undefined => box.querySelector('[data-whats-new-release]')?.getAttribute('data-whats-new-release');
+const picks = (box: HTMLElement): HTMLElement[] => [...box.querySelectorAll<HTMLElement>('[data-whats-new-pick]')];
+
 async function shown(kind: string): Promise<HTMLElement> {
   await waitFor(() => {
     expect(content()?.dataset['whatsNew']).toBe(kind);
@@ -230,22 +233,77 @@ describe("What's new", () => {
     expect(router.state.location.pathname).toBe('/c/prod');
   });
 
-  it.each([
-    ['0.2.0', ['0.6.0', '0.5.0', '0.4.0', '0.3.0'], 3],
-    ['0.4.0', ['0.6.0', '0.5.0'], 5],
-  ])('after an upgrade from %s, lists %j with %i highlights each (#446)', async (seen, versions, each) => {
+  it.each(['0.2.0', '0.4.0', '0.5.0'])('after an upgrade from %s, shows the newest whole, each other release one press away', async (seen) => {
     const five = (version: string): Release => ({
       version,
-      highlights: ['a', 'b', 'c', 'd', 'e'].map((title) => ({ title: `${version} ${title}`, kind: 'added' as const })),
+      highlights: [1, 2, 3, 4, 5].map((n) => ({ title: `${version} change ${String(n)}`, kind: 'added' })),
     });
-    replaceReleases(['0.6.0', '0.5.0', '0.4.0', '0.3.0', '0.2.0'].map(five));
+    replaceReleases(['0.6.0', '0.5.0', '0.4.0', '0.3.0'].map(five));
     localStorage.setItem('kubetower.seenVersion', seen);
     console('0.6.0', { desktop: false });
     mountApp('/');
     const box = await shown('news');
-    const releases = [...box.querySelectorAll<HTMLElement>('[data-whats-new-release]')];
-    expect(releases.map((one) => one.dataset['whatsNewRelease'])).toEqual(versions);
-    expect(releases.map((one) => one.querySelectorAll('[data-highlight]').length)).toEqual(versions.map(() => each));
+    expect(release(box)).toBe('0.6.0');
+    expect(box.querySelectorAll('[data-highlight]')).toHaveLength(5);
+    expect(picks(box).map((one) => one.dataset['whatsNewPick'])).toEqual(['0.3.0', '0.4.0', '0.5.0', '0.6.0']);
+    // Those not seen yet stand out.
+    const fresh = picks(box).filter((one) => one.dataset['unseen'] !== undefined);
+    expect(fresh.map((one) => one.dataset['whatsNewPick'])).toEqual(['0.3.0', '0.4.0', '0.5.0', '0.6.0'].filter((one) => one > seen));
+    for (const one of picks(box)) {
+      fireEvent.click(one);
+      expect(release(box)).toBe(one.dataset['whatsNewPick']);
+      expect(box.querySelectorAll('[data-highlight]')).toHaveLength(5);
+    }
+  });
+
+  it('steps between the releases with the arrows, one stop for Tab, and never past an end', async () => {
+    localStorage.setItem('kubetower.seenVersion', '0.1.2');
+    console('0.3.0', { desktop: false });
+    mountApp('/');
+    const box = await shown('news');
+    expect(picks(box).map((one) => one.tabIndex)).toEqual([-1, 0]);
+    const press = (key: string): void => {
+      fireEvent.keyDown(document.activeElement ?? box, { key });
+    };
+    picks(box)[1]?.focus();
+    press('ArrowRight');
+    expect(release(box)).toBe('0.3.0');
+    press('ArrowLeft');
+    expect(release(box)).toBe('0.2.0');
+    expect(document.activeElement).toBe(picks(box)[0]);
+    expect(picks(box).map((one) => one.getAttribute('aria-selected'))).toEqual(['true', 'false']);
+    press('ArrowLeft');
+    expect(release(box)).toBe('0.2.0');
+    press('End');
+    expect(release(box)).toBe('0.3.0');
+    press('Home');
+    expect(release(box)).toBe('0.2.0');
+    // The two buttons say where they lead, and nothing where there is no more.
+    expect(screen.getByRole('button', { name: 'Older release' }).getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: 'Newer release: 0.3.0' }));
+    expect(release(box)).toBe('0.3.0');
+  });
+
+  it('draws one release alone with nothing to step through', async () => {
+    replaceReleases([{ version: '0.3.0', name: 'Names on a tablet', highlights: [{ title: 'Names are read', kind: 'fixed' }] }]);
+    localStorage.setItem('kubetower.seenVersion', '0.2.0');
+    console('0.3.0', { desktop: false });
+    mountApp('/');
+    const box = await shown('news');
+    expect(picks(box)).toEqual([]);
+    expect(box.querySelector('[data-whats-new-release]')?.textContent).toBe('0.3.0Names on a tabletFixedNames are read');
+  });
+
+  it('leads an extra that is off to its switch, and closes', async () => {
+    localStorage.setItem('kubetower.seenVersion', '0.2.0');
+    console('0.3.0', { desktop: false });
+    mountApp('/');
+    const box = await shown('news');
+    const link = box.querySelector<HTMLAnchorElement>('[data-highlight-extra="storage"] a');
+    expect(link?.getAttribute('href')).toBe('/settings/extra');
+    fireEvent.click(link as HTMLElement);
+    expect(content()).toBeNull();
+    expect(localStorage.getItem('kubetower.seenVersion')).toBe('0.3.0');
   });
 
   it("lists What's new under New and Fixed, a new extra first, with the changelog", async () => {
@@ -253,34 +311,32 @@ describe("What's new", () => {
     console('0.3.0', { desktop: false });
     mountApp('/');
     const box = await shown('news');
-    expect(titleOf()).toBe("What's new 0.3.0");
-    expect([...box.querySelectorAll('[data-whats-new-release]')].map((one) => one.getAttribute('data-whats-new-release'))).toEqual([
-      '0.3.0',
-      '0.2.0',
-    ]);
-    // Each release: New, then Fixed; a release with nothing fixed has no Fixed.
-    const groups = (version: string): (string | null | undefined)[][] =>
-      [...box.querySelectorAll<HTMLElement>(`[data-whats-new-release="${version}"] [data-whats-new-group]`)].map((group) => [
-        group.dataset['whatsNewGroup'],
-        group.querySelector('h3')?.textContent,
-      ]);
-    expect(groups('0.3.0')).toEqual([
+    expect(titleOf()).toBe("What's new");
+    // A release: New, then Fixed; one with nothing fixed has no Fixed.
+    const groups = (): (string | null | undefined)[][] =>
+      [...box.querySelectorAll<HTMLElement>('[data-whats-new-group]')].map((group) => [group.dataset['whatsNewGroup'], group.querySelector('h3')?.textContent]);
+    const lines = (): (string | null | undefined)[][] =>
+      [...box.querySelectorAll<HTMLElement>('[data-highlight]')].map((one) => [one.dataset['highlight'], one.dataset['highlightExtra'], one.textContent]);
+    expect(release(box)).toBe('0.3.0');
+    expect(groups()).toEqual([
       ['added', 'New'],
       ['fixed', 'Fixed'],
     ]);
-    expect(groups('0.2.0')).toEqual([['added', 'New']]);
     // One line each, the extra first whatever its place in the changelog.
-    const items = [...box.querySelectorAll<HTMLElement>('[data-highlight]')];
-    expect(items.map((one) => [one.dataset['highlight'], one.dataset['highlightExtra'], one.textContent])).toEqual([
-      ['added', 'storage', 'New extra·Storage Inspector'],
+    expect(lines()).toEqual([
+      ['added', 'storage', 'New extraStorage Inspector'],
       ['added', undefined, 'Saved views'],
       ['fixed', undefined, 'Pod logs across restarts'],
-      ['added', undefined, "What's new"],
     ]);
-    // New and Fixed differ by their glyph: a + and a check, never a sentence.
-    expect(items.map((one) => one.querySelector('use')?.getAttribute('href'))).toEqual(['#i-plus', '#i-plus', '#i-check', '#i-plus']);
-    // The glyph is decoration: a screen reader reads the group's name and the line.
-    for (const one of items) expect(one.querySelector('use')?.closest('[aria-hidden="true"]')).not.toBeNull();
+    // New and Fixed differ by their shape, which a screen reader is not told: it reads the group's name.
+    const glyphs = [...box.querySelectorAll<HTMLElement>('[data-glyph]')];
+    expect(glyphs.map((one) => one.dataset['glyph'])).toEqual(['added', 'fixed']);
+    expect(new Set(glyphs.map((one) => one.innerHTML)).size).toBe(2);
+    for (const one of glyphs) expect(one.getAttribute('aria-hidden')).toBe('true');
+    fireEvent.click(picks(box)[0] as HTMLElement);
+    expect(release(box)).toBe('0.2.0');
+    expect(groups()).toEqual([['added', 'New']]);
+    expect(lines()).toEqual([['added', undefined, "What's new"]]);
     await waitFor(() => {
       expect(box.querySelector('[data-whats-new-changelog]')?.getAttribute('href')).toBe(
         'https://github.com/thonicdev/kubetower/blob/main/CHANGELOG.md',
@@ -370,9 +426,9 @@ describe("What's new", () => {
     open.focus();
     fireEvent.click(open);
     const box = await shown('news');
-    // Every release with highlights, newest first (#446).
-    expect([...box.querySelectorAll<HTMLElement>('[data-whats-new-release]')].map((one) => one.dataset['whatsNewRelease'])).toEqual(['0.3.0', '0.2.0']);
-    expect([...box.querySelectorAll<HTMLElement>('[data-highlight]')].map((one) => one.dataset['highlight'])).toEqual(['added', 'added', 'fixed', 'added']);
+    // Every release with highlights, the newest shown (#446).
+    expect(release(box)).toBe('0.3.0');
+    expect(picks(box).map((one) => one.dataset['whatsNewPick'])).toEqual(['0.2.0', '0.3.0']);
     await waitFor(() => {
       expect(dialog()?.contains(document.activeElement)).toBe(true);
     });
