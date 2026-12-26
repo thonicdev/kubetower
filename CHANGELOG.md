@@ -17,8 +17,9 @@ dialog draws it first, as a New extra line.
 
 - **The AWS SDK's credentials modules are up to date.** After an
   `aws sso login`, the next refresh of an EKS cluster uses the new session.
-  Expired credentials never sign, and those still good go on signing while new
-  ones are asked for (#817).
+  Those still good go on signing while new ones are asked for. Expired
+  credentials never sign, those of an instance role that the SDK extends past
+  their end included (#817).
 
 ### Fixed
 

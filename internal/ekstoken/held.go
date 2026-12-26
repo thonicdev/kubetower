@@ -23,7 +23,8 @@ const (
 
 	// askLimit bounds one exchange. Nobody waits that long for it: a request
 	// leaves at its own deadline. It is above the minute the SDK gives a
-	// `credential_process`.
+	// `credential_process`. An exchange that does not stop then is left behind,
+	// and the next request starts another.
 	askLimit = 90 * time.Second
 )
 
@@ -106,6 +107,9 @@ func (h *held) ask(ctx context.Context) {
 	asking := &exchange{done: make(chan struct{})}
 	h.asking = asking
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askLimit)
+	limit := safego.AfterFunc("eks token: leaving a late exchange behind", askLimit, func() {
+		h.answered(asking, aws.Credentials{}, context.DeadlineExceeded)
+	})
 	var creds aws.Credentials
 	safego.Go("eks token: asking for AWS credentials", func() error {
 		provider, err := h.open(ctx)
@@ -117,27 +121,36 @@ func (h *held) ask(ctx context.Context) {
 		}
 		return err
 	}, func(err error) {
+		h.answered(asking, creds, err)
+		limit.Stop()
 		cancel()
-		h.mu.Lock()
-		defer h.mu.Unlock()
-		h.asking = nil
-		now := time.Now()
-		switch {
-		case err == nil:
-			h.creds = creds
-			// Credentials that live less than renewBefore are not asked for at
-			// each request either.
-			h.again = now.Add(renewAgain)
-		case h.left(now) > 0:
-			// Not renewed yet, and still good.
-			creds, err = h.creds, nil
-			h.again = now.Add(renewAgain)
-		default:
-			creds = aws.Credentials{}
-		}
-		asking.creds, asking.err = creds, err
-		close(asking.done)
 	})
+}
+
+// answered ends an exchange with its first answer; a later one is dropped.
+func (h *held) answered(asking *exchange, creds aws.Credentials, err error) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.asking != asking {
+		return
+	}
+	h.asking = nil
+	now := time.Now()
+	switch {
+	case err == nil:
+		h.creds = creds
+		// Credentials that live less than renewBefore are not asked for at each
+		// request either.
+		h.again = now.Add(renewAgain)
+	case h.left(now) > 0:
+		// Not renewed yet, and still good.
+		creds, err = h.creds, nil
+		h.again = now.Add(renewAgain)
+	default:
+		creds = aws.Credentials{}
+	}
+	asking.creds, asking.err = creds, err
+	close(asking.done)
 }
 
 // source is where the credentials held came from, asking nothing.

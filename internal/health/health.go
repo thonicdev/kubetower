@@ -1034,6 +1034,11 @@ func classify(err error) (state, detail, version string) {
 	denial := Denied(err)
 
 	switch {
+	case strings.Contains(lower, "aws credentials have expired and could not be renewed"):
+		// internal/ekstoken's own words. Before the arms below: under a role the
+		// message also holds "AssumeRole", and no IAM grant is missing.
+		return StateSSO, "the AWS credentials have expired and were not renewed — renew them on the host", ""
+
 	case contains(lower, "token has expired", "sso session", "expired or invalid",
 		"refresh token", "sso-session", "cached sso token"):
 		// No session name here: this is a pure function of the error text, and

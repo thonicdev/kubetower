@@ -124,9 +124,16 @@ func New(ctx context.Context, spec Spec) (*Provider, error) {
 	if err != nil {
 		return nil, err
 	}
+	// A configuration that can no longer be used, once the context signs here,
+	// leaves it the one it started with: a profile that has just been given
+	// static keys over its SSO session signs on as the SSO identity, which is
+	// also the CLI's.
+	started := cfg.Credentials
 	base := &held{open: func(ctx context.Context) (aws.CredentialsProvider, error) {
-		now, err := load(ctx, spec)
-		return now.Credentials, err
+		if now, err := load(ctx, spec); err == nil {
+			return now.Credentials, nil
+		}
+		return started, nil
 	}}
 	cfg.Credentials = base
 
@@ -174,28 +181,36 @@ func load(ctx context.Context, spec Spec) (aws.Config, error) {
 
 // Token returns a token, minting one when the held one is old enough.
 func (p *Provider) Token(ctx context.Context) (string, error) {
+	token, _, err := p.signed(ctx)
+	return token, err
+}
+
+// signed is a token and the credentials that signed it. A token is worth
+// nothing once they have ended.
+func (p *Provider) signed(ctx context.Context) (string, aws.Credentials, error) {
 	p.mu.Lock()
-	token, recent := p.token, p.token != "" && time.Since(p.minted) < mintInterval
+	token, signer := p.token, p.signer
+	recent := token != "" && time.Since(p.minted) < mintInterval && !signer.Expired()
 	p.mu.Unlock()
 	if recent {
-		return token, nil
+		return token, signer, nil
 	}
 
 	signer, err := p.credentials.Retrieve(ctx)
 	if err != nil {
-		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, err)
+		return "", aws.Credentials{}, fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, err)
 	}
 	// Not held when it fails: a token the authenticator will refuse is not one
 	// to keep, and an error here is a sentence internal/health can classify.
 	token, err = p.sign(ctx, signer)
 	if err != nil {
-		return "", err
+		return "", aws.Credentials{}, err
 	}
 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.token, p.minted, p.signer = token, time.Now(), signer
-	return token, nil
+	return token, signer, nil
 }
 
 // sign presigns the URL with signer and wraps it as a token.
@@ -247,7 +262,7 @@ func (rt *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	// with a message about neither.
 	out := req.Clone(req.Context())
 
-	token, err := rt.Provider.Token(req.Context())
+	token, signer, err := rt.Provider.signed(req.Context())
 	if err != nil {
 		return nil, err
 	}
@@ -267,7 +282,7 @@ func (rt *RoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	// 401 and not 403: a 403 is a mapped identity that RBAC refused, routine
 	// for one resource on a working cluster.
 	if err == nil && resp != nil && resp.StatusCode == http.StatusUnauthorized {
-		rt.Provider.refused()
+		rt.Provider.refused(signer)
 	}
 	return resp, err
 }
