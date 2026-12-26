@@ -13,6 +13,12 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Fixed
+
+- **Redis viewer says when the other members of a deployment are an old
+  answer.** When reading them again fails, they stay under the time they were
+  read, and Refresh reads them again too (#875).
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed

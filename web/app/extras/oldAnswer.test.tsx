@@ -98,6 +98,18 @@ describe('a read that fails under an answer already drawn', () => {
     fireEvent.click(document.querySelector(selector) as Element);
   };
 
+  it("is taken from a Redis deployment's members by the page's own Refresh", async () => {
+    const { reads, again } = draw(redis.routes, 'x/redis/shop/cart-redis-master/6379', REDIS_INSTANCE_ANSWERS);
+    await drawn('[data-members-bar]');
+    reads.fail = true;
+    await again(false);
+    await drawn('[data-members-bar] [data-stale]');
+    reads.fail = false;
+    await again(true);
+    await waitFor(() => expect(mark()).toBeNull());
+    expect(document.querySelector('[data-members-bar] [data-member-door]')).not.toBeNull();
+  });
+
   // The parts of those pages that are read apart, each under its own mark.
   it.each([
     ["Postgres' statistics", cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, press('[data-connect]'), '[data-stats]', '[data-figure]'],
@@ -111,6 +123,15 @@ describe('a read that fails under an answer already drawn', () => {
       undefined,
       '[data-log-layout]',
       '[data-run="r1"]',
+    ],
+    [
+      'the members beside a Redis instance',
+      redis.routes,
+      'x/redis/shop/cart-redis-master/6379',
+      REDIS_INSTANCE_ANSWERS,
+      undefined,
+      '[data-members-bar]',
+      '[data-member-door]',
     ],
     [
       'a Redis key',

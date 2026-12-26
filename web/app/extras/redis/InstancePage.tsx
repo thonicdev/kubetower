@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
@@ -58,6 +58,7 @@ export function InstancePage(): ReactNode {
   const label = `${namespace}/${service}:${port}`;
   useDeclarePageFacts({ title: label });
 
+  const client = useQueryClient();
   const instance = useQuery(instanceQuery(cluster, door, { db, match, cursor }));
   const [opened, setOpened] = useState<KeyRow | undefined>(undefined);
 
@@ -181,7 +182,11 @@ export function InstancePage(): ReactNode {
           onOpen={setOpened}
           onMore={(next) => go({ cursor: next })}
           onDb={(next) => go({ db: next })}
-          onRefresh={() => void instance.refetch()}
+          onRefresh={() => {
+            void instance.refetch();
+            // The members beside it, which nothing else reads again.
+            void client.refetchQueries({ queryKey: serviceQuery(cluster, door.namespace, door.service).queryKey });
+          }}
           refreshing={instance.isFetching}
           round={instance.dataUpdatedAt}
         />
@@ -240,7 +245,8 @@ function PatternBox({ match, onSend }: { match: string; onSend: (match: string) 
  * primary, so the replicas and the headless Service are reached from here.
  * Read from the Service route, which answers from discovery and dials
  * nothing. A Sentinel is named, never linked. Where the route could not say,
- * that is said rather than drawing a deployment of one.
+ * that is said rather than drawing a deployment of one; where a later read
+ * fails, the members stay under the mark of an old answer.
  */
 function Members({ cluster, door, scope }: { cluster: string; door: Pick<Door, 'namespace' | 'service' | 'port'>; scope: string }): ReactNode {
   const service = useQuery(serviceQuery(cluster, door.namespace, door.service));
@@ -258,37 +264,40 @@ function Members({ cluster, door, scope }: { cluster: string; door: Pick<Door, '
   const doors = deployment.members.flatMap((m) => m.doors.map((d) => ({ member: m, door: d })));
   if (doors.length <= 1) return null;
   return (
-    <nav aria-label="Members" data-members={deployment.name} className="flex flex-wrap items-center gap-1.5 text-xs">
-      <span className="font-mono text-muted">{deployment.name}</span>
-      {doors.map(({ member, door: d }) => {
-        const role = member.role ?? 'member';
-        const id = `${d.service}:${d.port}`;
-        if (member.sentinel === true) {
+    <div data-members-bar="" className="flex flex-col gap-1.5">
+      <OldAnswer query={service} />
+      <nav aria-label="Members" data-members={deployment.name} className="flex flex-wrap items-center gap-1.5 text-xs">
+        <span className="font-mono text-muted">{deployment.name}</span>
+        {doors.map(({ member, door: d }) => {
+          const role = member.role ?? 'member';
+          const id = `${d.service}:${d.port}`;
+          if (member.sentinel === true) {
+            return (
+              <span key={id} data-member-door={id} title="A Sentinel holds no keys; this viewer does not open one." className="rounded-full border border-line px-2 py-px text-muted">
+                {role} <span className="font-mono">{id}</span>
+              </span>
+            );
+          }
+          const here = at(d);
           return (
-            <span key={id} data-member-door={id} title="A Sentinel holds no keys; this viewer does not open one." className="rounded-full border border-line px-2 py-px text-muted">
+            <Link
+              key={id}
+              to={instanceHref(cluster, d, scope)}
+              // Replaced, not pushed: another member of the deployment is the
+              // same page looked at from another door, and the arrow back
+              // leaves the deployment rather than walking its members.
+              replace
+              data-member-door={id}
+              aria-current={here ? 'page' : undefined}
+              title={`${role}: ${d.namespace}/${id} - offered because ${d.why}`}
+              className={`rounded-full border px-2 py-px ${here ? 'border-accent text-fg' : 'border-line text-muted hover:text-fg'} ${focusRing}`}
+            >
               {role} <span className="font-mono">{id}</span>
-            </span>
+            </Link>
           );
-        }
-        const here = at(d);
-        return (
-          <Link
-            key={id}
-            to={instanceHref(cluster, d, scope)}
-            // Replaced, not pushed: another member of the deployment is the
-            // same page looked at from another door, and the arrow back
-            // leaves the deployment rather than walking its members.
-            replace
-            data-member-door={id}
-            aria-current={here ? 'page' : undefined}
-            title={`${role}: ${d.namespace}/${id} - offered because ${d.why}`}
-            className={`rounded-full border px-2 py-px ${here ? 'border-accent text-fg' : 'border-line text-muted hover:text-fg'} ${focusRing}`}
-          >
-            {role} <span className="font-mono">{id}</span>
-          </Link>
-        );
-      })}
-    </nav>
+        })}
+      </nav>
+    </div>
   );
 }
 
