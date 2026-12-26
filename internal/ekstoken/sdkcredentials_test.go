@@ -26,7 +26,12 @@ import (
 // AWS's.
 func signedIn(t *testing.T, portal http.HandlerFunc) {
 	t.Helper()
-	awsFiles(t, ssoSessionProfile, "")
+	signedInWith(t, ssoSessionProfile, portal)
+}
+
+func signedInWith(t *testing.T, config string, portal http.HandlerFunc) {
+	t.Helper()
+	awsFiles(t, config, "")
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)

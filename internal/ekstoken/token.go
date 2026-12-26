@@ -161,7 +161,8 @@ func New(ctx context.Context, spec Spec) (*Provider, error) {
 
 // load reads the AWS configuration for spec, and reaches nothing.
 func load(ctx context.Context, spec Spec) (aws.Config, error) {
-	options := []func(*config.LoadOptions) error{config.WithRegion(spec.Region)}
+	options := []func(*config.LoadOptions) error{config.WithRegion(spec.Region),
+		config.WithAPIOptions([]func(*middleware.Stack) error{refuseEmptyRoleCredentials})}
 	if spec.Profile != "" {
 		options = append(options, config.WithSharedConfigProfile(spec.Profile))
 	}
