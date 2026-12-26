@@ -24,7 +24,6 @@ package actions
 import (
 	"context"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -126,11 +125,6 @@ type Request struct {
 	// --grace-period=0`. A single delete's only: Run refuses it on any other
 	// verb, so a pod restart (a delete) never carries it by accident.
 	Force bool
-	// Kept is an application's Stop or Start riding on a Scale, a Suspend
-	// or a Resume (kept.go): the annotation it writes in the same patch, and
-	// what the object must still hold when it is read just before it. nil
-	// on every other act; refused on any other verb.
-	Kept *Kept
 }
 
 // Result is what happened, in the words the panel puts on screen.
@@ -273,9 +267,6 @@ func (r *Runner) Run(ctx context.Context, req Request) (Result, error) {
 	}
 	if req.Force && req.Verb != Delete {
 		return Result{}, edit.Refuse(edit.RefusedInput, "force is a delete's, and %q is not a delete", string(req.Verb))
-	}
-	if req.Kept != nil && req.Verb != Scale && req.Verb != Suspend && req.Verb != Resume {
-		return Result{}, edit.Refuse(edit.RefusedInput, "a kept value rides on a scale, a suspend or a resume, and %q is none", string(req.Verb))
 	}
 
 	// Resolves the context name and refuses a read-only cluster: nothing
@@ -677,15 +668,8 @@ func (r *Runner) suspend(ctx context.Context, where edit.Location, req Request, 
 }
 
 // MaxReplicas is a typo guard (100 typed for 10), not a policy: the manifest
-// editor takes any number. A count an application's Start puts back, kept by
-// its Stop, is not typed: it passes (putsBackKept), past it too.
+// editor takes any number.
 const MaxReplicas = 1000
-
-// putsBackKept says a scale writes back the count its kept annotation holds:
-// a Start, dropping the annotation, at the value the plan read in it.
-func putsBackKept(req Request, replicas int64) bool {
-	return req.Kept != nil && req.Kept.Drop && req.Kept.Had && req.Kept.Was == strconv.FormatInt(replicas, 10)
-}
 
 func (r *Runner) scale(ctx context.Context, where edit.Location, req Request) (Result, error) {
 	if !isScalable(where.Kind) {
@@ -703,11 +687,7 @@ func (r *Runner) scale(ctx context.Context, where edit.Location, req Request) (R
 	if replicas < 0 {
 		return Result{}, edit.Refuse(edit.RefusedInput, "a replica count cannot be negative")
 	}
-	// A Start puts back a count the object itself held (Kept, dropped as it
-	// is written): no digit was typed, so the typo guard does not apply - but
-	// only to the very count the plan read in the annotation, which onto
-	// checks is still there just before the patch. Any other count is typed.
-	if replicas > MaxReplicas && !putsBackKept(req, replicas) {
+	if replicas > MaxReplicas {
 		return Result{}, edit.Refuse(edit.RefusedInput,
 			"%d replicas is past this field's ceiling of %d, which is here to catch a mis-typed digit. "+
 				"If you mean it, set spec.replicas in the manifest editor", replicas, MaxReplicas)
@@ -732,11 +712,7 @@ func (r *Runner) patch(ctx context.Context, where edit.Location, req Request, bo
 	if err := stale(req, object, where); err != nil {
 		return "", err
 	}
-	if req.Kept != nil {
-		if body, err = req.Kept.onto(body, object, where); err != nil {
-			return "", err
-		}
-	}
+	body = withoutStopped(body, req, object)
 	raw, err := marshal(body)
 	if err != nil {
 		return "", err

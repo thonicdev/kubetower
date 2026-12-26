@@ -15,12 +15,27 @@ dialog draws it first, as a New extra line.
 
 ### Changed
 
+- **Scale offers the count a stopped workload ran before.** A Deployment or a
+  StatefulSet that an application's Stop left at zero is offered its own count
+  again, from the annotation `kubetower.dev/stopped-replicas`. Scaling it up, or
+  resuming a CronJob, removes that annotation (#865).
 - **Kafka Explorer draws each cluster, its brokers and its topics.** What needs
   a look comes first and larger, a paused cluster is counted apart from a failed
   one, a broker is a stack as full as its disk, and the topics are a map where
   the surface is the size, or the list. `?show=notReady` no longer lists the
   paused clusters nor those whose state is unknown: `Paused` and `Unknown` are
   filters of their own (#873).
+
+### Removed
+
+- **The Applications page, with its Stop and Start.** Its saved addresses open
+  the cluster's overview, and its switch in Settings is gone. An application
+  that is stopped stays stopped: start it before upgrading, or afterwards with
+  Scale on each Deployment and StatefulSet and Resume on each CronJob. On a
+  CronJob, `kubetower.dev/stopped-replicas: "true"` says that it was suspended
+  before the Stop too; on a Deployment or a StatefulSet, `"0"` says that it was
+  at zero. A count over 1000 is not offered, and Scale does not take it: set it
+  in the manifest editor. The Events column of the lists stays (#865).
 
 ### Fixed
 

@@ -42,8 +42,8 @@ import type { ComponentType } from 'react';
  * them to keep an extra's `/x/…` page out of the object chunk.
  */
 export const HELM = 'helm';
-/** The applications: workloads grouped by what deployed them. The server's
- *  menu spells the same segment (`appsNavKey`, `internal/web/apireads_apps.go`). */
+/** The Applications page's address until 0.10.1. The page is gone: a saved
+ *  address under it opens the cluster's overview (`routes.tsx`). */
 export const APPS = 'apps';
 export const EXTENSION = 'x';
 /** The custom extras' pages, under `x`: `/c/:cluster/x/custom/:id`. The
@@ -57,8 +57,6 @@ export const FORWARDS = 'port-forwards';
 export type PageKey =
   | 'settings'
   | 'overview'
-  | 'appsList'
-  | 'appPage'
   | 'helmList'
   | 'helmRelease'
   | 'forwards'
@@ -75,8 +73,6 @@ export type PageKey =
 const PAGES: Readonly<Record<PageKey, () => Promise<ComponentType>>> = {
   settings: async () => (await import('../pages/settings/Settings')).SettingsPage,
   overview: async () => (await import('../pages/overview/Overview')).Overview,
-  appsList: async () => (await import('../pages/apps/AppsList')).AppsList,
-  appPage: async () => (await import('../pages/apps/AppPage')).AppPage,
   helmList: async () => (await import('../pages/helm/HelmList')).HelmList,
   helmRelease: async () => (await import('../pages/helm/HelmRelease')).HelmReleasePage,
   forwards: async () => (await import('../pages/forwards/PortForwards')).PortForwards,
@@ -123,11 +119,7 @@ export function pageFor(pathname: string): PageKey | undefined {
     if (segments.length === 5) return 'helmRelease';
     return undefined;
   }
-  if (third === APPS) {
-    if (segments.length === 3) return 'appsList';
-    if (segments.length === 6) return 'appPage';
-    return undefined;
-  }
+  if (third === APPS) return 'overview';
   if (third === FORWARDS) return segments.length === 3 ? 'forwards' : undefined;
   if (segments.length === 3) return 'resourceList';
   if (segments.length === 4 || segments.length === 5) return 'object';

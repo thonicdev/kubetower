@@ -76,10 +76,6 @@ var everyWrite = map[string]struct {
 		func(s *Store) error { return s.SetText(alpha, Foxtrot, foxtrotServer, "ops/cron") },
 		func(s *Store) bool { return s.Text(alpha, Foxtrot, foxtrotServer) != "" },
 	},
-	"page": {
-		func(s *Store) error { return s.SetPage(alpha, PageApplications, true) },
-		func(s *Store) bool { return s.PageOn(alpha, PageApplications) },
-	},
 }
 
 // A file that cannot be read is set aside whole before any write makes a new

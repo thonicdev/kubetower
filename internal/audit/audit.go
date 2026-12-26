@@ -75,11 +75,6 @@ const (
 	// the route's cluster and object, and whether it was let through. Never
 	// what it read.
 	MCP = "mcp"
-	// App is an application's Stop or Start as a whole (Verb `stop` or
-	// `start`, Resource `applications`, the application's namespace and
-	// name, Change its origin and how many objects it writes). Each object it
-	// writes is a Write of its own whose Operation is this act's ID.
-	App = "app"
 	// Custom is one read sent for a custom extra (internal/extras/custom), by a
 	// view it draws or, before it is installed, for one query of its draft:
 	// a PromQL query to the cluster's Prometheus, Verb `query` or
@@ -153,8 +148,9 @@ type Record struct {
 	// draft's query (Custom), which a view's never names. Empty on every other
 	// act.
 	Tool string `json:"tool,omitempty"`
-	// Operation is the ID of the act this one is part of: an application's
-	// Stop or Start (App), on each write it made. Empty on every other act.
+	// Operation is the ID of the act this one is part of. Nothing writes it
+	// any more: a console from 0.8.0 to 0.10.1 did, on each write of an
+	// application's Stop or Start (act `app`), and its files are still read.
 	Operation string `json:"operation,omitempty"`
 	// Image, Target and Container are a debug container's, on the records of a
 	// debug session (the `patch pods/ephemeralcontainers` that adds it and the

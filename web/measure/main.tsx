@@ -100,20 +100,7 @@ import {
 } from './site.fixture';
 import { answerLogs, answerTerminals, recordMiss, type LogFixture, type Transcripts } from './sockets';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
-import { MONITORING_CASES, applicationsSwitchAnswers, monitoringAnswers } from './metricsource.fixture';
-import {
-  APP_BOGUS,
-  APP_DEGRADED,
-  APP_HEALTHY,
-  APP_OFF,
-  APP_UNREADABLE,
-  APPS_ANSWERS,
-  APPS_CHOOSE_ANSWERS,
-  APPS_DENIED_ANSWERS,
-  APPS_OFF_MENU_ANSWERS,
-  APPS_ON_MENU_ANSWERS,
-  APPS_PATH,
-} from './apps.fixture';
+import { MONITORING_CASES, monitoringAnswers } from './metricsource.fixture';
 import { AUDIT_BROKEN, AUDIT_BROKEN_UNREADABLE, AUDIT_EMPTY, AUDIT_KEPT, AUDIT_STDOUT, AUDIT_UNREADABLE } from './audit.fixture';
 import { answerCustomExtras } from './custom.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
@@ -1475,9 +1462,6 @@ const CONSOLES: Readonly<
     MONITORING_CASES.map((which) => [`settings-monitoring-${which}`, { at: '/settings/general?cluster=prod-eu', answers: monitoringAnswers(which) }]),
   ),
   'settings-monitoring-server': { at: '/settings/general', answers: monitoringAnswers('server') },
-  // Settings › General's Applications switch on prod-eu, off and on (#520).
-  'settings-applications-off': { at: '/settings/general?cluster=prod-eu', answers: applicationsSwitchAnswers(false) },
-  'settings-applications-on': { at: '/settings/general?cluster=prod-eu', answers: applicationsSwitchAnswers(true) },
   // Four extras suggested at once: the one grouped line above the page.
   'suggestions-group': {
     at: `/c/${OVERVIEW_CLUSTER}`,
@@ -1683,19 +1667,6 @@ const CONSOLES: Readonly<
   // hidden as the default columns leave it, and ticked in Columns.
   'console-pods-ip-default': { at: `/c/${OVERVIEW_CLUSTER}/pods`, answers: podsIPAnswers(false) },
   'console-pods-ip': { at: `/c/${OVERVIEW_CLUSTER}/pods`, answers: podsIPAnswers(true) },
-  'console-apps': { at: APPS_PATH, answers: APPS_ANSWERS },
-  'console-apps-choose': { at: APPS_PATH, answers: APPS_CHOOSE_ANSWERS },
-  'console-apps-denied': { at: APPS_PATH, answers: APPS_DENIED_ANSWERS },
-  // The page of one application (#502): healthy, a degraded part, a part the
-  // person may not read, and Applications off on the cluster.
-  'console-app-healthy': APP_HEALTHY,
-  'console-app-degraded': APP_DEGRADED,
-  'console-app-unreadable': APP_UNREADABLE,
-  'console-app-off': APP_OFF,
-  'console-app-bogus': APP_BOGUS,
-  // The menu with Applications off on the cluster, and on (#520).
-  'console-menu-apps-off': { at: `/c/${OVERVIEW_CLUSTER}`, answers: APPS_OFF_MENU_ANSWERS },
-  'console-menu-apps-on': { at: `/c/${OVERVIEW_CLUSTER}`, answers: APPS_ON_MENU_ANSWERS },
   'console-pods-open': { at: `${PODS_PATH}&open=${encodeURIComponent('observability/prometheus-0')}`, answers: podsAnswers(false) },
   // Arranged, with the drawer open: a sized table in a narrow panel.
   'console-pods-arranged-open': {
