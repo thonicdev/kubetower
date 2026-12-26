@@ -109,8 +109,7 @@ type RailBarWrite struct {
 	Bar *int `json:"bar"`
 }
 
-// RailAssignWrite sends one cluster's tile to one hotbar. Placing it within a
-// bar is `/rail/place`.
+// RailAssignWrite sends one cluster's tile to one hotbar.
 type RailAssignWrite struct {
 	Cluster string `json:"cluster"`
 	Bar     *int   `json:"bar"`
@@ -123,15 +122,6 @@ type RailMoveWrite struct {
 	Cluster   string  `json:"cluster"`
 	Direction *string `json:"direction"`
 	Order     *int    `json:"order"`
-}
-
-// RailPlaceWrite drops one cluster's tile beside another, moving it to that
-// tile's hotbar if needed. A neighbor, never an index (see hotbars.Place).
-type RailPlaceWrite struct {
-	Cluster string  `json:"cluster"`
-	Target  *string `json:"target"`
-	// Edge is before or after; absent is before.
-	Edge *string `json:"edge"`
 }
 
 // RailTileWrite names one cluster's tile. Hide and reveal are separate routes

@@ -20,7 +20,6 @@ package logs
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -411,34 +410,6 @@ func (s *Streamer) sink(req Request, follow bool) io.WriteCloser {
 		return nil
 	}
 	return s.archive.LogWriter(req.Cluster, req.Namespace, req.Pod, req.Container)
-}
-
-// ContainersHandler answers the container list as JSON, for the panel's
-// container switcher.
-func (s *Streamer) ContainersHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		namespace, pod := q.Get("namespace"), q.Get("pod")
-		if namespace == "" || pod == "" {
-			http.Error(w, "namespace and pod are required", http.StatusBadRequest)
-			return
-		}
-
-		ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-		defer cancel()
-
-		containers, err := s.Containers(ctx, q.Get("cluster"), namespace, pod)
-		if err != nil {
-			http.Error(w, textutil.FirstLineN(err.Error(), errorLine), statusFor(err))
-			return
-		}
-
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-store")
-		if err := json.NewEncoder(w).Encode(containers); err != nil {
-			s.logf("writing the container list for %s/%s: %v", namespace, pod, err)
-		}
-	})
 }
 
 // Handler serves a stream as server-sent events. Mounted by the caller, so it

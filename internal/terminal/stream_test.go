@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"bytes"
+	"encoding/base64"
 	"errors"
 	"io"
 	"net"
@@ -61,22 +62,14 @@ func TestSameOriginAcceptsAbsentOrigin(t *testing.T) {
 // and returns the browser side plus a function that waits for serve to finish.
 func dialStream(t *testing.T, serve func(*stream)) (*websocket.Conn, func()) {
 	t.Helper()
-	return dialTimedStream(t, wireRaw, pongWait, pingPeriod, writeWait, serve)
-}
-
-// dialFramedStream is dialStream speaking api/websocket.md's vocabulary instead
-// of the raw wire. Both wires run over the same session code, so every test
-// that has one has to be able to have the other.
-func dialFramedStream(t *testing.T, serve func(*stream)) (*websocket.Conn, func()) {
-	t.Helper()
-	return dialTimedStream(t, wireFramed, pongWait, pingPeriod, writeWait, serve)
+	return dialTimedStream(t, pongWait, pingPeriod, writeWait, serve)
 }
 
 // dialTimedStream is dialStream with the keep-alive timings named, for the two
 // tests that have to watch one expire. Passed down to the stream rather than set
 // on the package: with package vars, a test's restore would write one while a
 // live keepAlive read it.
-func dialTimedStream(t *testing.T, speaks wire, pong, ping, write time.Duration, serve func(*stream)) (*websocket.Conn, func()) {
+func dialTimedStream(t *testing.T, pong, ping, write time.Duration, serve func(*stream)) (*websocket.Conn, func()) {
 	t.Helper()
 
 	served := make(chan struct{})
@@ -89,7 +82,7 @@ func dialTimedStream(t *testing.T, speaks wire, pong, ping, write time.Duration,
 			return
 		}
 		defer conn.Close()
-		serve(newTimedStream(conn, speaks, pong, ping, write))
+		serve(newTimedStream(conn, pong, ping, write))
 	}))
 	t.Cleanup(srv.Close)
 
@@ -128,6 +121,11 @@ func (b *safeBuffer) String() string {
 	return b.buf.String()
 }
 
+// typed is the frame a browser sends for what was typed.
+func typed(text string) string {
+	return `{"type":"data","data":"` + base64.StdEncoding.EncodeToString([]byte(text)) + `"}`
+}
+
 func TestPumpDeliversKeystrokesAndResizes(t *testing.T) {
 	var input safeBuffer
 	var (
@@ -144,12 +142,12 @@ func TestPumpDeliversKeystrokesAndResizes(t *testing.T) {
 	})
 
 	for _, msg := range []string{
-		`{"type":"in","data":"kubectl get pods\r"}`,
+		typed("kubectl get pods\r"),
 		`{"type":"resize","cols":120,"rows":40}`,
 		`not json at all`,                     // must be dropped, not fatal
 		`{"type":"resize","cols":0,"rows":0}`, // a hidden tab; must be ignored
 		`{"type":"something-new","data":"x"}`, // a newer UI; must be ignored
-		`{"type":"in","data":"exit\r"}`,
+		typed("exit\r"),
 	} {
 		if err := client.WriteMessage(websocket.TextMessage, []byte(msg)); err != nil {
 			t.Fatalf("writing %s: %v", msg, err)
@@ -170,52 +168,15 @@ func TestPumpDeliversKeystrokesAndResizes(t *testing.T) {
 	}
 }
 
-// A PTY read can stop halfway through a multi-byte character. A text frame must
-// be valid UTF-8, so a split character would abort the connection instead of
-// being reassembled by the browser.
-func TestOutputIsSentAsBinaryFramesEvenWhenSplitMidCharacter(t *testing.T) {
-	// "é" is two bytes; this cuts between them, exactly as a PTY read would.
-	chunks := [][]byte{{0xC3}, {0xA9, '\r', '\n'}}
-
-	client, wait := dialStream(t, func(s *stream) {
-		for _, chunk := range chunks {
-			if _, err := s.Write(chunk); err != nil {
-				t.Errorf("writing a chunk: %v", err)
-				return
-			}
-		}
-	})
-
-	var got []byte
-	for range chunks {
-		kind, data, err := client.ReadMessage()
-		if err != nil {
-			t.Fatalf("reading a frame: %v", err)
-		}
-		if kind != websocket.BinaryMessage {
-			t.Fatalf("frame sent as type %d, expected a binary frame", kind)
-		}
-		got = append(got, data...)
-	}
-	wait()
-
-	if string(got) != "é\r\n" {
-		t.Errorf("the browser reassembled %q, expected %q", got, "é\r\n")
-	}
-}
-
 func TestCopyFromRelaysUntilTheSourceEnds(t *testing.T) {
 	client, wait := dialStream(t, func(s *stream) {
 		_ = s.copyFrom(strings.NewReader("total 0\r\n"))
 	})
 
-	_, data, err := client.ReadMessage()
-	if err != nil {
-		t.Fatalf("reading the relayed output: %v", err)
-	}
+	data := shown(readFrame(t, client))
 	wait()
 
-	if string(data) != "total 0\r\n" {
+	if data != "total 0\r\n" {
 		t.Errorf("relayed %q", data)
 	}
 }
@@ -228,11 +189,7 @@ func TestNoticeAndFailAreDistinguishableFromCommandOutput(t *testing.T) {
 
 	var lines []string
 	for range 2 {
-		_, data, err := client.ReadMessage()
-		if err != nil {
-			t.Fatalf("reading: %v", err)
-		}
-		lines = append(lines, string(data))
+		lines = append(lines, shown(readFrame(t, client)))
 	}
 	wait()
 
@@ -319,7 +276,7 @@ func TestPromptShortensAnARNAndMarksReadOnly(t *testing.T) {
 // one that says nothing is a peer that is gone but whose socket is not.
 func TestAPeerThatStopsAnsweringEndsTheSession(t *testing.T) {
 	returned := make(chan struct{})
-	client, wait := dialTimedStream(t, wireRaw, 150*time.Millisecond, 40*time.Millisecond, 150*time.Millisecond, func(s *stream) {
+	client, wait := dialTimedStream(t, 150*time.Millisecond, 40*time.Millisecond, 150*time.Millisecond, func(s *stream) {
 		s.pump(io.Discard, nil)
 		close(returned)
 	})
@@ -434,7 +391,7 @@ func dialClockedStream(t *testing.T, serve func(*stream)) (*websocket.Conn, *rea
 			return
 		}
 		defer conn.Close()
-		serve(newTimedStream(conn, wireRaw, pongWait, 10*time.Millisecond, writeWait))
+		serve(newTimedStream(conn, pongWait, 10*time.Millisecond, writeWait))
 	}))
 	srv.Listener = clockedListener{Listener: srv.Listener, clock: clock}
 	srv.Start()
@@ -558,7 +515,7 @@ func TestAPeerThatStopsReadingDoesNotBlockTheWriterForever(t *testing.T) {
 
 	// A short write deadline so the test is quick; the property is identical at
 	// ten seconds.
-	client, _ := dialTimedStream(t, wireRaw, time.Minute, time.Minute, 200*time.Millisecond,
+	client, _ := dialTimedStream(t, time.Minute, time.Minute, 200*time.Millisecond,
 		func(s *stream) {
 			// 64 KiB a frame: the point is to fill the socket's window, and the
 			// smaller the frame the longer that takes.
@@ -592,48 +549,42 @@ func TestAPeerThatStopsReadingDoesNotBlockTheWriterForever(t *testing.T) {
 // waiting for the lock while it was written - output, an exit status, a second
 // reason - is refused, and an output's copier is told so.
 func TestNothingFollowsTheFarewell(t *testing.T) {
-	for name, dial := range map[string]func(*testing.T, func(*stream)) (*websocket.Conn, func()){
-		"raw": dialStream, "framed": dialFramedStream,
-	} {
-		t.Run(name, func(t *testing.T) {
-			const writers = 8
-			errs := make(chan error, writers)
-			client, wait := dial(t, func(s *stream) {
-				// The message is written with the lock held, and the socket stays open
-				// until every write has had its turn: the order does not hang on timing.
-				s.writeMu.Lock()
-				var all sync.WaitGroup
-				for range writers {
-					all.Go(func() {
-						_, err := s.Write([]byte("output"))
-						errs <- err
-					})
-				}
-				all.Go(func() { s.ended(new(int)) })
-				time.Sleep(20 * time.Millisecond) // most are waiting for the lock by now
-				s.sayBye(stateUnreachable, codeClusterDisconnected, "why it ended")
-				s.writeMu.Unlock()
-				all.Wait()
-				s.farewell(stateForbidden, codeVerbDenied, "another reason")
+	const writers = 8
+	errs := make(chan error, writers)
+	client, wait := dialStream(t, func(s *stream) {
+		// The message is written with the lock held, and the socket stays open
+		// until every write has had its turn: the order does not hang on timing.
+		s.writeMu.Lock()
+		var all sync.WaitGroup
+		for range writers {
+			all.Go(func() {
+				_, err := s.Write([]byte("output"))
+				errs <- err
 			})
-			got := readAll(client)
-			wait()
-			if len(got) != 1 || !strings.Contains(got[0], "why it ended") {
-				t.Errorf("the socket carried %q, want the reason it ended, alone", got)
-			}
-			for range writers {
-				if err := <-errs; !errors.Is(err, errSaidBye) {
-					t.Errorf("a write behind the farewell answered %v, want %v", err, errSaidBye)
-				}
-			}
-		})
+		}
+		all.Go(func() { s.ended(new(int)) })
+		time.Sleep(20 * time.Millisecond) // most are waiting for the lock by now
+		s.sayBye(stateUnreachable, codeClusterDisconnected, "why it ended")
+		s.writeMu.Unlock()
+		all.Wait()
+		s.farewell(stateForbidden, codeVerbDenied, "another reason")
+	})
+	got := readAll(client)
+	wait()
+	if len(got) != 1 || !strings.Contains(got[0], "why it ended") {
+		t.Errorf("the socket carried %q, want the reason it ended, alone", got)
+	}
+	for range writers {
+		if err := <-errs; !errors.Is(err, errSaidBye) {
+			t.Errorf("a write behind the farewell answered %v, want %v", err, errSaidBye)
+		}
 	}
 }
 
 // An ordinary end is as final: a farewell that was waiting while `exit` was
 // written would put its reason over it. It still closes the socket.
 func TestAFarewellAfterAnExitSaysNothing(t *testing.T) {
-	client, wait := dialFramedStream(t, func(s *stream) {
+	client, wait := dialStream(t, func(s *stream) {
 		s.ended(nil)
 		s.farewell(stateUnreachable, codeClusterDisconnected, "another reason")
 		select {

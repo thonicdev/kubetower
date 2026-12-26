@@ -36,7 +36,6 @@ type ProblemCode string
 // The codes the spec declares.
 const (
 	ProblemSessionExpired ProblemCode = "session_expired"
-	ProblemNotAuthed      ProblemCode = "not_authenticated"
 	ProblemOriginRejected ProblemCode = "origin_rejected"
 	ProblemReadOnly       ProblemCode = "read_only"
 	ProblemNotInProfile   ProblemCode = "not_available_in_this_profile"

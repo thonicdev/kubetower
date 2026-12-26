@@ -2013,26 +2013,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/preferences/rail/place": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Drop one cluster's tile beside another.
-         * @description The rail has no groups. See `RailPlaceWrite` for why the body names a neighbor and never a position.
-         */
-        post: operations["setRailPlace"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/preferences/rail/hide": {
         parameters: {
             query?: never;
@@ -2300,26 +2280,6 @@ export interface paths {
          * @description Each layout the file holds replaces the one kept for that kind; layouts it does not name are kept. An earlier export's per-cluster layouts are folded: a kind's shared layout wins, else the first cluster's by name. Without `apply` nothing is written and the answer is what would change, so a page can show it first. A file that is not an export - not JSON, another format, an unknown field, a kind the console keeps no columns for, a custom column a column write would refuse - is a 400 and nothing changes.
          */
         post: operations["importColumns"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/dock/terminals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Open a terminal on the machine running the console.
-         * @description Available only where `capabilities.desktopTerminal` is true, and refused with 403 everywhere else. In a shared profile this shell would run with the process's own credentials rather than the caller's, which is why the condition that disables it is tested.
-         */
-        post: operations["openDesktopTerminal"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2621,13 +2581,8 @@ export interface components {
              * @enum {string}
              */
             mode: "desktop" | "container" | "shared";
-            /**
-             * @description **This console can open a pseudo-terminal on the machine it runs on**, which is what the `terminal` channel is: a shell beside the process, scoped to a cluster's kubeconfig context, drawn as a pane in the page.
-             *     It is not *a terminal window on the person's own desktop*, which is `desktopTerminal` below. A console in a container answers false to that and true to this, and the in-page shell control is drawn from this one.
-             */
+            /** @description **This console can open a pseudo-terminal on the machine it runs on**, which is what the `terminal` channel is: a shell beside the process, scoped to a cluster's kubeconfig context, drawn as a pane in the page. */
             localShell: boolean;
-            /** @description A terminal **window on the operator's own machine**, opened by `/api/dock/terminals` - the console and the operator share a desktop. False in every profile but `desktop`, and the gate on that operation. */
-            desktopTerminal?: boolean;
             /** @description This build can open a shell inside a pod: the exec channel is registered and there is a cluster to open it on. On the desktop that is the whole answer - the credentials are the operator's own. **Under `shared` it is not the answer for any one pod**: whether Shell is drawn on a pod is that pod's `DetailPage.shell`, asked for the person and for the console's own ServiceAccount on that pod. One review of `create pods/exec` in every namespace would answer false to a person granted it in some namespaces only. Every member describes the build; the console still re-reads them every minute under `shared`. */
             podExec: boolean;
             nodeShell: boolean;
@@ -5659,39 +5614,18 @@ export interface components {
             /** @description The hotbar to put on screen, 1-based. Bounded by `preferences.rail.barCount`. */
             bar: number;
         };
-        /** @description Send one cluster's tile to one hotbar. The field is `bar` and not "slot", which would read as a position within a bar - what `/rail/place` does. */
+        /** @description Send one cluster's tile to one hotbar. The field is `bar` and not "slot", which would read as a position within a bar. */
         RailAssignWrite: {
             cluster: string;
             bar: number;
         };
-        /** @description Nudge one tile one place along its hotbar. `direction` is what the two buttons send. `order` is accepted for the client that has a position in hand and is the weaker of the two, for the reason `RailPlaceWrite` gives: a position is a fact about the list the browser last saw, and the server holds the arrangement. Exactly one of the two. */
+        /** @description Nudge one tile one place along its hotbar. `direction` is what the two buttons send. `order` is accepted for the client that has a position in hand and is the weaker of the two: a position is a fact about the list the browser last saw, and the server holds the arrangement. Exactly one of the two. */
         RailMoveWrite: {
             cluster: string;
             /** @enum {string} */
             direction?: "up" | "down";
             order?: number;
         } & (unknown | unknown);
-        /**
-         * @description Placing a tile puts it **beside another tile**, and a drop onto a tile on
-         *     another hotbar moves it there. The rail has no groups.
-         *
-         *     Deliberately "beside this tile" and not "at index 4". An index is a fact
-         *     about the list the browser last saw; two drags in quick succession, or a drag
-         *     against a rail one render old, then land somewhere nobody pointed at. A
-         *     neighbor is a fact about the arrangement itself, which the server holds and
-         *     resolves this against. The browser never has a copy of it and never gets a
-         *     say in the position.
-         */
-        RailPlaceWrite: {
-            cluster: string;
-            /** @description The tile to land beside. A hidden tile cannot be dropped onto, and a tile dropped on itself is a no-op rather than an error - it is what a drag that changed its mind produces. */
-            target: string;
-            /**
-             * @default before
-             * @enum {string}
-             */
-            edge: "before" | "after";
-        };
         RailTileWrite: {
             cluster: string;
             /** @description On a hide, marks the cluster removed: the rail's Remove, which also disconnects it. A removed cluster stays disconnected, across a restart and on a connect, until it is back on the rail: a reveal, or its tile assigned or placed, clears the mark. Ignored on a reveal. */
@@ -5724,7 +5658,7 @@ export interface components {
             /** @description This column's share of the table - `Column.width` carries what that means. **One column per request, and a gesture is therefore several requests**: widening one column means the ones after it give up the same room between them, so a client posts the whole arrangement it is drawing, the dragged column first and one request each in turn. The bounds here are the endpoint's; the store clamps to 56 and 720, and a client scales a whole set rather than letting one number be clamped, because a clamped number is a changed ratio. */
             width: number | null;
         };
-        /** @description Move one column. `target` and `edge` are the drop the store actually performs - beside another column, for the reason `RailPlaceWrite` gives at length. `order` remains for a client holding a position and is the weaker of the two. Exactly one. */
+        /** @description Move one column. `target` and `edge` are the drop the store actually performs - beside another column, never "at index 4": an index is a fact about the list the browser last saw, a neighbor one about the arrangement the server holds. `order` remains for a client holding a position and is the weaker of the two. Exactly one. */
         ColumnPlaceWrite: {
             kind: string;
             /**
@@ -5828,27 +5762,6 @@ export interface components {
              * @enum {string}
              */
             scope?: "all" | "widths" | "order" | "hidden";
-        };
-        /**
-         * @description A terminal window on the machine running the console, pointed at one cluster and nothing else - not a socket and not a dock tab. It is a real application window: `internal/terminal/localterm.go` writes a script into a session directory and launches it.
-         *     **No `cwd`, `cols` or `rows`.** There is no pseudo-terminal on this side to size, and no working directory to choose - the session directory is the server's, because that is where the per-session kubeconfig lives.
-         */
-        DesktopTerminalRequest: {
-            /** @description Which cluster the window's `KUBECONFIG` points at, and nothing else. */
-            cluster: string;
-            namespace?: string;
-            kind?: string;
-            name?: string;
-        };
-        TerminalSession: {
-            id: string;
-            /**
-             * @description The WebSocket path to attach to, specified in `api/websocket.md`. It is handed over rather than constructed by the client, so that the session and the socket cannot drift apart.
-             *     **Absent where there is nothing to attach to.** A desktop terminal is an application window on the person's machine; it has no socket. An absent channel is the honest answer, and a client reads it as "there is nothing to open here" rather than dialling it.
-             */
-            channel?: string;
-            /** Format: date-time */
-            openedAt?: string;
         };
         Container: {
             name: string;
@@ -9094,35 +9007,6 @@ export interface operations {
             500: components["responses"]["NotSaved"];
         };
     };
-    setRailPlace: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RailPlaceWrite"];
-            };
-        };
-        responses: {
-            /** @description Written. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Refused"];
-            500: components["responses"]["NotSaved"];
-        };
-    };
     setRailHide: {
         parameters: {
             query?: never;
@@ -9524,44 +9408,6 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
-        };
-    };
-    openDesktopTerminal: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["DesktopTerminalRequest"];
-            };
-        };
-        responses: {
-            /** @description The session, and the channel to attach to. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TerminalSession"];
-                };
-            };
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Refused"];
-            /** @description `cluster_disconnected`: the cluster is disconnected from the rail, so no window is opened and no session kubeconfig is written; connect it again first. `limit_reached` as elsewhere. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
         };
     };
     listLogContainers: {

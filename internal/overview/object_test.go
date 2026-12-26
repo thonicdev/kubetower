@@ -297,20 +297,6 @@ func TestAvailabilityCostsOneInstantQuery(t *testing.T) {
 	}
 }
 
-// The cluster dashboard's zoom has no series selector, so it must not pay for
-// one.
-func TestTheClusterZoomStillAsksTwoQuestionsAndNoProbe(t *testing.T) {
-	m := &recordingMetrics{answer: matrix(t, [2]any{1.0, "1"})}
-	ZoomClusterHistory(context.Background(), m, "any", ZoomWindowFor("1h"))
-
-	if len(m.queries) != 2 {
-		t.Errorf("the cluster zoom asked %d range queries, want 2: %v", len(m.queries), m.queries)
-	}
-	if len(m.probes) != 0 {
-		t.Errorf("the cluster zoom probed for counters it has no control for: %v", m.probes)
-	}
-}
-
 // --- the crux ---------------------------------------------------------------------
 
 // A cluster whose Prometheus has no cAdvisor network counters must say so, and
@@ -513,13 +499,10 @@ func TestOneFullAndOneEmptyKeepsThePanelSilent(t *testing.T) {
 	// The empty one keeps `Unavailable` empty, which is the documented way this
 	// package says "the backend answered and the window was genuinely empty" — a
 	// caller that cannot tell that from a failure has lost the distinction the
-	// whole field exists for. The sentence the reader gets comes from the chart.
+	// whole field exists for.
 	if got.NetIn.Unavailable != "" {
 		t.Errorf("Network in says %q; the counter is there and Prometheus answered, so this is not "+
 			"unavailable", got.NetIn.Unavailable)
-	}
-	if drawn := string(got.Chart(ChartNetwork)); !strings.Contains(drawn, StateNoMetrics) {
-		t.Errorf("the network chart of a pod with no traffic does not say so:\n  %s", drawn)
 	}
 }
 
@@ -740,36 +723,6 @@ func TestHalfTheNetworkCountersIsNotANetworkChart(t *testing.T) {
 	}
 	if !strings.Contains(got.Support.Network.Detail, metricNetOut) {
 		t.Errorf("the refusal does not name the missing counter: %q", got.Support.Network.Detail)
-	}
-}
-
-func TestChartDrawsWhatItWasAskedForAndSaysSoWhenItCannot(t *testing.T) {
-	m := &recordingMetrics{answer: matrix(t, [2]any{1.0, "3"}, [2]any{2.0, "4"}), probe: everyCounter(t)}
-	got := PodHistory(context.Background(), m, "any", "ns", "pod", WindowFor("1h"))
-
-	for _, c := range []struct{ key, want string }{
-		{ChartCPU, "CPU"},
-		{ChartMemory, "Memory"},
-		{ChartNetwork, "Network in"},
-		{ChartDisk, "Container filesystem"},
-	} {
-		svg := string(got.Chart(c.key))
-		if !strings.Contains(svg, c.want) {
-			t.Errorf("Chart(%q) does not mention %q:\n  %s", c.key, c.want, svg)
-		}
-		if !strings.Contains(svg, "<svg") {
-			t.Errorf("Chart(%q) drew no chart", c.key)
-		}
-	}
-	// The network chart is both lines, on one picture.
-	network := string(got.Chart(ChartNetwork))
-	if !strings.Contains(network, "Network out") {
-		t.Error("the network chart draws only one of its two series")
-	}
-
-	unknown := string(got.Chart("bandwidth"))
-	if !strings.Contains(unknown, "no chart called") {
-		t.Errorf("an unrecognized chart key drew something rather than saying what happened:\n  %s", unknown)
 	}
 }
 

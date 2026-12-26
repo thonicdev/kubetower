@@ -321,19 +321,6 @@ func FailureWord(err error) string {
 	return "error"
 }
 
-// Administer reviews and records a write to the console's own state that one
-// person makes for everybody on a cluster (an extension turned on or off, or
-// one of its settings) as Perform does a request: a refusal, an unreviewable
-// answer or an unwritable record refuses the act before do runs.
-//
-// change says in words what the act changes. do answers whether the write
-// took effect, which is not the same as no error: a choice in effect that
-// could not be written down is applied, and the record says so.
-func (g *Gate) Administer(ctx context.Context, cluster string, attrs Attributes, change string,
-	do func() (applied bool, err error)) (Answer, error) {
-	return g.AdministerAnswered(ctx, cluster, attrs, g.Review(ctx, cluster, attrs), change, do)
-}
-
 // AdministerAnswered is Administer for a caller that has already reviewed
 // attrs and holds the answer: the write is recorded and done on it, with no
 // second review (#157).

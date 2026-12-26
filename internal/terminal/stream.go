@@ -4,14 +4,17 @@ package terminal
 // local shell and `exec` into a pod share it, so the UI has one terminal
 // component and a framing fix applies to both.
 //
-//	client to server  JSON: keyboard input, or a resize
-//	server to client  the raw terminal output, in binary frames
+//	client to server  JSON: keyboard input, base64-encoded, or a resize
+//	server to client  JSON: the terminal output, base64-encoded, a state or the end
+//
+// It is api/websocket.md's vocabulary. Base64 because a PTY read can stop
+// mid-character and a text frame must be valid UTF-8: half a character is still
+// valid base64.
 
 import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -54,25 +57,6 @@ type clientMessage struct {
 	Cols uint16 `json:"cols,omitempty"`
 	Rows uint16 `json:"rows,omitempty"`
 }
-
-// wire is the frame vocabulary a stream speaks. The two halves of the dock
-// speak different wires, so the session code is one and the framing a
-// parameter, with the differences reviewable in one file.
-type wire int
-
-const (
-	// wireRaw is the raw wire: binary frames from the server, because a PTY read
-	// can stop mid-character and a text frame must be valid UTF-8; JSON from the
-	// client, because keystrokes and resizes need a discriminator.
-	// TestOutputIsSentAsBinaryFramesEvenWhenSplitMidCharacter pins it.
-	wireRaw wire = iota
-	// wireFramed is api/websocket.md's: JSON both ways with the bytes
-	// base64-encoded (half a character is still valid base64). It costs a third
-	// more traffic and a JSON parse per frame, and buys a refusal that is always
-	// framed: a `state` frame in the envelope's vocabulary that a client can branch
-	// on, where the raw wire only has a red line in the output.
-	wireFramed
-)
 
 // The state vocabulary a framed refusal carries, and the reason codes this
 // package produces.
@@ -124,7 +108,7 @@ const (
 	codeAdmissionDenied = "admission_denied"
 )
 
-// serverFrame is what the framed wire sends: one type for every frame kind, so
+// serverFrame is what the server sends: one type for every frame kind, so
 // the discriminator is in one place.
 type serverFrame struct {
 	Type   string        `json:"type"`
@@ -156,10 +140,6 @@ type stream struct {
 	// farewell or an `exit` frame: it is the last message this socket carries
 	// (a ping may still follow), and write refuses whatever comes after.
 	saidBye bool
-
-	// wire is the frame vocabulary this socket speaks. Read-only after
-	// construction, so keepAlive and copyFrom may read it.
-	wire wire
 
 	// Per stream so a test can shorten them without shared state; read-only after
 	// newStream, so keepAlive may read them.
@@ -197,7 +177,7 @@ func (s *stream) commandEnded() bool { return s.over.Load() }
 // gorilla/websocket has no default limit, ReadMessage buffers the whole
 // message, and pump base64-decodes a second copy, so one huge frame could OOM
 // the process, which under the server profile is everyone's console. A megabyte
-// is about 750 KB of pasted text on the framed wire; the front end splits longer
+// is about 750 KB of pasted text once encoded; the front end splits longer
 // pastes (web/ui/src/api/termsocket.ts). Past it gorilla answers 1009 from the
 // frame header, before buffering the payload.
 const maxFrame = 1 << 20
@@ -230,14 +210,14 @@ const (
 //
 // The write deadline in Write is the other half: a gone peer whose kernel still
 // accepts bytes fills a TCP window and then blocks the writer for ever.
-func newStream(conn *websocket.Conn, speaks wire) *stream {
-	return newTimedStream(conn, speaks, pongWait, pingPeriod, writeWait)
+func newStream(conn *websocket.Conn) *stream {
+	return newTimedStream(conn, pongWait, pingPeriod, writeWait)
 }
 
 // newTimedStream is newStream with the timings as parameters, for the test
 // that watches a peer stop answering.
-func newTimedStream(conn *websocket.Conn, speaks wire, pong, ping, write time.Duration) *stream {
-	s := &stream{conn: conn, wire: speaks, pongWait: pong, pingPeriod: ping, writeWait: write,
+func newTimedStream(conn *websocket.Conn, pong, ping, write time.Duration) *stream {
+	s := &stream{conn: conn, pongWait: pong, pingPeriod: ping, writeWait: write,
 		gone: make(chan struct{})}
 
 	conn.SetReadLimit(maxFrame)
@@ -281,23 +261,14 @@ func (s *stream) keepAlive() {
 	}
 }
 
-// Write sends terminal output to the browser, in binary frames: a PTY read can
-// stop mid-character, and a text frame must be valid UTF-8 or the connection
-// aborts. The browser reassembles the bytes and xterm.js decodes them.
+// Write sends terminal output to the browser, base64-encoded: half a character
+// is still valid base64, so nothing needs reassembling here.
 func (s *stream) Write(p []byte) (int, error) {
-	if s.wire == wireFramed {
-		// Base64 inside a JSON text frame: half a character is still valid base64, so
-		// nothing needs reassembling.
-		if err := s.send(serverFrame{
-			Type:   "data",
-			Stream: "stdout",
-			Data:   base64.StdEncoding.EncodeToString(p),
-		}); err != nil {
-			return 0, err
-		}
-		return len(p), nil
-	}
-	if err := s.write(websocket.BinaryMessage, p, false); err != nil {
+	if err := s.send(serverFrame{
+		Type:   "data",
+		Stream: "stdout",
+		Data:   base64.StdEncoding.EncodeToString(p),
+	}); err != nil {
 		return 0, err
 	}
 	return len(p), nil
@@ -306,11 +277,10 @@ func (s *stream) Write(p []byte) (int, error) {
 // errSaidBye is a write that came after the message that ends the session.
 var errSaidBye = errors.New("the session has ended, and said why")
 
-// write sends one message, terminal output or a frame, unless the one that ends
-// the session has been sent: a write that was waiting for the lock meanwhile
+// write sends one frame unless the one that ends the session has been sent: a write that was waiting for the lock meanwhile
 // would otherwise follow it, and the pane replace the reason by a later frame's.
 // last marks the message as that one.
-func (s *stream) write(kind int, body []byte, last bool) error {
+func (s *stream) write(body []byte, last bool) error {
 	s.writeMu.Lock()
 	if s.saidBye {
 		s.writeMu.Unlock()
@@ -320,7 +290,7 @@ func (s *stream) write(kind int, body []byte, last bool) error {
 	// Bounded, for the reason on newStream: a gone peer whose kernel still buffers
 	// would block this call for ever once its window closes.
 	_ = s.conn.SetWriteDeadline(time.Now().Add(s.writeWait))
-	err := s.conn.WriteMessage(kind, body)
+	err := s.conn.WriteMessage(websocket.TextMessage, body)
 	s.writeMu.Unlock()
 	if err != nil {
 		// gorilla leaves a connection unusable after a failed write, so the browser
@@ -342,7 +312,7 @@ func (s *stream) fail(text string) {
 	_, _ = s.Write([]byte("\r\n\033[31m" + text + "\033[0m\r\n"))
 }
 
-// send writes one frame of the framed wire, under the same lock and the same
+// send writes one frame, under the same lock and the same
 // deadline as everything else this socket writes.
 func (s *stream) send(frame serverFrame) error {
 	body, err := json.Marshal(frame)
@@ -350,24 +320,18 @@ func (s *stream) send(frame serverFrame) error {
 		return err
 	}
 	// `exit` is the last frame on every channel: api/websocket.md.
-	return s.write(websocket.TextMessage, body, frame.Type == "exit")
+	return s.write(body, frame.Type == "exit")
 }
 
-// refuse says no, in whichever vocabulary this socket speaks. On the raw wire
-// it is a red sentence a client cannot tell from command output; on the framed
-// wire a `state` frame with the envelope's vocabulary, so a pane can draw the
-// session cap and a read-only cluster differently, and a refusal is never a
-// silent close. Both arms write something.
+// refuse says no in a `state` frame with the envelope's vocabulary, so a pane can
+// draw the session cap and a read-only cluster differently, and a refusal is
+// never a silent close.
 func (s *stream) refuse(state, code, message string) {
-	if s.wire == wireFramed {
-		_ = s.send(serverFrame{
-			Type:   "state",
-			State:  state,
-			Reason: &framedReason{Code: code, Message: message},
-		})
-		return
-	}
-	s.fail(message)
+	_ = s.send(serverFrame{
+		Type:   "state",
+		State:  state,
+		Reason: &framedReason{Code: code, Message: message},
+	})
 }
 
 // ended says the far end finished, and must be said before the socket closes,
@@ -378,24 +342,15 @@ func (s *stream) refuse(state, code, message string) {
 // code is the far end's exit status where reported (a pod exec or a node shell)
 // and nil where nobody knows (every PTY session; see serverFrame.Code). A nil is
 // never written as 0.
-//
-// On the raw wire an ordinary end is the socket closing; a reported status is
-// a red line in client-go's words, as that wire has no frame for a number.
 func (s *stream) ended(code *int) {
-	if s.wire != wireFramed {
-		if code != nil {
-			s.fail(fmt.Sprintf("exec ended: command terminated with exit code %d", *code))
-		}
-		return
-	}
 	_ = s.send(serverFrame{Type: "exit", Code: code})
 }
 
 // farewellWait bounds the goodbye a closing console writes to each socket.
 const farewellWait = time.Second
 
-// farewell tells the browser why its session is ending, in whichever wire it
-// speaks, and closes the socket within farewellWait whatever the socket is
+// farewell tells the browser why its session is ending, and closes the
+// socket within farewellWait whatever the socket is
 // doing. refuse waits for the write lock, which a write to a browser that
 // stopped reading holds for up to writeWait, then writes for up to writeWait
 // again; sixteen such sockets would make a shutdown or sign-out wait minutes.
@@ -431,18 +386,14 @@ func (s *stream) sayBye(state, code, message string) {
 		return
 	default:
 	}
-	kind, body := websocket.BinaryMessage, []byte("\r\n\033[31m"+message+"\033[0m\r\n")
-	if s.wire == wireFramed {
-		framed, err := json.Marshal(serverFrame{Type: "state", State: state,
-			Reason: &framedReason{Code: code, Message: message}})
-		if err != nil {
-			return
-		}
-		kind, body = websocket.TextMessage, framed
+	body, err := json.Marshal(serverFrame{Type: "state", State: state,
+		Reason: &framedReason{Code: code, Message: message}})
+	if err != nil {
+		return
 	}
 	s.saidBye = true
 	_ = s.conn.SetWriteDeadline(time.Now().Add(farewellWait))
-	_ = s.conn.WriteMessage(kind, body)
+	_ = s.conn.WriteMessage(websocket.TextMessage, body)
 }
 
 // close ends the socket and tells every session waiting on gone. Safe from any
@@ -508,24 +459,13 @@ func (s *stream) pump(dst io.Writer, resize func(cols, rows uint16)) {
 		}
 
 		switch msg.Type {
-		case "in", "data", "resize":
+		case "data", "resize":
 			s.heard.Add(1)
 		}
 		switch msg.Type {
-		case "in":
-			// The raw wire's keystroke frame: the text as it was typed.
-			if s.wire != wireRaw {
-				continue
-			}
-			if _, err := io.WriteString(dst, msg.Data); err != nil {
-				return
-			}
 		case "data":
-			// The framed wire's, base64-encoded. Invalid base64 is dropped, never written
-			// raw, which would put text in the shell that nobody typed.
-			if s.wire != wireFramed {
-				continue
-			}
+			// Base64-encoded. Invalid base64 is dropped, never written as it came, which
+			// would put text in the shell that nobody typed.
 			raw, err := base64.StdEncoding.DecodeString(msg.Data)
 			if err != nil {
 				continue

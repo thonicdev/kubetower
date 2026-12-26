@@ -134,7 +134,7 @@ func TestIntegrationAFollowSurvivesPastThirtySecondsAndIsArchived(t *testing.T) 
 	defer closePanel()
 
 	query := "cluster=" + contextName + "&namespace=" + namespace + "&pod=" + pod
-	r := httptest.NewRequest(http.MethodGet, "/kt-api/logs?"+query, nil).WithContext(reqCtx)
+	r := httptest.NewRequest(http.MethodGet, "/api/logs?"+query, nil).WithContext(reqCtx)
 	rec := httptest.NewRecorder()
 
 	done := make(chan struct{})

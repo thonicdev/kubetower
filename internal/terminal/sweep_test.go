@@ -137,7 +137,7 @@ func TestClosingTheTerminalEndsItsSessionsAndRemovesTheirDirectories(t *testing.
 		if err != nil {
 			return
 		}
-		s := term.openStream(conn, wireFramed)
+		s := term.openStream(conn)
 		defer s.close()
 		release, err := term.hold(r.Context(), s)
 		if err != nil {

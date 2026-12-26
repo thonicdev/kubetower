@@ -145,10 +145,6 @@ const BADGE: Readonly<Record<State, string>> = {
   unreachable: 'size-2 rotate-45 rounded-xs bg-bad',
 };
 
-export function stateBadgeClass(state: State): string {
-  return BADGE[state];
-}
-
 /** The reason code of a cluster the operator disconnected from the rail. */
 export const DISCONNECTED = 'cluster_disconnected';
 

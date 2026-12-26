@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -281,9 +282,8 @@ type apiProfile struct{ s *Server }
 
 // Capabilities is what the running build offers.
 //
-// Every false here is also refused at its own endpoint: `openDesktopTerminal`
-// checks localShell through the same fields, the node-shell upgrade checks its
-// own, and the forward endpoints check theirs. Hiding a control is cosmetic.
+// Every false here is also refused at its own endpoint: the node-shell upgrade
+// checks its own, and the forward endpoints check theirs. Hiding a control is cosmetic.
 //
 // Nothing here is the cluster's answer about the person: whether Shell is
 // drawn on a pod is that pod's page's (DetailPage.shell, access.go), since one
@@ -313,9 +313,8 @@ func (p apiProfile) Capabilities(r *http.Request) api.Capabilities {
 	if s.inCluster {
 		// The server profile, and what it reports is what it registered.
 		//
-		// **Nothing here is a refusal.** `mountAPI` did not register the
-		// desktop-terminal route and `internal/launch` did not register the three
-		// `/kt-api/` upgrades, so these zero values *describe* the router rather
+		// **Nothing here is a refusal.** `mountAPI` did not register the shell and
+		// assistant channels, so these zero values *describe* the router rather
 		// than guard it: a route that is not registered is a property of the
 		// router, a refusal is a property of one code path, and that is why the tests
 		// for this walk the mux instead of serving a request.
@@ -351,20 +350,15 @@ func (p apiProfile) Capabilities(r *http.Request) api.Capabilities {
 		return caps
 	}
 	if s.claude != nil {
-		// **Two facts, two fields.** `localShell` is the `terminal` channel - a
-		// pane in the page, served wherever a pseudo-terminal can be opened
-		// beside the process - and `apiChannels.Offers` gates that channel on
-		// exactly this. `DesktopTerminalSupported` is a window on the desktop
-		// the process runs on and is false in a container: reported here, it
-		// would withhold the Topbar's Shell control on every deployment that is
-		// not a laptop while the socket behind it works.
+		// The `terminal` channel: a pane in the page, served wherever a
+		// pseudo-terminal can be opened beside the process.
+		// `apiChannels.Offers` gates that channel on exactly this.
 		caps.LocalShell = s.claude.PTYSupported()
-		caps.DesktopTerminal = s.claude.DesktopTerminalSupported()
 		caps.Assistant = s.claude.HasClaude()
 		caps.NodeShell = true
-		if caps.DesktopTerminal {
-			// The one build where the server and the person using it are on the
-			// same machine.
+		if runtime.GOOS == "windows" {
+			// The one build where the server and the person using it are always
+			// on the same machine.
 			caps.Mode = "desktop"
 		}
 	}
@@ -648,9 +642,9 @@ func (c apiClusters) Probe(ctx context.Context, name string) (api.Cluster, *api.
 	// console does not serve before this runs, so only a kubeconfig that
 	// changed between that check and List lands here - and a name that is not
 	// served is never dialled. `no_such_kind` is the word the client's own "not
-	// configured for that context" notice already uses (Overview.tsx,
-	// ClusterHome.tsx); the contract has no code for an unknown cluster, and
-	// adding one is a contract change for the client's two notices and this
+	// configured for that context" notice already uses
+	// (Overview.tsx); the contract has no code for an unknown cluster, and
+	// adding one is a contract change for the client's notice and this
 	// line together, not for this line alone.
 	return api.Cluster{}, api.Fail(api.StateAbsent, api.CodeNoSuchKind,
 		"this console is not configured for a cluster called "+name).Within(api.Scope{Cluster: name})
@@ -1668,18 +1662,6 @@ func (p apiPrefs) SetRailMove(name string, order int) error {
 // anybody having to agree about positions first.
 func (p apiPrefs) SetRailStep(name string, delta int) error {
 	if _, err := p.s.bars.Move(name, delta, p.contexts()); err != nil {
-		return storeAnswer(err)
-	}
-	return nil
-}
-
-// SetRailPlace drops one tile beside another.
-//
-// **The rail has no groups**: the write names the tile to drop beside, and this
-// is the store call it names. A `group` read as a target would be a field whose
-// name says one thing and whose value means another.
-func (p apiPrefs) SetRailPlace(name, target string, after bool) error {
-	if _, err := p.s.bars.Place(name, target, after, p.contexts()); err != nil {
 		return storeAnswer(err)
 	}
 	return nil

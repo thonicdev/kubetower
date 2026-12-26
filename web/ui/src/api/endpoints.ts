@@ -98,20 +98,6 @@ export function getSignInMethods(signal?: AbortSignal): Promise<SignInMethods> {
   return request<SignInMethods>(url('/api/auth/methods'), signal ? { signal } : {});
 }
 
-/**
- * Where "Sign in with SSO" goes: an address, **not a request**.
- *
- * The flow is a navigation - the browser leaves for the identity provider and
- * comes back to the callback - so it is an anchor's `href` and nothing in this
- * module fetches it. A fetch would follow the redirect into another origin,
- * which the Content-Security-Policy refuses, and there would be no page for the
- * provider to draw its sign-in on anyway. The path is still built from the
- * contract, so a rename there fails the typecheck here.
- */
-export function singleSignOnHref(next: string): string {
-  return `${url('/api/auth/oidc/start')}?${new URLSearchParams({ next }).toString()}`;
-}
-
 export function getSession(signal?: AbortSignal): Promise<Session> {
   return request<Session>(url('/api/session'), signal ? { signal } : {});
 }
@@ -355,36 +341,12 @@ export function setRailMove(cluster: string, order: number): Promise<void> {
  * Send one cluster's tile to one hotbar. `RailAssignWrite` is `{cluster, bar}`,
  * `bar` 1-based and bounded by `preferences.rail.barCount`.
  *
- * The arrange dialog's Bar field is the only caller. It is not the same gesture
- * as `setRailPlace` below, which places a tile within a bar.
+ * The arrange dialog's Bar field is the only caller.
  */
 export function setRailAssign(cluster: string, bar: number): Promise<void> {
   return request<void>(url('/api/preferences/rail/assign'), {
     method: 'POST',
     body: { cluster, bar },
-  });
-}
-
-/**
- * Drop one cluster's tile beside another.
- *
- * `RailPlaceWrite` is `additionalProperties: false` and requires `target`.
- * Nothing type-checks these bodies (they are plain object literals behind
- * `request<void>`), so a contract change surfaces here as a failed write.
- *
- * **Nothing calls this yet.** A drop target needs a drag, and the arrange dialog
- * moves tiles with the two arrow buttons through `setRailMove`. A neighbor and
- * an edge is deliberately not an index: an index is a fact about the list the
- * browser last saw.
- */
-export function setRailPlace(
-  cluster: string,
-  target: string,
-  edge: 'before' | 'after' = 'before',
-): Promise<void> {
-  return request<void>(url('/api/preferences/rail/place'), {
-    method: 'POST',
-    body: { cluster, target, edge },
   });
 }
 
@@ -561,15 +523,6 @@ export function setColumnBeside(
   return request<void>(url('/api/preferences/columns/place'), {
     method: 'POST',
     body: { kind, column, target, edge },
-  });
-}
-
-/** The weaker form, kept because the contract keeps it. Nothing calls it: every
- *  gesture in this console is "beside that one, on this side". */
-export function setColumnPlace(kind: string, column: string, order: number): Promise<void> {
-  return request<void>(url('/api/preferences/columns/place'), {
-    method: 'POST',
-    body: { kind, column, order },
   });
 }
 

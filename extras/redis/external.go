@@ -196,16 +196,6 @@ func aivenRedisPort(ports []corev1.ServicePort) *corev1.ServicePort {
 	return nil
 }
 
-// redisPortIn is the first port that looks like a Redis's, or nil.
-func redisPortIn(ports []corev1.ServicePort) *corev1.ServicePort {
-	for i := range ports {
-		if redisLikePort(ports[i]) {
-			return &ports[i]
-		}
-	}
-	return nil
-}
-
 // externals is every ExternalName Service to a Redis, in namespace then name
 // order.
 func externals(services []corev1.Service) []externalDoor {

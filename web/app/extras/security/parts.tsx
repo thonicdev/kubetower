@@ -14,7 +14,6 @@ export const tabLook = (on: boolean): string =>
   `rounded-md px-2 py-0.5 text-xs ${on ? 'bg-panel-2 text-fg ring-1 ring-accent' : 'text-muted hover:bg-panel-2'}`;
 
 export type Level = 'critical' | 'high' | 'medium' | 'low' | 'unknown';
-export const LEVELS: readonly Level[] = ['critical', 'high', 'medium', 'low', 'unknown'];
 
 /** Full class strings, never assembled: Tailwind reads them from the source. */
 export const SEV: Readonly<Record<Level, { label: string; bar: string; text: string; chip: string }>> = {

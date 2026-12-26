@@ -13,6 +13,13 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Removed
+
+- **Addresses nothing used.** The terminal, exec and assistant sockets under
+  `/kt-api/`, `POST /api/dock/terminals` with `capabilities.desktopTerminal`,
+  and `POST /api/preferences/rail/place`. The dock's shells and assistant use
+  the sockets under `/api/`, as before (#869).
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed

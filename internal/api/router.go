@@ -342,7 +342,6 @@ func (a *API) routes() {
 		m.HandleFunc("POST /api/preferences/rail/bar", a.guard(a.setRailBar))
 		m.HandleFunc("POST /api/preferences/rail/assign", a.guard(a.setRailAssign))
 		m.HandleFunc("POST /api/preferences/rail/move", a.guard(a.setRailMove))
-		m.HandleFunc("POST /api/preferences/rail/place", a.guard(a.setRailPlace))
 		m.HandleFunc("POST /api/preferences/rail/hide", a.guard(a.setRailHide))
 		m.HandleFunc("POST /api/preferences/rail/reveal", a.guard(a.setRailReveal))
 		m.HandleFunc("POST /api/preferences/rail/nameplate", a.guard(a.setRailNameplate))
@@ -361,16 +360,6 @@ func (a *API) routes() {
 	}
 
 	// Dock.
-	//
-	// The desktop terminal is registered only under the desktop profile,
-	// decided when the router is built so a walk of the mux shows it; a
-	// refusal inside the handler would be invisible to that walk (server-mode
-	// threat model, §9.1). The condition is the profile, not
-	// `capabilities.localShell`, which is also false on a desktop that cannot
-	// open a pseudo-terminal, where the route exists and refuses.
-	if !a.deps.InCluster {
-		m.HandleFunc("POST /api/dock/terminals", a.guard(a.openDesktopTerminal))
-	}
 	m.HandleFunc("GET /api/logs/containers", a.listLogContainers)
 	m.HandleFunc("GET /api/logs", a.streamLogs)
 	// Nor the forwards under the server profile: a forward binds a port in this

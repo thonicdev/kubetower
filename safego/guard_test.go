@@ -309,7 +309,6 @@ var bareGo = map[string]allowance{
 	"internal/terminal/stream.go:newTimedStream":            {1, "the socket's keep-alive pings"},
 	"internal/terminal/stream.go:stream.farewell":           {1, "writes one closing frame, bounded by farewellWait"},
 	"internal/terminal/terminal.go:relay":                   {2, "copies bytes between the browser's socket and a local PTY"},
-	"internal/terminal/localterm_windows.go:launchTerminal": {2, "waits on a local terminal window's process"},
 	"internal/terminal/pty_windows.go:startPTYSession":      {1, "reaps a local ConPTY process"},
 
 	// A development tool, not shipped in the binary.

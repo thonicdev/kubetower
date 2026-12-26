@@ -9,6 +9,7 @@ package terminal
 import (
 	"context"
 	"errors"
+	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
@@ -281,11 +282,13 @@ func TestTheNodeShellIsRefusedOnAReadOnlyCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := httptest.NewServer(term.NodeShellHandler())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		term.FramedNodeShell(w, r, r.URL.Query().Get("node"))
+	}))
 	t.Cleanup(srv.Close)
 	url := "ws" + strings.TrimPrefix(srv.URL, "http")
 
-	client, _, err := websocket.DefaultDialer.Dial(url+"/kt-api/nodeshell?cluster=prod-eks&node=ip-10-0-3-14", nil)
+	client, _, err := websocket.DefaultDialer.Dial(url+"/nodeshell?cluster=prod-eks&node=ip-10-0-3-14", nil)
 	if err != nil {
 		t.Fatalf("the handshake failed, so the refusal could not be read: %v", err)
 	}
@@ -326,11 +329,13 @@ func TestTheNodeShellIsNotRefusedOnAnUnmarkedCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := httptest.NewServer(term.NodeShellHandler())
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		term.FramedNodeShell(w, r, r.URL.Query().Get("node"))
+	}))
 	t.Cleanup(srv.Close)
 	url := "ws" + strings.TrimPrefix(srv.URL, "http")
 
-	client, _, err := websocket.DefaultDialer.Dial(url+"/kt-api/nodeshell?cluster=lab&node=ip-10-0-3-14", nil)
+	client, _, err := websocket.DefaultDialer.Dial(url+"/nodeshell?cluster=lab&node=ip-10-0-3-14", nil)
 	if err != nil {
 		t.Fatalf("the handshake failed: %v", err)
 	}

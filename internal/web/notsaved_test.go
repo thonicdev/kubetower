@@ -72,7 +72,6 @@ func TestAWriteThatWasAppliedButNotSavedIsNotARefusal(t *testing.T) {
 			return prefs.SetRailMove(second, positionOf(server.bars.Arrangement(contexts), second)+1)
 		}},
 		{"rail step", func() error { return prefs.SetRailStep(second, -1) }},
-		{"rail place", func() error { return prefs.SetRailPlace(third, second, false) }},
 		{"rail nameplate", func() error { return prefs.SetRailNameplate(api.RailNameplateWrite{Cluster: second, Label: &label}) }},
 		{"rail hide", func() error { return prefs.SetRailHidden(third, true, false) }},
 		{"column width", func() error { return prefs.SetColumnWidth("pods", key(1), &width) }},

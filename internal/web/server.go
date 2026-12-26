@@ -299,21 +299,6 @@ type Terminals interface {
 	// *offering* what it cannot do.
 	PTYSupported() bool
 
-	// DesktopTerminalSupported reports whether this build can open a terminal
-	// window on the person's own machine, rather than draw one in the page.
-	//
-	// True only on the Windows desktop binary, because that is the only build
-	// where the server and the person are on the same machine. In the container
-	// a window would open on a machine with no display, and the console would
-	// report success while nobody saw anything.
-	//
-	// Independent of `PTYSupported`: on Windows 10 1809 or later both are true,
-	// and the drawer prefers the dock, since a panel survives navigation. The
-	// window is the fallback where there is no ConPTY, and is kept because a
-	// real Windows Terminal tab has the person's own font, scrollback and key
-	// bindings; internal/terminal/localterm.go carries that argument.
-	DesktopTerminalSupported() bool
-
 	// ReadOnlyFence reports whether the read-only guardrail is actually in
 	// front of kubectl and helm in a dock session, as measured at start-up
 	// rather than as intended.
@@ -334,23 +319,6 @@ type Terminals interface {
 	// this package declares what it needs from the terminal layer instead of
 	// importing it.
 	ReadOnlyFence() (state, detail string)
-
-	// OpenDesktopTerminal opens that window, on one cluster: a plain shell.
-	//
-	// Plain strings rather than a request struct because this package declares
-	// what it needs from the terminal layer instead of importing it, and a struct
-	// in the signature would have dragged that import in.
-	//
-	// **It refuses a read-only cluster on its own account**, whatever the drawer
-	// chose to draw. The guardrail there is a `#!/bin/sh` file named `kubectl` on
-	// the session PATH, and Windows resolves executables through `PATHEXT` — so
-	// the shim would be walked straight past. Two opinions, because the failure is
-	// silent and the console would look exactly the same either way.
-	OpenDesktopTerminal(cluster, namespace, kind, name string) error
-
-	// NodeShellHandler serves a shell on a node: a debug pod created on it,
-	// exec-ed into, and deleted when the socket closes.
-	NodeShellHandler() http.Handler
 
 	// The sessions over api/websocket.md's frame vocabulary, for the SPA.
 	// **This package mounts all of them**, through internal/api's router, so
@@ -434,8 +402,6 @@ type Server struct {
 	// bars is which hotbar each cluster is on. Never nil — New substitutes an
 	// unpersisted one — so the rail has nothing to check before it draws.
 	bars *hotbars.Store
-	// visited is where the person was, per cluster. In memory; see visited.go.
-	visited *visits
 	// namespaces is the selector's list, held per cluster. See namespaces.go.
 	namespaces *namespaceCache
 	// appsHeld is what the Applications section read, held a few seconds
@@ -644,7 +610,6 @@ func New(opts Options) (*Server, error) {
 		shared:         opts.Shared,
 		replicated:     opts.Replicated,
 		bars:           bars,
-		visited:        newVisits(),
 		namespaces:     newNamespaceCache(),
 		appsHeld:       newAppsCache(nil),
 		menuAccess:     newMenuAccess(),
