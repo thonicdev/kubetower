@@ -84,6 +84,8 @@ its short title there.
   before (#817).
 - **Network Inspector's page is no wider than a phone's screen.** Its lists
   scroll in their own frame, and the page stays in place (#902).
+- **The sections of the settings all fit on a phone.** The last one was past the
+  edge and made the page move sideways. They take a second line (#902).
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
