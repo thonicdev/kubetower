@@ -14,6 +14,15 @@ an extra anew carries `<!-- redone: <key> -->`: it is drawn the same way, and no
 other Changed entry is drawn. What follows the version in a release's heading is
 its short title there.
 
+## Unreleased
+
+### Removed
+
+- **`All extras` is gone from the menu, with its page.** The menu already lists
+  the extras that are on. A saved address of the page opens the cluster's
+  overview. The API loses `/x/{cluster}/events/home`, and the same route of
+  `kafka` and `cnpg` (#935).
+
 ## 0.11.0 — What needs a look comes first
 
 ### Added

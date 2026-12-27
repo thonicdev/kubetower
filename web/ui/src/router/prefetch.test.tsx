@@ -247,6 +247,7 @@ describe('which chunk an address needs', () => {
     ['/settings', 'settings'],
     ['/settings/general', 'settings'],
     ['/c/prod', 'overview'],
+    ['/c/prod/x', 'overview'],
     ['/c/prod/apps', 'overview'],
     ['/c/prod/apps/part-of/games/team%2Fshop', 'overview'],
     ['/c/prod/helm', 'helmList'],

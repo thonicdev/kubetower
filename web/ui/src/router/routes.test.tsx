@@ -144,21 +144,20 @@ describe('the pages arrive as chunks of their own', () => {
       '/c/:cluster/:kind/:name',
       '/c/:cluster/:kind/:namespace/:name',
       '/c/:cluster/x/custom/:id',
-      '/c/:cluster/x',
       '/c/:cluster/x/:key/*',
     ]);
     // What the first paint needs. The sign-in view is the one page reached
     // with a cold cache; the Shell and the cluster list are what an operator
     // sees the moment the session is accepted. A lazy Shell would withhold
     // the rail, the menu and the dock while a page's chunk is on the wire.
-    // The second layout is the one over `/` that opens an in-cluster console
-    // on its cluster: it decides before any page is drawn, so it cannot wait
-    // on a chunk either. `/health` is a redirect to `/`, and a redirect has
-    // nothing to load; so are the Applications page's old addresses. The
-    // third is the pages' own error boundary under the
-    // Shell (#202), which renders nothing of its own. `/w/c/:cluster` is where
-    // the extensions' windows are mounted: no element, nothing to load.
-    expect(eager).toEqual(['/login', '/w/c/:cluster', ' (layout)', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster', '/c/:cluster/apps/*', '/c/:cluster/apps/:origin/:name']);
+    // The second layout is the one over `/` that opens an in-cluster console on
+    // its cluster: it decides before any page is drawn, so it cannot wait on a
+    // chunk either. `/health` is a redirect to `/`, and a redirect has nothing to
+    // load; so are the old addresses of the Applications page and of the page of
+    // all extras. The third is the pages' own error boundary under the Shell
+    // (#202), which renders nothing of its own. `/w/c/:cluster` is where the
+    // extensions' windows are mounted: no element, nothing to load.
+    expect(eager).toEqual(['/login', '/w/c/:cluster', ' (layout)', ' (layout)', ' (layout)', '/ (index)', '/health', '/settings', '/c/:cluster', '/c/:cluster/apps/*', '/c/:cluster/apps/:origin/:name', '/c/:cluster/x']);
   });
 
   it('uses the function form of lazy, so a chunk that fails to import is an error and not a blank page', () => {
@@ -653,6 +652,7 @@ describe('a terminal across a page that fails to render', () => {
     '/c/prod/apps/part-of/shop',
     '/c/prod/apps/part-of/shop/team%2Fshop',
     '/c/prod/apps/part-of/shop/team/more',
+    '/c/prod/x',
   ])(
     'opens the overview for %s, an address of the page that is gone',
     async (address) => {
