@@ -56,6 +56,7 @@ func (fakeCustomStore) Draw(_ context.Context, _, id, view string) (CustomView, 
 		ID: "up", Title: "Up", Widget: "timeseries", Min: 0, Max: 1, Start: 1000, End: 4600,
 		Series: []CustomSeries{{Labels: map[string]string{"job": "api"},
 			Points: []CustomPoint{{T: 1000, V: 0, X: 0, Y: 0}, {T: 4600, V: 1, X: 1, Y: 1}}}},
+		Warnings: []string{"store-1 did not answer"},
 	}, nil
 }
 

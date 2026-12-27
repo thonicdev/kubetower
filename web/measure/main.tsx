@@ -40,13 +40,14 @@ import { redis } from '../app/extras/redis';
 
 import { ACTIVITY_EXTRA, ACTIVITY_QUIET, EVENTS_COLUMN_ANSWERS, activityAnswers, activityPath } from './events.fixture';
 import { UPDATE_STEPS, updateSettings } from './update.fixture';
-import { replaceReleases } from '../ui/src/whatsnew/changelog';
-import { WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers } from './whatsnew.fixture';
+import { FIND_ANSWER } from './find.fixture';
+import { RELEASES, replaceReleases } from '../ui/src/whatsnew/changelog';
+import { NEXT_RELEASE, WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers, whatsNewRealAnswers } from './whatsnew.fixture';
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
-import { BARS_ONE_ANSWERS, BARS_THREE_ANSWERS, DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
+import { BARS_ONE_ANSWERS, BARS_THREE_ANSWERS, DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CALM_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
   drawerAnswers,
   drawerDeleteAnswers,
@@ -160,8 +161,10 @@ import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
 
 const parameters = new URLSearchParams(window.location.search);
 const scene = parameters.get('scene') ?? '';
-// The What's new scenes draw from fake releases; no other scene states a release.
-if (scene.startsWith('console-whats-new-')) replaceReleases(WHATS_NEW_RELEASES);
+// The What's new scenes draw from fake releases, or from the real ones under one
+// to come; no other scene states a release.
+if (scene.startsWith('console-whats-new-real')) replaceReleases([NEXT_RELEASE, ...RELEASES]);
+else if (scene.startsWith('console-whats-new-')) replaceReleases(WHATS_NEW_RELEASES);
 
 /**
  * The panel the list scenes are drawn in, in pixels; 1290 by default.
@@ -1578,6 +1581,22 @@ const CONSOLES: Readonly<
       ([state, answers]) => [`console-whats-new-${state}`, { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...OVERVIEW_ANSWERS, ...answers } }],
     ),
   ),
+  // The real changelog: a release that redraws extras, one with a new extra, a
+  // small one, a first look at all of them, and the extras on.
+  ...Object.fromEntries(
+    (
+      [
+        ['next', '99.0.0', '0.10.1'],
+        ['0100', '0.10.0', '0.9.2'],
+        ['0101', '0.10.1', '0.10.0'],
+        ['all', '99.0.0', '0.0.1'],
+        ['on', '99.0.0', '0.10.1', extras.map((each) => each.key)],
+      ] as const
+    ).map(([name, release, seen, enabled]) => [
+      `console-whats-new-real-${name}`,
+      { at: `/c/${OVERVIEW_CLUSTER}`, extensions: extras, answers: { ...OVERVIEW_ANSWERS, ...whatsNewRealAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>, release, seen, enabled, OVERVIEW_CLUSTER) } },
+    ]),
+  ),
   // The same, its preferences unread, opened again from Settings › Infos (#183).
   'console-whats-new-failed': {
     at: '/settings/infos',
@@ -1612,6 +1631,7 @@ const CONSOLES: Readonly<
   'overview-no-prometheus': { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_NO_PROMETHEUS_ANSWERS },
   // A Prometheus with no usable cAdvisor series and an empty leaderboard, as
   // an in-cluster console can answer.
+  'overview-calm': { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_CALM_ANSWERS },
   'overview-quiet': { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_QUIET_ANSWERS },
   // The in-cluster console on the same cluster.
   'in-cluster': { at: `/c/${OVERVIEW_CLUSTER}`, answers: IN_CLUSTER_ANSWERS },
@@ -1816,6 +1836,12 @@ const CONSOLES: Readonly<
   // the shell's own reads answered too.
   'site-overview': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...OVERVIEW_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
   'site-in-cluster': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...IN_CLUSTER_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
+  // The box above the menu with an object's name typed in it (#871): matches
+  // of several kinds, more than are shown, and a kind that was not read.
+  'console-find': {
+    at: `/c/${OVERVIEW_CLUSTER}`,
+    answers: { ...OVERVIEW_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]), [`/api/c/${OVERVIEW_CLUSTER}/find`]: FIND_ANSWER },
+  },
   // The Deployments list with Pod Debugging on: its Pending column.
   'console-deployments-pending': {
     at: DEPLOYMENTS_PATH,

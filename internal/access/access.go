@@ -566,6 +566,10 @@ func (g *Gate) store(k key, h held, now time.Time) {
 // and narrowing a denied list asks one per namespace: unbounded, that is a
 // thousand goroutines and a thousand requests queued at once on a 50-QPS
 // bucket, starving everybody else's reads for as long as they take.
+//
+// **None is started once ctx is over.** A started review finishes whatever
+// its caller does, so a batch of hundreds would outlive the deadline it was
+// given. A question not asked is Unreviewable, and nothing is held for it.
 func (g *Gate) ReviewAll(ctx context.Context, cluster string, questions []Attributes) []Answer {
 	answers := make([]Answer, len(questions))
 	slots := make(chan struct{}, ReviewsInFlight)
@@ -573,6 +577,12 @@ func (g *Gate) ReviewAll(ctx context.Context, cluster string, questions []Attrib
 	for i := range questions {
 		wg.Add(1)
 		slots <- struct{}{}
+		if err := ctx.Err(); err != nil {
+			answers[i] = Answer{Decision: Unreviewable, Reason: "not asked: " + err.Error()}
+			<-slots
+			wg.Done()
+			continue
+		}
 		// Through safego: a panic in one review is that question's
 		// answer, unreviewable - which every caller already treats as "not
 		// known", never as allowed.

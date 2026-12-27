@@ -47,23 +47,44 @@ test('the focus ring of the first and of the last filter is whole on a phone', a
   await chips.first().waitFor();
   for (const chip of [chips.first(), chips.last()]) {
     await chip.focus();
-    // The ring is 2 px, 2 px away.
+    // The ring is 2 px, 2 px away; the line scrolls by whole pixels, so half of one may be missing.
     const room = await chip.evaluate((e) => {
       const [box, on] = [e.closest('[data-filters]')?.getBoundingClientRect(), e.getBoundingClientRect()];
       return box === undefined ? -1 : Math.min(on.left - box.left, box.right - on.right, on.top - box.top, box.bottom - on.bottom);
     });
-    expect(room).toBeGreaterThanOrEqual(4);
+    expect(room).toBeGreaterThanOrEqual(3.5);
   }
 });
 
 test('the filter an address picks is in view on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?scene=extra-cnpg');
-  await page.locator('[data-part="certs"]').click();
+  const certs = page.locator('[data-part="certs"]');
+  await certs.click();
+  await expect(certs).toHaveAttribute('aria-pressed', 'true');
   await page.locator('[data-filters]').evaluate((e) => (e.scrollLeft = 0));
-  await page.locator('[data-part="certs"]').click();
-  await page.locator('[data-part="certs"]').click();
+  await certs.click();
+  await expect(certs).toHaveAttribute('aria-pressed', 'false');
+  await certs.click();
   await expect(page.locator('[data-part="certs"][aria-pressed="true"]')).toBeInViewport({ ratio: 1 });
+});
+
+test('no press on a filter is lost, however fast the next one follows', async ({ page }) => {
+  await page.goto('/?scene=extra-cnpg');
+  const certs = page.locator('[data-part="certs"]');
+  // In one go: nothing is drawn between two of them.
+  const press = (times: number) =>
+    certs.evaluate((e, n) => {
+      for (let i = 0; i < n; i++) (e as HTMLElement).click();
+    }, times);
+  await press(3);
+  await expect(certs).toHaveAttribute('aria-pressed', 'true');
+  await press(1);
+  await expect(certs).toHaveAttribute('aria-pressed', 'false');
+  await press(2);
+  // The address settles before it is read: a third press would leave it on.
+  await page.waitForTimeout(300);
+  await expect(certs).toHaveAttribute('aria-pressed', 'false');
 });
 
 test('above a phone the filters take the lines they need', async ({ page }) => {

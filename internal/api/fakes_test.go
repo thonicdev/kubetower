@@ -199,6 +199,16 @@ func (fakeClusters) NavOccupancy(context.Context, string) (NavOccupancy, *Failur
 	}, Note: "the custom resource kinds could not be listed"}, nil
 }
 
+func (fakeClusters) FindObjects(context.Context, string, string) (Found, *Failure) {
+	return Found{
+		Items: []FoundObject{{Kind: "pods", Label: "Pods", Namespace: "payments",
+			Ref: Ref{Text: "ledger-api-0", Href: "/c/prod/pods?namespace=payments&open=ledger-api-0"}}},
+		More: true,
+		NotRead: []FoundNotRead{{Kind: "nodes", Label: "Nodes", State: StateForbidden,
+			Reason: Because(CodeVerbDenied, "you may not list nodes")}},
+	}, nil
+}
+
 // Extensions is empty rather than absent: this build carries extensions and none
 // is enabled on this cluster, which is the `empty` arm and a different sentence
 // from a build that carries none.

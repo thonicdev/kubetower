@@ -112,6 +112,37 @@ func TestAPolicyIsAskedForByItsNameOrNamespaceAndName(t *testing.T) {
 	}
 }
 
+// The API server admits a `\` in the names of RBAC objects: such an object
+// opens, and a name that could climb out of a path is still refused.
+func TestAnObjectWhoseNameHoldsABackslashOpens(t *testing.T) {
+	cluster := clustertest.Serve(t, "prod", http.NotFoundHandler())
+	t.Setenv("KT_IN_CONTAINER", "0")
+	console := http.NewServeMux()
+	serverOver(t, cluster.Kubeconfig).Mount(console)
+	mux := http.NewServeMux()
+	mux.Handle("/", console)
+	guarded := RefusePathValues(mux, mux)
+	serve := func(path string) int {
+		rec := httptest.NewRecorder()
+		guarded.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil).WithContext(asAlice()))
+		return rec.Code
+	}
+	for _, route := range []string{"/api/c/prod/r/clusterroles/", "/api/c/prod/r/roles/shop/"} {
+		if code := serve(route + "a%5Cb"); code == http.StatusBadRequest {
+			t.Errorf("%sa%%5Cb answered 400", route)
+		}
+		for _, bad := range []string{"..%5Cx", "x%5C..", "a%5C.%5Cb", "a%5C%2e%2e%2Fb", "a%2Fb", "a%25b", "a%00b", "a%0Ab"} {
+			if code := serve(route + bad); code != http.StatusBadRequest {
+				t.Errorf("%s%s answered %d, want 400", route, bad, code)
+			}
+		}
+	}
+	// Only an object's own page takes one.
+	if code := serve("/api/c/prod/helm/shop/a%5Cb"); code != http.StatusBadRequest {
+		t.Errorf("a Helm release answered %d, want 400", code)
+	}
+}
+
 // The rules on {ns} and {node}, and the bounds of a namespace and a name,
 // read on a router of their own: no route of the console uses {ns} or {node}
 // today, and the rule must hold for the first that does.

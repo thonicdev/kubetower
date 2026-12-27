@@ -316,7 +316,15 @@ describe('the Security Center page', () => {
     expect(state('exposedsecretreports')?.getAttribute('data-state')).toBe('unreadable');
   });
 
-  it('a refused or failed read is drawn as a failure, never as an empty page', async () => {
+  it('a refused read is drawn as a refusal, never as an empty page', async () => {
+    stub({ [PAGE]: { status: 403, body: { code: 'list_forbidden', message: "The cluster says you may not list trivy-operator's reports here." } } });
+    mount();
+    expect((await screen.findByRole('alert')).getAttribute('data-refused')).toBe('list_forbidden');
+    expect(document.querySelector('[data-workloads]')).toBeNull();
+    expect(document.querySelector('[data-none]')).toBeNull();
+  });
+
+  it('a failed read is drawn as a failure, never as an empty page', async () => {
     stub({ [PAGE]: { status: 502, body: { code: 'list_failed', message: "trivy-operator's reports could not be listed." } } });
     mount();
     expect((await screen.findByRole('alert')).textContent).toContain('could not be listed');

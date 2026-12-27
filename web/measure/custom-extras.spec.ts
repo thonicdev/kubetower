@@ -109,6 +109,19 @@ for (const width of [1280, 390]) {
     const nodes = page.locator('[data-custom-page="node-pressure"] [data-custom-view="nodes"]');
     await nodes.locator('[data-custom-cut]').waitFor();
     await expect(nodes.locator('[data-custom-empty]')).toHaveCount(0);
+
+    // Two views answered in part: the word is visible, and a press opens the
+    // warnings.
+    const cpu = page.locator('[data-custom-view="cpu"]');
+    const load = page.locator('[data-custom-view="load"]');
+    await expect(cpu.locator('[data-custom-chart]')).toBeVisible();
+    await expect(load.locator('[data-custom-empty]')).toHaveCount(0);
+    for (const view of [cpu, load]) {
+      await expect(view.locator('summary').getByText('Partial', { exact: true })).toBeVisible();
+      await expect(view.locator('li').first()).toBeHidden();
+      await view.locator('summary').click();
+      await expect(view.getByText('did not answer within 10s')).toBeVisible();
+    }
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await shot(page, `${w}-custom-page-narrowed-v2`);
   });

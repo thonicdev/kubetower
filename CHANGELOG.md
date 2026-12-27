@@ -9,12 +9,23 @@ release's highlights: every entry under `### Added`, and an entry under
 `### Fixed` that ends with `<!-- highlight -->`, by its bold lead, at most five
 per release. Keep the bold lead one short sentence: it is all the dialog draws.
 An entry that introduces an extra carries `<!-- extra: <key> -->`, and the
-dialog draws it first, as a New extra line.
+dialog draws it first, with its emblem. An entry under `### Changed` that draws
+an extra anew carries `<!-- redone: <key> -->`: it is drawn the same way, and no
+other Changed entry is drawn. What follows the version in a release's heading is
+its short title there.
 
 ## Unreleased
 
 ### Changed
 
+- **The overview starts with what is broken.** The workloads and pods in trouble
+  come first, then the workloads and the capacity. In the bar of pod phases, a
+  phase opens the list of exactly its pods, where the list can hold just those.
+  What is wrong is written in full, and on a phone each row takes several lines
+  rather than running off the panel (#870).
+- **What's new puts a release's extras first, each with its emblem.** A press
+  opens the extra, or its switch while it is off. What is new and what is fixed
+  have a shape each, and the other releases are one press away (#882).
 - **Scale offers the count a stopped workload ran before.** A Deployment or a
   StatefulSet that an application's Stop left at zero is offered its own count
   again, from the annotation `kubetower.dev/stopped-replicas`. Scaling it up, or
@@ -29,7 +40,7 @@ dialog draws it first, as a New extra line.
   one, a broker is a stack as full as its disk, and the topics are a map where
   the surface is the size, or the list. `?show=notReady` no longer lists the
   paused clusters nor those whose state is unknown: `Paused` and `No status`
-  are filters of their own (#873).
+  are filters of their own (#873). <!-- redone: kafka -->
 - **Postgres (CNPG) draws each cluster, its disks and its backups.** A cluster
   is its primary, its replicas and its WAL archive, what needs a look first and
   larger. A degraded cluster is a failure, and one whose WAL archive fails leads
@@ -37,6 +48,7 @@ dialog draws it first, as a New extra line.
   red from 90 %. `Backup failed`, `Cert expired` and `Not backed up` are new
   filters, and backups you may not list are `not read`, never late or absent. The
   replication lag no longer runs past its card on a phone (#885).
+  <!-- redone: cnpg -->
 - **On a phone, an extra's filters are one line that scrolls.** Postgres (CNPG)
   and Kafka Explorer (#885).
 
@@ -59,10 +71,14 @@ dialog draws it first, as a New extra line.
 
 - **Links are easier to read.** Their blue was too dark for text on the
   console's surfaces, from 3.3:1 to 4.0:1; it is now over 4.5:1 on each (#866).
+- **Old AWS homes are cleaned up after a crash.** A console that was killed no
+  longer stops the clean-up when another program gets its process ID (#874).
 - **Cert Manager and KubeCron read better on a narrow screen.** On a phone a
   certificate's expiry is read without scrolling, and the labels of the next
   90 days no longer cover each other. In KubeCron, when a job last failed is
   one line on a tablet (#867).
+- **An object whose name holds a `\` opens.** Kubernetes admits one in the name
+  of a ClusterRole, and its page answered that the address was refused (#880).
 - **An EKS cluster that refuses the console names the account that signed.**
   After a renewal of the credentials, the account shown could be the one
   before (#817).
@@ -73,15 +89,37 @@ dialog draws it first, as a New extra line.
   Inspector, Cert Manager, Storage Inspector and Security Center, the columns
   a page is opened for are on the screen from 768 px. The others leave first and
   come back on a wider one (#868).
+- **A custom extra's view says when Prometheus answered it in part.** It wears
+  `Partial`, which opens Prometheus's warnings, and a partial answer with no
+  series is no longer `No data` (#898).
 - **Kafka Explorer no longer loses groups with many members.** When their
   answer was too large and they were asked for in halves, all those of the
   broker could be shown as not read, as if it did not answer (#887).
+- **Redis viewer says when the other members of a deployment are an old
+  answer.** When reading them again fails, they stay under the time they were
+  read, and the page's Read again reads them too (#875).
+- **A read the cluster refuses you is no longer drawn as an outage.** KubeAdjust,
+  KubeCron, Pod Debugging, Security Center, Runtime Inspector and Event
+  Intelligence showed it in red as "The request failed (403)". They say
+  "Refused", with why; a real failure stays red (#899).
+- **A failed Postgres backup's error is read whole on a phone.** It was cut,
+  with nothing there to show the rest (#895).
+- **Two quick presses on a filter both count.** In Kafka Explorer, Postgres and
+  Network Inspector the second was lost when it came before the first was
+  drawn (#895).
 
 ### Added
 
+- **Find an object by a part of its name.** The box above the menu now lists the
+  matching pods, workloads, services, config maps, claims, namespaces and nodes
+  under the kinds, and Enter opens one. Only what you may list is searched, and
+  the box says when it could not read a kind or shows only some matches (#871).
 - **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
   while the extra is on, an outline while it is off; a custom extra gets one
   made from its name (#872).
+- **A phone's list ends at its last row.** The text its gauges hold for screen
+  readers ran past the row, and left a few empty pixels under the last one
+  (#904).
 
 ## 0.10.1 — Kafka Explorer's names on a tablet
 

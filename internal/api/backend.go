@@ -309,6 +309,10 @@ type Clusters interface {
 	// person behind ctx may see. A kind whose answer could
 	// not be had is OccupancyUnknown, never none.
 	NavOccupancy(ctx context.Context, cluster string) (NavOccupancy, *Failure)
+	// FindObjects is the objects whose name holds name, among the kinds a search
+	// reads and those the person behind ctx may list. A kind that could not be
+	// read is named in NotRead.
+	FindObjects(ctx context.Context, cluster, name string) (Found, *Failure)
 	// Extensions is what this build carries, each with its state on this cluster.
 	Extensions(ctx context.Context, cluster string) ([]Extension, *Failure)
 	// ExtensionSuggestions is every extension that is off on this cluster, could

@@ -672,7 +672,7 @@ const COARSE_ROW = 44;
  */
 function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<T>[]; carrier: GridColumn<T>; row: T }): ReactNode {
   return (
-    <span data-phone-rest="" className="pointer-events-none mt-1 flex h-11.5 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
+    <span data-phone-rest="" className="pointer-events-none relative mt-1 flex h-11.5 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
       {columns
         .filter((column) => column !== carrier)
         .map((column) => (

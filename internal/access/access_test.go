@@ -276,6 +276,26 @@ func TestReviewAllAnswersInTheOrderAsked(t *testing.T) {
 	}
 }
 
+// A batch whose caller is gone starts no more reviews, says so for each
+// question, and holds nothing: the next caller is answered.
+func TestReviewAllAsksNothingPastItsDeadline(t *testing.T) {
+	r := &accesstest.Reviews{Answer: rbac}
+	g := inCluster(r, nil)
+	gone, cancel := context.WithCancel(alice())
+	cancel()
+	for _, answer := range g.ReviewAll(gone, "prod", []access.Attributes{deletePods, deletePods}) {
+		if answer.Decision != access.Unreviewable || g.LetsThrough(answer) {
+			t.Errorf("a question not asked was answered %+v", answer)
+		}
+	}
+	if asked := r.Asked(); len(asked) != 0 {
+		t.Errorf("%d reviews were started for a caller that is gone", len(asked))
+	}
+	if got := g.ReviewAll(alice(), "prod", []access.Attributes{deletePods}); got[0].Decision != access.Allowed {
+		t.Errorf("the next caller was answered %+v", got[0])
+	}
+}
+
 // A failed review is said once per cluster and message, with the reason last,
 // and refused every time.
 func TestAFailedReviewIsSaidOnce(t *testing.T) {

@@ -178,3 +178,11 @@ describe('the Node.js probe', () => {
     expect('refetchInterval' in options).toBe(false);
   });
 });
+
+describe('a read refused to the person', () => {
+  it('is drawn as a refusal', async () => {
+    stub({ [`POST ${BASE}`]: { status: 403, body: { code: 'tunnel_forbidden', message: 'You may not port-forward to this pod.' } } });
+    mount(pane);
+    expect((await screen.findByRole('alert')).getAttribute('data-refused')).toBe('tunnel_forbidden');
+  });
+});

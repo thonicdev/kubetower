@@ -3,10 +3,13 @@ package web
 import (
 	"fmt"
 	"net/url"
+	"slices"
 	"testing"
 
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/customresources"
+	"github.com/thonicdev/kubetower/internal/overview"
+	"github.com/thonicdev/kubetower/internal/resources"
 )
 
 // TestOverviewLinksSpellTheListsParameters: the overview's links to a list
@@ -48,6 +51,34 @@ func TestOverviewLinksSpellTheListsParameters(t *testing.T) {
 				t.Errorf("%s: %s still carries %q, which nothing reads", name, c.href, dead)
 			}
 		}
+	}
+}
+
+// A phase's link carries its words as the list's own `filter` values, one per
+// word and split where the list splits them; a phase with none has no link.
+func TestAPhaseLinksToItsStatusesOrNowhere(t *testing.T) {
+	if ref := phaseRef("prod", overview.Segment{Label: "Failed", Value: 3}); ref != nil {
+		t.Errorf("a phase nothing lists exactly links to %+v", *ref)
+	}
+	words := []string{"Evicted", "Init:0/1", "Odd & word"}
+	ref := phaseRef("prod", overview.Segment{Label: "Pending", Value: 3, Statuses: words})
+	if ref == nil {
+		t.Fatal("no link for a phase its words list")
+	}
+	parsed, err := url.Parse(ref.Href)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, raw := range parsed.Query()["filter"] {
+		filter, ok := resources.ParseFilter(raw)
+		if !ok || filter.Column != "Status" {
+			t.Errorf("the list does not read %q as a Status filter", raw)
+		}
+		got = append(got, filter.Value)
+	}
+	if !slices.Equal(got, words) || len(parsed.Query()) != 1 {
+		t.Errorf("%s filters %q and more, want only %q", ref.Href, got, words)
 	}
 }
 

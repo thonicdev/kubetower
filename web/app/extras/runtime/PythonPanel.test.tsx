@@ -160,7 +160,7 @@ describe('the Python panel', () => {
     expect(view.querySelectorAll('[data-python-pid]')).toHaveLength(2);
   });
 
-  it('shows a refusal of the process read as a failure, and Refresh asks again', async () => {
+  it('shows a refusal of the process read as one, and Refresh asks again', async () => {
     const asked = stub({
       [`POST ${BASE}`]: { status: 403, body: { code: 'read_only', message: 'kind is read-only: no command, tunnel or dump.' } },
       [`POST ${BASE}/metrics`]: { body: metrics },
@@ -170,6 +170,7 @@ describe('the Python panel', () => {
     await waitFor(() => {
       expect(view.querySelector('[data-python-processes]')?.textContent).toContain('read-only');
     });
+    expect(view.querySelector('[data-python-processes] [role="alert"]')?.getAttribute('data-refused')).toBe('read_only');
     const refresh = [...view.querySelectorAll('[data-python-processes] button')].find((b) => b.textContent === 'Refresh') as HTMLButtonElement;
     fireEvent.click(refresh);
     await waitFor(() => {

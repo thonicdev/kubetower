@@ -3,6 +3,7 @@ import { useParams } from 'react-router';
 
 import { useCapabilities } from '../../api';
 import { PageHeader } from '../../components/PageHeader';
+import { focusRing } from '../../focus';
 import { Pill } from '../../components/Pill';
 import { bodyCell, headCell, HEAD_ROW, ROW, TABLE } from '../../components/tableLook';
 import { ExtraGlyph, NotRefreshed } from '../settings/extraParts';
@@ -118,6 +119,39 @@ function ViewTile({ cluster, id, view }: { cluster: string; id: string; view: Cu
 /** `source` is the id of the query the view reads: a series with no label is
  *  named after it. */
 export function Widget({ view, source }: { view: CustomView; source: string }): ReactNode {
+  const warnings = view.warnings ?? [];
+  if (warnings.length === 0) return <Drawing view={view} source={source} />;
+  // No series beside a warning is not "No data": the mark is drawn alone.
+  const none = view.series.every((one) => one.points.length === 0);
+  return (
+    <>
+      <Partial warnings={warnings} />
+      {none ? null : <Drawing view={view} source={source} />}
+    </>
+  );
+}
+
+/** The mark of an answer Prometheus gave with warnings; pressed, it opens
+ *  them, as a finger has no tooltip. */
+function Partial({ warnings }: { warnings: readonly string[] }): ReactNode {
+  return (
+    <details className="group/partial min-w-0 text-xs" data-custom-partial="">
+      <summary className={`flex w-fit cursor-pointer items-center gap-1 rounded-full text-warn pointer-coarse:min-h-11 ${focusRing}`} title={warnings.join('\n')}>
+        <span aria-hidden="true" className="group-open/partial:rotate-90">
+          ▸
+        </span>
+        <Pill tone="warn">Partial</Pill>
+      </summary>
+      <ul className="mt-1 flex flex-col gap-1 break-words text-muted">
+        {warnings.map((warning, index) => (
+          <li key={index}>{warning}</li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+function Drawing({ view, source }: { view: CustomView; source: string }): ReactNode {
   switch (view.widget) {
     case 'timeseries':
       return <TimeSeries view={view} source={source} />;

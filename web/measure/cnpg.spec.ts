@@ -64,3 +64,12 @@ for (const width of [320, 390, 820, 1280]) {
     await expect(page.locator('[data-left-out="3"]')).toHaveCount(2);
   });
 }
+
+test("a failed backup's error is read whole on a phone, with no tooltip to reach", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?scene=extra-cnpg-cluster');
+  const error = page.locator('[data-backups]').getByText('upload of the base backup failed: connection reset by peer');
+  await expect(error).toBeVisible();
+  const cut = await page.locator('[data-backups] li > *').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible').map((e) => e.textContent));
+  expect(cut).toEqual([]);
+});

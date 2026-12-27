@@ -79,6 +79,26 @@ describe('a custom view', () => {
     expect(document.querySelector('[data-custom-empty]')?.textContent).toBe('No data');
   });
 
+  it.each(['timeseries', 'value', 'table'] as const)('marks a partial %s, and opens its warnings', (widget) => {
+    renderWithClient(<Widget view={view(widget, { warnings: ['store-1 did not answer', 'slow'] })} source="up" />);
+    const mark = document.querySelector('[data-custom-partial]');
+    expect(mark?.querySelector('summary')?.textContent).toContain('Partial');
+    expect(mark?.querySelector('summary')?.getAttribute('title')).toBe('store-1 did not answer\nslow');
+    expect([...(mark?.querySelectorAll('li') ?? [])].map((li) => li.textContent)).toEqual(['store-1 did not answer', 'slow']);
+    expect(document.querySelector('[data-custom-chart], [data-custom-value], [data-custom-table]')).not.toBeNull();
+  });
+
+  it.each(['timeseries', 'value', 'table'] as const)('marks a partial %s of no series, never as No data', (widget) => {
+    renderWithClient(<Widget view={view(widget, { series: [], warnings: ['store-1 did not answer'] })} source="up" />);
+    expect(document.querySelector('[data-custom-partial]')).not.toBeNull();
+    expect(document.querySelector('[data-custom-empty]')).toBeNull();
+  });
+
+  it('marks no whole answer', () => {
+    renderWithClient(<Widget view={view('value')} source="up" />);
+    expect(document.querySelector('[data-custom-partial]')).toBeNull();
+  });
+
   it('names a series with labels key=value, and one without after its source', () => {
     expect(seriesLabel({ labels: { __name__: 'up', job: 'api', instance: 'a' }, points: [] }, 'up')).toBe('job=api, instance=a');
     expect(seriesLabel({ labels: {}, points: [] }, 'cpu')).toBe('cpu');

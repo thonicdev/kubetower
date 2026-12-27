@@ -818,6 +818,35 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/c/{cluster}/find:
+    get:
+      operationId: findObjects
+      tags: [clusters]
+      summary: The objects whose name holds what was typed.
+      description: >-
+        Reads names only, of a fixed set of built-in kinds and a bounded number
+        of objects of each; Secrets and custom resources are not among them.
+        The whole name first, then the names it starts, then the others.
+        **Only what the person asking may list is in the answer**: an object
+        they may not see is neither named nor counted.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - name: name
+          in: query
+          required: true
+          description: A part of the name, compared without case.
+          schema: { type: string, minLength: 2, maxLength: 253 }
+      responses:
+        '200':
+          description: The matches, and what was not read.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FoundEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/c/{cluster}/extensions:
     get:
       operationId: listExtensions
@@ -4878,6 +4907,59 @@ components:
           properties:
             data: { $ref: '#/components/schemas/NavOccupancy' }
 
+    Found:
+      type: object
+      required: [items, more, notRead]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/FoundObject' }
+        more:
+          type: boolean
+          description: More of the person's own matches exist than `items` holds.
+        notRead:
+          type: array
+          description: >-
+            The kinds a search reads that could not be read this time, or not
+            in every namespace: a name missing from `items` may be one of
+            theirs.
+          items: { $ref: '#/components/schemas/FoundNotRead' }
+
+    FoundObject:
+      type: object
+      required: [kind, label, ref]
+      additionalProperties: false
+      properties:
+        kind: { type: string, description: The kind's slug. }
+        label: { type: string }
+        namespace: { type: string }
+        ref: { $ref: '#/components/schemas/Ref' }
+
+    FoundNotRead:
+      type: object
+      required: [kind, label, state, reason]
+      additionalProperties: false
+      properties:
+        kind: { type: string, description: The kind's slug. }
+        label: { type: string }
+        partial:
+          type: boolean
+          description: >-
+            Set where a part of the kind was read: `items` may hold objects of
+            it.
+        state: { $ref: '#/components/schemas/State' }
+        reason: { $ref: '#/components/schemas/Reason' }
+
+    FoundEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ValueArms'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/Found' }
+
     Extension:
       type: object
       required: [key, label, enabled]
@@ -5723,7 +5805,10 @@ components:
         One view drawn. `series` is a Prometheus view's, each point placed in
         the view from 0 to 1 (`x` across the window, `y` from `min` to `max`)
         so the browser draws without scaling; `columns` and `rows` an objects
-        view's. `cut` says more was answered than is drawn.
+        view's. `cut` says more was answered than is drawn. `warnings`, at most
+        5 of one line of 300 characters each, are Prometheus's own: the answer
+        may be partial, so an empty `series` beside one does not say there is no
+        data.
       properties:
         id: { type: string }
         title: { type: string }
@@ -5744,6 +5829,10 @@ components:
             type: array
             items: { type: string }
         cut: { type: boolean }
+        warnings:
+          type: array
+          maxItems: 5
+          items: { type: string, maxLength: 300 }
     CustomSeries:
       type: object
       additionalProperties: false
@@ -8564,6 +8653,8 @@ components:
       description: >-
         One band of the workload phase bar. **Data and not a drawing**: markup
         composed on the server is the one thing this contract refuses everywhere.
+        `ref` opens the list holding exactly these pods, and is absent where the
+        list cannot be narrowed to them.
       required: [phase, count]
       properties:
         phase: { type: string }

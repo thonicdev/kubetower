@@ -1,6 +1,7 @@
 package cluster
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -204,13 +205,14 @@ func checkPrivateDir(path string, uid int) error {
 	return nil
 }
 
-// createNoFollow creates path for writing, failing if anything is already
+// createNoFollow creates path holding text, failing if anything is already
 // there, a symbolic link included: O_EXCL never follows a link at the last
 // component, and O_NOFOLLOW says so again where the platform has it.
-func createNoFollow(path string, perm fs.FileMode) error {
+func createNoFollow(path, text string, perm fs.FileMode) error {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL|oNoFollow, perm)
 	if err != nil {
 		return err
 	}
-	return f.Close()
+	_, err = f.WriteString(text)
+	return errors.Join(err, f.Close())
 }

@@ -396,6 +396,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The objects whose name holds what was typed.
+         * @description Reads names only, of a fixed set of built-in kinds and a bounded number of objects of each; Secrets and custom resources are not among them. The whole name first, then the names it starts, then the others. **Only what the person asking may list is in the answer**: an object they may not see is neither named nor counted.
+         */
+        get: operations["findObjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/extensions": {
         parameters: {
             query?: never;
@@ -2673,6 +2693,32 @@ export interface components {
         NavOccupancyEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["NavOccupancy"];
         };
+        Found: {
+            items: components["schemas"]["FoundObject"][];
+            /** @description More of the person's own matches exist than `items` holds. */
+            more: boolean;
+            /** @description The kinds a search reads that could not be read this time, or not in every namespace: a name missing from `items` may be one of theirs. */
+            notRead: components["schemas"]["FoundNotRead"][];
+        };
+        FoundObject: {
+            /** @description The kind's slug. */
+            kind: string;
+            label: string;
+            namespace?: string;
+            ref: components["schemas"]["Ref"];
+        };
+        FoundNotRead: {
+            /** @description The kind's slug. */
+            kind: string;
+            label: string;
+            /** @description Set where a part of the kind was read: `items` may hold objects of it. */
+            partial?: boolean;
+            state: components["schemas"]["State"];
+            reason: components["schemas"]["Reason"];
+        };
+        FoundEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
+            data?: components["schemas"]["Found"];
+        };
         Extension: {
             /** @description Stable, and the same string on both sides of the extension contract. It is persisted, so changing one silently un-enables a page. */
             key: string;
@@ -3174,7 +3220,7 @@ export interface components {
         CustomEnabled: {
             enabled: boolean;
         };
-        /** @description One view drawn. `series` is a Prometheus view's, each point placed in the view from 0 to 1 (`x` across the window, `y` from `min` to `max`) so the browser draws without scaling; `columns` and `rows` an objects view's. `cut` says more was answered than is drawn. */
+        /** @description One view drawn. `series` is a Prometheus view's, each point placed in the view from 0 to 1 (`x` across the window, `y` from `min` to `max`) so the browser draws without scaling; `columns` and `rows` an objects view's. `cut` says more was answered than is drawn. `warnings`, at most 5 of one line of 300 characters each, are Prometheus's own: the answer may be partial, so an empty `series` beside one does not say there is no data. */
         CustomView: {
             id: string;
             title: string;
@@ -3188,6 +3234,7 @@ export interface components {
             columns: string[];
             rows: string[][];
             cut: boolean;
+            warnings?: string[];
         };
         CustomSeries: {
             labels: {
@@ -4541,7 +4588,7 @@ export interface components {
         RestartsPanelEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
             items?: components["schemas"]["RestartEntry"][];
         };
-        /** @description One band of the workload phase bar. **Data and not a drawing**: markup composed on the server is the one thing this contract refuses everywhere. */
+        /** @description One band of the workload phase bar. **Data and not a drawing**: markup composed on the server is the one thing this contract refuses everywhere. `ref` opens the list holding exactly these pods, and is absent where the list cannot be narrowed to them. */
         PhaseEntry: {
             phase: string;
             count: number;
@@ -6278,6 +6325,36 @@ export interface operations {
                     "application/json": components["schemas"]["NavOccupancyEnvelope"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    findObjects: {
+        parameters: {
+            query: {
+                /** @description A part of the name, compared without case. */
+                name: string;
+            };
+            header?: never;
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The matches, and what was not read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];

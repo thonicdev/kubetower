@@ -1752,6 +1752,37 @@ describe('the jump box, which is how a kind is found without reading thirty-six 
     expect(walkable()).toEqual([]);
   });
 
+  it('does not say that no kind matched over the objects that did', async () => {
+    await mounted();
+    const stubbed = fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      if (!url.includes('/api/c/prod/find?')) return stubbed(input, init);
+      const items = url.includes('name=ledger')
+        ? [{ kind: 'pods', label: 'Pods', namespace: 'shop', ref: { text: 'ledger-0', href: '/c/prod/pods?open=ledger-0' } }]
+        : [];
+      return Promise.resolve(
+        new Response(JSON.stringify({ state: 'ok', data: { items, more: false, notRead: [] } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      );
+    });
+
+    fireEvent.change(box(), { target: { value: 'ledger' } });
+    // Nor while they are looked for: the line would come and go.
+    expect(menu().querySelector('[data-note="no-match"]')).toBeNull();
+    await waitFor(() => {
+      expect(menu().querySelector('[data-object="ledger-0"]')).not.toBeNull();
+    });
+    expect(menu().querySelector('[data-note="no-match"]')).toBeNull();
+
+    fireEvent.change(box(), { target: { value: 'zzz' } });
+    await waitFor(() => {
+      expect(menu().querySelector('[data-note="no-match"]')).not.toBeNull();
+    });
+  });
+
   it('follows the first match on Enter', async () => {
     await mounted();
 
@@ -2131,7 +2162,10 @@ describe('a search never opens the heading whose opening is a cluster read', () 
     // made on arrival, and is not a group's.
     expect(asked.filter((url) => url.includes('/nav/') && !url.includes('/nav/occupancy'))).toEqual([]);
     // And the no-match line points at it rather than declaring the search over.
-    expect(menu().textContent).toContain('Open Custom Resources to search them too.');
+    // Once the search by name has answered too.
+    await waitFor(() => {
+      expect(menu().textContent).toContain('Open Custom Resources to search them too.');
+    });
   });
 
   function box(): HTMLInputElement {

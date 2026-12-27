@@ -1,4 +1,4 @@
-import { act, fireEvent, waitFor } from '@testing-library/react';
+import { cleanup, act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
@@ -286,6 +286,69 @@ describe('the half an operator opens the dashboard for', () => {
     expect(text).toContain('429 pods');
     // The badge is the server's and this cluster is not well.
     expect(text).not.toContain('nothing needs acting on');
+  });
+
+  it('puts what is broken above the workloads and the capacity', async () => {
+    stubFetch(withOverview({ body: brokenCluster }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(page().textContent).toContain('Not in the state it should be in');
+    });
+    const text = page().textContent ?? '';
+    const at = ['Not in the state it should be in', 'Restarting', 'Workloads', 'Capacity'].map((title) => text.indexOf(title));
+    expect(at).not.toContain(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    expect(text).not.toContain('No workload in trouble');
+  });
+
+  it('links a phase only where the server sent the list holding exactly its pods', async () => {
+    const linked = structuredClone(brokenCluster) as unknown as {
+      data: { phases: { items: { phase: string; ref?: unknown }[] } };
+    };
+    const failed = linked.data.phases.items.find((one) => one.phase === 'Failed');
+    if (failed === undefined) throw new Error('the fixture has no Failed phase');
+    failed.ref = { text: 'Failed', href: '/c/prod/pods?filter=Status%3AError&filter=Status%3AEvicted' };
+    stubFetch(withOverview({ body: linked }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(page().querySelector('a[href^="/c/prod/pods?filter="]')?.textContent).toBe('Failed');
+    });
+    expect([...page().querySelectorAll('a')].map((link) => link.textContent)).not.toContain('Running');
+  });
+
+  it('says in the head that nothing is in trouble, only from a whole read', async () => {
+    const calm = structuredClone(brokenCluster) as { data: Record<string, unknown> };
+    calm.data.trouble = { state: 'empty', items: [] };
+    calm.data.notShown = [];
+    stubFetch(withOverview({ body: calm }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(page().querySelector('h1')?.parentElement?.textContent).toContain('No workload in trouble');
+    });
+    expect(page().textContent).not.toContain('Not in the state it should be in');
+    cleanup();
+
+    // A Deployment list that failed: the panel is there with its mark, and the
+    // head does not vouch for what was not read.
+    calm.data.notShown = [{ panel: 'Deployments', reason: 'refused', affects: ['trouble'] }];
+    stubFetch(withOverview({ body: calm }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(page().textContent).toContain('Not in the state it should be in');
+    });
+    expect(page().textContent).not.toContain('No workload in trouble');
+    cleanup();
+
+    // Read only where the person may: empty, whole for them, and not the
+    // cluster's answer.
+    calm.data.notShown = [];
+    calm.data.accessNote = 'You may not list these in every namespace.';
+    stubFetch(withOverview({ body: calm }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(page().textContent).toContain('You may not list these in every namespace.');
+    });
+    expect(page().textContent).not.toContain('No workload in trouble');
   });
 
   it('never raises the badge on its own judgment', async () => {

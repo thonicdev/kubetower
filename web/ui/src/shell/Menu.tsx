@@ -55,6 +55,7 @@ import {
   visitedGroup,
   visitGroup,
 } from './menuMemory';
+import { FoundObjects, useFoundObjects } from './FoundObjects';
 import { glyphForEntry, glyphForGroup, kindOfHref } from './kindGlyph';
 import { useChosenNamespaces, withNamespaces } from './namespaceMemory';
 import { rememberGroup, rememberedGroup } from './navMemory';
@@ -340,6 +341,7 @@ export function Menu(): ReactNode {
                 </Sieve.Provider>
               )}
             </ValueView>
+            {red === undefined ? <FoundObjects cluster={cluster} term={term} /> : null}
           </div>
           {/* Where there is no rail the Kinds button is the column's foot while
               it is open, in the flow, so it covers nothing;
@@ -682,7 +684,7 @@ function JumpBox({
           the column is 192px wide and the placeholder already says it on
           screen. */}
       <label htmlFor="menu-jump" className="sr-only">
-        Jump to a kind
+        Find a kind or an object
       </label>
       <input
         id="menu-jump"
@@ -699,7 +701,7 @@ function JumpBox({
         spellCheck={false}
         value={term}
         aria-describedby={hintId}
-        placeholder="Jump to a kind…"
+        placeholder="Kind or object…"
         onChange={(event) => {
           setSeveral(null);
           onTerm(event.target.value);
@@ -756,8 +758,8 @@ function JumpBox({
         className={`w-full rounded-md border border-line bg-bg px-2 py-1 text-sm ${focusRingInside} focus-visible:border-transparent`}
       />
       <p id={hintId} className="sr-only">
-        Type a kind&apos;s name or its kubectl short name to narrow the list. Down and up walk the
-        matches. Enter follows the kind the name is, or else the first match; where several kinds
+        Type a kind&apos;s name or its kubectl short name to narrow the list, or a part of an
+        object&apos;s name to find it. Down and up walk the matches. Enter follows the kind the name is, or else the first match; where several kinds
         have that name, Enter moves to one of them and says how many there are.
       </p>
       {several !== null && several.term === term && term !== '' ? (
@@ -866,6 +868,8 @@ function Groups({
   const { pathname } = useLocation();
   const needle = term.trim().toLowerCase();
   const narrowing = needle !== '';
+  // The objects under the kinds, for the line below that says no kind matched.
+  const objects = useFoundObjects(cluster, term, inert);
   // rows holding nothing are left out, except under a
   // search, which reaches every kind.
   const sieve = useContext(Sieve);
@@ -972,11 +976,12 @@ function Groups({
         );
       })}
 
-      {narrowing && loadedMatches === 0 ? (
+      {narrowing && loadedMatches === 0 && !(objects?.waiting ?? false) && (objects?.items.length ?? 0) === 0 ? (
+        // Not over objects that were found, nor while they are looked for.
         // Said, not left empty. A column that has silently gone blank under a
         // search reads as a cluster with no kinds - an empty answer drawn as a
         // missing one - and `NamespaceMenu` says it the same way.
-        <p data-note="no-match" className="px-3 py-2 text-xs text-warn">
+        <p data-note="no-match" className="px-3 py-2 text-xs text-muted">
           No kind here matches <code>{term.trim()}</code>.
           {unsearched.length > 0 ? ' Open Custom Resources to search them too.' : ''}
         </p>
