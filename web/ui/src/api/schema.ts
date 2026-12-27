@@ -3057,7 +3057,7 @@ export interface components {
              * @enum {string}
              */
             source: "console" | "mcp";
-            /** @description write, exec, portforward, reveal, extension, mcp, or app in a file from 0.8.0 to 0.10.1. */
+            /** @description write, exec, portforward, reveal, extension, mcp, or app in a file from 0.8.0 to 0.10.2. */
             act: string;
             who: string;
             via: string;
@@ -3076,7 +3076,7 @@ export interface components {
             extension?: string;
             change?: string;
             target?: string;
-            /** @description The `id` of the act this one is part of: set only in a file from 0.8.0 to 0.10.1, on each write of an application's Stop or Start (act `app`). */
+            /** @description The `id` of the act this one is part of: set only in a file from 0.8.0 to 0.10.2, on each write of an application's Stop or Start (act `app`). */
             operation?: string;
             dryRun?: boolean;
             force?: boolean;
