@@ -54,7 +54,7 @@ export function ExtraTile({ data, emblem, of, state, name, summary, onAbout, acc
     <li
       {...data}
       className={`grid min-h-11 min-w-0 grid-cols-[auto_minmax(0,1fr)_auto_auto] content-center items-center gap-x-2 px-3 sm:min-h-16 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-3 sm:gap-y-0.5 sm:rounded-lg sm:border sm:bg-panel sm:py-1.5 ${
-        accent ? 'sm:border-accent max-sm:shadow-[inset_2px_0_0_var(--color-accent)]' : 'sm:border-line'
+        accent ? 'sm:border-accent max-sm:relative max-sm:before:absolute max-sm:before:inset-y-0 max-sm:before:left-0 max-sm:before:w-0.5 max-sm:before:bg-accent' : 'sm:border-line'
       } ${dim ? 'opacity-70' : ''}`}
     >
       <span className="row-span-2 size-7 sm:size-9">

@@ -155,6 +155,7 @@ export function ExtraTab({
           cluster={cluster}
           item={opened}
           own={own(opened.key)}
+          absent={absent.get(opened.key)}
           favourite={own(opened.key)?.nav.menu === false ? undefined : choice.isFavourite(extraFavourite(opened.key))}
           onFavourite={choice.ready ? () => choice.toggleFavourite(extraFavourite(opened.key)) : undefined}
           onClose={() => setOpen(null)}

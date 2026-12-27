@@ -525,6 +525,9 @@ describe('an extra whose component the cluster does not run', () => {
     // Alphabetical, the absent one last: beta would have been second.
     expect(order()).toEqual(['c', 'kubecron', 'a', 'b']);
     expect(tile('c').getAttribute('data-extra-absent')).toBeNull();
+    // The tile may cut it; About holds it whole.
+    fireEvent.click(tile('b').querySelector('[data-extra-about]') as HTMLElement);
+    expect(document.querySelector('[data-extra-preview-absent]')?.textContent).toBe('cert-manager absent');
   });
 
   it('is not claimed when the detection found something, or could not answer', async () => {

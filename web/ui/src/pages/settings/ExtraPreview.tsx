@@ -24,6 +24,7 @@ export function ExtraPreview({
   cluster,
   item,
   own,
+  absent,
   favourite,
   onFavourite,
   onClose,
@@ -32,6 +33,9 @@ export function ExtraPreview({
   item: ExtensionInfo;
   /** What the build carries for it: its glyph, its words, its tool badges. */
   own: Extension | undefined;
+  /** The component it needs and the cluster does not have: whole here, where
+   *  the tile may cut it. */
+  absent?: string | undefined;
   /** Marked as a favorite of the cluster; undefined where it cannot be one. */
   favourite?: boolean | undefined;
   onFavourite?: (() => void) | undefined;
@@ -61,6 +65,11 @@ export function ExtraPreview({
               pinned
             </Pill>
           ) : null}
+          {absent === undefined ? null : (
+            <span data-extra-preview-absent="">
+              <Pill neutral="muted">{absent}</Pill>
+            </span>
+          )}
           <AboutBadges names={badgesOf(own)} />
           {favourite === undefined ? null : <FavouriteStar of={item.key} name={item.label} on={favourite} onToggle={onFavourite} className="ml-auto sm:hidden" />}
         </div>

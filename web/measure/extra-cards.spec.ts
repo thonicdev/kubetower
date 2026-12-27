@@ -55,8 +55,9 @@ for (const [width, height, across, tall] of [
           parts.slice(i + 1).some((b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5),
         );
         const past = parts.some((box) => box.right > edge.right + 0.5 || box.left < edge.left || box.top < edge.top - 0.5 || box.bottom > edge.bottom + 0.5);
-        // A state is whole, and a version too; a custom extra's long name may be cut.
-        const cut = [...(tile.hasAttribute('data-extra') ? [name] : []), ...tile.querySelectorAll<HTMLElement>('[data-extra-badges] [data-pill], [data-custom-version-shown]')].some((one) => one.scrollWidth > one.clientWidth);
+        // A state is whole, and a version too. A custom extra's long name may be cut, and so may the
+        // component an extra lacks, a text of any length: both are whole in About.
+        const cut = [...(tile.hasAttribute('data-extra') ? [name] : []), ...tile.querySelectorAll<HTMLElement>('[data-extra-badges] > :not([data-extra-absent-state]) [data-pill], [data-custom-version-shown]')].some((one) => one.scrollWidth > one.clientWidth);
         return over || past || cut ? [`${name.textContent ?? ''}:${over ? ' over' : ''}${past ? ' past' : ''}${cut ? ' cut' : ''}`] : [];
       }),
     );
