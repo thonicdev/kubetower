@@ -35,6 +35,10 @@ dialog draws it first, as a New extra line.
   before the Stop too; on a Deployment or a StatefulSet, `"0"` says that it was
   at zero. A count over 1000 is not offered, and Scale does not take it: set it
   in the manifest editor. The Events column of the lists stays (#865).
+- **Addresses nothing used.** The terminal, exec and assistant sockets under
+  `/kt-api/`, `POST /api/dock/terminals` with `capabilities.desktopTerminal`,
+  and `POST /api/preferences/rail/place`. The dock's shells and assistant use
+  the sockets under `/api/`, as before (#869).
 
 ### Fixed
 

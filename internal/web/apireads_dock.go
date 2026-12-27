@@ -10,44 +10,11 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/api"
-	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/forward"
 	"github.com/thonicdev/kubetower/internal/logs"
 )
 
 type apiDock struct{ s *Server }
-
-func (d apiDock) OpenDesktopTerminal(req api.DesktopTerminalRequest) (api.TerminalSession, error) {
-	if d.s.claude == nil || !d.s.claude.DesktopTerminalSupported() {
-		// Refused rather than hidden: in a shared profile this shell would run with the
-		// process's own credentials.
-		return api.TerminalSession{}, fmt.Errorf(
-			"%w: this build cannot open a terminal on the machine running the console",
-			api.ErrNotInProfile)
-	}
-	if req.Cluster == "" {
-		// The window's point is a KUBECONFIG pointing at one cluster; one pointed at
-		// nothing would be a shell on whatever context the person's kubeconfig names.
-		return api.TerminalSession{}, fmt.Errorf(
-			"%w: a cluster is required — the window is pointed at one and nothing else",
-			api.ErrRefused)
-	}
-	if err := d.s.claude.OpenDesktopTerminal(
-		req.Cluster, req.Namespace, req.Kind, req.Name); err != nil {
-		// Disconnected from the rail: the shell's `cluster_disconnected`, not a
-		// refusal of the person.
-		if errors.Is(err, cluster.ErrDisconnected) {
-			return api.TerminalSession{}, fmt.Errorf("%w: %s", api.ErrClusterDisconnected, firstLine(err.Error()))
-		}
-		return api.TerminalSession{}, fmt.Errorf("%w: %s", api.ErrRefused, firstLine(err.Error()))
-	}
-	opened := time.Now()
-	return api.TerminalSession{
-		ID: fmt.Sprintf("desktop-%d", opened.UnixNano()),
-		// No channel: an application window, not a socket.
-		OpenedAt: &opened,
-	}, nil
-}
 
 func (d apiDock) LogContainers(ctx context.Context, ref api.ObjectRef) ([]api.Container, *api.Failure) {
 	scope := api.Scope{Cluster: ref.Cluster, Namespace: ref.Namespace, Name: ref.Name, Resource: "pods"}

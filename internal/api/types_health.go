@@ -317,7 +317,6 @@ type BulkVerb struct {
 const (
 	RoleName      = "name"
 	RoleNamespace = "namespace"
-	RoleAge       = "age"
 	RoleOther     = "other"
 )
 

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/gorilla/websocket"
 	"sigs.k8s.io/yaml"
@@ -17,16 +16,9 @@ import (
 	"github.com/thonicdev/kubetower/internal/cluster"
 )
 
-// The framed wire: `api/websocket.md`'s vocabulary, over the same sessions the
-// raw wire runs.
-//
-// Every test here has a counterpart in `stream_test.go` on the raw wire. That is
-// the shape the two-wire arrangement has to be held to: the session is one piece
-// of code and the framing is a parameter, so a property that holds on one wire
-// and not the other is a defect rather than a difference.
+// The wire: `api/websocket.md`'s vocabulary.
 
-// readFrame reads one frame of the framed wire and refuses anything that is not
-// one.
+// readFrame reads one frame and refuses anything that is not one.
 func readFrame(t *testing.T, client *websocket.Conn) serverFrame {
 	t.Helper()
 	kind, data, err := client.ReadMessage()
@@ -34,8 +26,7 @@ func readFrame(t *testing.T, client *websocket.Conn) serverFrame {
 		t.Fatalf("reading a frame: %v", err)
 	}
 	// Text, not binary. The whole point of this wire is that every frame is a
-	// JSON object a client can branch on, and a binary frame here would be the
-	// raw wire leaking through.
+	// JSON object a client can branch on.
 	if kind != websocket.TextMessage {
 		t.Fatalf("frame sent as type %d, expected a text frame", kind)
 	}
@@ -50,17 +41,14 @@ func readFrame(t *testing.T, client *websocket.Conn) serverFrame {
 // with the bytes base64-encoded, and a character split across two PTY reads
 // survives it.
 //
-// The split is the reason the raw wire uses binary frames at all — a WebSocket
-// text frame must be valid UTF-8, and half a character aborts the connection.
-// Base64 solves the same problem differently: half a character is still valid
-// base64, so nothing has to be reassembled across frames. This test is
-// `TestOutputIsSentAsBinaryFramesEvenWhenSplitMidCharacter` asked of the other
-// wire, because that is the property that has to hold on both.
+// A WebSocket text frame must be valid UTF-8, and half a character would abort
+// the connection. Half a character is still valid base64, so nothing has to be
+// reassembled across frames.
 func TestTheFramedWireSendsBase64AndSurvivesASplitCharacter(t *testing.T) {
 	// "é" is two bytes; this cuts between them, exactly as a PTY read would.
 	chunks := [][]byte{{0xC3}, {0xA9, '\r', '\n'}}
 
-	client, wait := dialFramedStream(t, func(s *stream) {
+	client, wait := dialStream(t, func(s *stream) {
 		for _, chunk := range chunks {
 			if _, err := s.Write(chunk); err != nil {
 				t.Errorf("writing a chunk: %v", err)
@@ -104,7 +92,7 @@ func TestTheFramedWireCarriesKeystrokesAndResizes(t *testing.T) {
 		cols, rows uint16
 	)
 
-	client, wait := dialFramedStream(t, func(s *stream) {
+	client, wait := dialStream(t, func(s *stream) {
 		s.pump(&input, func(c, r uint16) {
 			mu.Lock()
 			cols, rows = c, r
@@ -115,7 +103,7 @@ func TestTheFramedWireCarriesKeystrokesAndResizes(t *testing.T) {
 	for _, msg := range []string{
 		`{"type":"data","data":"` + base64.StdEncoding.EncodeToString([]byte("kubectl get pods\r")) + `"}`,
 		`{"type":"resize","cols":120,"rows":40}`,
-		// The raw wire's keystroke frame, which this wire must ignore rather than
+		// An unknown keystroke frame, to ignore rather than
 		// write: a client sending the wrong word should type nothing, not type
 		// the word.
 		`{"type":"in","data":"rm -rf /\r"}`,
@@ -140,18 +128,15 @@ func TestTheFramedWireCarriesKeystrokesAndResizes(t *testing.T) {
 
 // **A refusal is always framed, never a silent close.**
 //
-// This is the property the framed wire exists for. On the raw wire a refusal is a
-// red sentence written into the terminal output: an operator reads it and a
-// client cannot branch on it, so "the session cap is reached" and "this cluster
-// is read-only" are two sentences that happen to differ rather than two answers.
-// Here it is a `state` frame carrying the same five-state vocabulary an envelope
-// does.
+// A sentence in the output can be read and not branched on, so "the session cap
+// is reached" and "this cluster is read-only" would be two sentences rather than
+// two answers. A `state` frame carries the vocabulary an envelope does.
 //
 // And a close with no reason is the socket-shaped version of an empty items
 // array: a socket that opens and closes is indistinguishable from a container
 // that exited, and a front end retries it.
 func TestAFramedRefusalIsAStateFrameWithAReason(t *testing.T) {
-	client, wait := dialFramedStream(t, func(s *stream) {
+	client, wait := dialStream(t, func(s *stream) {
 		s.refuse(stateForbidden, codeVerbDenied, "prod is marked read-only")
 	})
 
@@ -175,35 +160,6 @@ func TestAFramedRefusalIsAStateFrameWithAReason(t *testing.T) {
 	}
 }
 
-// The raw wire keeps writing a red line, unchanged.
-//
-// Stated as a test rather than trusted, because the framed wire shares the
-// function the raw wire calls. The raw wire's client reads that line; a refusal
-// that became a JSON object there would be printed into the terminal as a JSON
-// object.
-func TestARawRefusalIsStillASentenceInThePane(t *testing.T) {
-	client, wait := dialStream(t, func(s *stream) {
-		s.refuse(stateForbidden, codeVerbDenied, "prod is marked read-only")
-	})
-
-	kind, data, err := client.ReadMessage()
-	if err != nil {
-		t.Fatalf("reading: %v", err)
-	}
-	wait()
-
-	if kind != websocket.BinaryMessage {
-		t.Fatalf("the raw wire sent frame type %d, expected binary", kind)
-	}
-	if !strings.Contains(string(data), "read-only") {
-		t.Errorf("the raw refusal says %q", data)
-	}
-	// In red, so it cannot be mistaken for output of a command the operator ran.
-	if !strings.Contains(string(data), "\033[31m") {
-		t.Errorf("the raw refusal is not drawn as a failure: %q", data)
-	}
-}
-
 // `exit` where the session ended, and **no `code` where this server does not
 // know one.**
 //
@@ -213,7 +169,7 @@ func TestARawRefusalIsStillASentenceInThePane(t *testing.T) {
 // off a number nobody measured, which is
 // the same class of defect as a page that renders an unreadable value as empty.
 func TestAFramedSessionSaysItEndedAndDoesNotInventAnExitCode(t *testing.T) {
-	client, wait := dialFramedStream(t, func(s *stream) { s.ended(nil) })
+	client, wait := dialStream(t, func(s *stream) { s.ended(nil) })
 
 	frame := readFrame(t, client)
 	wait()
@@ -226,75 +182,10 @@ func TestAFramedSessionSaysItEndedAndDoesNotInventAnExitCode(t *testing.T) {
 	}
 }
 
-// The raw wire sends nothing at the end, because its client learns it from the
-// socket closing and adding a frame there would change that protocol.
-func TestTheRawWireSendsNoEndFrame(t *testing.T) {
-	client, wait := dialStream(t, func(s *stream) { s.ended(nil) })
-	wait()
-
-	// A short deadline rather than a wait: the assertion is that nothing arrives,
-	// and the only way to establish that is to give it a moment and look.
-	_ = client.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
-	if _, data, err := client.ReadMessage(); err == nil {
-		t.Errorf("the raw wire sent %q at the end of a session", data)
-	}
-}
-
-// The read-only fence refuses `exec` **through both doors**.
-//
-// `serveExec` says why in its own comment: *"a guardrail that refuses a gesture
-// through one door and permits it through the next is worse than none - it
-// teaches people the marking is noise, which is how the markings that matter come
-// to be ignored."* A second address for the same session is exactly the
-// way that happens, so this is `TestExecIsRefusedOnAReadOnlyClusterAndAllowedElsewhere`
-// asked of the second door.
-//
-// The refusal is an HTTP 403 before the upgrade on both, not a frame: it is
-// established before the handshake, and `api/websocket.md` is explicit that a
-// condition known before the upgrade is refused with a status.
-func TestTheReadOnlyFenceRefusesExecThroughBothDoors(t *testing.T) {
-	t.Setenv("KT_IN_CONTAINER", "0")
-	kubeconfig := execKubeconfig(t, "guarded", "ordinary")
-
-	term, err := New(managerFor(t, kubeconfig), Options{
-		Kubeconfig: cluster.Kubeconfig{kubeconfig},
-		ReadOnly:   func(name string) bool { return name == "guarded" },
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	for _, door := range []struct {
-		name    string
-		handler http.Handler
-	}{
-		{"the template console's", term.ExecHandler()},
-		{"the contract's", term.FramedExecHandler()},
-	} {
-		t.Run(door.name, func(t *testing.T) {
-			rec := httptest.NewRecorder()
-			door.handler.ServeHTTP(rec,
-				httptest.NewRequest(http.MethodGet, "/ws/exec?cluster=guarded", nil))
-			if rec.Code != http.StatusForbidden {
-				t.Errorf("exec on a read-only cluster answered %d through %s door, want 403: %s",
-					rec.Code, door.name, strings.TrimSpace(rec.Body.String()))
-			}
-			// Not 200: the address is dead on purpose. Anything but 403 proves
-			// the guard let it through.
-			rec = httptest.NewRecorder()
-			door.handler.ServeHTTP(rec,
-				httptest.NewRequest(http.MethodGet, "/ws/exec?cluster=ordinary", nil))
-			if rec.Code == http.StatusForbidden {
-				t.Errorf("exec on an unmarked cluster was refused through %s door", door.name)
-			}
-		})
-	}
-}
-
 // The node shell refuses a read-only cluster through the contract's door too, and
 // refuses it **in a frame** rather than with a status.
 //
-// The asymmetry with exec above is deliberate and `serveNodeShell` records why: a
+// The asymmetry with exec above is deliberate and `FramedNodeShell` records why: a
 // handshake that is turned away gives the browser no status and no body, and the
 // node shell is not drawn on a read-only cluster at all — so the only way to
 // reach it is a hand-made socket, which deserves the sentence rather than the

@@ -91,7 +91,7 @@ func TestAbandonedLogStreamsLeaveNoGoroutinesBehind(t *testing.T) {
 		cancels = append(cancels, cancel)
 
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-			front.URL+"/kt-api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil)
+			front.URL+"/api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -151,7 +151,7 @@ func warm(t *testing.T, base string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-		base+"/kt-api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil)
+		base+"/api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

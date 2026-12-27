@@ -6,29 +6,6 @@ import (
 
 // --- Dock -------------------------------------------------------------------
 
-// DesktopTerminalRequest opens a terminal application window on the machine
-// running the console, pointed at one cluster. It carries no size and no working
-// directory: there is no pseudo-terminal to size, and the window starts in the
-// session directory, where its kubeconfig lives.
-type DesktopTerminalRequest struct {
-	// Cluster is what the window's KUBECONFIG points at, and nothing else.
-	Cluster string `json:"cluster"`
-	// Namespace, Kind and Name are what was on screen, recorded as the console's
-	// selection before the process starts.
-	Namespace string `json:"namespace,omitempty"`
-	Kind      string `json:"kind,omitempty"`
-	Name      string `json:"name,omitempty"`
-}
-
-// TerminalSession is the session and the channel to attach to. The server names
-// the channel so the session and the socket cannot drift apart.
-type TerminalSession struct {
-	ID string `json:"id"`
-	// Channel is absent for a desktop terminal, which has no socket.
-	Channel  string     `json:"channel,omitempty"`
-	OpenedAt *time.Time `json:"openedAt,omitempty"`
-}
-
 // Container is one container of a pod that can be followed.
 type Container struct {
 	Name     string `json:"name"`

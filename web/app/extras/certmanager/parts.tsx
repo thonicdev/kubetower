@@ -26,15 +26,6 @@ export const BAND_TEXT: Readonly<Record<Band, string>> = {
   none: 'text-muted',
 };
 
-/** The tone a pill takes for a band: the console's `ok`, `warn`, `bad`. */
-export const BAND_TONE: Readonly<Record<Band, string>> = {
-  expired: 'bad',
-  week: 'bad',
-  month: 'warn',
-  later: 'ok',
-  none: 'neutral',
-};
-
 /** A count's weight on the strip: four steps of the same fill. */
 const WEIGHT = ['opacity-60', 'opacity-75', 'opacity-90', 'opacity-100'] as const;
 

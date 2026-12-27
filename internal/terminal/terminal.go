@@ -424,26 +424,15 @@ func (t *Terminal) measureReadOnlyFence() {
 	}
 }
 
-// ShellHandler serves the shell over a WebSocket. The cluster comes from the
-// {cluster} path segment when the route has one, else from the query.
-func (t *Terminal) ShellHandler() http.Handler {
-	return t.shellHandler(wireRaw)
-}
-
-// FramedShellHandler serves the same shell over api/websocket.md's frame
-// vocabulary: JSON both ways, bytes base64-encoded, and a refusal as a `state`
-// frame rather than a red sentence. The session behind both wires is the same.
+// FramedShellHandler serves the shell over api/websocket.md's frame vocabulary:
+// JSON both ways, bytes base64-encoded, and a refusal as a `state` frame. The
+// cluster comes from the {cluster} path segment when the route has one, else
+// from the query.
 func (t *Terminal) FramedShellHandler() http.Handler {
-	return t.shellHandler(wireFramed)
+	return http.HandlerFunc(t.serveShell)
 }
 
-func (t *Terminal) shellHandler(speaks wire) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.serveShell(w, r, speaks)
-	})
-}
-
-func (t *Terminal) serveShell(w http.ResponseWriter, r *http.Request, speaks wire) {
+func (t *Terminal) serveShell(w http.ResponseWriter, r *http.Request) {
 	// Resolving against the kubeconfig is also the filter: only a context already
 	// in it reaches a command line.
 	name, ok := t.clusters.Resolve(clusterParam(r))
@@ -458,7 +447,7 @@ func (t *Terminal) serveShell(w http.ResponseWriter, r *http.Request, speaks wir
 		t.logf("terminal upgrade failed: %v", err)
 		return
 	}
-	stream := t.openStream(conn, speaks)
+	stream := t.openStream(conn)
 	defer stream.close()
 
 	// A local process with a kubeconfig of its own: neither the transport gate
@@ -524,8 +513,9 @@ func (t *Terminal) serveShell(w http.ResponseWriter, r *http.Request, speaks wir
 // running, or is a reused PID. One whose owner lives is kept however old, as it
 // may be another running instance's open shell; one with no owner record is kept
 // for ownerlessTTL. Only os.MkdirTemp's names are considered, so
-// `claude-workspace` is never touched. Failures are ignored one directory at a
-// time, as in sweepLocal.
+// `claude-workspace` is never touched. A `desktop-` directory is what a console
+// up to 0.10 made for a terminal window; it has no owner record. Failures are
+// ignored one directory at a time.
 func (t *Terminal) sweepSessions() {
 	entries, err := os.ReadDir(t.opts.WorkRoot)
 	if err != nil {
@@ -594,11 +584,11 @@ func relay(stream *stream, session *session) {
 
 // openStream is newStream with this Terminal's keepalive period (overridden
 // only in tests).
-func (t *Terminal) openStream(conn *websocket.Conn, speaks wire) *stream {
+func (t *Terminal) openStream(conn *websocket.Conn) *stream {
 	if t.pingEvery > 0 {
-		return newTimedStream(conn, speaks, pongWait, t.pingEvery, writeWait)
+		return newTimedStream(conn, pongWait, t.pingEvery, writeWait)
 	}
-	return newStream(conn, speaks)
+	return newStream(conn)
 }
 
 // clusterParam reads the cluster from wherever the route put it.

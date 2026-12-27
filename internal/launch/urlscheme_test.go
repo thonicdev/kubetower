@@ -51,7 +51,7 @@ func TestEveryOtherFormIsRefused(t *testing.T) {
 		"kubetower://auth/launch?code=x",
 		"kubetower://login",
 		"kubetower://kt-healthz",
-		"kubetower://kt-api/terminal",
+		"kubetower://api/c/prod/ws/terminal",
 		// An extension's page is not this core's to vouch for.
 		"kubetower://c/prod/x",
 		"kubetower://c/prod/x/argocd",

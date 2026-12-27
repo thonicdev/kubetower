@@ -105,7 +105,7 @@ func streamerOver(t *testing.T, f *fakeLog) (*Streamer, *fakeClients) {
 }
 
 func pagingRequest(before, page int64, extra string) string {
-	u := "/kt-api/logs?cluster=docker-desktop&namespace=kubetower-demo&pod=crashing-api" +
+	u := "/api/logs?cluster=docker-desktop&namespace=kubetower-demo&pod=crashing-api" +
 		"&container=api&before=" + strconv.FormatInt(before, 10)
 	if page > 0 {
 		u += "&page=" + strconv.FormatInt(page, 10)
@@ -389,7 +389,7 @@ func TestTheDefaultOpenIsStillAStreamOfTheBoundedTail(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
-		"/kt-api/logs?cluster=docker-desktop&namespace=kubetower-demo&pod=crashing-api&container=api", nil))
+		"/api/logs?cluster=docker-desktop&namespace=kubetower-demo&pod=crashing-api&container=api", nil))
 
 	if got := rec.Header().Get("Content-Type"); got != "text/event-stream" {
 		t.Errorf("content type %q, want text/event-stream — the opening read is still a stream", got)
@@ -426,7 +426,7 @@ func textutilFirst(s string) string {
 func TestAMalformedPagingRequestIsRefusedInWords(t *testing.T) {
 	f := newFakeLog(t, numbered("line", 300), nil)
 	s, _ := streamerOver(t, f)
-	const base = "/kt-api/logs?cluster=docker-desktop&namespace=n&pod=p&container=c"
+	const base = "/api/logs?cluster=docker-desktop&namespace=n&pod=p&container=c"
 
 	for _, c := range []struct {
 		name, query, names string
@@ -464,7 +464,7 @@ func TestAMalformedPagingRequestIsRefusedInWords(t *testing.T) {
 	t.Run("an unknown cluster is a status, not a stop", func(t *testing.T) {
 		rec := httptest.NewRecorder()
 		s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
-			"/kt-api/logs?cluster=unknown&namespace=n&pod=p&container=c&before=200", nil))
+			"/api/logs?cluster=unknown&namespace=n&pod=p&container=c&before=200", nil))
 		if rec.Code != http.StatusBadRequest {
 			t.Errorf("status %d, want 400 for an unknown cluster; body: %s", rec.Code, rec.Body.String())
 		}

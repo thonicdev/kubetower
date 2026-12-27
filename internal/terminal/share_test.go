@@ -40,12 +40,12 @@ func TestOnePersonCannotHoldEveryShellAndSignOutClosesTheirs(t *testing.T) {
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := identity.Who{Name: r.URL.Query().Get("who"), Method: identity.SSO}
-		term.ExecHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), who)))
+		term.FramedExecHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), who)))
 	}))
 	t.Cleanup(srv.Close)
 	target := func(who string) string {
 		return "ws" + strings.TrimPrefix(srv.URL, "http") +
-			"/kt-api/exec?cluster=somewhere&namespace=default&pod=api&who=" + who
+			"/exec?cluster=somewhere&namespace=default&pod=api&who=" + who
 	}
 
 	var alices []*websocket.Conn
@@ -143,7 +143,7 @@ func heldStream(t *testing.T, term *Terminal, who identity.Who) (*stream, *webso
 		if err != nil {
 			return
 		}
-		s := term.openStream(conn, wireFramed)
+		s := term.openStream(conn)
 		defer s.close()
 		release, err := term.hold(identity.With(r.Context(), who), s)
 		if err != nil {

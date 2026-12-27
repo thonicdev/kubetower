@@ -461,7 +461,7 @@ func TestAFixedReadOfAWaitingContainerAnswersAtOnce(t *testing.T) {
 	// And through the SSE handler, as an ordinary status, as it always was.
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
-		"/kt-api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app&follow=0", nil))
+		"/api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app&follow=0", nil))
 	if rec.Code != http.StatusBadRequest {
 		t.Errorf("the handler answered a fixed read of a waiting container with %d, want 400", rec.Code)
 	}
@@ -475,7 +475,7 @@ func TestTheHandlerWaitsOnTheSameResponse(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet,
-		"/kt-api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil))
+		"/api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d, want 200", rec.Code)

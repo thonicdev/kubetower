@@ -17,7 +17,7 @@ import (
 
 func post(t *testing.T, h http.Handler, form url.Values) *httptest.ResponseRecorder {
 	t.Helper()
-	r := httptest.NewRequest(http.MethodPost, "/kt-api/forward", strings.NewReader(form.Encode()))
+	r := httptest.NewRequest(http.MethodPost, "/api/forward", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
@@ -56,7 +56,7 @@ func TestOpenHandlerTakesJSONToo(t *testing.T) {
 	m := testManager(t, &fakeDigger{})
 
 	body := `{"cluster":"docker-desktop","namespace":"kube-system","pod":"coredns-1","port":9153}`
-	r := httptest.NewRequest(http.MethodPost, "/kt-api/forward", strings.NewReader(body))
+	r := httptest.NewRequest(http.MethodPost, "/api/forward", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	m.OpenHandler().ServeHTTP(w, r)
@@ -75,7 +75,7 @@ func TestOpenHandlerTakesJSONToo(t *testing.T) {
 
 func TestOpenHandlerRefusesAnythingButPost(t *testing.T) {
 	m := testManager(t, &fakeDigger{})
-	r := httptest.NewRequest(http.MethodGet, "/kt-api/forward", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/forward", nil)
 	w := httptest.NewRecorder()
 	m.OpenHandler().ServeHTTP(w, r)
 	if w.Code != http.StatusMethodNotAllowed {
@@ -137,7 +137,7 @@ func TestListHandlerReportsTheSetAndTheLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	r := httptest.NewRequest(http.MethodGet, "/kt-api/forward", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/forward", nil)
 	w := httptest.NewRecorder()
 	m.ListHandler().ServeHTTP(w, r)
 
@@ -177,15 +177,15 @@ func TestCloseHandlerTakesTheIdFromTheFormOrThePath(t *testing.T) {
 		t.Errorf("%d tunnels remain", got)
 	}
 
-	// The other mount: DELETE /kt-api/forward/{id}. The router owns that choice,
+	// The other mount: DELETE /api/forward/{id}. The router owns that choice,
 	// so both have to work.
 	second, err := m.Open(context.Background(), dnsRequest())
 	if err != nil {
 		t.Fatal(err)
 	}
 	mux := http.NewServeMux()
-	mux.Handle("DELETE /kt-api/forward/{id}", m.CloseHandler())
-	r := httptest.NewRequest(http.MethodDelete, "/kt-api/forward/"+second.ID, nil)
+	mux.Handle("DELETE /api/forward/{id}", m.CloseHandler())
+	r := httptest.NewRequest(http.MethodDelete, "/api/forward/"+second.ID, nil)
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, r)
 	if rec.Code != http.StatusNoContent {
@@ -249,7 +249,7 @@ func TestOpenHandlerCarriesThePortNameAndAppProtocol(t *testing.T) {
 	// And the declaration beating the number, over JSON. 443 with
 	// `appProtocol: http` is the case where believing the number is wrong.
 	body := `{"cluster":"docker-desktop","namespace":"odd","service":"odd","port":443,"appProtocol":"http"}`
-	r := httptest.NewRequest(http.MethodPost, "/kt-api/forward", strings.NewReader(body))
+	r := httptest.NewRequest(http.MethodPost, "/api/forward", strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	w = httptest.NewRecorder()
 	m.OpenHandler().ServeHTTP(w, r)
@@ -277,7 +277,7 @@ func TestListHandlerReportsTheScheme(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 
-	r := httptest.NewRequest(http.MethodGet, "/kt-api/forward", nil)
+	r := httptest.NewRequest(http.MethodGet, "/api/forward", nil)
 	w := httptest.NewRecorder()
 	m.ListHandler().ServeHTTP(w, r)
 
