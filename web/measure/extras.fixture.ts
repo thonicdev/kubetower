@@ -345,6 +345,37 @@ const CRON_HEATMAP: HeatmapAnswer = {
   unread: [],
 };
 
+/** One CronJob's page: a long name, its schedule and its calendar. */
+export const KUBECRON_JOB = {
+  namespace: 'payments',
+  name: 'invoice-export-to-the-accounting-archive',
+  answer(cluster: string): Readonly<Record<string, ExtraAnswer>> {
+    const { namespace, name } = KUBECRON_JOB;
+    return {
+      [`/x/${cluster}/kubecron/cronjobs/${namespace}/${name}`]: {
+        cronJob: cron(namespace, name, '0 5 * * 1-5', { ago: 4 * HOUR, ahead: 20 * HOUR }, { runs: 5, failed: 0, avg: 95_000, max: 140_000 }),
+        collector: COLLECTOR,
+        daily: { windowDays: 365, observedSince: at(400 * DAY), days: days(4, 1, true, 211) },
+        runs: {
+          runs: [0, 1, 2].map((back) => ({
+            id: `run-${String(back)}`,
+            pod: `${name}-2946${String(back)}`,
+            trigger: back === 1 ? 'manual' : 'schedule',
+            startedAt: at(4 * HOUR + back * DAY),
+            status: back === 2 ? 'failed' : 'succeeded',
+            exitCode: back === 2 ? 1 : 0,
+            retryCount: back === 2 ? 3 : 0,
+            logSizeBytes: 4096,
+            durationMs: 95_000,
+            maxCpuMillicores: 120,
+            maxMemoryBytes: 96 * 1024 * 1024,
+          })),
+        },
+      },
+    };
+  },
+};
+
 export const KUBECRON_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('kubecron')]: CRON_BOARD,
   [`${base('kubecron')}daily`]: CRON_HEATMAP,

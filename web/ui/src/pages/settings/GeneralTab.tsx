@@ -518,8 +518,8 @@ function NodeShellForm({ settings }: { settings: Settings }): ReactNode {
           />
         </label>
         {shell.defaultImage === undefined ? null : (
-          <span className="flex items-center gap-2 text-xs text-muted" title="An empty field goes back to it">
-            Default <code className="font-mono">{shell.defaultImage}</code>
+          <span className="flex items-baseline gap-2 text-xs text-muted" title="An empty field goes back to it">
+            Default <code className="min-w-0 font-mono wrap-anywhere">{shell.defaultImage}</code>
           </span>
         )}
         <div className="flex items-center gap-2">

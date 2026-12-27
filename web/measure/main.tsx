@@ -45,7 +45,7 @@ import { RELEASES, replaceReleases } from '../ui/src/whatsnew/changelog';
 import { NEXT_RELEASE, WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers, whatsNewRealAnswers } from './whatsnew.fixture';
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
-import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, type ExtraAnswer } from './extras.fixture';
+import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, KUBECRON_JOB, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
 import { BARS_ONE_ANSWERS, BARS_THREE_ANSWERS, DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CALM_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
@@ -101,7 +101,7 @@ import {
 } from './site.fixture';
 import { answerLogs, answerTerminals, recordMiss, type LogFixture, type Transcripts } from './sockets';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
-import { MONITORING_CASES, monitoringAnswers } from './metricsource.fixture';
+import { MONITORING_CASES, monitoringAnswers, nodeShellAnswers } from './metricsource.fixture';
 import { AUDIT_BROKEN, AUDIT_BROKEN_UNREADABLE, AUDIT_EMPTY, AUDIT_KEPT, AUDIT_STDOUT, AUDIT_UNREADABLE } from './audit.fixture';
 import { answerCustomExtras } from './custom.fixture';
 import { ExtraTab } from '../ui/src/pages/settings/ExtraTab';
@@ -1464,6 +1464,30 @@ const CONSOLES: Readonly<
   ...Object.fromEntries(
     MONITORING_CASES.map((which) => [`settings-monitoring-${which}`, { at: '/settings/general?cluster=prod-eu', answers: monitoringAnswers(which) }]),
   ),
+  // The Node shell's default image, pinned by digest as a release ships it.
+  'settings-node-shell': { at: '/settings/general?cluster=prod-eu', answers: nodeShellAnswers() },
+  // A CronJob's page in KubeCron, its verbs beside its name.
+  'console-kubecron-job': {
+    at: `/c/${OVERVIEW_CLUSTER}/x/kubecron/${KUBECRON_JOB.namespace}/${KUBECRON_JOB.name}`,
+    answers: {
+      ...withExtraOn(OVERVIEW_ANSWERS, 'kubecron', 'KubeCron'),
+      [`/api/c/${OVERVIEW_CLUSTER}/r/cronjobs/${KUBECRON_JOB.namespace}/${KUBECRON_JOB.name}`]: {
+        state: 'ok',
+        data: {
+          title: 'CronJob',
+          name: KUBECRON_JOB.name,
+          namespace: KUBECRON_JOB.namespace,
+          actions: [
+            { verb: 'run', label: 'Run now', permitted: true },
+            { verb: 'suspend', label: 'Suspend', permitted: true },
+            { verb: 'delete', label: 'Delete', permitted: true, destructive: true, irreversible: true },
+          ],
+        },
+      },
+    },
+    extensions: extras.filter((one) => one.key === 'kubecron'),
+    extra: KUBECRON_JOB.answer(OVERVIEW_CLUSTER),
+  },
   'settings-monitoring-server': { at: '/settings/general', answers: monitoringAnswers('server') },
   // Four extras suggested at once: the one grouped line above the page.
   'suggestions-group': {

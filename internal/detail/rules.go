@@ -80,13 +80,18 @@ func rulesOf(raw *unstructured.Unstructured, gvk schema.GroupVersionKind) *RuleS
 		return nil
 	}
 
-	items, found, err := unstructured.NestedSlice(raw.Object, "rules")
-	if err != nil {
-		return &RuleSet{Unreadable: "this object's rules field is not a list of rules: " + err.Error()}
+	// Null is how the API server gives back a role stored with no rule: empty
+	// too, where NestedSlice would say that it is not a list.
+	var items []any
+	if raw.Object["rules"] != nil {
+		var err error
+		if items, _, err = unstructured.NestedSlice(raw.Object, "rules"); err != nil {
+			return &RuleSet{Unreadable: "this object's rules field is not a list of rules: " + err.Error()}
+		}
 	}
-	// Found and empty, or absent, is a Role that grants nothing: a real
-	// answer, not a failed panel.
-	if !found || len(items) == 0 {
+	// Absent, null or empty is a Role that grants nothing: a real answer, not a
+	// failed panel.
+	if len(items) == 0 {
 		return &RuleSet{Note: aggregationNote(raw, gvk), Selectors: selectorsOf(raw, gvk)}
 	}
 
