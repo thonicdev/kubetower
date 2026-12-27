@@ -196,8 +196,8 @@ function ChipLine({ label, picked, children }: { label: string; picked: string; 
     if (chip.left < box.left || chip.right > box.right) node.scrollLeft += chip.left - box.left - (box.width - chip.width) / 2;
   }, [picked]);
   return (
-    <div className="relative">
-      <ul ref={line} data-filters="" aria-label={label} className="flex gap-2 max-sm:-my-1 max-sm:scroll-px-10 max-sm:overflow-x-auto max-sm:px-0.5 max-sm:py-1 max-sm:[scrollbar-width:none] sm:flex-wrap">
+    <div className="relative max-sm:-mx-1">
+      <ul ref={line} data-filters="" aria-label={label} className="flex gap-2 max-sm:-my-1 max-sm:scroll-px-10 max-sm:overflow-x-auto max-sm:px-1 max-sm:py-1 max-sm:[scrollbar-width:none] sm:flex-wrap">
         {children}
       </ul>
       {more.before ? <span aria-hidden="true" data-more="before" className={`${FADE} left-0 bg-linear-to-r`}><Icon name="chevron" className="size-3 rotate-180" /></span> : null}

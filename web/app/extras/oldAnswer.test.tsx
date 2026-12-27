@@ -91,6 +91,19 @@ describe('a read that fails under an answer already drawn', () => {
     expect(document.querySelector(kept)).not.toBeNull();
   });
 
+  it('grays the Postgres clusters of an old answer, and draws them in color again', async () => {
+    const { reads, again } = draw(cnpg.routes, 'x/cnpg', CNPG_ANSWERS);
+    await drawn('[data-iso]');
+    expect(document.querySelector('[data-iso][data-old]')).toBeNull();
+    reads.fail = true;
+    await again(false);
+    await drawn('[data-stale]');
+    expect(document.querySelectorAll('[data-iso]:not([data-old])')).toHaveLength(0);
+    reads.fail = false;
+    await again(false);
+    await waitFor(() => expect(document.querySelector('[data-iso][data-old]')).toBeNull());
+  });
+
   const DAY_RUN = { id: 'r1', namespace: 'shop', cronJob: 'sitemap-generator', pod: 'sitemap-generator-1', trigger: 'scheduled', startedAt: `${TODAY}T00:00:00Z`, status: 'succeeded', retryCount: 0, logSizeBytes: 40, durationMs: 5000, exitCode: 0 };
   const CART = `/x/${EXTRA_CLUSTER}/redis/instances/shop/cart-redis-master/6379`;
   const press = (selector: string) => async () => {

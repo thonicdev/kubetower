@@ -1031,6 +1031,16 @@ const CNPG_MANY: CnpgOverview = (() => {
   return { ...CNPG_OVERVIEW, clusters };
 })();
 
+/** Twenty clusters with three things wrong each, and two of eleven instances: one in trouble, one calm. */
+const CNPG_WRONG: CnpgOverview = {
+  ...CNPG_OVERVIEW,
+  clusters: [
+    ...Array.from({ length: 20 }, (_, i) => pgSummary('reports', `orders-${String(i + 1).padStart(2, '0')}`, { archive: { state: 'failing', message: 'exit status 2' } }, { backupAgo: 31 * HOUR, certDays: 5 })),
+    pgSummary('shop', 'a-large', { health: 'degraded', phase: 'Waiting for the instances to become active' }, { states: [...Array.from({ length: 10 }, () => 'healthy' as const), 'failed'] }),
+    pgSummary('shop', 'z-large', {}, { states: Array.from({ length: 11 }, () => 'healthy' as const) }),
+  ],
+};
+
 /** The list cut short, the backups refused, and one cluster nobody reported on. */
 const CNPG_PARTIAL: CnpgOverview = {
   ...CNPG_OVERVIEW,
@@ -1953,6 +1963,8 @@ export const EXTRA_SCENES = {
       [base('cnpg')]: new ExtraProblem(502, { code: 'kind_unresolved', message: 'Resolving clusters.postgresql.cnpg.io failed.', detail: 'the server was unable to return a response in the time allotted' }),
     },
   },
+  'extra-cnpg-wrong': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: CNPG_WRONG } },
+  'extra-cnpg-large': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_WRONG, clusters: CNPG_WRONG.clusters.slice(-2) } } },
   'extra-cnpg-many': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: CNPG_MANY } },
   'extra-cnpg-partial': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: CNPG_PARTIAL } },
   'extra-cnpg-calm': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_OVERVIEW, clusters: PG_CLUSTERS.slice(3, 6) } } },

@@ -17,7 +17,7 @@ import { Problem, Sources } from './states';
  */
 
 /** The filters, as the head and the address name them. */
-export const FILTERS = ['degraded', 'switchover', 'progressing', 'healthy', 'archive', 'backupFailed', 'backup', 'certs', 'none'] as const;
+export const FILTERS = ['degraded', 'switchover', 'progressing', 'healthy', 'archive', 'backupFailed', 'certExpired', 'backup', 'certs', 'none'] as const;
 export type Filter = '' | (typeof FILTERS)[number];
 
 export function matches(s: Summary, f: Filter): boolean {
@@ -30,6 +30,8 @@ export function matches(s: Summary, f: Filter): boolean {
       return s.backup.state === 'failing';
     case 'backup':
       return s.backup.late;
+    case 'certExpired':
+      return s.certs.state === 'bad';
     case 'certs':
       return s.certs.state === 'warn' || s.certs.state === 'bad';
     case 'none':
@@ -91,6 +93,7 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
         extra={[
           part('archive', 'bad', 'Archive failing'),
           part('backupFailed', 'bad', 'Backup failed'),
+          part('certExpired', 'bad', 'Cert expired'),
           part('backup', 'warn', `Backup > ${o.staleAfterHours === 24 ? '1 day' : `${String(o.staleAfterHours)} h`}`),
           part('certs', 'warn', `Certs < ${String(o.certWarnDays)} days`),
           part('none', 'off', 'Not backed up'),
@@ -216,7 +219,7 @@ function Line({ s, to, now, old }: One): ReactNode {
   const about = [...bad, ...calm].join(' · ');
   const level = clusterLevel(s);
   return (
-    <Link to={to} title={[s.name, about, clusterSays(s)].join('\n')} className={`flex h-14 items-center gap-2 rounded-lg px-2 hover:bg-panel ${focusRing}`}>
+    <Link to={to} title={[s.name, about, clusterSays(s)].join('\n')} className={`flex min-h-14 items-center gap-2 rounded-lg px-2 py-1 hover:bg-panel ${focusRing}`}>
       <span className="flex w-14 shrink-0 justify-center">
         <ClusterScene s={s} unit={5} old={old} />
       </span>
@@ -226,7 +229,7 @@ function Line({ s, to, now, old }: One): ReactNode {
           <span className="truncate">{s.name}</span>
           {s.health === 'healthy' ? null : <span className="shrink-0 text-xs font-normal text-muted">{HEALTH_LABEL[s.health]}</span>}
         </span>
-        <span className="block truncate text-xs text-muted tabular-nums">
+        <span className={`block text-xs text-muted tabular-nums ${bad.length === 0 ? 'truncate' : 'wrap-anywhere'}`}>
           {bad.length === 0 ? null : (
             <span className="font-medium text-fg" data-wrong="">
               {bad.join(' · ')}

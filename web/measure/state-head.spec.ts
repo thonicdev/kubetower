@@ -39,6 +39,23 @@ test('on a phone the filters are one line that shows it holds more, and the keyb
   await expect(page.locator('[data-more="before"]')).toHaveCount(1);
 });
 
+test('the focus ring of the first and of the last filter is whole on a phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?scene=extra-cnpg');
+  const line = page.locator('[data-filters]');
+  const chips = line.locator('[data-part]');
+  await chips.first().waitFor();
+  for (const chip of [chips.first(), chips.last()]) {
+    await chip.focus();
+    // The ring is 2 px, 2 px away.
+    const room = await chip.evaluate((e) => {
+      const [box, on] = [e.closest('[data-filters]')?.getBoundingClientRect(), e.getBoundingClientRect()];
+      return box === undefined ? -1 : Math.min(on.left - box.left, box.right - on.right, on.top - box.top, box.bottom - on.bottom);
+    });
+    expect(room).toBeGreaterThanOrEqual(4);
+  }
+});
+
 test('the filter an address picks is in view on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?scene=extra-cnpg');

@@ -34,9 +34,9 @@ dialog draws it first, as a New extra line.
   is its primary, its replicas and its WAL archive, what needs a look first and
   larger. A degraded cluster is a failure, and one whose WAL archive fails leads
   the page. An instance is a stack as full as its data disk, amber from 80 % and
-  red from 90 %. `Backup failed` and `Not backed up` are two new filters, and
-  backups you may not list are `not read`, never late or absent. The replication
-  lag no longer runs past its card on a phone (#885).
+  red from 90 %. `Backup failed`, `Cert expired` and `Not backed up` are new
+  filters, and backups you may not list are `not read`, never late or absent. The
+  replication lag no longer runs past its card on a phone (#885).
 - **On a phone, an extra's filters are one line that scrolls.** Postgres (CNPG)
   and Kafka Explorer (#885).
 

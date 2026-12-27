@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { IsoScene, Mark, deckOf, worst, type Level, type Stack, type Wire } from '@kubetower/ui';
+import { IsoScene, Mark, deckOf, rank, worst, type Level, type Stack, type Wire } from '@kubetower/ui';
 
 import type { BackupMark, Disk, Instance, Lag, Member, Summary } from './data';
 import { ago, instanceWords, seconds } from './parts';
@@ -43,6 +43,10 @@ export const memberLevel = (m: Member, s: Summary): Level => worst([instanceLeve
 export const shortName = (i: Instance, at: number): string => (i.role === 'primary' ? 'P' : (/-(\d+)$/.exec(i.name)?.[1] ?? String(at + 1)));
 
 const MAX_REPLICAS = 7;
+/** The replicas a drawing in a list holds at its own scale; more make it smaller, not taller. */
+const ROOMY = 3;
+/** From this scale on a drawing has the room to say what it leaves out. */
+const NAMED = 10;
 const PLATES = { primary: 6, replica: 3 } as const;
 
 /**
@@ -71,8 +75,14 @@ export function ClusterScene({
   const measured = members?.some((m) => diskShare(m.data) !== null) === true;
   const primary = s.instances.find((i) => i.role === 'primary');
   const replicas = s.instances.filter((i) => i !== primary);
-  // The replica in the worst state is never the one left out.
-  const shown = replicas.length <= MAX_REPLICAS ? replicas : [...replicas].sort((a, b) => Number(b.state === 'failed') - Number(a.state === 'failed')).slice(0, MAX_REPLICAS);
+  const levelOf = (i: Instance): Level => {
+    const m = measured ? members.find((each) => each.name === i.name) : undefined;
+    return m === undefined ? instanceLevel(i) : memberLevel(m, s);
+  };
+  // The replicas in the worst state are never the ones left out.
+  const ranked = replicas.length <= MAX_REPLICAS ? replicas : [...replicas].sort((a, b) => rank(levelOf(a)) - rank(levelOf(b)));
+  const shown = ranked.slice(0, MAX_REPLICAS);
+  const left = ranked.slice(MAX_REPLICAS);
   const one = (i: Instance, gx: number, gy: number, n: number): Stack => {
     const m = measured ? members.find((each) => each.name === i.name) : undefined;
     const share = diskShare(m?.data);
@@ -81,7 +91,7 @@ export function ClusterScene({
       key: i.name,
       gx,
       gy,
-      level: m === undefined ? instanceLevel(i) : memberLevel(m, s),
+      level: levelOf(i),
       plates,
       filled: measured ? (share === null ? null : share === 0 ? 0 : Math.max(1, Math.round(share * 10))) : i.state === 'unknown' ? null : plates,
       size: i.role === 'primary' ? 0.95 : 0.8,
@@ -119,7 +129,20 @@ export function ClusterScene({
     wires.push({ key: 'archive', from: primary.name, to: 'archive', level: archive, title });
   }
   const said = `Topology: ${s.instances.map(instanceWords).join('; ')}${archive === 'off' ? '' : `; WAL archive ${s.archive.state}`}`;
-  return <IsoScene label={label ? said : undefined} stacks={stacks} decks={decks} wires={wires} unit={unit} old={old} />;
+  // A deck is 5.2 cells deep and as wide as its replicas.
+  const wide = (n: number) => 7.7 + (n - 1) * 2.4;
+  const scale = label || shown.length <= ROOMY ? 1 : wide(ROOMY) / wide(shown.length);
+  const scene = <IsoScene label={label ? said : undefined} stacks={stacks} decks={decks} wires={wires} unit={unit * scale} old={old} />;
+  if (left.length === 0 || unit < NAMED) return scene;
+  const level = worst(left.map(levelOf));
+  return (
+    <span className="flex min-w-0 flex-col items-center gap-1">
+      {scene}
+      <span className="flex items-center gap-1 text-xs text-muted" title={left.map((i) => `${i.name}: ${instanceWords(i)}`).join('\n')} data-left-out={left.length}>
+        {level === 'ok' ? null : <Mark level={level} size={11} />}+{left.length} {left.length === 1 ? 'replica' : 'replicas'}
+      </span>
+    </span>
+  );
 }
 
 /** One line on a cluster: its operator's reason, or its phase and who it is about. */

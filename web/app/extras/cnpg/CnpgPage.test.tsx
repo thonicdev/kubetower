@@ -193,6 +193,56 @@ describe('the Postgres (CNPG) page', () => {
     expect(document.querySelectorAll('[data-wrong]').length).toBe(24);
   });
 
+  it('says the backup and the certificates on a line as well as the archive', async () => {
+    const x = summary('x');
+    const all = (i: number) =>
+      summary(`pg-${String(i).padStart(2, '0')}`, {
+        archive: { state: 'failing' },
+        backup: { ...x.backup, state: 'late', late: true, lastSuccess: '2026-11-10T05:00:00Z' },
+        certs: { state: 'warn', earliest: '2026-11-16T12:00:00Z', list: [] },
+      });
+    stub({ [OVERVIEW]: { body: overview(Array.from({ length: 30 }, (_, i) => all(i))) } });
+    mount();
+    await screen.findByText('pg-00');
+    const lines = [...document.querySelectorAll('[data-wrong]')].map((e) => e.textContent);
+    expect(lines).toHaveLength(24);
+    expect(new Set(lines)).toEqual(new Set(['archive failing · backup 31 h ago · certs in 5 d · ']));
+  });
+
+  it('counts an expired certificate as a failure, and one about to expire as a warning', async () => {
+    const certs = (state: 'warn' | 'bad', earliest: string) => ({ certs: { state, earliest, list: [] } });
+    stub({ [OVERVIEW]: { body: overview([summary('gone', certs('bad', '2026-11-10T12:00:00Z')), summary('soon', certs('warn', '2026-11-16T12:00:00Z')), summary('fine')]) } });
+    mount();
+    await screen.findByText('gone');
+    expect(document.querySelector('[data-verdict]')?.textContent).toBe('1cert expired/ 3 clusters');
+    expect(document.querySelector('[data-verdict]')?.getAttribute('data-verdict')).toBe('bad');
+    expect([...document.querySelectorAll<HTMLElement>('[data-cluster-card]')].map((c) => [c.dataset['clusterCard'], c.dataset['level']])).toEqual([
+      ['db/gone', 'bad'],
+      ['db/soon', 'warn'],
+      ['db/fine', 'ok'],
+    ]);
+    expect(document.querySelector('[data-part="certs"]')?.textContent).toBe('2Certs < 7 days');
+  });
+
+  it('draws the replicas in the worst state where there are too many, and counts the others', async () => {
+    const instances = Array.from({ length: 11 }, (_, i) => ({ name: `big-${String(i + 1)}`, role: i === 0 ? ('primary' as const) : ('replica' as const), state: i === 10 ? ('failed' as const) : ('healthy' as const), timeline: 1 }));
+    stub({ [OVERVIEW]: { body: overview([summary('big', { health: 'degraded', instances, expected: 11, ready: 10 }), summary('small')]) } });
+    mount();
+    await screen.findByText('big');
+    const card = document.querySelector('[data-cluster-card="db/big"]');
+    expect(card?.querySelectorAll('[data-stack]:not([data-stack="archive"])')).toHaveLength(8);
+    expect(card?.querySelector('[data-stack="big-11"]')?.getAttribute('data-level')).toBe('bad');
+    expect(card?.querySelector('[data-left-out]')?.textContent).toBe('+3 replicas');
+    expect(document.querySelector('[data-cluster-card="db/small"] [data-left-out]')).toBeNull();
+  });
+
+  it('gives a floor, not a count, where the list was cut short', async () => {
+    stub({ [OVERVIEW]: { body: overview([summary('a'), summary('b')], { complete: false }) } });
+    mount();
+    await screen.findByText('a');
+    expect(document.querySelector('[data-verdict]')?.textContent).toContain('≥ 2');
+  });
+
   it('puts what needs a look first, and says what it is', async () => {
     stub({
       [OVERVIEW]: {
