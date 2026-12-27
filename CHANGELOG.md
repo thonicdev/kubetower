@@ -26,9 +26,9 @@ its short title there.
   most after it: ten at a time, with how many there are beside the title (#936).
   <!-- highlight -->
 - **Settings › Extra lists the extras in low tiles.** The 14 of them fit on one
-  screen, and a phone draws one row each. An extra's name opens its About, which
-  also holds its star on a phone. A custom extra has the same tile; its origin
-  and its hash are in its About (#939). <!-- highlight -->
+  screen, and a phone draws one row each. An extra's name opens its About; on a
+  phone the whole row does, and the star is in About. A custom extra has the
+  same tile; its origin and its hash are in its About (#939). <!-- highlight -->
 - **Postgres (CNPG) lists its clusters as small tiles.** At least four fit in a
   line at 1280 px, each with a small drawing of one plate for each instance,
   what is wrong in words, and one line of facts. The head is one line, and says
@@ -56,7 +56,8 @@ its short title there.
 - **Five screens no longer scroll sideways on a desktop or a tablet**: Pod
   Debugging's `Node fit`, KubeAdjust's commands, Network Inspector's proposed
   policy, the Kubeconfig list of Settings › General, and a workload in Security
-  Center. A text too long for its column is cut there, whole on hover (#944).
+  Center. In their tables, a text too long for its column is cut, whole on
+  hover (#944).
 
 ## 0.11.0 — What needs a look comes first
 
