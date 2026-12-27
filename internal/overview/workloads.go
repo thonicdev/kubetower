@@ -223,12 +223,26 @@ func Workloads(ctx context.Context, gate *access.Gate, client *cluster.Client, n
 	out.Kinds = append(out.Kinds, podSummary(pods))
 	out.Trouble = append(out.Trouble, podTrouble(pods)...)
 
-	// Worst first, then oldest first. The tone is the outer key so an undated
-	// kind (every Pod) cannot sink under milder dated rows; within a tone an
-	// undated row comes after the dated ones, since "no record" is not "zero
-	// seconds".
-	sort.SliceStable(out.Trouble, func(i, j int) bool {
-		a, b := out.Trouble[i], out.Trouble[j]
+	sortTrouble(out.Trouble)
+
+	out.Pods = len(pods)
+	out.Phases = phaseBreakdown(pods)
+	out.Restarting, out.RestartingTotal = restarting(pods, restartsShown, out.Collected)
+
+	var boards access.Visible
+	out.TopCPU, out.TopMemory, out.Usage, boards = topBoards(ctx, r, metrics, usage, out.Usage)
+	out.Access = out.Access.Merge(boards)
+
+	return out, nil
+}
+
+// sortTrouble puts the worst first, then the oldest. The tone is the outer key
+// so an undated kind (every Pod) cannot sink under milder dated rows; within a
+// tone an undated row comes after the dated ones, since "no record" is not
+// "zero seconds".
+func sortTrouble(rows []Trouble) {
+	sort.SliceStable(rows, func(i, j int) bool {
+		a, b := rows[i], rows[j]
 		if ra, rb := rank(a.Class), rank(b.Class); ra != rb {
 			return ra < rb
 		}
@@ -243,16 +257,6 @@ func Workloads(ctx context.Context, gate *access.Gate, client *cluster.Client, n
 		}
 		return a.Name < b.Name
 	})
-
-	out.Pods = len(pods)
-	out.Phases = phaseBreakdown(pods)
-	out.Restarting, out.RestartingTotal = restarting(pods, restartsShown, out.Collected)
-
-	var boards access.Visible
-	out.TopCPU, out.TopMemory, out.Usage, boards = topBoards(ctx, r, metrics, usage, out.Usage)
-	out.Access = out.Access.Merge(boards)
-
-	return out, nil
 }
 
 // TopPods is the two leaderboards alone, for a page that wants the hottest
@@ -756,13 +760,17 @@ func podTrouble(pods []corev1.Pod) []Trouble {
 	return out
 }
 
+// notReadyStatus is the status of a running pod with a container that is not
+// ready.
+const notReadyStatus = "Running, not ready"
+
 // podStatus is resources.PodStatus, graded for this panel, so every screen
 // derives a pod's status one way. This panel lists only unhealthy pods, so a
 // bare "Running" is suffixed ", not ready" to name what is wrong.
 func podStatus(pod *corev1.Pod) (string, string) {
 	status := resources.PodStatus(pod)
 	if status == string(corev1.PodRunning) {
-		status += ", not ready"
+		status = notReadyStatus
 	}
 	// The same grader: this package's classes are resources'.
 	class, _ := resources.GradePodStatus(status)
