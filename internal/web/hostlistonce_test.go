@@ -14,6 +14,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/internal/access"
@@ -25,9 +28,14 @@ import (
 // says, in the order of their names, honors a limit, and records every list of
 // pods.
 type onceServer struct {
-	rows  map[string]int
-	mu    sync.Mutex
-	lists []string
+	rows map[string]int
+	// now is the gate's clock, may answers a review in place of the person's
+	// groups, and listed is told of each list once it is answered.
+	now    func() time.Time
+	may    func(accesstest.Question) (bool, error)
+	listed func()
+	mu     sync.Mutex
+	lists  []string
 }
 
 // everywhere is the group that may list in every namespace.
@@ -51,7 +59,14 @@ func (o *onceServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		say(map[string]any{"apiVersion": "v1", "kind": "NamespaceList", "metadata": map[string]any{}, "items": items})
 	case r.URL.Path == "/api/v1":
 		say(map[string]any{"kind": "APIResourceList", "groupVersion": "v1", "resources": []any{
-			map[string]any{"name": "pods", "kind": "Pod", "namespaced": true, "verbs": []string{"list"}}}})
+			map[string]any{"name": "pods", "kind": "Pod", "namespaced": true, "verbs": []string{"list"}},
+			map[string]any{"name": "nodes", "kind": "Node", "namespaced": false, "verbs": []string{"list"}}}})
+	case strings.HasSuffix(r.URL.Path, "/nodes"):
+		o.mu.Lock()
+		o.lists = append(o.lists, r.URL.Path)
+		o.mu.Unlock()
+		say(map[string]any{"apiVersion": "v1", "kind": "NodeList", "metadata": map[string]any{}, "items": []any{
+			map[string]any{"metadata": map[string]any{"name": "node-0"}}}})
 	case r.URL.Path == "/api/v1/pods", inOne:
 		items, next := []any{}, ""
 		for _, name := range onceNamespaces {
@@ -72,6 +87,9 @@ func (o *onceServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		o.lists = append(o.lists, r.URL.Path)
 		o.mu.Unlock()
 		say(map[string]any{"apiVersion": "v1", "kind": "PodList", "metadata": map[string]any{"continue": next}, "items": items})
+		if o.listed != nil {
+			o.listed()
+		}
 	default:
 		http.Error(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`, http.StatusNotFound)
 	}
@@ -107,6 +125,9 @@ users:
 		if q.Self {
 			return true, nil
 		}
+		if o.may != nil {
+			return o.may(q)
+		}
 		for _, group := range q.Groups {
 			if group == everywhere {
 				return true, nil
@@ -118,7 +139,7 @@ users:
 		return false, nil
 	}}
 	s, err := New(Options{Clusters: manager, InCluster: true,
-		Access: access.New(access.Options{Reviews: reviews.For, InCluster: true})})
+		Access: access.New(access.Options{Reviews: reviews.For, InCluster: true, Now: o.now})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,6 +202,25 @@ func TestHostListOnceAcrossSeveralNamespacesCountsOnlyTheirRows(t *testing.T) {
 	}
 }
 
+// While the read holds the whole cluster, what such a person is told is their
+// own rows: it is the same page however many the others have.
+func TestHostListOnceWholeDoesNotMoveWithWhatOthersHave(t *testing.T) {
+	var first extension.Page
+	for i, hidden := range []int{0, 1, 250, 492} {
+		o := &onceServer{rows: map[string]int{"bravo": hidden}}
+		page, err := o.host(t).List(asPerson(person("ac@example.com", "alpha+charlie")), "prod", onceQuery(500))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if i == 0 {
+			first = page
+		}
+		if len(page.Items) != 8 || page.Uncounted || !reflect.DeepEqual(first, page) {
+			t.Errorf("%d rows in bravo: %d rows, uncounted %v, note %q: want the page given with none", hidden, len(page.Items), page.Uncounted, page.Note)
+		}
+	}
+}
+
 // Two people who may each list in two namespaces, over more rows than the read
 // holds: neither is given a row, so nothing they are told moves with what the
 // other has. Who may list everywhere keeps their floor.
@@ -204,6 +244,67 @@ func TestHostListOnceCutShortTellsNobodyWhatOthersHave(t *testing.T) {
 		}
 		if page, err := h.List(asPerson(person("all@example.com", everywhere)), "prod", onceQuery(500)); err != nil || len(page.Items) != 500 || page.Uncounted || page.Complete {
 			t.Errorf("who may list everywhere: %d rows, %+v, %v", len(page.Items), page.Note, err)
+		}
+	}
+}
+
+// Their right is withdrawn between the review that finds their namespace and
+// the one that keeps its rows: none is given, and never as a namespace read
+// whole and empty.
+func TestHostListOnceIsNotCompleteWhereTheRightWentDuringTheRead(t *testing.T) {
+	var mu sync.Mutex
+	at, allowed := time.Now(), true
+	o := &onceServer{}
+	o.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return at }
+	o.may = func(q accesstest.Question) (bool, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		return allowed && q.Attributes.Namespace == "bravo", nil
+	}
+	o.listed = func() {
+		mu.Lock()
+		defer mu.Unlock()
+		at, allowed = at.Add(2*time.Minute), false
+	}
+	page, err := o.host(t).List(asPerson(person("b@example.com", "bravo")), "prod", onceQuery(5))
+	if err == nil && (page.Complete || len(page.Items) != 0) {
+		t.Errorf("%d rows, complete %v: want none, and not said whole", len(page.Items), page.Complete)
+	}
+	if len(o.lists) != 1 || o.lists[0] != "/api/v1/namespaces/bravo/pods" {
+		t.Errorf("lists %q, want bravo's read once, or the right was not withdrawn during it", o.lists)
+	}
+}
+
+// A namespace whose review could not be made may be theirs too: the one that
+// said yes is not read as the only one.
+func TestHostListOnceDoesNotTakeOneYesForTheOnlyOne(t *testing.T) {
+	o := &onceServer{may: func(q accesstest.Question) (bool, error) {
+		if q.Attributes.Namespace == "charlie" {
+			return false, errors.New("the review timed out")
+		}
+		return q.Attributes.Namespace == "alpha", nil
+	}}
+	page, err := o.host(t).List(asPerson(person("a@example.com", "alpha")), "prod", onceQuery(12))
+	if err == nil && (page.Within != "" || page.Complete) {
+		t.Errorf("within %q, complete %v: want no namespace named as the only one", page.Within, page.Complete)
+	}
+	if len(o.lists) != 1 || o.lists[0] != "/api/v1/pods" {
+		t.Errorf("lists %q, want one across the cluster", o.lists)
+	}
+}
+
+// A kind without namespaces is not looked for in one: who may not list it is
+// refused.
+func TestHostListOnceReadsNoClusterKindInANamespace(t *testing.T) {
+	o := &onceServer{}
+	_, err := o.host(t).List(asPerson(person("b@example.com", "bravo")), "prod",
+		extension.ListQuery{GVR: schema.GroupVersionResource{Version: "v1", Resource: "nodes"}, Limit: 5, Once: true})
+	if !errors.Is(err, extension.ErrDenied) {
+		t.Errorf("err %v, want a refusal", err)
+	}
+	for _, path := range o.lists {
+		if path != "/api/v1/nodes" {
+			t.Errorf("read %s", path)
 		}
 	}
 }

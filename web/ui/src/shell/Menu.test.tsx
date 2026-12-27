@@ -2564,3 +2564,42 @@ describe('a red cluster’s menu is inert, and says why at the top', () => {
     expect(line?.className).toContain('text-warn');
   });
 });
+
+describe("the extras' home in the menu", () => {
+  const open = async (at: string) => {
+    stubFetch({
+      '/api/session': session,
+      '/api/clusters': clusters,
+      '/api/c/prod/extensions': { body: { state: 'ok', items: [{ key: 'an-extra', label: 'An extra', enabled: true, settings: [], writable: true }] } },
+      '/api/c/prod/nav': {
+        body: {
+          state: 'ok',
+          data: {
+            groups: [
+              { key: 'workloads', label: 'Workloads', items: [{ text: 'Pods', href: '/c/prod/r/pods' }] },
+              { key: 'extra', label: 'Extra', items: [{ text: 'An extra', href: '/c/prod/x/an-extra' }] },
+            ],
+          },
+        },
+      },
+    });
+    mountApp(at, [anExtra]);
+    await waitFor(() => expect(menu().querySelector('a[href="/c/prod/x/an-extra"]')).not.toBeNull());
+    const links = [...menu().querySelectorAll('a[href^="/c/prod/x"]')];
+    return { hrefs: links.map((a) => a.getAttribute('href')), here: links.filter((a) => a.getAttribute('aria-current') === 'page').map((a) => a.getAttribute('href')) };
+  };
+
+  it('is first under the extras, and the page one is on only there', async () => {
+    expect(await open('/c/prod/x')).toEqual({ hrefs: ['/c/prod/x', '/c/prod/x/an-extra'], here: ['/c/prod/x'] });
+    cleanup();
+    forgetEverything();
+    expect(await open('/c/prod/x/an-extra')).toEqual({ hrefs: ['/c/prod/x', '/c/prod/x/an-extra'], here: ['/c/prod/x/an-extra'] });
+  });
+
+  it('carries no star, where an extra does', async () => {
+    await open('/c/prod/x');
+    const stars = () => [...menu().querySelectorAll('[data-favourite]')].map((b) => b.getAttribute('aria-label'));
+    await waitFor(() => expect(stars()).toContain('Favorite: An extra'));
+    expect(stars()).not.toContain('Favorite: All extras');
+  });
+});

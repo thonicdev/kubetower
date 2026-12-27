@@ -61,6 +61,25 @@ func TestTheHomeRefusedIsNotAnEmptyOne(t *testing.T) {
 	}
 }
 
+// withinHost answers every list read once as one of the only namespace the
+// person may list.
+type withinHost struct{ extension.Host }
+
+func (w withinHost) List(r *http.Request, cluster string, q extension.ListQuery) (extension.Page, error) {
+	page, err := w.Host.List(r, cluster, q)
+	if q.Once {
+		page.Within = "shop"
+	}
+	return page, err
+}
+
+func TestTheHomeNamesTheOnlyNamespaceItCounts(t *testing.T) {
+	h := newHost()
+	if got := decode[Home](t, serve(t, withinHost{h}, homePath)); got.Namespace != "shop" {
+		t.Errorf("got %+v, want it to name shop", got)
+	}
+}
+
 // uncountedHost answers every list read once as one whose rows may not be counted.
 type uncountedHost struct{ extension.Host }
 
