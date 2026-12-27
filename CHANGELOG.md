@@ -86,10 +86,9 @@ its short title there.
   scroll in their own frame, and the page stays in place (#902).
 - **The sections of the settings all fit on a phone.** The last one was past the
   edge and made the page move sideways. They take a second line (#902).
-- **An AWS profile that signs in through SSO is found where the AWS CLI finds
-  it.** Where the SSO sign-in cannot be shared with a context's own home, a path
-  in `AWS_CONFIG_FILE` that names another variable or another account's home was
-  read as written, and the profile failed as an expired sign-in (#917).
+- **DNS and Pod Debugging are no wider than a phone's screen.** The zones scroll
+  in their own frame, a node's two bars go under its name, and a quota takes
+  several lines (#912).
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
