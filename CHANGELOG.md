@@ -16,6 +16,13 @@ its short title there.
 
 ## Unreleased
 
+### Removed
+
+- **`All extras` is gone from the menu, with its page.** The menu already lists
+  the extras that are on. A saved address of the page opens the cluster's
+  overview. The API loses `/x/{cluster}/events/home`, and the same route of
+  `kafka` and `cnpg` (#935).
+
 ### Fixed
 
 - **What's new shows only what you just installed.** After an update it draws

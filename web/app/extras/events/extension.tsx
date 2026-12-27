@@ -24,7 +24,6 @@ export const events: Extension = {
   key: KEY,
   icon: 'pulse',
   emblem: 'timeline',
-  home: { read: async (cluster) => (await import('./home')).homeFigure(cluster) },
   about,
   nav: { label: 'Event Intelligence', path: PAGE_PATH },
   routes: [

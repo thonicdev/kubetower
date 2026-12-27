@@ -128,11 +128,10 @@ func (*Events) Needs() string {
 	return "Nothing beyond the cluster itself; the changes need list on replicasets, controllerrevisions, configmaps, pods, nodes, horizontalpodautoscalers, poddisruptionbudgets, networkpolicies, ingresses and services"
 }
 
-// Routes are five reads, all GETs: nothing here changes a cluster.
+// Routes are four reads, all GETs: nothing here changes a cluster.
 func (e *Events) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
 		{Method: http.MethodGet, Pattern: "/{$}", Handler: e.page(h)},
-		{Method: http.MethodGet, Pattern: "/home", Handler: e.home(h)},
 		{Method: http.MethodGet, Pattern: "/object/{kind}/{namespace}/{name}", Handler: e.object(h)},
 		{Method: http.MethodGet, Pattern: "/line/{kind}/{namespace}/{name}", Handler: e.line(h)},
 		{Method: http.MethodGet, Pattern: "/column", Handler: e.column(h)},
