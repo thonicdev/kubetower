@@ -326,8 +326,9 @@
 @layer base {
   /* Thin dark scrollbars. Windows draws a wide gray one with arrows. Only where
      there is a mouse: a phone's bar takes no room, and a drawn one would. Firefox
-     has no such part, and takes the standard one. */
-  @media (hover: hover) and (pointer: fine) {
+     has no such part, and takes the standard one. With forced colors the browser
+     keeps its own: it would paint this thumb in the color of the page. */
+  @media (hover: hover) and (pointer: fine) and (forced-colors: none) {
     ::-webkit-scrollbar {
       width: 8px;
       height: 8px;
