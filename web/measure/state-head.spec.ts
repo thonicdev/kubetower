@@ -25,9 +25,13 @@ for (const width of [320, 390, 820, 1280]) {
 test('the focus stays on the head when the chip that has it goes', async ({ page }) => {
   await page.goto('/?scene=state-head');
   await page.locator('[data-part="archiving"]').focus();
+  // The one after it takes its place.
+  const keys = await page.locator('[data-part]').evaluateAll((all) => all.map((e) => String(e.getAttribute('data-part'))));
+  const next = keys[keys.indexOf('archiving') + 1];
+  expect(next).toBeDefined();
   await page.keyboard.press('Enter');
   await expect(page.locator('[data-part="archiving"]')).toHaveCount(0);
-  await expect(page.locator('[data-part="unread"]')).toBeFocused();
+  await expect(page.locator(`[data-part="${String(next)}"]`)).toBeFocused();
 });
 
 test('a chip says its state, its count and its name', async ({ page }) => {
