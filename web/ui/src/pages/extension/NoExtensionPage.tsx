@@ -10,8 +10,7 @@ import { StateNotice } from '../../state/StateNotice';
  * An address under `/c/:cluster/x/` that no extension in this build answers.
  *
  * `x` is reserved for extensions (`../../router/pages.ts`), and an extension's
- * own routes outrank the `x/:key/*` this is mounted at (`x` alone is the
- * extras' home, `ExtrasHome.tsx`), so it is only
+ * own routes outrank the `x/:key/*` this is mounted at, so it is only
  * ever reached when nothing registered claimed the address - either no extension
  * has that key, or one does and this is not one of its addresses. Without it the
  * address would fall through to `:kind/:name` and blame the cluster, which was

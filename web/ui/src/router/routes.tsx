@@ -172,8 +172,8 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
             // comment above records and not a new one.
             // The Applications page is gone; its saved addresses open the overview.
             // The second route is for the depth `:kind/:namespace/:name` would win.
-            { path: `${APPS}/*`, element: <AppsGone /> },
-            { path: `${APPS}/:origin/:name`, element: <AppsGone /> },
+            { path: `${APPS}/*`, element: <PageGone /> },
+            { path: `${APPS}/:origin/:name`, element: <PageGone /> },
             { path: HELM, ...page('helmList') },
             { path: `${HELM}/:namespace/:name`, ...page('helmRelease') },
             // **The open port-forwards**: process state,
@@ -223,7 +223,7 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
             // which has a dot and is never `x`.
             // The custom extras' pages: a static `custom` outranks `x/:key/*`.
             { path: `${EXTENSION}/${CUSTOM}/:id`, ...page('customExtra') },
-            { path: EXTENSION, ...page('extrasHome') },
+            { path: EXTENSION, element: <PageGone /> },
             { path: `${EXTENSION}/:key/*`, ...page('noExtension') },
             // Extensions are mounted here and nowhere else, so their paths are
             // relative to /c/:cluster exactly as the TS contract says, and so
@@ -367,8 +367,8 @@ function page(key: PageKey): Pick<RouteObject, 'lazy' | 'hydrateFallbackElement'
   };
 }
 
-/** An address of the Applications page, removed in 0.11.0: the cluster's overview. */
-function AppsGone(): ReactNode {
+/** An address of a page that is gone - Applications, removed in 0.11.0, and the page of all extras, in 0.11.1: the cluster's overview. */
+function PageGone(): ReactNode {
   const { cluster } = useParams<{ cluster: string }>();
   return <Navigate to={`/c/${encodeURIComponent(cluster ?? '')}`} replace />;
 }

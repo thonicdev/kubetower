@@ -45,7 +45,6 @@ import {
   deferredGroupHoldsPath,
   groupHoldsPath,
   groupIsOpen,
-  isExtrasHomeHref,
   isOverviewHref,
   openGroups,
   setColumnHidden,
@@ -1411,7 +1410,6 @@ function Body({
   term: string;
   inert: boolean;
 }): ReactNode {
-  const { cluster } = useParams<{ cluster: string }>();
   const sieve = useContext(Sieve);
   // Under a search every kind is reachable.
   const hide = term === '' ? sieve.hide : undefined;
@@ -1431,9 +1429,6 @@ function Body({
           {group.accessNote}
         </p>
       ) : null}
-
-      {/* The extras' home, first under their heading: the console's own page, so not the server's to list. */}
-      {group.key === 'extra' && cluster !== undefined && term === '' ? <Entry item={{ text: 'All extras', href: `/c/${encodeURIComponent(cluster)}/x` }} inert={inert} heading={group.key} /> : null}
 
       {shown.map((item) => (
         <Entry
@@ -1665,9 +1660,8 @@ function Entry({
   const intent = useIntentPrefetch(live ? href : undefined);
   const sieve = useContext(Sieve);
   // A kind's row, or an extra's (#111): both carry the star.
-  const home = isExtrasHomeHref(href);
-  const kind = home ? undefined : kindSlugOf(item.href);
-  const slug = home ? undefined : (kind ?? extraFavouriteOfHref(item.href));
+  const kind = kindSlugOf(item.href);
+  const slug = kind ?? extraFavouriteOfHref(item.href);
 
   // The tooltip is the server's hint, where there is one.
   const label = item.hint;
@@ -1706,7 +1700,7 @@ function Entry({
   const link = (
     <NavLink
       to={href}
-      end={overview || home}
+      end={overview}
       title={label ?? item.text}
       // What the jump box walks, and what Enter follows. On the rows that route
       // and on nothing else - `NamespaceMenu`'s `data-ns` rule, which is what

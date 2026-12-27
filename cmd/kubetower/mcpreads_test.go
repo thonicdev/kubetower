@@ -26,7 +26,6 @@ var notReadByMCP = map[string]map[string]string{
 		"/objects/{kind}/{namespace}/{name}": "a tab and a shortcut of the console's panel",
 	},
 	"cnpg": {
-		"/home":                            "a figure of the console's page of extras",
 		"/pods":                            "a column of the console's lists",
 		"/pods/{namespace}/{name}":         "a badge of the console's panel",
 		"/clusters/{namespace}/{name}/lag": "runs psql in the primary: no command runs for an MCP session",
