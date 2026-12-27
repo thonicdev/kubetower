@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { IsoScene, Mark, deckOf, rank, worst, type Level, type Stack, type Wire } from '@kubetower/ui';
+import { IsoScene, Mark, deckOf, ink, rank, worst, type Level, type Stack, type Wire } from '@kubetower/ui';
 
 import type { BackupMark, Disk, Instance, Lag, Member, Summary } from './data';
 import { ago, instanceWords, seconds } from './parts';
@@ -149,9 +149,13 @@ const FAILED: ReadonlySet<string> = new Set(['failed', 'walArchivingFailing', 'i
 
 export const phaseLevel = (phase: string): Level => (phase === 'completed' ? 'ok' : FAILED.has(phase) ? 'bad' : ['running', 'started', 'finalizing'].includes(phase) ? 'busy' : 'unknown');
 
-const PLATE: Readonly<Record<Level, string>> = { ok: 'bg-deck', bad: 'bg-bad', warn: 'bg-warn', busy: 'bg-busy', unknown: 'border border-dashed border-muted', off: 'border border-dashed border-muted' };
-
 const timeOf = (m: BackupMark): number => Date.parse(m.stoppedAt ?? m.startedAt ?? m.createdAt ?? '');
+
+function Plate({ b }: { b: BackupMark }): ReactNode {
+  const level = phaseLevel(b.phase);
+  const known = level !== 'unknown';
+  return <span className={`min-h-0 w-full flex-1 rounded-xs ${known ? '' : 'border border-dashed border-muted'}`} style={known ? { background: ink(level) } : undefined} data-mark={b.phase} data-level={level} />;
+}
 
 /** Thirty times 24 h, the last at the right: a plate for each backup taken in
  *  them, and an outline where none was. Where they were not `read` whole, an
@@ -182,7 +186,7 @@ export function BackupDays({ backups, now, days = 30, old = false, read = true }
               ) : (
                 <span className="flex h-10 w-full flex-col gap-px">
                   {list.map((b) => (
-                    <span key={b.name} className={`min-h-0 w-full flex-1 rounded-xs ${PLATE[phaseLevel(b.phase)]}`} data-mark={b.phase} />
+                    <Plate key={b.name} b={b} />
                   ))}
                 </span>
               )}

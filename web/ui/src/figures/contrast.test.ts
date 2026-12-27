@@ -41,7 +41,7 @@ describe('the colors that are read', () => {
   });
 
   // A shape needs 3:1, not a text's 4.5:1.
-  it.each(['color-deck', 'color-busy', 'color-bad', 'color-warn', 'color-muted'])('a mark in %s is seen on every surface', (name) => {
+  it.each(['color-deck', 'color-ok', 'color-busy', 'color-bad', 'color-warn', 'color-muted'])('a mark in %s is seen on every surface', (name) => {
     for (const [, surface] of surfaces) expect(ratio(token(name), surface)).toBeGreaterThanOrEqual(3);
   });
 });
