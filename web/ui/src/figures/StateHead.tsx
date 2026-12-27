@@ -1,0 +1,134 @@
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+
+import { focusRing } from '../focus';
+import { Mark, SAID, fill, rank, type Level } from './level';
+
+export interface Part {
+  key: string;
+  level: Level;
+  label: string;
+  count: number;
+}
+
+/** A label inside a sentence: "Not ready" is "not ready", "WAL archiving" and "OutOfSync" stay as they are. */
+const inline = (label: string): string => label.replace(/^\p{Lu}(?=\p{Ll}*(?:\P{L}|$))/u, (first) => first.toLowerCase());
+
+/**
+ * The live head of a page: its name, the worst thing it has to say as one
+ * large figure - all that is in the worst state, under each of its names - and
+ * one bar for the whole population, cut by state. Each part is a filter; `extra` are filters that cut across the states. A count over a
+ * list that was cut short is a floor (`≥`).
+ */
+export function StateHead({
+  title,
+  parts,
+  extra = [],
+  picked,
+  onPick,
+  floor = false,
+  noun,
+  one = noun,
+  aside,
+}: {
+  title: string;
+  parts: readonly Part[];
+  extra?: readonly Part[];
+  picked: string;
+  onPick: (key: string) => void;
+  floor?: boolean;
+  /** What is counted, in the plural: "clusters". */
+  noun: string;
+  /** The same for one of them: "cluster". */
+  one?: string;
+  aside?: ReactNode;
+}): ReactNode {
+  // The part picked stays while it counts nothing: it is the way out of its filter.
+  const offered = (p: Part) => p.count > 0 || p.key === picked;
+  const chips = [...parts.filter(offered).sort((a, b) => rank(a.level) - rank(b.level)), ...extra.filter(offered)];
+  const drawn = parts.filter((p) => p.count > 0).sort((a, b) => rank(a.level) - rank(b.level));
+  const total = drawn.reduce((n, p) => n + p.count, 0);
+  const level = drawn[0]?.level;
+  const lead = drawn.filter((p) => p.level === level);
+  // A filter that cuts across the states says nothing of the bar: it dims no part.
+  const alone = drawn.some((p) => p.key === picked);
+  const ge = floor ? '≥ ' : '';
+
+  // A chip goes with what it counted, and would take the focus with it: the
+  // one that took its place has it then, or the page's name where none is left.
+  const head = useRef<HTMLElement>(null);
+  const held = useRef<{ key: string; at: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = held.current;
+    if (was === null) return;
+    const at = chips.findIndex((p) => p.key === was.key);
+    if (at >= 0) {
+      was.at = at;
+      return;
+    }
+    held.current = null;
+    const left = head.current?.querySelectorAll<HTMLElement>('[data-part]') ?? [];
+    (left[Math.min(was.at, left.length - 1)] ?? head.current?.querySelector('h1'))?.focus();
+  });
+  return (
+    <header ref={head} className="flex flex-col gap-3" data-state-head="">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <h1 tabIndex={-1} className={`min-w-0 text-sm font-medium wrap-anywhere text-muted ${focusRing}`}>{title}</h1>
+        {aside}
+      </div>
+      {level === undefined ? null : (
+        <p className="flex flex-wrap items-baseline gap-x-3 gap-y-1" data-verdict={level}>
+          <span className="flex items-center gap-3 text-4xl font-semibold tabular-nums">
+            <Mark level={level} size={30} label={SAID[level]} />
+            {ge}
+            {lead.reduce((n, p) => n + p.count, 0)}
+          </span>
+          <span className="min-w-0 text-2xl font-medium wrap-anywhere">{lead.map((p) => inline(p.label)).join(', ')}</span>
+          <span className="min-w-0 text-base wrap-anywhere text-muted tabular-nums">
+            / {ge}
+            {total} {total === 1 && !floor ? one : noun}
+          </span>
+        </p>
+      )}
+      {drawn.length === 0 ? null : (
+        <div className="flex h-2.5 w-full gap-0.5" aria-hidden="true" data-share="">
+          {drawn.map((p) => (
+            <span
+              key={p.key}
+              className={`h-full min-w-2 rounded-xs transition-opacity ${alone && picked !== p.key ? 'opacity-25' : ''}`}
+              data-share-of={p.key}
+              style={{ flex: `${String(p.count)} 1 0`, background: fill(p.level) }}
+            />
+          ))}
+        </div>
+      )}
+      {chips.length === 0 ? null : (
+        <ul className="flex flex-wrap gap-2" aria-label={`Filter the ${noun}`}>
+          {chips.map((p) => (
+            <li key={p.key} className="max-w-full">
+              <button
+                type="button"
+                data-part={p.key}
+                aria-pressed={picked === p.key}
+                onFocus={() => {
+                  held.current = { key: p.key, at: chips.indexOf(p) };
+                }}
+                onBlur={() => {
+                  held.current = null;
+                }}
+                onClick={() => onPick(picked === p.key ? '' : p.key)}
+                className={`flex max-w-full items-center gap-2 rounded-full border px-3 text-left py-1 text-sm pointer-coarse:min-h-11 ${picked === p.key ? 'border-accent bg-panel-2' : 'border-line bg-panel hover:bg-panel-2'} ${focusRing}`}
+              >
+                <Mark level={p.level} label={SAID[p.level]} />
+                <span className="font-semibold tabular-nums">
+                  {ge}
+                  {p.count}
+                </span>
+                <span className="min-w-0 wrap-anywhere text-muted">{p.label}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </header>
+  );
+}
