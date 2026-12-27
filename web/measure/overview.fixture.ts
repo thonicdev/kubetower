@@ -637,3 +637,42 @@ export const OVERVIEW_LONG_ANSWERS: Readonly<Record<string, unknown>> = {
     },
   },
 };
+
+/** The overview, with the pod its second warning is about: the page a cut
+ *  message is read on. One event is a sentence, the other a pasted output. */
+export const OVERVIEW_OPENED_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...OVERVIEW_ANSWERS,
+  [`/api/c/${CLUSTER}/r/pods/search/indexer-5b7c9d-qw4tz`]: {
+    state: 'ok',
+    data: {
+      kind: 'pods',
+      namespace: 'search',
+      name: 'indexer-5b7c9d-qw4tz',
+      title: 'Pod',
+      tabs: [
+        { key: 'events', label: 'Events', lazy: false },
+        { key: 'manifest', label: 'Manifest', lazy: true },
+      ],
+      sections: [],
+      events: [
+        {
+          type: 'Warning',
+          reason: 'FailedScheduling',
+          message: '0/3 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/memory-pressure}, 2 Insufficient memory.',
+          count: 7,
+          first: '2026-09-18T09:02:05Z',
+          last: '2026-09-18T09:12:05Z',
+        },
+        {
+          type: 'Warning',
+          reason: 'FailedMount',
+          message: 'MountVolume.SetUp failed for volume "index"\nmount.nfs: access denied by server\nerror: exit status 32',
+          count: 2,
+          first: '2026-09-18T09:01:05Z',
+          last: '2026-09-18T09:03:05Z',
+        },
+      ],
+      eventsNote: '',
+    },
+  } satisfies Answer<'/api/c/{cluster}/r/{kind}/{namespace}/{name}'>,
+};

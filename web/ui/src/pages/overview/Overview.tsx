@@ -526,7 +526,7 @@ function Attention({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): R
   });
   if (drawn.length === 0) return null;
   return (
-    <div className={`grid items-start gap-3 md:gap-3.5 ${drawn.length === 2 ? '@4xl:grid-cols-[minmax(0,1.25fr)_minmax(0,1fr)]' : ''}`}>
+    <div className={`grid items-start gap-3 md:gap-3.5 ${drawn.length === 2 ? '@4xl:grid-cols-2' : ''}`}>
       <Trouble page={page} onRetry={onRetry} />
       <Restarting page={page} onRetry={onRetry} />
     </div>
@@ -618,11 +618,12 @@ const PHONE_ONLY = 'md:hidden';
 /** Said where the list is wide: beside another list it is in the tooltip. */
 const WIDE = 'md:hidden md:@2xl:table-cell';
 
-/** A name, then its namespace in gray, which gives way before the name does. */
+/** A name, then its namespace in gray. Where both are too long each gives way in
+ *  proportion: a namespace cut to a letter tells no two objects apart. */
 function Named({ reference, scope, title, mark }: { reference: Ref; scope: Ref | undefined; title: string; mark?: ReactNode }): ReactNode {
   return (
     <span className="flex min-w-0 items-baseline gap-1.5">
-      <span className="max-w-full min-w-0 shrink-0">
+      <span className="min-w-0">
         <RefLink reference={reference} title={title} fill />
       </span>
       {mark}
@@ -759,7 +760,7 @@ function RestartRow({ row }: { row: RestartEntry }): ReactNode {
         </span>
       </td>
       <td className={`${LINE_CELL} max-md:col-start-3 max-md:row-start-2 max-md:text-right max-md:text-xs ${bodyCell(false, PAD)}`}>
-        <span className="block truncate md:w-28 md:@2xl:w-36" title={row.reason}>
+        <span className="block truncate md:w-24 md:@2xl:w-36" title={row.reason}>
           {row.reason ?? '—'}
         </span>
       </td>

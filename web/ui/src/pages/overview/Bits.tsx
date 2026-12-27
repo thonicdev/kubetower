@@ -84,7 +84,7 @@ export function InitMark(): ReactNode {
     <span
       data-init-mark
       title="an init container - its logs are under this name, not the pod's app container"
-      className="rounded-sm border border-line px-1 text-2xs text-muted uppercase"
+      className="shrink-0 rounded-sm border border-line px-1 text-2xs text-muted uppercase"
     >
       init
     </span>

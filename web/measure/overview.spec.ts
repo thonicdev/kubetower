@@ -49,19 +49,17 @@ test('at 1280x800 the first rows of what is wrong and of what restarts are on sc
   expect(restarting.x).toBeGreaterThan(wrong.x + wrong.width);
 });
 
-test('two objects of one name are told apart at 1280px, and a name is cut after its namespace', async ({ page }) => {
+test('two objects of one name are told apart at 1280px', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await page.goto('/?scene=overview-long');
   const row = page.locator('table[aria-label="Workloads not in the state they declare"] tbody tr').first();
   await expect(row.locator('td').nth(2)).toContainText('payments');
-  const cells = await page.locator('table[aria-label="Containers that keep exiting"] tbody td:nth-child(2) > span').evaluateAll((all) =>
-    all.map((one) => {
-      const [name, scope] = [one.querySelector('a, [title]'), one.lastElementChild];
-      return { cut: name !== null && name.scrollWidth > name.clientWidth + 1, scope: scope === name ? 0 : (scope?.clientWidth ?? 0) };
-    }),
+  const scopes = await page.locator('table[aria-label="Containers that keep exiting"] tbody td:nth-child(2) > span > span:last-child').evaluateAll((all) =>
+    all.map((one) => ({ text: one.textContent, shown: one.clientWidth, full: one.scrollWidth })),
   );
-  // Where a name is cut, its namespace has already given all its room.
-  expect(cells.filter((cell) => cell.cut && cell.scope > 0)).toEqual([]);
+  expect(scopes).toHaveLength(4);
+  // Whole, or some five letters of it.
+  expect(scopes.filter((one) => one.shown < Math.min(one.full, 32))).toEqual([]);
 });
 
 /* -------------------------------------------------------------------------- */
@@ -326,6 +324,31 @@ test('a warning stays on two lines at 390x844, with the way to its object', asyn
   const seen = await rows.evaluateAll((all) => all.map((row) => ({ high: Math.round(row.getBoundingClientRect().height), link: row.querySelector('a')?.getAttribute('href') ?? '' })));
   expect(Math.max(...seen.map((row) => row.high))).toBeLessThanOrEqual(60);
   expect(seen.filter((row) => !row.link.startsWith('/c/'))).toEqual([]);
+});
+
+test.describe('without a mouse', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });
+
+  test('a message cut on the page is read whole on the page of its object', async ({ page }) => {
+    await page.goto('/?scene=overview-opened');
+    const row = page.locator('table[aria-label="Recent warning events"] tbody tr').nth(1);
+    const cut = row.locator('span[title^="0/3 nodes"]');
+    await cut.waitFor();
+    const whole = (await cut.getAttribute('title')) ?? '';
+    expect(await cut.evaluate((el) => el.scrollWidth - el.clientWidth), 'nothing was cut').toBeGreaterThan(0);
+    await row.getByRole('link').first().tap();
+    await page.getByRole('tab', { name: 'Activity' }).tap();
+    const said = page.getByText(whole, { exact: true });
+    await said.scrollIntoViewIfNeeded();
+    const box = await said.evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, right: el.getBoundingClientRect().right, clip: getComputedStyle(el).textOverflow }));
+    expect(box.over).toBeLessThanOrEqual(0);
+    expect(box.right).toBeLessThanOrEqual(390);
+    expect(box.clip).not.toBe('ellipsis');
+    // One of several lines opens under a finger.
+    const folded = page.locator('[data-folded-message]').first();
+    await folded.locator('summary').tap();
+    await expect(folded.getByText('mount.nfs: access denied by server').last()).toBeVisible();
+  });
 });
 
 test('a stacked row keeps its headings for a screen reader, and Tab takes its name first', async ({ page }) => {
