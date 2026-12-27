@@ -279,6 +279,9 @@ export function approx(v: number): string {
   return Number.isInteger(v) ? figure(v) : `≈ ${figure(v)}`;
 }
 
+/** A cause's or an object's count, `≈` where it is a share over a part of the time. */
+const counted = (n: number): string => (Number.isInteger(n) ? String(n) : approx(n));
+
 /**
  * Why a cell holds a fraction: the answer has each object's first and last
  * Event, not each Event's time. An Event dated past now (a node's clock ahead)
@@ -286,9 +289,9 @@ export function approx(v: number): string {
  */
 export const SPREAD = 'Spread evenly from each object’s first to last Event, up to now at the latest';
 
-/** The toggle that adds the Normal Events back, with how many there are. */
-export function NormalToggle({ on, count, onToggle }: { on: boolean; count: number; onToggle: () => void }): ReactNode {
-  if (count === 0) return null;
+/** The toggle that adds the Normal Events back, with how many there are: none in the part of time looked at is said, none at all is no toggle. */
+export function NormalToggle({ on, count, any = count > 0, onToggle }: { on: boolean; count: number; any?: boolean | undefined; onToggle: () => void }): ReactNode {
+  if (!any) return null;
   return (
     <button
       type="button"
@@ -299,7 +302,7 @@ export function NormalToggle({ on, count, onToggle }: { on: boolean; count: numb
     >
       <span className={`size-2 rounded-full ${on ? 'bg-muted' : 'border border-muted'}`} />
       Normal
-      <span className="tabular-nums text-muted">{figure(count)}</span>
+      <span className="tabular-nums text-muted">{approx(count)}</span>
     </button>
   );
 }
@@ -358,7 +361,7 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
               data-cause-count=""
               title={Date.parse(cause.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(cause.firstSeen, answer.generatedAt) : undefined}
             >
-              × {cause.count}
+              × {counted(cause.count)}
             </span>
           </span>
           <span className={`min-w-0 text-xs text-muted ${open ? 'wrap-anywhere' : 'flex'}`} data-cause-summary="">
@@ -416,7 +419,7 @@ function CauseRow({ cluster, answer, cause, highlight, nodeGroups }: { cluster: 
                   title={Date.parse(g.firstSeen) < Date.parse(answer.since) ? sinceFirstSeen(g.firstSeen, answer.generatedAt) : undefined}
                   className="whitespace-nowrap text-right tabular-nums text-muted"
                 >
-                  × {g.count} · {ago(g.lastSeen, answer.generatedAt)}
+                  × {counted(g.count)} · {ago(g.lastSeen, answer.generatedAt)}
                 </span>
               </li>
             );

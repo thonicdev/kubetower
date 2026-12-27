@@ -24,6 +24,19 @@ describe('TimeBrush', () => {
     expect(onSpan.mock.calls.map(([s]) => s as Span)).toEqual([[3, 4], [0, 4], [3, 4], [3, 8]]);
   });
 
+  it('moves the handle nearer to a press, then drags it', () => {
+    const onSpan = draw([2, 6]);
+    const strip = screen.getAllByRole('slider')[0]?.parentElement as HTMLElement;
+    strip.setPointerCapture = vi.fn();
+    vi.spyOn(strip, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 80, 20));
+    fireEvent.pointerDown(strip, { clientX: 70 });
+    fireEvent.pointerMove(strip, { clientX: 50 });
+    fireEvent.pointerUp(strip);
+    fireEvent.pointerMove(strip, { clientX: 40 });
+    fireEvent.pointerDown(strip, { clientX: 10 });
+    expect(onSpan.mock.calls.map(([s]) => s as Span)).toEqual([[2, 7], [2, 5], [1, 6]]);
+  });
+
   it('says where each handle is', () => {
     draw([2, 6]);
     expect(screen.getAllByRole('slider').map((s) => s.getAttribute('aria-valuetext'))).toEqual(['bin 2', 'bin 6']);

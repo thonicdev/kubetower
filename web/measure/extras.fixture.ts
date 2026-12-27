@@ -1757,6 +1757,11 @@ export const EXTRA_SCENES = {
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-events': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER) },
   'extra-events-namespace': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER), at: 'x/events?namespace=shop' },
+  'extra-events-namespace-refused': {
+    key: 'events',
+    answers: { ...EVENTS_ANSWERS(EXTRA_CLUSTER), ...Object.fromEntries(Object.entries(eventsOddAnswers(EXTRA_CLUSTER, 'refused', (status, body) => new ExtraProblem(status, body))).map(([at, body]) => [`${at}&namespace=shop`, body])) },
+    at: 'x/events?namespace=shop',
+  },
   'extra-events-refused': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'refused', (status, body) => new ExtraProblem(status, body)) },
   'extra-events-pods-refused': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'pods', (status, body) => new ExtraProblem(status, body)) },
   'extra-events-failed': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'failed', (status, body) => new ExtraProblem(status, body)) },

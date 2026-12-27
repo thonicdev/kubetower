@@ -23,6 +23,9 @@ import {
   lanesOf,
   maxOf,
   nodeTracks,
+  partOf,
+  timesOf,
+  within,
   normalCount,
   shownTypes,
   spread,
@@ -291,5 +294,34 @@ describe('changeTitle', () => {
     expect(changeLabel({ ...edit, objectKind: 'HorizontalPodAutoscaler' })).toBe('hpa deny-egress');
     expect(changeLabel({ ...edit, objectKind: 'PodDisruptionBudget' })).toBe('pdb deny-egress');
     expect(changeLabel({ ...edit, objectKind: 'Ingress' })).toBe('ingress deny-egress');
+  });
+});
+
+describe('a part of the time', () => {
+  const axis = (start: number): Axis => ({ start, end: start + BINS * 60_000 });
+
+  it('stays on what it was put on while the axis follows the clock', () => {
+    const times = timesOf([10, 20], axis(0));
+    expect(partOf(times, axis(0))).toEqual([10, 20]);
+    expect(partOf(times, axis(5 * 60_000))).toEqual([5, 15]);
+    expect(partOf(times, axis(15 * 60_000))).toEqual([0, 5]);
+    // Gone from the axis: nothing is chosen any more.
+    expect(partOf(times, axis(25 * 60_000))).toEqual([0, BINS]);
+  });
+
+  it('keeps an end left at the start or at now where it is', () => {
+    expect(partOf(timesOf([0, 20], axis(0)), axis(5 * 60_000))).toEqual([0, 15]);
+    expect(partOf(timesOf([10, BINS], axis(0)), axis(5 * 60_000))).toEqual([5, BINS]);
+    expect(partOf(timesOf([BINS - 1, BINS], axis(0)), axis(0))).toEqual([BINS - 1, BINS]);
+  });
+
+  it('counts the share of each object in it, and leaves out what has none', () => {
+    const iso = (min: number) => new Date(min * 60_000).toISOString();
+    const g = (name: string, first: number, last: number, count: number): ObjectGroup => ({ kind: 'Pod', namespace: 'a', name, count, firstSeen: iso(first), lastSeen: iso(last), message: 'm' });
+    const c: Cause = { reason: 'BackOff', message: 'm', type: 'Warning', count: 47, objects: 3, kinds: ['Pod'], firstSeen: iso(0), lastSeen: iso(40), examples: [], groups: [g('x', 0, 20, 40), g('y', 30, 34, 4), g('z', 5, 5, 3)] };
+    expect(within([c], axis(0), [0, BINS])[0]).toBe(c);
+    const [part] = within([c], axis(0), [0, 10]);
+    expect([part?.count, part?.objects, part?.groups.map((x) => [x.name, x.count])]).toEqual([23, 2, [['x', 20], ['z', 3]]]);
+    expect(within([c], axis(0), [36, 40])).toEqual([]);
   });
 });

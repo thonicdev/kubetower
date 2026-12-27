@@ -44,9 +44,11 @@ export function tileWord(tile: Tile): string {
 /** What a figure rests on: the pods' own state for two of them, the Events for the others. */
 export const sourceOf = (key: TileKey, sources: Pick<Answer['sources'], 'events' | 'pods'>): Section => (key === 'crashLoop' || key === 'oomKilled' ? sources.pods : sources.events);
 
-/** The figures of a read that failed: none is zero. */
-const UNREAD: Tile = { count: 0, state: 'failed' };
-export const UNREAD_TILES: Tiles = { warnings: UNREAD, crashLoop: UNREAD, oomKilled: UNREAD, failedScheduling: UNREAD, objectsTouched: UNREAD };
+/** The figures of a read that was refused or failed: none is zero. */
+export function unreadTiles(state: 'denied' | 'failed'): Tiles {
+  const none: Tile = { count: 0, state };
+  return { warnings: none, crashLoop: none, oomKilled: none, failedScheduling: none, objectsTouched: none };
+}
 
 export function tileRead(state: SourceState): boolean {
   return state === 'read';
@@ -278,6 +280,58 @@ export function spread(bins: number[], first: number, last: number, count: numbe
     const hi = Math.min(end, axis.start + step * (i + 1));
     if (hi > lo) bins[i] = (bins[i] ?? 0) + rate * (hi - lo);
   }
+}
+
+/** A part of the axis, in cells: from the first to the one before the last. */
+export type Part = readonly [from: number, to: number];
+export const WHOLE: Part = [0, BINS];
+export const isWhole = (part: Part): boolean => part[0] === 0 && part[1] === BINS;
+
+/** A part of the axis as times: it stays on what it was put on while the axis
+ *  follows the clock. An end left at the axis's own is that end, wherever it goes. */
+export interface Times {
+  from: number;
+  to: number;
+}
+
+export function timesOf(part: Part, axis: Axis): Times {
+  const at = (bin: number) => axis.start + ((axis.end - axis.start) * bin) / BINS;
+  return { from: part[0] === 0 ? -Infinity : at(part[0]), to: part[1] === BINS ? Infinity : at(part[1]) };
+}
+
+/** Those times on the axis as it is now: one cell at least, and the whole once they have left it. */
+export function partOf(times: Times, axis: Axis): Part {
+  const cell = (ms: number) => Math.max(0, Math.min(BINS, Math.round(((ms - axis.start) / (axis.end - axis.start)) * BINS)));
+  const to = times.to === Infinity ? BINS : cell(times.to);
+  if (to === 0 || axis.end <= axis.start) return WHOLE;
+  return [Math.min(times.from === -Infinity ? 0 : cell(times.from), to - 1), to];
+}
+
+/**
+ * The causes over a part of the time: each object with its share of its Events,
+ * spread as the timeline spreads them, and none without a share. A share is
+ * rarely a whole number.
+ */
+export function within(causes: readonly Cause[], axis: Axis, part: Part): readonly Cause[] {
+  if (isWhole(part)) return causes;
+  return causes.flatMap((cause) => {
+    const groups = cause.groups.flatMap((g) => {
+      const bins = Array.from({ length: BINS }, () => 0);
+      const first = Date.parse(g.firstSeen);
+      spread(bins, first, Math.max(first, Date.parse(g.lastSeen)), g.count, axis);
+      const share = bins.slice(part[0], part[1]).reduce((a, b) => a + b, 0);
+      const whole = Math.round(share);
+      return share <= 0 ? [] : [{ ...g, count: whole > 0 && Math.abs(share - whole) < 1e-6 ? whole : share }];
+    });
+    if (groups.length === 0) return [];
+    return [{
+      ...cause,
+      groups,
+      count: groups.reduce((n, g) => n + g.count, 0),
+      objects: new Set(groups.map((g) => `${g.kind}/${g.namespace}/${g.name}`)).size,
+      kinds: [...new Set(groups.map((g) => g.kind))].sort(),
+    }];
+  });
 }
 
 /** The largest value of a list, with no spread of arguments: a big answer holds many thousands. */

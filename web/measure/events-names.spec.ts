@@ -520,3 +520,29 @@ for (const width of [800, 1024, 1440]) {
     }
   });
 }
+
+/* The changes stand above the chart: one that left the page, or a count that
+   wrapped, moved the chart from under the finger that was choosing on it. */
+for (const width of [320, 390, 820, 1280]) {
+  test(`the chart stays where it is while a part of the time is chosen, at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=extra-events');
+    await page.waitForSelector('[data-correlation]');
+    const top = () => page.locator('[data-brush]').evaluate((el) => Math.trunc(el.getBoundingClientRect().top + window.scrollY));
+    const before = await top();
+    const tops = new Set<number>();
+    const to = page.getByRole('slider', { name: 'Time: to' });
+    for (let i = 0; i < 39; i++) {
+      await to.press('ArrowLeft');
+      tops.add(await top());
+    }
+    expect(await page.locator('[data-brush]').getAttribute('data-brush')).toBe('0-1');
+    await to.press('End');
+    const from = page.getByRole('slider', { name: 'Time: from' });
+    for (let i = 0; i < 39; i++) {
+      await from.press('ArrowRight');
+      tops.add(await top());
+    }
+    expect([...tops]).toEqual([before]);
+  });
+}

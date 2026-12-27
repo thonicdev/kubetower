@@ -314,6 +314,37 @@ describe('Event Intelligence', () => {
     await waitFor(() => expect(workloads()).toEqual(['shop/api-1', 'shop/web-1', 'shop/api-2']));
   });
 
+  it('says one count over a part of the time on the row, its reason, the change and the cause', async () => {
+    const early = cause('FailedMount', 'Warning', [group('web-1', { count: 400, firstSeen: at(50), lastSeen: at(45), since: 'config/shop/web' })], { since: 'config/shop/web' });
+    const late = cause('BackOff', 'Warning', [group('api-1', { count: 214, firstSeen: at(12), since: ROLLOUT.id })], { since: ROLLOUT.id });
+    const edited: Change = { id: 'config/shop/web', kind: 'config', objectKind: 'ConfigMap', namespace: 'shop', name: 'web', time: at(51), referenced: true };
+    stub(answer([late, early], { changes: [ROLLOUT, edited] }));
+    mount();
+    await findCause(/BackOff/);
+    const said = () => {
+      const row = document.querySelector('[data-workload="shop/api-1"]');
+      return [
+        row?.lastElementChild?.textContent,
+        document.querySelector('[data-lane="shop/api-1/BackOff"]')?.lastElementChild?.textContent,
+        document.querySelector(`[data-correlation="${ROLLOUT.id}"] [data-correlation-count]`)?.textContent,
+        document.querySelector('[data-cause="BackOff"] [data-cause-count]')?.textContent?.replace('× ', ''),
+      ];
+    };
+    fireEvent.click(within(document.querySelector('[data-workload="shop/api-1"]') as HTMLElement).getByRole('button'));
+    const whole = said();
+    expect(new Set(whole)).toEqual(new Set(['214']));
+    const from = screen.getByRole('slider', { name: 'Time: from' });
+    for (let i = 0; i < 7; i++) fireEvent.keyDown(from, { key: 'PageUp' });
+    const part = said();
+    expect(new Set(part).size).toBe(1);
+    expect(part[0]).toMatch(/^≈ \d+$/);
+    expect(Number(part[0]?.slice(2))).toBeLessThan(214);
+    // The other change has nothing in this part: it says none, after those that have.
+    expect([...document.querySelectorAll('[data-correlation]')].map((e) => e.getAttribute('data-correlation'))).toEqual([ROLLOUT.id, 'config/shop/web']);
+    expect(document.querySelector('[data-correlation="config/shop/web"] [data-correlation-count]')?.textContent).toBe('0');
+    expect(rows()).toEqual(['BackOff']);
+  });
+
   it('draws a line from a change down to the last workload its Warnings are in', async () => {
     stub(answer([backoff, sched]));
     mount();
@@ -339,6 +370,20 @@ describe('Event Intelligence', () => {
     expect(document.querySelector('[data-held]')?.textContent).toBe('224 of 2 058');
     fireEvent.change(screen.getByLabelText('Namespace'), { target: { value: 'batch' } });
     await waitFor(() => expect(document.querySelector('[data-held]')?.textContent).toBe('5 of 40'));
+  });
+
+  it("takes a namespace's figures and their floor from its own read, in the head and under the chart", async () => {
+    const tilesOf = (warnings: number) => ({ ...answer([]).tiles, warnings: { count: warnings, state: 'read' as const } });
+    const partial = { ...answer([]).sources, events: { ...READ, complete: false } };
+    const heads = () => [tile('warnings').textContent, document.querySelector('[data-held]')?.textContent];
+    // The cluster read in part and the namespace whole, then the other way round.
+    stubByNamespace(answer([sched], { truncated: true, tiles: tilesOf(9000), sources: partial }), { batch: answer([sched], { namespace: 'batch', truncated: true, tiles: tilesOf(5000) }) });
+    mount('/c/demo/x/events?namespace=batch');
+    await waitFor(() => expect(heads()).toEqual(['5 000warnings', '5 of 5 000']));
+    cleanup();
+    stubByNamespace(answer([sched], { truncated: true, tiles: tilesOf(9000) }), { batch: answer([sched], { namespace: 'batch', truncated: true, tiles: tilesOf(5000), sources: partial }) });
+    mount('/c/demo/x/events?namespace=batch');
+    await waitFor(() => expect(heads()).toEqual(['≥ 5 000warnings', '5 of ≥ 5 000']));
   });
 
   it('shortens a long workload name on the marker and keeps the whole one in the title', async () => {
@@ -537,23 +582,26 @@ describe('Event Intelligence', () => {
     expect(document.querySelector('[data-timeline]')).toBeNull();
   });
 
-  it("says a namespace's figures were not read when that read failed, in place of waiting for them", async () => {
+  it.each([
+    [403, 'list_forbidden', 'refused'],
+    [502, 'list_failed', 'not read'],
+  ])("says a namespace's figures %i %s as they are, in place of waiting for them", async (status, code, word) => {
     vi.stubGlobal(
       'fetch',
       vi.fn((input: RequestInfo | URL) => {
         const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://x');
-        const refused = url.searchParams.get('namespace') === 'batch';
-        const body = refused ? { code: 'list_forbidden', message: 'You may not list events here.' } : answer([backoff, sched]);
-        return Promise.resolve(new Response(JSON.stringify(body), { status: refused ? 403 : 200, headers: { 'Content-Type': 'application/json' } }));
+        const none = url.searchParams.get('namespace') === 'batch';
+        const body = none ? { code, message: 'No events here.' } : answer([backoff, sched]);
+        return Promise.resolve(new Response(JSON.stringify(body), { status: none ? status : 200, headers: { 'Content-Type': 'application/json' } }));
       }),
     );
     mount('/c/demo/x/events?namespace=batch');
-    await waitFor(() => expect(tile('warnings').textContent).toBe('Warningsnot read'));
+    await waitFor(() => expect(tile('warnings').textContent).toBe(`Warnings${word}`));
     expect(document.querySelectorAll('[data-tile]').length).toBe(1);
     cleanup();
     // A pressed one stays, to be released.
     mount('/c/demo/x/events?namespace=batch&tile=crashLoop');
-    await waitFor(() => expect(tile('crashLoop').textContent).toBe('not readCrashLoop'));
+    await waitFor(() => expect(tile('crashLoop').textContent).toBe(`${word}CrashLoop`));
     fireEvent.click(tile('crashLoop'));
     await waitFor(() => expect(document.querySelector('[data-tile="crashLoop"]')).toBeNull());
   });

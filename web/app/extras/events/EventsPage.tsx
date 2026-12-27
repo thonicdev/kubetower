@@ -1,12 +1,12 @@
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { Failure, OldAnswer, Pending as Waiting, useDeclarePageFacts } from '@kubetower/ui';
+import { Failure, isRefused, OldAnswer, Pending as Waiting, useDeclarePageFacts } from '@kubetower/ui';
 
 import { DEFAULT_WINDOW, WINDOWS, namespaceQuery, pageQuery, type Answer, type Tiles as TilesData, type Window } from './data';
-import { TILE_KEYS, UNREAD_TILES, axisOf, narrow, normalCount, shownTypes, type Filters, type TileKey } from './model';
+import { TILE_KEYS, axisOf, narrow, normalCount, shownTypes, unreadTiles, within, type Filters, type TileKey } from './model';
 import { Causes, Controls, Sources, useHighlight } from './parts';
-import { Correlations, EventsHead, Timeline, shownChanges, useSpan, within } from './timeline';
+import { Correlations, EventsHead, Timeline, shownChanges, useSpan } from './timeline';
 
 /** The page under an answer: its figures, what broke after what changed, the timeline and the causes, under the filters given. */
 function Board({
@@ -37,8 +37,10 @@ function Board({
   const [normal, setNormal] = useState(false);
   const causes = useMemo(() => shownTypes(narrowed, filters, normal), [narrowed, filters, normal]);
   const axis = useMemo(() => axisOf(causes, shownChanges(answer), answer.since, answer.generatedAt), [causes, answer]);
-  const [span, onSpan] = useSpan(JSON.stringify([window, filters, normal]));
-  const seen = useMemo(() => within(causes, axis, span), [causes, axis, span]);
+  const [span, onSpan] = useSpan(JSON.stringify([window, filters, normal]), axis);
+  const [from, to] = span;
+  const seen = useMemo(() => within(causes, axis, [from, to]), [causes, axis, from, to]);
+  const normals = useMemo(() => normalCount(within(narrowed, axis, [from, to])), [narrowed, axis, from, to]);
   const highlight = useHighlight();
   return (
     <div data-events="" className="flex flex-col gap-4">
@@ -46,15 +48,16 @@ function Board({
       <OldAnswer query={query} />
       <Controls answer={answer} filters={filters} onFilters={onFilters} />
       <Sources answer={answer} />
-      <Correlations answer={answer} causes={seen} axis={axis} highlight={highlight} />
+      <Correlations answer={answer} causes={causes} seen={seen} axis={axis} highlight={highlight} />
       <Timeline
         answer={answer}
         causes={causes}
+        seen={seen}
         highlight={highlight}
         clock={{ axis, span, onSpan }}
         old={query.isError}
-        normal={filters.type === '' ? { on: normal, count: normalCount(narrowed), onToggle: () => setNormal(!normal) } : undefined}
-        scope={filters.namespace === '' ? undefined : { namespace: filters.namespace, tiles: tilesOf }}
+        normal={filters.type === '' ? { on: normal, count: normals, any: normalCount(narrowed) > 0, onToggle: () => setNormal(!normal) } : undefined}
+        scope={filters.namespace === '' ? undefined : { namespace: filters.namespace, tiles: tilesOf, sources }}
       />
       <Causes cluster={cluster} answer={answer} causes={seen} highlight={highlight} hidden={normal || filters.type !== '' ? 0 : normalCount(narrowed)} />
     </div>
@@ -87,7 +90,7 @@ export function EventsPage(): ReactNode {
   // its figures are the namespace's, where the whole answer's are the cluster's.
   const scoped = useQuery({ ...namespaceQuery(cluster, window, filters.namespace), enabled: filters.namespace !== '', placeholderData: keepPreviousData });
   const inside = filters.namespace !== '' && scoped.data?.namespace === filters.namespace ? scoped.data : undefined;
-  const tilesOf = filters.namespace === '' ? undefined : (inside?.tiles ?? (scoped.isError ? UNREAD_TILES : null));
+  const tilesOf = filters.namespace === '' ? undefined : (inside?.tiles ?? (scoped.isError ? unreadTiles(isRefused(scoped.error) ? 'denied' : 'failed') : null));
 
   const write = (next: Filters, w: Window) =>
     setParams(

@@ -22,6 +22,9 @@ import {
   maxOf,
   nodeGroupLabel,
   nodeTracks,
+  partOf,
+  timesOf,
+  WHOLE,
   objectsWord,
   spot,
   TILE_KEYS,
@@ -34,6 +37,8 @@ import {
   type Filters,
   type Focus,
   type NodeGroup,
+  type Lane,
+  type Times,
   type TileKey,
   type WorkloadRow,
 } from './model';
@@ -63,9 +68,6 @@ const KIND_WORD: Readonly<Record<ChangeKind, string>> = {
 /** The most plates a cell stacks, and the most changes drawn as an icon: past it they would cover each other. */
 const PLATES = 8;
 const ICONS = 24;
-
-const WHOLE: Span = [0, BINS];
-export const isWhole = (span: Span): boolean => span[0] === 0 && span[1] === BINS;
 
 /** A change's kind, on its color. */
 function KindMark({ kind, small = false }: { kind: ChangeKind; small?: boolean }): ReactNode {
@@ -205,71 +207,86 @@ function afterwards(c: Correlation, causes: readonly Cause[], changes: readonly 
  * The changes Warnings came after, a line each on the timeline's clock, most
  * Events first: the change as a mark, the wait as dashes, the Warnings as a
  * bar as thick as they are many. A line lights its rows and its markers, as a
- * change's marker does.
+ * change's marker does. Over a part of the time the changes with Warnings in
+ * it come first, the others say none, and the panel keeps the height it has
+ * over the whole: the chart under it stays where the finger is.
  */
-export function Correlations({ answer, causes, axis, highlight, compact = false }: { answer: Answer; causes: readonly Cause[]; axis: Axis; highlight: Highlight; compact?: boolean }): ReactNode {
+export function Correlations({ answer, causes, seen = causes, axis, highlight, compact = false }: { answer: Answer; causes: readonly Cause[]; /** Those causes over the part of time looked at. */ seen?: readonly Cause[]; axis: Axis; highlight: Highlight; compact?: boolean }): ReactNode {
   const [more, setMore] = useState(false);
-  const list = useMemo(() => correlations(causes, answer.changes, groupNodes(answer.changes).groups), [causes, answer.changes]);
+  const whole = useMemo(() => correlations(causes, answer.changes, groupNodes(answer.changes).groups), [causes, answer.changes]);
+  const list = useMemo(() => {
+    if (seen === causes) return whole;
+    const part = correlations(seen, answer.changes, groupNodes(answer.changes).groups);
+    const inPart = new Set(part.map((c) => c.id));
+    return [...part, ...whole.filter((c) => !inPart.has(c.id)).map((c) => ({ ...c, count: 0, objects: 0, reasons: [] }))];
+  }, [whole, seen, causes, answer.changes]);
   if (list.length === 0) return null;
   const first = compact ? 2 : 3;
   const shown = more ? list : list.slice(0, first);
-  const top = maxOf(list.map((c) => c.count), 1);
+  const top = maxOf(whole.map((c) => c.count), 1);
   const { focus } = highlight;
+  const row = (c: Correlation, ghost = false): ReactNode => {
+    const on = same(focus, 'correlation', c.id);
+    const lit = focus !== null && c.changes.some((id) => changeLit(focus, id, causes));
+    const dim = focus !== null && !lit && !on;
+    const to: NonNullable<Focus> = { kind: 'correlation', id: c.id, ids: c.changes };
+    const { at, from, to: last } = afterwards(c, causes, answer.changes, axis);
+    const [xAt, xFrom, xTo] = [spot(at, axis), spot(from, axis), spot(last, axis)];
+    return (
+      <li key={c.id}>
+        <button
+          type="button"
+          data-correlation={ghost ? undefined : c.id}
+          data-lit={lit || on}
+          aria-pressed={on}
+          title={`${c.label} → ${c.reasons.map((r) => `${r.reason} × ${approx(r.count)} · ${objectsWord({ objects: r.objects, kinds: [] })}`).join('\n')}`}
+          onMouseEnter={() => highlight.hover(to)}
+          onMouseLeave={() => highlight.hover(null)}
+          onClick={() => highlight.pin(to)}
+          className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-left ${on || lit ? 'bg-panel-2' : 'hover:bg-panel-2'} ${dim || c.count === 0 ? 'opacity-50' : ''} ${focusRing}`}
+        >
+          <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+            <span className="flex max-w-full items-center gap-2">
+              <KindMark kind={c.kind} />
+              <span className="min-w-0 font-semibold wrap-anywhere">{c.label}</span>
+              <span className="shrink-0 text-xs text-muted tabular-nums">{ago(new Date(at).toISOString(), answer.generatedAt)}</span>
+            </span>
+            <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
+              {c.reasons.map((r) => (
+                <span key={r.reason} className="flex max-w-full items-center gap-1.5">
+                  <Mark level="warn" size={12} />
+                  <span className="min-w-0 truncate">{r.reason}</span>
+                  <span className="font-semibold tabular-nums">{approx(r.count)}</span>
+                  <span className="shrink-0 text-muted">{objectsWord({ objects: r.objects, kinds: [] })}</span>
+                </span>
+              ))}
+            </span>
+          </span>
+          <span data-correlation-count={ghost ? undefined : ''} className="self-start text-xl font-semibold tabular-nums">{approx(c.count)}</span>
+          <span aria-hidden="true" data-after={ghost ? undefined : `${String(Math.round(xAt))}-${String(Math.round(xFrom))}-${String(Math.round(xTo))}`} className="relative col-span-2 block h-5">
+            <span className="absolute inset-x-0 top-1/2 h-px bg-line" />
+            {c.count === 0 ? null : <span className="absolute top-1/2 -translate-y-1/2 border-t-2 border-dashed border-muted" style={{ left: `${String(xAt)}%`, width: `${String(Math.max(0, xFrom - xAt))}%` }} />}
+            {c.count === 0 ? null : <span
+              className="absolute top-1/2 min-w-1.5 -translate-y-1/2 rounded-full bg-warn"
+              style={{ left: `${String(Math.min(xFrom, 99.5))}%`, width: `${String(Math.max(0, xTo - xFrom))}%`, height: `${String(20 + 70 * Math.sqrt(c.count / top))}%` }}
+            />}
+            <span className={`absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-panel ${CHANGE_TONE[c.kind]}`} style={{ left: `${String(xAt)}%` }} />
+          </span>
+        </button>
+      </li>
+    );
+  };
   return (
     <section aria-label="Correlations" data-correlations="" className="@container overflow-hidden rounded-2xl border border-line bg-panel">
-      <ul className="divide-y divide-line">
-        {shown.map((c) => {
-          const on = same(focus, 'correlation', c.id);
-          const lit = focus !== null && c.changes.some((id) => changeLit(focus, id, causes));
-          const dim = focus !== null && !lit && !on;
-          const to: NonNullable<Focus> = { kind: 'correlation', id: c.id, ids: c.changes };
-          const { at, from, to: last } = afterwards(c, causes, answer.changes, axis);
-          const [xAt, xFrom, xTo] = [spot(at, axis), spot(from, axis), spot(last, axis)];
-          return (
-            <li key={c.id}>
-              <button
-                type="button"
-                data-correlation={c.id}
-                data-lit={lit || on}
-                aria-pressed={on}
-                title={`${c.label} → ${c.reasons.map((r) => `${r.reason} × ${String(r.count)} · ${objectsWord({ objects: r.objects, kinds: [] })}`).join('\n')}`}
-                onMouseEnter={() => highlight.hover(to)}
-                onMouseLeave={() => highlight.hover(null)}
-                onClick={() => highlight.pin(to)}
-                className={`grid w-full grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1.5 px-4 py-2.5 text-left ${on || lit ? 'bg-panel-2' : 'hover:bg-panel-2'} ${dim ? 'opacity-50' : ''} ${focusRing}`}
-              >
-                <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
-                  <span className="flex max-w-full items-center gap-2">
-                    <KindMark kind={c.kind} />
-                    <span className="min-w-0 font-semibold wrap-anywhere">{c.label}</span>
-                    <span className="shrink-0 text-xs text-muted tabular-nums">{ago(new Date(at).toISOString(), answer.generatedAt)}</span>
-                  </span>
-                  <span className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5 text-xs">
-                    {c.reasons.map((r) => (
-                      <span key={r.reason} className="flex max-w-full items-center gap-1.5">
-                        <Mark level="warn" size={12} />
-                        <span className="min-w-0 truncate">{r.reason}</span>
-                        <span className="font-semibold tabular-nums">{figure(r.count)}</span>
-                        <span className="shrink-0 text-muted">{objectsWord({ objects: r.objects, kinds: [] })}</span>
-                      </span>
-                    ))}
-                  </span>
-                </span>
-                <span className="self-start text-xl font-semibold tabular-nums">{figure(c.count)}</span>
-                <span aria-hidden="true" data-after={`${String(Math.round(xAt))}-${String(Math.round(xFrom))}-${String(Math.round(xTo))}`} className="relative col-span-2 block h-5">
-                  <span className="absolute inset-x-0 top-1/2 h-px bg-line" />
-                  <span className="absolute top-1/2 -translate-y-1/2 border-t-2 border-dashed border-muted" style={{ left: `${String(xAt)}%`, width: `${String(Math.max(0, xFrom - xAt))}%` }} />
-                  <span
-                    className="absolute top-1/2 min-w-1.5 -translate-y-1/2 rounded-full bg-warn"
-                    style={{ left: `${String(Math.min(xFrom, 99.5))}%`, width: `${String(Math.max(0, xTo - xFrom))}%`, height: `${String(20 + 70 * Math.sqrt(c.count / top))}%` }}
-                  />
-                  <span className={`absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-panel ${CHANGE_TONE[c.kind]}`} style={{ left: `${String(xAt)}%` }} />
-                </span>
-              </button>
-            </li>
-          );
-        })}
-      </ul>
+      {seen === causes ? (
+        <ul className="divide-y divide-line">{shown.map((c) => row(c))}</ul>
+      ) : (
+        <div className="relative">
+          {/* The whole's lines, unseen, hold the height. */}
+          <ul aria-hidden="true" className="invisible divide-y divide-line">{(more ? whole : whole.slice(0, first)).map((c) => row(c, true))}</ul>
+          <ul className="absolute inset-0 divide-y divide-line overflow-y-auto">{shown.map((c) => row(c))}</ul>
+        </div>
+      )}
       {list.length > first && !more ? (
         <button type="button" data-correlations-more="" className={`w-full border-t border-line px-4 py-2 text-left text-xs text-accent underline ${focusRing}`} onClick={() => setMore(true)}>
           +{list.length - first}
@@ -322,17 +339,9 @@ export interface Clock {
 }
 
 /** The part of time looked at, forgotten once what it was taken over changes. */
-export function useSpan(over: string): [Span, (next: Span) => void] {
-  const [held, setHeld] = useState<{ over: string; span: Span }>({ over, span: WHOLE });
-  return [held.over === over ? held.span : WHOLE, (span) => setHeld({ over, span })];
-}
-
-/** The causes with an Event in the part of time looked at. */
-export function within(causes: readonly Cause[], axis: Axis, span: Span): Cause[] {
-  if (isWhole(span)) return [...causes];
-  const at = (bin: number) => axis.start + ((axis.end - axis.start) * bin) / BINS;
-  const [from, to] = [at(span[0]), at(span[1])];
-  return causes.filter((c) => c.groups.some((g) => Date.parse(g.lastSeen) >= from && Date.parse(g.firstSeen) <= to));
+export function useSpan(over: string, axis: Axis): [Span, (next: Span) => void] {
+  const [held, setHeld] = useState<{ over: string; times: Times }>({ over, times: timesOf(WHOLE, axis) });
+  return [held.over === over ? partOf(held.times, axis) : WHOLE, (span) => setHeld({ over, times: timesOf(span, axis) })];
 }
 
 /**
@@ -345,6 +354,7 @@ export function within(causes: readonly Cause[], axis: Axis, span: Span): Cause[
 export function Timeline({
   answer,
   causes,
+  seen = causes,
   highlight,
   clock,
   normal,
@@ -354,12 +364,14 @@ export function Timeline({
 }: {
   answer: Answer;
   causes: readonly Cause[];
+  /** Those causes over the part of time looked at. */
+  seen?: readonly Cause[];
   highlight: Highlight;
   clock: Clock;
-  /** A namespace the page is filtered to, and its tiles: null while they are read. */
-  scope?: { namespace: string; tiles: TilesData | null | undefined } | undefined;
+  /** A namespace the page is filtered to, its tiles, null while they are read, and what they were read from. */
+  scope?: { namespace: string; tiles: TilesData | null | undefined; sources: Pick<Answer['sources'], 'events'> } | undefined;
   /** The Normal toggle, where the Type filter has not chosen. */
-  normal?: { on: boolean; count: number; onToggle: () => void } | undefined;
+  normal?: { on: boolean; count: number; any?: boolean; onToggle: () => void } | undefined;
   /** An object's tab: no part of time to choose. */
   compact?: boolean;
   /** Over an answer whose refresh failed. */
@@ -370,9 +382,9 @@ export function Timeline({
   const nodes = useMemo(() => groupNodes(changes), [changes]);
   const lanes = useMemo(() => lanesOf(causes, axis), [causes, axis]);
   const all = useMemo(() => workloadsOf(lanes), [lanes]);
-  const whole = isWhole(span);
-  const inside = (bins: readonly number[]) => bins.slice(span[0], span[1]).reduce((a, b) => a + b, 0);
-  const workloads = whole ? all : all.filter((w) => inside(w.bins) > 0);
+  // The rows keep their order and their cells; their counts are those of the part looked at.
+  const part = useMemo(() => new Map((seen === causes ? lanes : lanesOf(seen, axis)).map((l) => [l.key, l])), [lanes, seen, causes, axis]);
+  const workloads = seen === causes ? all : all.filter((w) => w.lanes.some((l) => part.has(l.key)));
   const [pages, setPages] = useState(1);
   const [unfolded, setUnfolded] = useState<ReadonlySet<string> | null>(null);
   const open = unfolded ?? new Set(all.slice(0, 1).map((w) => w.key));
@@ -402,7 +414,7 @@ export function Timeline({
   // Nothing to place on the axis - no cause drawn, no node, no change - so no
   // row and no axis: only the toggle and the figures under it, when there are any.
   const nothing = all.length === 0 && nodes.groups.length === 0 && nodes.others.length === 0;
-  if (nothing && (normal === undefined || normal.count === 0) && held === undefined) return null;
+  if (nothing && (normal === undefined || !(normal.any ?? normal.count > 0)) && held === undefined) return null;
   const kinds = [...new Set(changes.map((c) => c.kind))];
   return (
     <section aria-label="Timeline" data-timeline="" data-axis-start={axis.start} className={`@container flex flex-col overflow-hidden rounded-2xl border border-line bg-panel px-4 py-3 ${old ? 'opacity-60 grayscale' : ''}`}>
@@ -464,13 +476,13 @@ export function Timeline({
             max={rowMax}
             laneMax={laneMax}
             focus={focus}
-            total={whole ? figure(w.count) : approx(Math.round(inside(w.bins) * 10) / 10)}
+            part={part}
             stems={stems.filter((s) => s.reach >= i).map((s) => ({ ...s, last: s.reach === i }))}
           />
         ))}
       </div>
       <div className={`flex flex-wrap items-center gap-x-3 gap-y-1.5 text-2xs text-muted ${nothing ? '' : 'border-t border-line pt-2'}`}>
-        {normal === undefined ? null : <NormalToggle on={normal.on} count={normal.count} onToggle={normal.onToggle} />}
+        {normal === undefined ? null : <NormalToggle on={normal.on} count={normal.count} any={normal.any} onToggle={normal.onToggle} />}
         {kinds.map((k) => (
           <span key={k} className="flex items-center gap-1.5">
             <KindMark kind={k} small />
@@ -480,7 +492,7 @@ export function Timeline({
         <span className="ml-auto flex items-center gap-2 tabular-nums">
           {held === undefined ? null : (
             <span data-held="" title="Warnings in the lists · Warnings counted" className="rounded bg-panel-2 px-1.5 py-0.5">
-              {figure(held.held)} of {answer.sources.events.complete ? '' : '≥ '}{figure(held.total)}
+              {figure(held.held)} of {(scope?.sources ?? answer.sources).events.complete ? '' : '≥ '}{figure(held.total)}
             </span>
           )}
           {workloads.length > drawn.length ? (
@@ -565,7 +577,7 @@ function Workload({
   max,
   laneMax,
   focus,
-  total,
+  part,
   stems,
 }: {
   w: WorkloadRow;
@@ -576,11 +588,16 @@ function Workload({
   max: number;
   laneMax: number;
   focus: Focus;
-  total: string;
+  /** The lanes over the part of time looked at, by key. */
+  part: ReadonlyMap<string, Lane>;
   stems: readonly Stem[];
 }): ReactNode {
   const lit = focus !== null && w.lanes.some((l) => laneLit(focus, l));
   const dim = focus !== null && !lit;
+  const lanes = w.lanes.flatMap((l) => {
+    const now = part.get(l.key);
+    return now === undefined ? [] : [{ ...l, count: now.count, objects: now.objects }];
+  });
   return (
     <div className="relative flex flex-col gap-1.5 border-t border-line py-2">
       {stems.map((s) => (
@@ -596,7 +613,7 @@ function Workload({
         data-workload={w.key}
         data-lit={lit}
         data-dim={dim}
-        title={`${w.namespace === '' ? w.name : `${w.namespace}/${w.name}`} · ${w.lanes.map((l) => `${l.reason} × ${String(l.count)}`).join(' · ')}`}
+        title={`${w.namespace === '' ? w.name : `${w.namespace}/${w.name}`} · ${lanes.map((l) => `${l.reason} × ${approx(l.count)}`).join(' · ')}`}
         className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 ${dim ? 'opacity-35' : ''}`}
       >
         <button type="button" aria-expanded={open} onClick={onToggle} className={`flex min-w-0 flex-col items-start gap-x-3 gap-y-0.5 text-left text-xs @2xl:flex-row @2xl:items-center ${focusRing}`}>
@@ -611,14 +628,14 @@ function Workload({
                 {w.namespace}
               </span>
             )}
-            {open ? null : <span className="min-w-0 truncate bg-panel text-muted tabular-nums">{w.lanes.map((l) => `${l.reason} ${figure(l.count)}`).join(' · ')}</span>}
+            {open ? null : <span className="min-w-0 truncate bg-panel text-muted tabular-nums">{lanes.map((l) => `${l.reason} ${approx(l.count)}`).join(' · ')}</span>}
           </span>
         </button>
         <Strip bins={w.bins} max={max} warning={w.type === 'Warning'} axis={axis} span={span} plates />
-        <span className="col-start-2 row-start-1 bg-panel pl-1 text-base font-semibold tabular-nums">{total}</span>
+        <span className="col-start-2 row-start-1 bg-panel pl-1 text-base font-semibold tabular-nums">{approx(lanes.reduce((n, l) => n + l.count, 0))}</span>
       </div>
       {open
-        ? w.lanes.map((l) => {
+        ? lanes.map((l) => {
             const laneOn = focus !== null && laneLit(focus, l);
             return (
               <div
@@ -627,7 +644,7 @@ function Workload({
                 data-since={[...l.sinces][0]}
                 data-lit={laneOn}
                 data-dim={focus !== null && !laneOn}
-                title={`${l.reason} × ${String(l.count)} · ${objectsWord({ objects: l.objects, kinds: [] })}`}
+                title={`${l.reason} × ${approx(l.count)} · ${objectsWord({ objects: l.objects, kinds: [] })}`}
                 className={`relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 text-xs ${focus !== null && !laneOn ? 'opacity-35' : ''}`}
               >
                 <span data-lane-name="" className="flex min-w-0 items-center gap-1.5 justify-self-start bg-panel pr-2 pl-4.5">
@@ -636,7 +653,7 @@ function Workload({
                   <span className="shrink-0 text-muted">· {l.objects}</span>
                 </span>
                 <Strip bins={l.bins} max={laneMax} warning={l.type === 'Warning'} axis={axis} span={span} plates={false} />
-                <span className="col-start-2 row-start-1 bg-panel pl-1 text-muted tabular-nums">{figure(l.count)}</span>
+                <span className="col-start-2 row-start-1 bg-panel pl-1 text-muted tabular-nums">{approx(l.count)}</span>
               </div>
             );
           })

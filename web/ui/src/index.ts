@@ -73,7 +73,7 @@ export { externalHref } from './externalHref';
 // this product is organized around has been reintroduced in a page nobody here
 // reviews.
 export { ListView, ValueView, type ListViewProps, type ValueViewProps } from './state/Result';
-export { StateNotice, Failure, Pending, GoneNotice, isGoneProblem, type StateNoticeProps } from './state/StateNotice';
+export { StateNotice, Failure, isRefused, Pending, GoneNotice, isGoneProblem, type StateNoticeProps } from './state/StateNotice';
 export { OldAnswer } from './state/OldAnswer';
 export { NoMetrics, NO_METRICS, type NoMetricsProps } from './state/NoMetrics';
 
