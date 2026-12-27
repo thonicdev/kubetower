@@ -111,6 +111,10 @@ its short title there.
 - **Two quick presses on a filter both count.** In Kafka Explorer, Postgres and
   Network Inspector the second was lost when it came before the first was
   drawn (#895).
+- **A write refused for another reason than a missing right no longer reads as
+  one.** An object that is not valid, too large, already there or gone was
+  answered by the API as `rbac_denied`. It now has its own code, and the
+  cluster's sentence stays (#919).
 
 ### Added
 

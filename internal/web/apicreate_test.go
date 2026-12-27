@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/util/validation/field"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
 
@@ -113,11 +114,11 @@ func TestACreateIsRefusedAsARequestWhereItIsOne(t *testing.T) {
 		t.Errorf("a resourceVersion in the document answered %v, want ErrInvalid", err)
 	}
 
-	// An object that exists: a 400 saying so, never a 403 and never a replace.
+	// An object that exists: a 409 saying so, never a 403 and never a replace.
 	existing, _, realExisting := createActs(t, accesstest.Allow(), true)
 	_, err := existing.PreviewCreate(context.Background(), "prod", api.ManifestWrite{Document: createdDeployment})
-	if !errors.Is(err, api.ErrInvalid) || !strings.Contains(err.Error(), "already exists") {
-		t.Errorf("an existing object answered %v, want ErrInvalid saying it exists", err)
+	if !errors.Is(err, api.ErrConflict) || !strings.Contains(err.Error(), "already exists") {
+		t.Errorf("an existing object answered %v, want ErrConflict saying it exists", err)
 	}
 	if _, err := existing.ApplyCreate(context.Background(), "prod", api.ManifestWrite{Document: createdDeployment}); err == nil {
 		t.Error("the apply went ahead over an existing object")
@@ -127,29 +128,62 @@ func TestACreateIsRefusedAsARequestWhereItIsOne(t *testing.T) {
 	}
 }
 
-// The API server answering 400 to a manifest that does not decode into its kind
-// is the caller's input, a 400 on both the preview and the apply; never the 403
-// of a refusal by rights. A 403 from the API server stays a refusal.
-func TestAManifestTheClusterAnswersBadRequestToIsARequestNotARefusal(t *testing.T) {
+// What the API server refuses for another reason than a right is answered as
+// that reason, on the preview and on the act, in the cluster's own words; never
+// as the 403 of a missing right. A 403 from the API server stays a refusal.
+func TestAWriteRefusedForAnotherReasonThanARightIsNotAMissingRight(t *testing.T) {
+	deployments := schema.GroupResource{Resource: "deployments"}
 	for _, tc := range []struct {
 		name string
 		err  error
 		want error
+		says string
 	}{
-		{"bad request", apierrors.NewBadRequest("cannot be handled as a ConfigMap: json: cannot unmarshal bool into Go struct field"), api.ErrInvalid},
-		{"forbidden", apierrors.NewForbidden(schema.GroupResource{Resource: "deployments"}, "web", errors.New("no")), api.ErrRefused},
+		{"bad request", apierrors.NewBadRequest("cannot be handled as a ConfigMap: json: cannot unmarshal bool into Go struct field"), api.ErrInvalid, "cannot unmarshal bool"},
+		{"not valid", apierrors.NewInvalid(schema.GroupKind{Kind: "Deployment"}, "web", field.ErrorList{
+			field.Required(field.NewPath("spec", "selector"), "")}), api.ErrInvalid, `Deployment "web" is invalid: spec.selector: Required value`},
+		{"too large", apierrors.NewRequestEntityTooLargeError("limit is 3145728"), api.ErrInvalid, "limit is 3145728"},
+		{"there already", apierrors.NewAlreadyExists(deployments, "web"), api.ErrConflict, "already exists"},
+		{"no namespace", apierrors.NewNotFound(schema.GroupResource{Resource: "namespaces"}, "shop"), api.ErrNotFound, `namespaces "shop" not found`},
+		{"forbidden", apierrors.NewForbidden(deployments, "web", errors.New("no")), api.ErrRefused, "is forbidden: no"},
 	} {
-		acts, dyn, _ := createActs(t, accesstest.Allow(), false)
-		dyn.PrependReactor("create", "*", func(k8stesting.Action) (bool, runtime.Object, error) {
-			return true, nil, tc.err
-		})
 		req := api.ManifestWrite{Document: createdDeployment}
-		if _, err := acts.PreviewCreate(context.Background(), "prod", req); !errors.Is(err, tc.want) {
-			t.Errorf("%s: preview answered %v, want %v", tc.name, err, tc.want)
+		for _, onTheAct := range []bool{false, true} {
+			acts, dyn, _ := createActs(t, accesstest.Allow(), false)
+			dyn.PrependReactor("create", "*", func(action k8stesting.Action) (bool, runtime.Object, error) {
+				// The act's own dry run passes, so its answer is the write's.
+				if onTheAct && len(action.(k8stesting.CreateActionImpl).CreateOptions.DryRun) > 0 {
+					return false, nil, nil
+				}
+				return true, nil, tc.err
+			})
+			_, err := acts.PreviewCreate(context.Background(), "prod", req)
+			if onTheAct {
+				if err != nil {
+					t.Fatalf("%s: the preview answered %v", tc.name, err)
+				}
+				_, err = acts.ApplyCreate(context.Background(), "prod", req)
+			}
+			if !errors.Is(err, tc.want) || !strings.Contains(err.Error(), tc.says) {
+				t.Errorf("%s, act %v: answered %v, want %v saying %q", tc.name, onTheAct, err, tc.want, tc.says)
+			}
 		}
-		if _, err := acts.ApplyCreate(context.Background(), "prod", req); !errors.Is(err, tc.want) {
-			t.Errorf("%s: apply answered %v, want %v", tc.name, err, tc.want)
+	}
+}
+
+// An object that went before its write is not there, whether it was read as
+// this console's sentence or as the API server's; and a changed one is still a
+// conflict, in its own sentence.
+func TestAWriteOnAnObjectThatWentIsNotFound(t *testing.T) {
+	gone := apierrors.NewNotFound(schema.GroupResource{Resource: "configmaps"}, "app")
+	for _, err := range []error{gone, edit.APIRefusal(gone), edit.RefuseFrom(gone, edit.RefusedInput, "this configmap no longer exists")} {
+		if mapped := writeError(err); !errors.Is(mapped, api.ErrNotFound) {
+			t.Errorf("%v answered %v, want ErrNotFound", err, mapped)
 		}
+	}
+	changed := writeError(edit.APIRefusal(apierrors.NewConflict(schema.GroupResource{Resource: "configmaps"}, "app", errors.New("modified"))))
+	if !errors.Is(changed, api.ErrConflict) || !strings.Contains(changed.Error(), "changed while you had it open") {
+		t.Errorf("a changed object answered %v", changed)
 	}
 }
 

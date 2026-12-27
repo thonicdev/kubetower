@@ -242,8 +242,8 @@ describe('the host', () => {
     vi.stubGlobal('fetch', () =>
       Promise.resolve(
         new Response(
-          JSON.stringify({ status: 403, title: 'Forbidden', code: 'rbac_denied', detail }),
-          { status: 403, headers: { 'Content-Type': 'application/problem+json' } },
+          JSON.stringify({ status: 400, title: 'Bad request', code: 'invalid_request', detail }),
+          { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
         ),
       ),
     );
