@@ -31,8 +31,8 @@ dialog draws it first, as a New extra line.
   the page. An instance is a stack as full as its data disk, amber from 80 % and
   red from 90 %. `Backup failed` and `Not backed up` are two new filters, and the
   replication lag no longer runs past its card on a phone (#885).
-- **On a phone, an extra's filters are one line that scrolls.** Postgres (CNPG)
-  and Kafka Explorer (#885).
+- **On a phone, an extra's filters are one line that scrolls.** The gravest come
+  first, at every width: Postgres (CNPG) and Kafka Explorer (#885).
 
 ### Removed
 

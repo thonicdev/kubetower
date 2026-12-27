@@ -110,7 +110,15 @@ describe('StateHead', () => {
 
   it('offers a filter for each part there is, and for what cuts across them', () => {
     draw();
-    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['2Degraded', '1Switchover', '6Healthy', '1Backup late']);
+    expect(screen.getAllByRole('button').map((b) => b.textContent)).toEqual(['2Degraded', '1Backup late', '1Switchover', '6Healthy']);
+  });
+
+  it('offers the gravest filters first, those of one level as they are given', () => {
+    draw({
+      parts: [...PARTS.filter((p) => p.count > 0), { key: 'paused', level: 'off', label: 'Paused', count: 1 }],
+      extra: [{ key: 'archive', level: 'bad', label: 'Archive failing', count: 1 }, { key: 'backup', level: 'bad', label: 'Backup failed', count: 5 }, LATE],
+    });
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('data-part'))).toEqual(['degraded', 'archive', 'backup', 'late', 'switchover', 'healthy', 'paused']);
   });
 
   it('picks a part, and lets go of the one picked', () => {
