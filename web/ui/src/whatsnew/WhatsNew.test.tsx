@@ -234,7 +234,10 @@ describe("What's new", () => {
     expect(router.state.location.pathname).toBe('/c/prod');
   });
 
-  it.each(['0.2.0', '0.4.0', '0.5.0'])('after an upgrade from %s, shows the newest whole, each other release one press away', async (seen) => {
+  it.each([
+    ['0.2.0', ['0.3.0', '0.4.0', '0.5.0', '0.6.0']],
+    ['0.4.0', ['0.5.0', '0.6.0']],
+  ])('after an upgrade from %s, shows the newest whole, each other release since one press away', async (seen, since) => {
     const five = (version: string): Release => ({
       version,
       highlights: [1, 2, 3, 4, 5].map((n) => ({ title: `${version} change ${String(n)}`, kind: 'added' })),
@@ -246,10 +249,8 @@ describe("What's new", () => {
     const box = await shown('news');
     expect(release(box)).toBe('0.6.0');
     expect(box.querySelectorAll('[data-highlight]')).toHaveLength(5);
-    expect(picks(box).map((one) => one.dataset['whatsNewPick'])).toEqual(['0.3.0', '0.4.0', '0.5.0', '0.6.0']);
-    // Those not seen yet stand out.
-    const fresh = picks(box).filter((one) => one.dataset['unseen'] !== undefined);
-    expect(fresh.map((one) => one.dataset['whatsNewPick'])).toEqual(['0.3.0', '0.4.0', '0.5.0', '0.6.0'].filter((one) => one > seen));
+    expect(picks(box).map((one) => one.dataset['whatsNewPick'])).toEqual(since);
+    expect(picks(box).filter((one) => one.dataset['unseen'] === undefined)).toEqual([]);
     for (const one of picks(box)) {
       fireEvent.click(one);
       expect(release(box)).toBe(one.dataset['whatsNewPick']);
@@ -285,13 +286,14 @@ describe("What's new", () => {
     expect(release(box)).toBe('0.3.0');
   });
 
-  it('draws one release alone with nothing to step through', async () => {
-    replaceReleases([{ version: '0.3.0', name: 'Names on a tablet', highlights: [{ title: 'Names are read', kind: 'fixed' }] }]);
+  it('draws the release just installed alone, with nothing to step through', async () => {
+    replaceReleases([{ version: '0.3.0', name: 'Names on a tablet', highlights: [{ title: 'Names are read', kind: 'fixed' }] }, ...FAKE.slice(1)]);
     localStorage.setItem('kubetower.seenVersion', '0.2.0');
     console('0.3.0', { desktop: false });
     mountApp('/');
     const box = await shown('news');
     expect(picks(box)).toEqual([]);
+    expect(screen.queryByRole('button', { name: /release/ })).toBeNull();
     expect(box.querySelector('[data-whats-new-release]')?.textContent).toBe('0.3.0Names on a tabletFixedNames are read');
   });
 
@@ -329,11 +331,11 @@ describe("What's new", () => {
     expect(older?.querySelector('[data-kubetower-mark]')).not.toBeNull();
   });
 
-  it('says which releases are not seen yet, in words too, and none of those seen when opened again from Infos', async () => {
-    localStorage.setItem('kubetower.seenVersion', '0.2.0');
+  it('says which releases are not seen yet, in words too, and opens on every release from Infos, none of them new', async () => {
+    localStorage.setItem('kubetower.seenVersion', '0.1.2');
     console('0.3.0', { desktop: false });
     const first = mountApp('/');
-    expect(picks(await shown('news')).map((one) => one.textContent)).toEqual(['0.2.0', '0.3.0, not seen yet']);
+    expect(picks(await shown('news')).map((one) => one.textContent)).toEqual(['0.2.0, not seen yet', '0.3.0, not seen yet']);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     first.view.unmount();
     resetWhatsNew();

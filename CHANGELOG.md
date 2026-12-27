@@ -23,6 +23,14 @@ its short title there.
   overview. The API loses `/x/{cluster}/events/home`, and the same route of
   `kafka` and `cnpg` (#935).
 
+### Fixed
+
+- **What's new shows only what you just installed.** After an update it draws
+  the releases since the last one you saw, not all of them. Settings > Infos
+  still opens every release. No sideways scrollbar is left, and the other one is
+  thin and dark (#934).
+  <!-- highlight -->
+
 ## 0.11.0 — What needs a look comes first
 
 ### Added
