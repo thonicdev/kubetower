@@ -6,6 +6,7 @@ import { ClusterName } from '../../components/ClusterName';
 import { focusRingInside } from '../../focus';
 import { DISCONNECTED, isDisconnected } from '../../shell/clusterState';
 import { DOWN, useClusterVerdict } from '../../shell/downCluster';
+import { useKindsOnPage } from '../../shell/KindsToggle';
 import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { NoMetrics } from '../../state/NoMetrics';
 import { StateNotice } from '../../state/StateNotice';
@@ -96,6 +97,7 @@ export function Overview(): ReactNode {
   const { cluster } = useParams<{ cluster: string }>();
   const { settled, down, fresh } = useClusterVerdict(cluster);
   const overview = useOverview(cluster, settled && down === undefined);
+  const kindsOnPage = useKindsOnPage();
   // The tab title and the breadcrumb's last segment. A page that declares
   // nothing leaves the window titled "KubeTower" alone, which is a taskbar of
   // identical entries.
@@ -161,7 +163,10 @@ export function Overview(): ReactNode {
   }
 
   return (
-    <div className="flex flex-col gap-4 p-4">
+    // Room under the last line for the Kinds button, which floats at the foot
+    // of the window where there is no rail: scrolled to its end, the page has
+    // nothing under it.
+    <div className={`flex flex-col gap-4 p-4 ${kindsOnPage ? 'pb-16' : ''}`}>
       {/*
         **The refusal is the first thing on the page.** `ValueView` draws the
         notice on a failed envelope and the dashboard on an answered one, and it
