@@ -236,6 +236,9 @@ type Segment struct {
 	Label string
 	Value int
 	Class string
+	// Statuses is the words of the Pods list's Status column that list exactly
+	// this slice's pods, sorted. Empty where no set of words does.
+	Statuses []string
 }
 
 // --- what went wrong, without losing the rest ----------------------------------

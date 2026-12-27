@@ -15,6 +15,11 @@ dialog draws it first, as a New extra line.
 
 ### Changed
 
+- **The overview starts with what is broken.** The workloads and pods in trouble
+  come first, then the workloads and the capacity. In the bar of pod phases, a
+  phase opens the list of exactly its pods, where the list can hold just those.
+  What is wrong is written in full, and on a phone each row takes several lines
+  rather than running off the panel (#870).
 - **Scale offers the count a stopped workload ran before.** A Deployment or a
   StatefulSet that an application's Stop left at zero is offered its own count
   again, from the annotation `kubetower.dev/stopped-replicas`. Scaling it up, or

@@ -2,6 +2,7 @@ package web
 
 import (
 	"math"
+	"net/url"
 	"slices"
 	"strconv"
 
@@ -140,6 +141,22 @@ func fillEvents(out *api.Overview, name string, machines overview.ClusterOvervie
 	out.EventsTotal = &eventsTotal
 }
 
+// phaseRef is the Pods list holding exactly a phase's pods, or nil where the
+// list cannot be narrowed to them: a "Failed 3" landing on more or fewer than
+// three would lie. Every namespace, which is what the bar counts.
+func phaseRef(cluster string, segment overview.Segment) *api.Ref {
+	if len(segment.Statuses) == 0 {
+		return nil
+	}
+	filters := url.Values{}
+	for _, status := range segment.Statuses {
+		filters.Add("filter", "Status:"+status)
+	}
+	to := listLink(cluster, "Pod", "", segment.Label, "The pods counted as "+segment.Label)
+	to.Href += "?" + filters.Encode()
+	return refPtr(to)
+}
+
 // fillWorkloadPanels is everything that comes from `overview.Workloads`.
 func fillWorkloadPanels(out *api.Overview, name string, w overview.WorkloadsOverview) {
 	podList := listLink(name, "Pod", "", strconv.Itoa(w.Pods)+" pods", "Every pod in this cluster")
@@ -165,12 +182,11 @@ func fillWorkloadPanels(out *api.Overview, name string, w overview.WorkloadsOver
 
 	phases := make([]api.PhaseEntry, 0, len(w.Phases))
 	for _, segment := range w.Phases {
-		// No per-segment destination: the list cannot be filtered by phase, and a
-		// "Failed 3" landing on the unfiltered list would lie.
 		phases = append(phases, api.PhaseEntry{
 			Phase: segment.Label,
 			Count: segment.Value,
 			Tone:  toneOf(segment.Class),
+			Ref:   phaseRef(name, segment),
 		})
 	}
 	out.Phases = api.Items(phases)
