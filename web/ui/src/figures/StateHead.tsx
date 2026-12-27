@@ -13,7 +13,7 @@ export interface Part {
 /** A label inside a sentence: "Not ready" is "not ready", "WAL archiving", "OutOfSync" and "I/O errors" stay as they are. */
 const inline = (label: string): string => label.replace(/^\p{Lu}(?=\p{Ll}+(?:[\s-]|$))/u, (first) => first.toLowerCase());
 
-/** What the large figure says first. A pause is wanted: it comes after what is fine, and never before a warning. */
+/** What the large figure and the filters say first. A pause is wanted: it comes after what is fine, and never before a warning. */
 const LEADS: readonly Level[] = ['bad', 'warn', 'busy', 'unknown', 'ok', 'off'];
 
 /** What the large figure is about: every state as bad as the worst, or the
@@ -62,7 +62,8 @@ export function StateHead({
   const stray: readonly Part[] = picked === '' || [...parts, ...extra].some((p) => p.key === picked) ? [] : [{ key: picked, level: 'unknown', label: picked, count: 0 }];
   // The part picked stays while it counts nothing: it is the way out of its filter.
   const offered = (p: Part) => p.count > 0 || p.key === picked;
-  const chips = [...parts.filter(offered).sort((a, b) => rank(a.level) - rank(b.level)), ...extra.filter(offered), ...stray];
+  // The gravest first, whether a state or what cuts across them.
+  const chips = [...[...parts, ...extra].filter(offered).sort((a, b) => LEADS.indexOf(a.level) - LEADS.indexOf(b.level)), ...stray];
   const drawn = parts.filter((p) => p.count > 0).sort((a, b) => rank(a.level) - rank(b.level));
   const total = drawn.reduce((n, p) => n + p.count, 0);
   const lead = leading(drawn, extra);
