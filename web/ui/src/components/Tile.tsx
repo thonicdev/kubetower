@@ -305,8 +305,9 @@ export interface TileGridProps {
   align?: 'stretch' | 'start';
   /** `regular` for `Tile`s (1 to 4 columns with the width); `compact` for a row
    *  of `FilterTile`s (a wrapping row of content-sized tiles, 7 to 12rem,
-   *  that never stretch to fill it). */
-  density?: 'regular' | 'compact';
+   *  that never stretch to fill it); `emblem` for the extras' cards, two across
+   *  as soon as a phone has the room. */
+  density?: 'regular' | 'compact' | 'emblem';
 }
 
 /** A grid of tiles, as a list: each `Tile` or `FilterTile` in it is an item. */
@@ -314,7 +315,7 @@ export function TileGrid({ children, label, density = 'regular', align = 'stretc
   const columns =
     density === 'compact'
       ? 'flex flex-wrap gap-2'
-      : `grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4${align === 'start' ? ' items-start' : ''}`;
+      : `grid ${density === 'emblem' ? 'grid-cols-[repeat(auto-fill,minmax(--spacing(33),1fr))]' : 'grid-cols-1'} gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4${align === 'start' ? ' items-start' : ''}`;
   return (
     <InGrid.Provider value={true}>
       <ul className={columns} data-tile-grid={density} {...(label === undefined ? {} : { 'aria-label': label })}>
