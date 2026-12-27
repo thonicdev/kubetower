@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { Failure, Pending, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
+import { Failure, Pending, btnSecondary, focusRing, useAsked, useDeclarePageFacts } from '@kubetower/ui';
 
 import { ENGINES, flowsQuery, overviewQuery, problemCode, showIn, type Ask, type Flows, type Overview, type Show } from './data';
 import { foldAskOf } from './fold';
@@ -211,18 +211,24 @@ function Body({
  */
 function Tiles({ overview, ask, list, go }: { overview: Overview; ask: Ask; list: ListKey; go: Go }): ReactNode {
   const s = overview.summary;
+  const asked = useAsked<{ show: Show; list: string }>({ show: ask.show, list });
   const tiles: { key: string; label: string; count: number; hint: string; on: boolean; act: () => void; tone: string }[] = [
     { key: 'in', label: 'Isolated in', count: s.isolatedIn, hint: 'Pods a policy selects for ingress: only what a rule allows reaches them.', on: ask.show === 'in', act: () => pickShow('in'), tone: 'text-ok' },
     { key: 'out', label: 'Isolated out', count: s.isolatedOut, hint: 'Pods a policy selects for egress: they reach only what a rule allows.', on: ask.show === 'out', act: () => pickShow('out'), tone: 'text-ok' },
     { key: 'open', label: 'Not isolated', count: s.open, hint: 'Pods no policy selects: every flow in and out is allowed.', on: ask.show === 'open', act: () => pickShow('open'), tone: 'text-fg' },
-    { key: 'deny', label: 'Default-deny namespaces', count: s.defaultDeny, hint: 'Namespaces with a policy selecting every pod and allowing nothing in a direction.', on: list === 'deny', act: () => go({ list: list === 'deny' ? '' : 'deny' }), tone: 'text-fg' },
-    { key: 'idle', label: 'Policies selecting nothing', count: s.idle, hint: 'Policies whose podSelector matches no running pod: often a label that does not exist.', on: list === 'idle', act: () => go({ list: list === 'idle' ? '' : 'idle' }), tone: s.idle > 0 ? 'text-warn' : 'text-fg' },
+    { key: 'deny', label: 'Default-deny namespaces', count: s.defaultDeny, hint: 'Namespaces with a policy selecting every pod and allowing nothing in a direction.', on: list === 'deny', act: () => pickList('deny'), tone: 'text-fg' },
+    { key: 'idle', label: 'Policies selecting nothing', count: s.idle, hint: 'Policies whose podSelector matches no running pod: often a label that does not exist.', on: list === 'idle', act: () => pickList('idle'), tone: s.idle > 0 ? 'text-warn' : 'text-fg' },
   ];
   if (s.hostNetwork > 0) {
     tiles.splice(3, 0, { key: 'host', label: 'Host network', count: s.hostNetwork, hint: 'Pods on their node’s network: NetworkPolicy applies to them as the network plugin decides.', on: ask.show === 'host', act: () => pickShow('host'), tone: 'text-muted' });
   }
   function pickShow(show: Show): void {
-    go({ show: ask.show === show ? '' : show, offset: '', list: '' });
+    asked.current = { show: asked.current.show === show ? '' : show, list: '' };
+    go({ ...asked.current, offset: '' });
+  }
+  function pickList(key: ListKey): void {
+    asked.current = { ...asked.current, list: asked.current.list === key ? '' : key };
+    go(asked.current);
   }
   return (
     <section aria-label="Summary" data-tiles="" className="flex flex-wrap gap-2">

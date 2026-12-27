@@ -127,6 +127,7 @@ export { ObjectVerbs } from './pages/object/ObjectVerbs';
 export { arrange, arrangeAll, isLastVisible, type Arrangeable } from './components/columns';
 export { useSelection, type Selection } from './components/useSelection';
 export { useUrlParameter } from './components/useUrlParameter';
+export { useAsked } from './components/useAsked';
 export { useDebounced } from './components/useDebounced';
 
 // The graded-status chip, on the same argument as the list primitives: an extra

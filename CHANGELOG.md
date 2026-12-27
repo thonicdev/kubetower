@@ -93,8 +93,9 @@ its short title there.
   read, and the page's Read again reads them too (#875).
 - **A failed Postgres backup's error is read whole on a phone.** It was cut,
   with nothing there to show the rest (#895).
-- **Two quick presses on a filter of Kafka Explorer or Postgres both count.**
-  The second was lost when it came before the first was drawn (#895).
+- **Two quick presses on a filter both count.** In Kafka Explorer, Postgres and
+  Network Inspector the second was lost when it came before the first was
+  drawn (#895).
 
 ### Added
 

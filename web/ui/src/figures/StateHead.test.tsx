@@ -35,6 +35,16 @@ describe('StateHead', () => {
     expect(onPick.mock.calls).toEqual([['degraded'], [''], ['degraded']]);
   });
 
+  it('goes by what is drawn once an ask has come to nothing', () => {
+    const { onPick, rerender } = draw();
+    const chip = screen.getByRole('button', { name: /Degraded/ });
+    fireEvent.click(chip);
+    // Something else replaced it: drawn again, with no filter.
+    rerender(<StateHead title="Postgres" noun="clusters" parts={PARTS} extra={[LATE]} picked="" onPick={onPick} />);
+    fireEvent.click(chip);
+    expect(onPick.mock.calls).toEqual([['degraded'], ['degraded']]);
+  });
+
   it('starts again from the filter the address gives', () => {
     const { onPick, rerender } = draw({ picked: 'degraded' });
     rerender(<StateHead title="Postgres" noun="clusters" parts={PARTS} extra={[LATE]} picked="" onPick={onPick} />);

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Icon } from '../components/Icon';
+import { useAsked } from '../components/useAsked';
 import { focusRing } from '../focus';
 import { Mark, SAID, fill, rank, type Level } from './level';
 
@@ -73,12 +74,7 @@ export function StateHead({
   const alone = drawn.some((p) => p.key === picked);
   const ge = floor ? '≥ ' : '';
 
-  // The filter last asked for. The address draws it a moment later, and a
-  // second press made before then undoes the first rather than repeat it.
-  const asked = useRef(picked);
-  useLayoutEffect(() => {
-    asked.current = picked;
-  }, [picked]);
+  const asked = useAsked(picked);
   const press = (key: string): void => {
     asked.current = asked.current === key ? '' : key;
     onPick(asked.current);
