@@ -18,6 +18,7 @@ import {
   getNav,
   getNavGroup,
   getNavOccupancy,
+  findObjects,
   getPreferences,
   getManifest,
   getDataPanel,
@@ -88,6 +89,7 @@ export const queryKeys = {
    *  Not under `nav`: it lists, and invalidating the menu
    *  must not re-ask every kind of the cluster. */
   navOccupancy: (cluster: string) => ['navOccupancy', cluster] as const,
+  findObjects: (cluster: string, name: string) => ['findObjects', cluster, name] as const,
   /** The person's choices about the kinds column, where the server keeps them. */
   kindPreferences: ['kindPreferences'] as const,
   /** What the extensions are on one cluster: on or off, and their settings.
@@ -409,6 +411,18 @@ export function navOccupancyQuery(cluster: string) {
     queryFn: ({ signal }) => getNavOccupancy(cluster, signal),
     staleTime: 60_000,
   });
+}
+
+/** One search by name. Held half a minute, so taking a letter back or adding
+ *  one does not ask the cluster again. */
+export function findObjectsQuery(cluster: string, name: string) {
+  return {
+    queryKey: queryKeys.findObjects(cluster, name),
+    queryFn: ({ signal }: { signal: AbortSignal }) => findObjects(cluster, name, signal),
+    staleTime: 30_000,
+    gcTime: 60_000,
+    retry: false,
+  };
 }
 
 /** The person's choices about the kinds column, read only where the server

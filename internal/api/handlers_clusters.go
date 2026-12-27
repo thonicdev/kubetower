@@ -5,6 +5,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/thonicdev/kubetower/internal/identity"
 )
@@ -80,6 +81,34 @@ func (a *API) getNavOccupancy(w http.ResponseWriter, r *http.Request) {
 		occupancy.Kinds = map[string]KindOccupancy{}
 	}
 	writeOK(w, valueOf(occupancy, f))
+}
+
+// The length a searched name is held to: one letter matches a cluster, and no
+// Kubernetes name is longer than 253.
+const (
+	minFindName = 2
+	maxFindName = 253
+)
+
+// findObjects answers the objects whose name holds `name`, for the box above
+// the menu.
+func (a *API) findObjects(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.cluster(w, r)
+	if !ok {
+		return
+	}
+	wanted := strings.TrimSpace(r.URL.Query().Get("name"))
+	if len(wanted) < minFindName || len(wanted) > maxFindName {
+		badRequest(w, "name must be 2 to 253 characters")
+		return
+	}
+	if a.deps.Clusters == nil {
+		writeOK(w, ValueFailed[Found](StateAbsent,
+			Because(CodeNotInstalled, "this build has no cluster manager")))
+		return
+	}
+	found, f := a.deps.Clusters.FindObjects(r.Context(), name, wanted)
+	writeOK(w, valueOf(found, f))
 }
 
 // probeCluster re-probes one cluster and answers its entry - the overview's

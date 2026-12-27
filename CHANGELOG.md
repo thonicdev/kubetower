@@ -80,6 +80,10 @@ dialog draws it first, as a New extra line.
 
 ### Added
 
+- **Find an object by a part of its name.** The box above the menu now lists the
+  matching pods, workloads, services, config maps, claims, namespaces and nodes
+  under the kinds, and Enter opens one. Only what you may list is searched, and
+  the box says when it could not read a kind or shows only some matches (#871).
 - **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
   while the extra is on, an outline while it is off; a custom extra gets one
   made from its name (#872).
