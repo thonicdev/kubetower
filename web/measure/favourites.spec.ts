@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { show } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* The menu's Favorites put in order by a drag, mouse and finger (#471)        */
@@ -136,7 +137,7 @@ test.describe('at 390 with a touch screen', () => {
     const from = await centre(page, grip);
     const to = await aboveFirst(page);
     const cdp = await page.context().newCDPSession(page);
-    const sideways: number[] = [];
+    const drifts: number[] = [];
     const scrolled = (): Promise<number> =>
       page.evaluate(() => {
         const inside = [...document.querySelectorAll<HTMLElement>('#menu, #menu *')].reduce((most, one) => Math.max(most, one.scrollLeft), 0);
@@ -149,18 +150,17 @@ test.describe('at 390 with a touch screen', () => {
       const x = from.x + (to.x - from.x) * (step / steps) + (step % 2 === 0 ? 6 : -6);
       const y = from.y + (to.y - from.y) * (step / steps);
       await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
-      sideways.push(await scrolled());
+      drifts.push(await scrolled());
     }
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x: to.x, y: to.y }] });
     await expect(page.locator(`${SECTION} [data-favourite-row="pods"] [data-drop-line="before"]`)).toBeVisible();
     await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
 
     await expect.poll(() => order(page)).toEqual(THIRD_FIRST);
-    sideways.push(await scrolled());
-    console.log(`390, touch drag: sideways scroll during the drag ${sideways.join(', ')}`);
-    expect(Math.max(...sideways), 'the drag scrolled sideways').toBe(0);
-    const wide = await page.evaluate(() => document.documentElement.scrollWidth);
-    expect(wide, 'the page is wider than the phone').toBeLessThanOrEqual(390);
+    drifts.push(await scrolled());
+    console.log(`390, touch drag: sideways scroll during the drag ${drifts.join(', ')}`);
+    expect(Math.max(...drifts), 'the drag scrolled sideways').toBe(0);
+    expect(await sideways(page), 'the page is wider than the phone').toBeLessThanOrEqual(0);
 
     await page.reload();
     await menuOpen(page);

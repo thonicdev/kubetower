@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* Event Intelligence with names as long as Kubernetes allows (#34)          */
@@ -39,7 +40,6 @@ for (const width of [1440, 1024, 390]) {
     await page.waitForSelector('[data-group]');
 
     const reading = await page.evaluate((viewport) => {
-      const doc = document.scrollingElement as HTMLElement;
       /** Where a name's end sits against the name's box and its container. */
       const ends = (container: HTMLElement) => {
         const name = container.querySelector<HTMLElement>('[data-cut-name]');
@@ -97,10 +97,10 @@ for (const width of [1440, 1024, 390]) {
       });
       const lanes = [...document.querySelectorAll<HTMLElement>('[data-workload]')].map(ends);
       const past = [...document.querySelectorAll<HTMLElement>('body *')].filter((e) => e.getBoundingClientRect().right > viewport + 1).length;
-      return { scroll: doc.scrollWidth, client: doc.clientWidth, rows, lanes, past };
+      return { rows, lanes, past };
     }, width);
 
-    expect(reading.scroll, 'the page scrolls sideways').toBe(reading.client);
+    expect(await sideways(page), 'the page scrolls sideways').toBe(0);
     expect(reading.past, 'something is drawn past the right edge').toBe(0);
     expect(reading.rows.length).toBeGreaterThan(0);
     expect(reading.lanes.length).toBeGreaterThan(0);
@@ -169,7 +169,6 @@ test('a long reason with no change before it keeps the page in its width, at 390
     await document.fonts.ready;
   });
   const reading = await page.evaluate(() => {
-    const doc = document.scrollingElement as HTMLElement;
     const row = document.querySelector<HTMLElement>('[data-cause="FailedDiscoveryCheck"] > button');
     const reason = row?.querySelector<HTMLElement>('[data-cause-reason]') ?? null;
     const count = row?.querySelector<HTMLElement>('[data-cause-count]') ?? null;
@@ -180,14 +179,12 @@ test('a long reason with no change before it keeps the page in its width, at 390
       return b !== undefined && box !== undefined && b.left >= box.left - 0.5 && b.right <= box.right + 0.5;
     };
     return {
-      scroll: doc.scrollWidth,
-      client: doc.clientWidth,
       title: reason?.getAttribute('title') ?? '',
       countWhole: count !== null && count.scrollWidth <= count.clientWidth + 0.5 && inside(count),
       summaryWhole: summary !== null && summary.scrollWidth <= summary.clientWidth + 0.5 && inside(summary),
     };
   });
-  expect(reading.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(reading.client);
+  expect(await sideways(page), 'the page scrolls sideways').toBeLessThanOrEqual(0);
   expect(reading.title.split('\n')[0], 'the reason is not whole on hover').toBe('FailedDiscoveryCheck');
   expect(reading.title, "the reason's hover hides the event's message").toContain('context deadline exceeded');
   expect(reading.countWhole, 'the count is cut or past the row').toBe(true);
@@ -212,7 +209,6 @@ for (const width of [360, 390]) {
         await document.fonts.ready;
       });
       const reading = await page.evaluate(() => {
-        const doc = document.scrollingElement as HTMLElement;
         const rows = ['FailedGetResourceMetric', 'ProvisioningFailed', 'FailedAttachVolumeBecauseTheMultiAttachLimitWasReached', 'ReconcileError'].map((name) => {
           const row = document.querySelector<HTMLElement>(`[data-cause="${name}"] > button`);
           const box = row?.getBoundingClientRect();
@@ -240,9 +236,9 @@ for (const width of [360, 390]) {
             ageWhole: whole((summary?.lastElementChild as HTMLElement | null | undefined) ?? null),
           };
         });
-        return { scroll: doc.scrollWidth, client: doc.clientWidth, rows };
+        return { rows };
       });
-      expect(reading.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(reading.client);
+      expect(await sideways(page), 'the page scrolls sideways').toBeLessThanOrEqual(0);
       const [metric, provisioning, longest, custom] = reading.rows;
       for (const row of [metric, provisioning]) {
         expect([row?.reasonWhole, row?.countWhole, row?.summaryWhole], `${row?.name ?? ''}: reason, count, summary whole`).toEqual([true, true, true]);
@@ -276,7 +272,6 @@ for (const width of [360, 390]) {
         await document.fonts.ready;
       });
       const reading = await page.evaluate(() => {
-        const doc = document.scrollingElement as HTMLElement;
         const rows = ['FailedCreatePodSandBox', 'ReconcileStalled'].map((name) => {
           const row = document.querySelector<HTMLElement>(`[data-cause="${name}"] > button`);
           const box = row?.getBoundingClientRect();
@@ -304,9 +299,9 @@ for (const width of [360, 390]) {
             ageWhole: whole((summary?.lastElementChild as HTMLElement | null | undefined) ?? null),
           };
         });
-        return { scroll: doc.scrollWidth, client: doc.clientWidth, rows };
+        return { rows };
       });
-      expect(reading.scroll, 'the page scrolls sideways').toBeLessThanOrEqual(reading.client);
+      expect(await sideways(page), 'the page scrolls sideways').toBeLessThanOrEqual(0);
       const [sandbox, stalled] = reading.rows;
       expect(sandbox?.count).toBe('× 277');
       expect(sandbox?.text).toMatch(/^9 pods · since rollout checkout-api rev\. 7 · /);
@@ -350,7 +345,6 @@ for (const [name, style] of FONTS) {
       const button = page.locator(`[data-cause="${cause}"] > button`);
       const read = () =>
         button.evaluate((row) => {
-          const doc = document.scrollingElement as HTMLElement;
           const box = row.getBoundingClientRect();
           const cut: string[] = [];
           for (const part of ['reason', 'summary']) {
@@ -369,7 +363,7 @@ for (const [name, style] of FONTS) {
               if (line.left < box.left - 0.5 || line.right > box.right + 0.5) cut.push(`${part}: past the row`);
             }
           }
-          return { cut, height: box.height, sideways: doc.scrollWidth - doc.clientWidth };
+          return { cut, height: box.height };
         });
       const closed = await read();
       expect(closed.cut.length, `${cause}: nothing is cut closed, so nothing is tested open`).toBeGreaterThan(0);
@@ -377,7 +371,7 @@ for (const [name, style] of FONTS) {
       await expect(button).toHaveAttribute('aria-expanded', 'true');
       const opened = await read();
       expect(opened.cut, `${cause}: open, a part is still cut`).toEqual([]);
-      expect(opened.sideways, `${cause}: open, the page scrolls sideways`).toBeLessThanOrEqual(0);
+      expect(await sideways(page), `${cause}: open, the page scrolls sideways`).toBeLessThanOrEqual(0);
       expect(opened.height, `${cause}: open, it does not wrap`).toBeGreaterThan(closed.height);
       await button.click();
       await expect(button).toHaveAttribute('aria-expanded', 'false');
@@ -410,10 +404,10 @@ for (const width of [320, 360, 390]) {
         });
         await button.click();
         await page.locator(`[data-cause="${cause}"] [data-group]`).first().waitFor();
-        const read = (as?: string, namespace?: string) =>
-          page.evaluate(
+        const read = async (as?: string, namespace?: string) => ({
+          sideways: await sideways(page),
+          ...(await page.evaluate(
             ([of, written, within]) => {
-              const doc = document.scrollingElement as HTMLElement;
               const kinds = [...document.querySelectorAll<HTMLElement>(`[data-cause="${of}"] [data-group-kind]`)];
               if (written !== undefined) for (const kind of kinds) kind.textContent = written;
               /** Where an element's first line stands. */
@@ -454,10 +448,11 @@ for (const width of [320, 360, 390]) {
                   nameUnder: (cutName?.getBoundingClientRect().top ?? 0) >= box.bottom - 0.5,
                 };
               });
-              return { sideways: doc.scrollWidth - doc.clientWidth, rows };
+              return { rows };
             },
             [cause, as, namespace] as const,
-          );
+          )),
+        });
         const check = (reading: Awaited<ReturnType<typeof read>>, short: boolean, whole = true): void => {
           expect(reading.rows.length).toBeGreaterThan(0);
           expect(reading.sideways, `${cause}: the page scrolls sideways`).toBeLessThanOrEqual(0);

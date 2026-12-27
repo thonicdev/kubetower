@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { px, show } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* What each container is started with                                       */
@@ -21,7 +22,6 @@ for (const width of [1024, 1280]) {
 
     const read = (): Promise<{
       panel: { scroll: number; client: number };
-      page: { scroll: number; client: number };
       args: string[];
       entrypoint: string;
       script: { open: boolean; summary: number; text: string; height: number; scroll: number; client: number };
@@ -36,7 +36,6 @@ for (const width of [1024, 1280]) {
         }
         return {
           panel: { scroll: panel.scrollWidth, client: panel.clientWidth },
-          page: { scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth },
           args: [...document.querySelectorAll('[data-container="api"] [data-argv="args"] [data-arg]')].map((box) => box.textContent),
           entrypoint: document.querySelector('[data-container="envoy"] [data-entrypoint]')?.textContent ?? '',
           script: {
@@ -56,7 +55,7 @@ for (const width of [1024, 1280]) {
     expect(closed.script.open, 'the script is folded until asked').toBe(false);
     expect(closed.script.summary, `closed, the script is ${px(closed.script.summary)} tall`).toBeLessThan(24);
     expect(closed.panel.scroll, `closed: the panel is ${px(closed.panel.scroll)} in ${px(closed.panel.client)}`).toBeLessThanOrEqual(closed.panel.client);
-    expect(closed.page.scroll, `closed: the page is ${px(closed.page.scroll)} in ${px(closed.page.client)}`).toBeLessThanOrEqual(closed.page.client);
+    expect(await sideways(page), 'closed: the page scrolls sideways').toBeLessThanOrEqual(0);
 
     await page.locator('[data-container="render-config"] [data-command-script] > summary').click();
     const open = await read();
@@ -66,6 +65,6 @@ for (const width of [1024, 1280]) {
     expect(open.script.height, `opened, the script's box is ${px(open.script.height)} tall`).toBeLessThanOrEqual(256.5);
     expect(open.script.scroll, 'the script wraps rather than scrolling sideways').toBeLessThanOrEqual(open.script.client);
     expect(open.panel.scroll, `opened: the panel is ${px(open.panel.scroll)} in ${px(open.panel.client)}`).toBeLessThanOrEqual(open.panel.client);
-    expect(open.page.scroll, `opened: the page is ${px(open.page.scroll)} in ${px(open.page.client)}`).toBeLessThanOrEqual(open.page.client);
+    expect(await sideways(page), 'opened: the page scrolls sideways').toBeLessThanOrEqual(0);
   });
 }

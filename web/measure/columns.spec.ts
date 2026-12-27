@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { px, show } from './layoutkit';
+import { sideways } from './sideways';
 
 /**
  * Custom columns (#232) at a desktop's width and a phone's: the Columns menu,
@@ -27,10 +28,6 @@ async function box(page: Page, selector: string): Promise<Box> {
   const found = await page.locator(selector).first().boundingBox();
   if (found === null) throw new Error(`${selector} is not drawn`);
   return { left: found.x, right: found.x + found.width, top: found.y, bottom: found.y + found.height, width: found.width };
-}
-
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
 }
 
 async function overflowOf(page: Page, selector: string): Promise<number> {

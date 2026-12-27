@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { px, show } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* 13 — the dock's log toolbar is one row, and its ⋯ menu stays inside       */
@@ -57,7 +58,6 @@ for (const width of [1024, 1280]) {
         filterMax: Number.parseFloat(getComputedStyle(filter).maxWidth),
         slack,
         right: button.getBoundingClientRect().right,
-        page: document.documentElement.scrollWidth,
         viewport: window.innerWidth,
       };
     });
@@ -74,7 +74,7 @@ for (const width of [1024, 1280]) {
       `the filter is ${px(bar.filter)} of ${px(bar.filterMax)} and ${px(bar.slack)} is left before the ⋯`,
     ).toBe(true);
     expect(bar.scrollWidth, 'the toolbar scrolls sideways').toBeLessThanOrEqual(bar.clientWidth);
-    expect(bar.page, 'the page scrolls sideways').toBeLessThanOrEqual(bar.viewport);
+    expect(await sideways(page), 'the page scrolls sideways').toBeLessThanOrEqual(0);
     expect(bar.right, 'the ⋯ is past the window').toBeLessThanOrEqual(bar.viewport);
 
     // Shift+Tab out of the open menu lands on the control before the ⋯, not on

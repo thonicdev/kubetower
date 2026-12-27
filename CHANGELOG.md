@@ -82,6 +82,8 @@ its short title there.
 - **An EKS cluster that refuses the console names the account that signed.**
   After a renewal of the credentials, the account shown could be the one
   before (#817).
+- **Network Inspector's page is no wider than a phone's screen.** Its lists
+  scroll in their own frame, and the page stays in place (#902).
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).

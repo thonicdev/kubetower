@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { px, show } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* 17 — the list's filter control and its row menus                          */
@@ -29,16 +30,17 @@ import { px, show } from './layoutkit';
  *
  * Numbers with names in the messages, no screenshot, as above.
  */
-async function sideways(page: Page): Promise<{ page: number; viewport: number; scrollers: string[] }> {
-  return page.evaluate(() => {
-    const scrollers = [...document.querySelectorAll<HTMLElement>('body *')]
+async function scrolling(page: Page): Promise<{ page: number; scrollers: string[] }> {
+  const wide = await sideways(page);
+  const scrollers = await page.evaluate(() => {
+    return [...document.querySelectorAll<HTMLElement>('body *')]
       .filter((element) => {
         const overflow = getComputedStyle(element).overflowX;
         return (overflow === 'auto' || overflow === 'scroll') && element.scrollWidth > element.clientWidth + 1;
       })
       .map((element) => (element.id === '' ? element.tagName.toLowerCase() : `#${element.id}`));
-    return { page: document.documentElement.scrollWidth, viewport: window.innerWidth, scrollers };
   });
+  return { page: wide, scrollers };
 }
 
 async function inside(
@@ -109,8 +111,8 @@ for (const arranged of [true, false]) {
       // What may scroll sideways here, and nothing else ever may.
       const allowed = arranged ? [] : ['#panel'];
       const check = async (when: string): Promise<void> => {
-        const now = await sideways(page);
-        expect(now.page, `the page scrolls sideways ${when}`).toBeLessThanOrEqual(now.viewport);
+        const now = await scrolling(page);
+        expect(now.page, `the page scrolls sideways ${when}`).toBeLessThanOrEqual(0);
         expect(
           now.scrollers.filter((one) => !allowed.includes(one)),
           `a box scrolls sideways ${when}`,

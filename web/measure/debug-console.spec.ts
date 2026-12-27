@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { show } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* A debug container from the drawer (#147)                                   */
@@ -19,13 +20,6 @@ import { show } from './layoutkit';
  */
 
 const SHOTS = process.env['DEBUG_SHOTS'];
-
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const doc = document.scrollingElement as HTMLElement;
-    return doc.scrollWidth - doc.clientWidth;
-  });
-}
 
 async function formInside(page: Page): Promise<{ left: number; right: number; top: number; bottom: number; width: number; height: number }> {
   const form = page.locator('[data-debug-form]');
