@@ -85,12 +85,6 @@ its short title there.
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
-- **The errors of an AWS profile are short.** When a profile's
-  `credential_process` gives no usable credentials, the console says so in one
-  sentence.
-  <!-- highlight -->
-- **An empty answer of the AWS sign-in portal is an error like the others.** The
-  cluster's page says that the portal answered without credentials.
 - **A custom extra's view says when Prometheus answered it in part.** It wears
   `Partial`, which opens Prometheus's warnings, and a partial answer with no
   series is no longer `No data` (#898).
@@ -122,6 +116,17 @@ its short title there.
 - **A phone's list ends at its last row.** The text its gauges hold for screen
   readers ran past the row, and left a few empty pixels under the last one
   (#904).
+
+## 0.10.2 — Clearer AWS errors
+
+### Fixed
+
+- **The errors of an AWS profile are short.** When a profile's
+  `credential_process` gives no usable credentials, the console says so in one
+  sentence.
+  <!-- highlight -->
+- **An empty answer of the AWS sign-in portal is an error like the others.** The
+  cluster's page says that the portal answered without credentials.
 
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
