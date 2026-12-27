@@ -3,7 +3,6 @@ import type { RouteObject } from 'react-router';
 
 import type { IconName } from './components/Icon';
 import type { EmblemName } from './figures/Emblem';
-import type { Level } from './figures/level';
 
 /**
  * The TypeScript half of the extension contract. Its Go half is
@@ -120,14 +119,6 @@ export interface Extension {
    */
   overview?: ExtensionOverviewTile;
   /**
-   * The one figure it has to say of a cluster, on the extras' home
-   * (`/c/{cluster}/x`). **Optional**: without it the home draws its emblem and
-   * its name, and no figure. Asked only while the extension is on for the
-   * cluster, one extension at a time, and served for five minutes. A rejection
-   * is said as "Not read", or "Refused" where `isRefused` says so.
-   */
-  home?: ExtensionHome;
-  /**
    * What Settings → Extra says about it before anyone turns it on: the
    * preview a click on its tile opens, beside the button that turns it on.
    *
@@ -167,26 +158,6 @@ export interface ExtensionOverviewTile {
   /** What the tile shows and where it leads, as a shortcut's target: the
    *  title is the tile's large figure, the badges its chips. */
   resolve: (cluster: string, signal: AbortSignal) => Promise<ExtensionShortcutTarget | null>;
-}
-
-/** An extension's figure on the extras' home; see `Extension.home`. */
-export interface ExtensionHome {
-  /** From a route of its own that costs one request on a cluster of any size:
-   *  a floor past what that request holds, never the page's whole answer. */
-  read: (cluster: string) => Promise<ExtensionHomeFigure>;
-}
-
-/** "1 degraded", with how bad that is. `figure` is a floor (`≥ 1`) where the read was cut short, and absent
- *  where what was read may not be counted for this person: "Partly read" is then all that is said. */
-export interface ExtensionHomeFigure {
-  /** `ok` is for what was read whole and is well: never for nothing found, nor for a read cut short. */
-  level: Level;
-  figure?: string;
-  label?: string;
-  /** Something the figure rests on was refused, failed or was cut short: it is said beside it. */
-  partial?: boolean;
-  /** The only namespace it speaks of, where the person may read no other: it is said beside it. */
-  within?: string;
 }
 
 /** What an extra's preview in Settings → Extra says about it. */
