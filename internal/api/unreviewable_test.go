@@ -19,6 +19,9 @@ func TestAnUnreviewableWriteIsA503AndNotARefusal(t *testing.T) {
 	}{
 		{fmt.Errorf("%w: could not ask", ErrUnreviewable), http.StatusServiceUnavailable, ProblemAccessUnreviewable},
 		{fmt.Errorf("%w: may not", ErrRefused), http.StatusForbidden, ProblemRBACDenied},
+		{fmt.Errorf("%w: not valid", ErrInvalid), http.StatusBadRequest, ProblemInvalidRequest},
+		{fmt.Errorf("%w: there already", ErrConflict), http.StatusConflict, ProblemConflict},
+		{fmt.Errorf("%w: not there", ErrNotFound), http.StatusNotFound, ProblemNotFound},
 	} {
 		rec := httptest.NewRecorder()
 		fail(rec, tc.err)

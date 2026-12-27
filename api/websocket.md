@@ -177,9 +177,10 @@ Notes on that vocabulary:
    `api/openapi.yaml`'s `ReasonCode` values - a test reads that enum at run time
    and fails on a name invented in the terminal layer.
 
-3. **`exit` is the last frame before the server closes, on every channel.** A
-   client therefore never sees a bare close (1006) after an ordinary `exit` and
-   does not draw it as the connection going away.
+3. **`exit` or `state` is the last frame before the server closes, on every
+   channel.** Each ends the session, and nothing follows it: the first reason
+   given is the one to show. A client therefore never sees a bare close (1006)
+   after an ordinary `exit` and does not draw it as the connection going away.
 
 4. **`exec` and `nodeshell` carry a `code` when the API server reported one.** A
    command inside a pod that ends with a non-zero status is

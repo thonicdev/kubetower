@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/actions"
 	"github.com/thonicdev/kubetower/internal/api"
@@ -19,6 +21,8 @@ type apiActs struct{ s *Server }
 
 // writeError turns a refusal from internal/edit into the sentinel the contract
 // maps onto a status. A Kubernetes 403 keeps its message and is never a 500.
+// What the API server refuses for another reason than a right is that reason
+// (notOfRights), never the 403 that sends the person to ask for a role.
 func writeError(err error) error {
 	if err == nil {
 		return nil
@@ -39,7 +43,14 @@ func writeError(err error) error {
 			return fmt.Errorf("%w: %s", api.ErrReadOnly, refusal.Reason)
 		case edit.RefusedConflict:
 			return fmt.Errorf("%w: %s", api.ErrConflict, refusal.Reason)
-		case edit.RefusedByAPI, edit.RefusedByAccess:
+		case edit.RefusedByAPI, edit.RefusedInput:
+			if sentinel := notOfRights(err); sentinel != nil {
+				return fmt.Errorf("%w: %s", sentinel, refusal.Reason)
+			}
+			if refusal.Kind == edit.RefusedByAPI {
+				return fmt.Errorf("%w: %s", api.ErrRefused, refusal.Reason)
+			}
+		case edit.RefusedByAccess:
 			return fmt.Errorf("%w: %s", api.ErrRefused, refusal.Reason)
 		case edit.RefusedUnreviewable:
 			return fmt.Errorf("%w: %s", api.ErrUnreviewable, refusal.Reason)
@@ -56,7 +67,26 @@ func writeError(err error) error {
 		}
 		return fmt.Errorf("%w: %s", api.ErrInvalid, refusal.Reason)
 	}
+	if sentinel := notOfRights(err); sentinel != nil {
+		return fmt.Errorf("%w: %s", sentinel, firstLine(err.Error()))
+	}
 	return fmt.Errorf("%w: %s", api.ErrInvalid, firstLine(err.Error()))
+}
+
+// notOfRights is the sentinel for an answer of the API server that says no for
+// another reason than the person's rights, and nil for any other. A quota, Pod
+// Security and an admission policy are not told apart: Kubernetes answers them
+// Forbidden, as it does a missing right.
+func notOfRights(err error) error {
+	switch {
+	case apierrors.IsInvalid(err), apierrors.IsRequestEntityTooLargeError(err):
+		return api.ErrInvalid
+	case apierrors.IsAlreadyExists(err):
+		return api.ErrConflict
+	case apierrors.IsNotFound(err):
+		return api.ErrNotFound
+	}
+	return nil
 }
 
 func (a apiActs) PreviewAction(ctx context.Context, name string, req api.ActionRequest) (api.PlanFacts, error) {

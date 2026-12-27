@@ -2503,6 +2503,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/PlanStale' }
         # The re-checked dry run, or the write itself, never sent: `not_sent`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
@@ -2536,6 +2537,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/LimitReached' }
         # A dry run that did not complete: `not_sent`, never `not_answered`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
@@ -2593,6 +2595,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/LimitReached' }
         # A dry run that did not complete: `not_sent`, never `not_answered`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
@@ -2619,6 +2622,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/PlanStale' }
         # The re-checked dry run, or the write itself, never sent: `not_sent`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
@@ -2690,6 +2694,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/LimitReached' }
         # A dry run that did not complete: `not_sent`, never `not_answered`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
@@ -2716,6 +2721,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/PlanStale' }
         # The re-checked dry run, or the write itself, never sent: `not_sent`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
@@ -2773,6 +2779,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/PlanStale' }
         '503': { $ref: '#/components/responses/CouldNotAct' }
         '504': { $ref: '#/components/responses/NotAnswered' }
@@ -2804,6 +2811,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/LimitReached' }
 
   /api/c/{cluster}/bulk:
@@ -3830,12 +3838,17 @@ components:
       description: >-
         No such cluster, object, or route. Also the answer for an extension route on
         a cluster where it is not enabled - not 403, which would confirm it exists.
+        On a preview or an act, the object or its namespace is not there, in the
+        API server's words.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
 
     BadRequest:
-      description: The request itself could not be understood.
+      description: >-
+        The request itself could not be understood. On a preview or an act, also
+        what the API server refuses as malformed, too large or not valid, in its
+        own words.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
@@ -3854,7 +3867,8 @@ components:
         The plan no longer describes what would happen: the token expired, the object
         changed since the preview, or the selection resolved to a different set. The
         body carries the fresh plan so the front end can show the operator what
-        changed rather than simply failing.
+        changed rather than simply failing. Or, with code `conflict` and no plan,
+        the object changed under the write, or one of its name exists already.
       content:
         application/problem+json:
           schema:
@@ -3871,7 +3885,8 @@ components:
         console's ceiling, or under the server profile one person's share of
         it; a plan lapses two minutes after its preview). The body says which
         and how many, because "try again later" is not actionable when the
-        answer is that another tab holds them all.
+        answer is that another tab holds them all. On a preview, code `conflict`
+        is an object that changed, or one of its name that exists already.
       content:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }

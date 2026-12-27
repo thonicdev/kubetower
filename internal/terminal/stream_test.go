@@ -600,6 +600,25 @@ func TestAFarewellAfterAnExitSaysNothing(t *testing.T) {
 	}
 }
 
+// So is a refusal: a disconnect or a sign-out in the instant before the socket
+// closes would put its reason over the one the pane has to show.
+func TestAFarewellAfterARefusalSaysNothing(t *testing.T) {
+	client, wait := dialStream(t, func(s *stream) {
+		s.refuse(stateUnreadable, codeNoShell, "sh is not in this image")
+		s.farewell(stateUnreachable, codeClusterDisconnected, "another reason")
+		select {
+		case <-s.closed():
+		default:
+			t.Error("the farewell left the socket open")
+		}
+	})
+	got := readAll(client)
+	wait()
+	if len(got) != 1 || !strings.Contains(got[0], codeNoShell) {
+		t.Errorf("the socket carried %q, want the refusal alone", got)
+	}
+}
+
 // readAll is every message the socket carries until it ends.
 func readAll(client *websocket.Conn) []string {
 	_ = client.SetReadDeadline(time.Now().Add(5 * time.Second))

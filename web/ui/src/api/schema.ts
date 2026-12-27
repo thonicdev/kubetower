@@ -5677,7 +5677,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description No such cluster, object, or route. Also the answer for an extension route on a cluster where it is not enabled - not 403, which would confirm it exists. */
+        /** @description No such cluster, object, or route. Also the answer for an extension route on a cluster where it is not enabled - not 403, which would confirm it exists. On a preview or an act, the object or its namespace is not there, in the API server's words. */
         NotFound: {
             headers: {
                 [name: string]: unknown;
@@ -5686,7 +5686,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description The request itself could not be understood. */
+        /** @description The request itself could not be understood. On a preview or an act, also what the API server refuses as malformed, too large or not valid, in its own words. */
         BadRequest: {
             headers: {
                 [name: string]: unknown;
@@ -5704,7 +5704,7 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
-        /** @description The plan no longer describes what would happen: the token expired, the object changed since the preview, or the selection resolved to a different set. The body carries the fresh plan so the front end can show the operator what changed rather than simply failing. */
+        /** @description The plan no longer describes what would happen: the token expired, the object changed since the preview, or the selection resolved to a different set. The body carries the fresh plan so the front end can show the operator what changed rather than simply failing. Or, with code `conflict` and no plan, the object changed under the write, or one of its name exists already. */
         PlanStale: {
             headers: {
                 [name: string]: unknown;
@@ -5715,7 +5715,7 @@ export interface components {
                 };
             };
         };
-        /** @description A process-wide limit is full - live port-forwards, terminal sessions, or the confirmation plans a preview keeps until its act (on a preview: the console's ceiling, or under the server profile one person's share of it; a plan lapses two minutes after its preview). The body says which and how many, because "try again later" is not actionable when the answer is that another tab holds them all. */
+        /** @description A process-wide limit is full - live port-forwards, terminal sessions, or the confirmation plans a preview keeps until its act (on a preview: the console's ceiling, or under the server profile one person's share of it; a plan lapses two minutes after its preview). The body says which and how many, because "try again later" is not actionable when the answer is that another tab holds them all. On a preview, code `conflict` is an object that changed, or one of its name that exists already. */
         LimitReached: {
             headers: {
                 [name: string]: unknown;
@@ -7848,6 +7848,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["PlanStale"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
@@ -7884,6 +7885,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["LimitReached"];
             503: components["responses"]["CouldNotAct"];
         };
@@ -7950,6 +7952,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["LimitReached"];
             503: components["responses"]["CouldNotAct"];
         };
@@ -7985,6 +7988,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["PlanStale"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
@@ -8052,6 +8056,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["LimitReached"];
             503: components["responses"]["CouldNotAct"];
         };
@@ -8087,6 +8092,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["PlanStale"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
@@ -8158,6 +8164,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["PlanStale"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
@@ -8194,6 +8201,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
             409: components["responses"]["LimitReached"];
         };
     };
