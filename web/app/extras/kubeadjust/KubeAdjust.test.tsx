@@ -303,9 +303,16 @@ describe('KubeAdjust', () => {
     const dark = document.querySelector('[data-namespace-card="dark"]') as HTMLElement;
     // Nothing measured: an em dash in each idle cell, never "none" (which
     // says usage meets the requests) and never a zero.
-    expect(dark.querySelector('[data-col="cpu-idle"]')?.textContent).toBe('—');
-    expect(dark.querySelector('[data-col="mem-idle"]')?.textContent).toBe('—');
-    expect(row.querySelector('[data-col="cpu-idle"]')?.textContent).toBe('650m');
+    const idle = (at: HTMLElement, col: string) => at.querySelector(`[data-col="${col}"]`)?.firstChild?.textContent;
+    expect(idle(dark, 'cpu-idle')).toBe('—');
+    expect(idle(dark, 'mem-idle')).toBe('—');
+    expect(idle(row, 'cpu-idle')).toBe('650m');
+    // Under it, what the namespace requests, for the widths where that has no column.
+    for (const [at, name] of [[row, 'shop'], [dark, 'dark']] as const) {
+      const card = cards.find((c) => c.name === name);
+      expect(card?.cpuRequest).toBeTruthy();
+      expect([...at.querySelectorAll('[data-under]')].map((e) => e.textContent)).toEqual([`req. ${String(card?.cpuRequest)}`, `req. ${String(card?.memRequest)}`]);
+    }
   });
 
   it('reads top-down: a headline, the sources in one line, and only what failed spelled out', async () => {

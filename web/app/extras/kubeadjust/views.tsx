@@ -47,9 +47,17 @@ function bandWord(card: NamespaceCard): string {
   }
 }
 
-/** What a namespace asks for leaves first: the ratio and what is idle say what
- *  to do with it, and its own page has the figure. */
-const ROOM = 'hidden @min-[60rem]:table-cell';
+/** Where what a namespace asks for has no column, it is under what is idle. */
+const ROOM = 'hidden @wide:table-cell';
+
+function Under({ children }: { children: string }): ReactNode {
+  if (children === '') return null;
+  return (
+    <span data-under="" className="block text-2xs whitespace-nowrap @wide:hidden">
+      req. {children}
+    </span>
+  );
+}
 
 /**
  * The overview: what to act on first, across the cluster, then the namespaces
@@ -112,11 +120,13 @@ export function OverviewView({ cluster, page }: { cluster: string; page: Page })
                     <td className={`${bodyCell()} ${ROOM} text-right`}>{card.cpuRequest}</td>
                     <td data-col="cpu-idle" className={`${bodyCell()} text-right text-muted`}>
                       {card.cpuIdle === '' ? '—' : card.cpuIdle}
+                      <Under>{card.cpuRequest}</Under>
                     </td>
                     <td className={`${bodyCell()} text-right`}>{card.memRatio}</td>
                     <td className={`${bodyCell()} ${ROOM} text-right`}>{card.memRequest}</td>
                     <td data-col="mem-idle" className={`${bodyCell()} text-right text-muted`}>
                       {card.memIdle === '' ? '—' : card.memIdle}
+                      <Under>{card.memRequest}</Under>
                     </td>
                     <td className={`${bodyCell()} text-right`}>
                       {card.findings > 0 && card.worst !== '' ? (

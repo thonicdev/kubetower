@@ -101,8 +101,8 @@ function KindChip({ source, count, pressed, onPress }: { source: Source; count: 
   );
 }
 
-/** The image, which the object's title has too, and the scan's age leave first. */
-const ROOM = 'hidden @min-[60rem]:table-cell';
+/** Where the image and the scan's age have no column, they are under the object. */
+const ROOM = 'hidden @wide:table-cell';
 
 function FindingTable({ rows, read }: { rows: readonly FindingRow[]; read: string }): ReactNode {
   const [at, setAt] = useState(0);
@@ -130,10 +130,15 @@ function FindingTable({ rows, read }: { rows: readonly FindingRow[]; read: strin
             {shown.map((r, i) => (
               <tr key={`${r.source}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} className={ROW} data-finding={`${r.source}/${r.kind}/${r.name}`}>
                 <td className={`${bodyCell(true)} text-xs text-muted`}>{sourceLabel(r.source)}</td>
-                <td className={`${bodyCell(true)} max-w-72 truncate @min-[60rem]:max-w-96`} title={[[r.kind, r.namespace, r.name].filter((x) => x !== undefined && x !== '').join('/'), r.image].filter((x) => x !== undefined && x !== '').join('\n')}>
+                <td className={`${bodyCell(true)} max-w-72 truncate @wide:max-w-96`} title={[r.kind, r.namespace, r.name].filter((x) => x !== undefined && x !== '').join('/')}>
                   {r.kind === '' ? null : <span className="text-muted">{r.kind}/</span>}
                   {r.namespace === undefined || r.namespace === '' ? null : <span className="text-muted">{r.namespace}/</span>}
                   {r.name}
+                  {(r.image === undefined || r.image === '') && r.scanned === undefined ? null : (
+                    <span data-under="" className="block truncate text-2xs text-muted @wide:hidden">
+                      {[r.image, r.scanned === undefined ? undefined : ago(r.scanned, read)].filter((x) => x !== undefined && x !== '').join(' · ')}
+                    </span>
+                  )}
                 </td>
                 {images ? (
                   <td className={`${bodyCell(true)} ${ROOM} max-w-72 truncate text-xs`} title={r.image}>

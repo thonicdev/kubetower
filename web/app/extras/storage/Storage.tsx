@@ -259,7 +259,10 @@ function More({ shown, total, onMore }: { shown: number; total: number; onMore: 
 const PHASE_TONE: Readonly<Record<string, string>> = { Bound: 'ok', Pending: 'warn', Lost: 'bad', Released: 'warn', Available: 'warn', Failed: 'bad' };
 
 /** A claim's class and age leave first: the claim's own page has them. */
-const ROOM = 'hidden @min-[56rem]:table-cell';
+const ROOM = 'hidden @wide:table-cell';
+
+/** What mounts a claim is under the claim on a narrow tablet. */
+const MOUNTED = 'hidden @3xl:table-cell';
 
 export function Claims({ cluster, data, rows }: { cluster: string; data: Overview; rows: readonly Claim[] }): ReactNode {
   const [limit, setLimit] = useState(PAGE_ROWS);
@@ -277,7 +280,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
               <th className={headCell()}>Used</th>
               <th className={headCell()}>Size</th>
               <th className={`${headCell()} ${ROOM}`}>Class</th>
-              <th className={headCell()}>Mounted by</th>
+              <th className={`${headCell()} ${MOUNTED}`}>Mounted by</th>
               <th className={headCell()}>Last snapshot</th>
               <th className={`${headCell()} ${ROOM}`}>Age</th>
             </tr>
@@ -290,6 +293,11 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
                     {c.name}
                   </Link>
                   <span className="block text-2xs text-muted">{c.namespace}</span>
+                  {c.workload === undefined && c.pods.length === 0 ? null : (
+                    <span data-under="" className="block text-2xs text-muted @3xl:hidden">
+                      {c.workload === undefined ? c.pods[0] : `${c.workload.kind} ${c.workload.name}`}
+                    </span>
+                  )}
                 </td>
                 <td className={bodyCell()}>
                   <span className="flex flex-wrap items-center gap-1">
@@ -311,10 +319,10 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
                     <span className={`block text-2xs ${c.reclaim === 'Retain' ? 'text-warn' : 'text-muted'}`}>{c.reclaim}</span>
                   )}
                 </td>
-                <td className={bodyCell()}>
+                <td className={`${bodyCell()} ${MOUNTED}`}>
                   {c.workload !== undefined ? (
                     <span title={c.pods.join(', ')}>
-                      {c.workload.name} <span className="block text-2xs text-muted @min-[56rem]:inline">{c.workload.kind}</span>
+                      {c.workload.name} <span className="block text-2xs text-muted @wide:inline">{c.workload.kind}</span>
                     </span>
                   ) : c.pods.length > 0 ? (
                     <span>{c.pods[0]}</span>

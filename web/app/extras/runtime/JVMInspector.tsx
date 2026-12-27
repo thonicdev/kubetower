@@ -467,7 +467,7 @@ function MemoryBar({ c }: { c: Container }): ReactNode {
   const used = c.workingSet ?? null;
   const margin = c.heap?.bytes != null && c.limit !== null ? c.limit.bytes - c.heap.bytes : null;
   return (
-    <div data-jvm-bar="" className="flex min-w-64 flex-col gap-1 @2xl:min-w-48 @4xl:min-w-64">
+    <div data-jvm-bar="" className="flex min-w-64 flex-col gap-1 @2xl:min-w-44 @4xl:min-w-64">
       <div className="relative h-3 rounded-sm bg-panel-2">
         {bar.limit === null ? null : (
           <span data-jvm-room="" className="absolute inset-y-0 left-0 rounded-sm border border-line bg-white/10" style={{ width: pct(bar.limit) }} />
@@ -570,8 +570,8 @@ function formatBytes(n: number): string {
 /** The hint's source as one word on its pill. */
 const SOURCE_WORD: Readonly<Record<string, string>> = { image: 'image', command: 'command', env: 'env' };
 
-/** What says a container runs Java leaves first: the pod's JVM tab has it. */
-const ROOM = 'hidden @min-[62rem]:table-cell';
+/** Where what says a container runs Java has no column, it is under the image. */
+const ROOM = 'hidden @wide:table-cell';
 
 function Row({
   cluster,
@@ -605,7 +605,7 @@ function Row({
         {first ? (
           <>
             <span className="flex items-center gap-1">
-              <Link to={href} title={pod.name} className={`block max-w-48 truncate text-accent hover:underline ${focusRing}`}>
+              <Link to={href} title={pod.name} className={`block max-w-32 break-all whitespace-normal text-accent @3xl:max-w-48 @3xl:truncate hover:underline ${focusRing}`}>
                 {pod.name}
               </Link>
               <button
@@ -618,17 +618,22 @@ function Row({
                 JVM
               </button>
             </span>
-            <span className="block max-w-48 truncate text-2xs text-muted">
+            <span className="block max-w-44 truncate text-2xs text-muted @3xl:max-w-48">
               {grouping === 'namespace' ? (owner === null ? 'no owner' : `${owner.kind} ${owner.name}`) : pod.namespace}
             </span>
           </>
         ) : null}
       </td>
       <td className={`${bodyCell(true)} align-top`}>
-        <span className="block max-w-32 truncate @min-[62rem]:max-w-48" title={c.name}>
+        <span className="block max-w-32 truncate @wide:max-w-48" title={c.name}>
           {c.name}
         </span>
-        <ImageRef image={c.image} of={c.name} className="max-w-32 @min-[62rem]:max-w-56" />
+        <ImageRef image={c.image} of={c.name} className="max-w-32 @wide:max-w-56" />
+        {c.hints.length === 0 ? null : (
+          <span data-under="" className="block text-2xs text-muted @wide:hidden">
+            Java: {c.hints.map((h) => SOURCE_WORD[h.source] ?? h.source).join(', ')}
+          </span>
+        )}
       </td>
       <td className={`${bodyCell(true)} wrap align-top`}>
         <MemoryBar c={c} />

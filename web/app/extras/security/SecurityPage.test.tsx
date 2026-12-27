@@ -462,9 +462,9 @@ describe('the Security Center page', () => {
     expect(document.querySelector('[data-workloads]')?.parentElement?.className).toContain('@container');
     expect(head('Namespace').className).toContain('hidden @5xl:table-cell');
     expect(head('Scan').className).toContain('hidden @5xl:table-cell');
-    expect(head('Image').className).toContain('hidden @min-[82rem]:table-cell');
-    expect(head('Signature').className).toContain('hidden @min-[60rem]:table-cell');
-    expect(head('Components').className).toContain('hidden @min-[60rem]:table-cell');
+    expect(head('Image').className).toContain('hidden @7xl:table-cell');
+    expect(head('Signature').className).toContain('hidden @wide:table-cell');
+    expect(head('Components').className).toContain('hidden @wide:table-cell');
     expect(head('Workload').className).not.toContain('hidden');
     const link = document.querySelector('[data-workload-row="shop/Deployment/checkout"] a');
     expect(link?.getAttribute('title')).toBe('shop/Deployment/checkout\nnginx:1.21.6\nregistry.example.com/checkout:1.0');

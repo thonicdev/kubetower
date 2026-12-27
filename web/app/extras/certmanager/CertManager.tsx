@@ -282,7 +282,7 @@ export function Certificates({ cluster, data, show, focus }: { cluster: string; 
 }
 
 /** The names take what the table has left, where that is some of it. */
-const ROOM = 'hidden @min-[62rem]:table-cell';
+const ROOM = 'hidden @wide:table-cell';
 
 function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
   const names = c.dnsNames.join(', ') + (c.moreNames > 0 ? ` +${String(c.moreNames)}` : '');
@@ -295,7 +295,7 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
         <Link to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} title={names === '' ? undefined : names} className={`text-fg hover:underline ${focusRing}`}>
           {c.name}
         </Link>
-        <span className="block text-muted @min-[62rem]:ml-1.5 @min-[62rem]:inline">{c.namespace}</span>
+        <span className="block text-muted @wide:ml-1.5 @wide:inline">{c.namespace}</span>
       </td>
       <td className={`${bodyCell()} @max-3xs:min-w-28`} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
         <DaysBar c={c} />
