@@ -295,7 +295,10 @@ const EMPTY = 24;
 
 function TopicMap({ list, sized, marked, old, href, onList }: { list: readonly Topic[]; sized: readonly Topic[]; marked: boolean; old: boolean; href: (topic: string) => string; onList: () => void }): ReactNode {
   const order = [...sized].sort((a, b) => (b.bytes ?? 0) - (a.bytes ?? 0));
-  const drawn = order.filter((t, i) => i < AREAS || topicLevel(t) !== 'ok').slice(0, 2 * AREAS);
+  // The worst first before the cut: a small offline topic is not pushed out by larger ones with less to say.
+  const loud = order.filter((t) => topicLevel(t) !== 'ok').sort((a, b) => rank(topicLevel(a)) - rank(topicLevel(b)));
+  const kept = new Set([...order.slice(0, AREAS), ...loud.slice(0, AREAS)]);
+  const drawn = order.filter((t) => kept.has(t));
   const flat = list.filter((t) => (t.bytes ?? 0) === 0).sort((a, b) => rank(topicLevel(a)) - rank(topicLevel(b)));
   const chips = flat.slice(0, EMPTY);
   const more = order.length - drawn.length + (flat.length - chips.length);
@@ -305,7 +308,8 @@ function TopicMap({ list, sized, marked, old, href, onList }: { list: readonly T
         label="Topics by size"
         height={320}
         old={old}
-        areas={drawn.map((t) => ({ key: t.name, value: t.bytes ?? 0, level: topicLevel(t), label: t.name, sub: about(t, marked), to: href(t.name) }))}
+        areas={drawn.map((t) => ({ key: t.name, value: t.bytes ?? 0, level: topicLevel(t), label: t.name, sub: about(t, marked), wrong: wrong(t).join(', '), to: href(t.name) }))}
+        onMore={onList}
       />
       {chips.length === 0 && more === 0 ? null : (
         <ul className={`flex flex-wrap gap-1.5 ${old ? 'opacity-60 grayscale' : ''}`} aria-label="Topics with no size">
@@ -331,15 +335,22 @@ function TopicMap({ list, sized, marked, old, href, onList }: { list: readonly T
   );
 }
 
+/** What is wrong with a topic the brokers described. */
+function wrong(t: Topic): string[] {
+  return [
+    ...(t.offline > 0 ? [`${String(t.offline)} offline`] : []),
+    ...(t.under > 0 ? [`${String(t.under)} under-replicated`] : []),
+    ...(t.declared?.ready === false ? ['KafkaTopic not ready'] : []),
+  ];
+}
+
 /** What the list says of a topic, on one line. */
 function about(t: Topic, marked: boolean): string {
   if (t.unread !== undefined) return `Not read: ${unreadHint(t.unread)}`;
   return [
     bytes(t.bytes),
     `${String(t.partitions)} × ${String(t.replicas)}`,
-    ...(t.offline > 0 ? [`${String(t.offline)} offline`] : []),
-    ...(t.under > 0 ? [`${String(t.under)} under-replicated`] : []),
-    ...(t.declared?.ready === false ? ['KafkaTopic not ready'] : []),
+    ...wrong(t),
     ...(marked && t.declared === undefined && !t.internal ? ['No KafkaTopic'] : []),
   ].join(' · ');
 }

@@ -27,6 +27,16 @@ describe('Field', () => {
     expect(document.activeElement).toBe(cells[0]);
   });
 
+  it('leaves the arrows to the browser with a modifier: Alt and Left goes back', () => {
+    const { container } = render(<Field label="All" groups={groups} />);
+    const first = all(container)[0] as HTMLElement;
+    first.focus();
+    // `fireEvent` answers false where the page took the key.
+    expect(fireEvent.keyDown(first, { key: 'ArrowRight', altKey: true })).toBe(true);
+    expect(document.activeElement).toBe(first);
+    expect(fireEvent.keyDown(first, { key: 'ArrowRight' })).toBe(false);
+  });
+
   it('picks where it leads nowhere, and is a link where it does', () => {
     const onPick = vi.fn();
     const { container } = render(

@@ -40,7 +40,8 @@ export function Field({ groups, picked = '', onPick, label, old = false, dense =
   const stop = sorted.some((g) => g.key === picked) ? picked : sorted[0]?.key;
   const onKey = (e: KeyboardEvent<HTMLUListElement>) => {
     const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
-    if (step === undefined || list.current === null) return;
+    // With a modifier it is the browser's: Alt and Left goes back.
+    if (step === undefined || list.current === null || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
     e.preventDefault();
     const all = [...list.current.querySelectorAll<HTMLElement>('[data-field-group]')];
     all[Math.max(0, Math.min(all.length - 1, all.indexOf(document.activeElement as HTMLElement) + step))]?.focus();
@@ -70,12 +71,14 @@ export function Field({ groups, picked = '', onPick, label, old = false, dense =
                 const y = row * dy + r + 1;
                 const color = ink(c.level);
                 const hollow = c.level === 'unknown' || c.level === 'off';
+                // Under a figure the color stays below half: past it, the text is no longer read on amber or red.
+                const [least, more] = c.level === 'ok' ? [18, 50] : c.text === undefined ? [38, 50] : [20, 30];
                 return (
                   <g key={c.key} data-cell={c.key} data-level={c.level}>
                     <title>{c.title}</title>
                     <polygon
                       points={hex(x, y, r)}
-                      fill={hollow ? 'transparent' : shade(color, c.level === 'ok' ? 18 + 50 * (c.weight ?? 1) : 38 + 50 * (c.weight ?? 1))}
+                      fill={hollow ? 'transparent' : shade(color, least + more * (c.weight ?? 1))}
                       stroke={hollow ? 'var(--color-muted)' : color}
                       strokeWidth={hollow ? 1 : r > 10 ? 1.5 : 0.75}
                       strokeDasharray={c.level === 'unknown' ? '3 2' : undefined}

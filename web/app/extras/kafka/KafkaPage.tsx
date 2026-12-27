@@ -108,7 +108,7 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
           groups={rest.map((s) => ({
             key: keyOf(s),
             label: s.name,
-            sub: `${s.namespace}, ${HEALTH_LABEL[s.health]}, ${count(s.brokers)} ${s.brokers === 1 ? 'broker' : 'brokers'}`,
+            sub: [s.namespace, HEALTH_LABEL[s.health], `${count(s.brokers)} ${s.brokers === 1 ? 'broker' : 'brokers'}`, ...warned(s)].join(', '),
             level: clusterLevel(s),
             to: clusterHref(cluster, s.namespace, s.name),
             cells: [{ key: 'cluster', level: clusterLevel(s), title: keyOf(s) }],
@@ -164,11 +164,14 @@ function Card({ s, to, old }: { s: Summary; to: string; old: boolean }): ReactNo
       <span className="flex h-28 items-end justify-center">
         <ClusterScene s={s} unit={18} old={old} />
       </span>
-      <Name s={s} />
+      <Name s={s} counted />
       <Figures s={s} />
     </Link>
   );
 }
+
+/** "2 warnings", or nothing: said on every card and line that does not list them. */
+const warned = (s: Summary): string[] => (s.warnings.length === 0 ? [] : [`${String(s.warnings.length)} ${s.warnings.length === 1 ? 'warning' : 'warnings'}`]);
 
 /** One line where there are many. */
 function Line({ s, to, old }: { s: Summary; to: string; old: boolean }): ReactNode {
@@ -184,13 +187,21 @@ function Line({ s, to, old }: { s: Summary; to: string; old: boolean }): ReactNo
           <span className="truncate">{s.name}</span>
           {s.health === 'ready' ? null : <span className="shrink-0 text-xs font-normal text-muted">{HEALTH_LABEL[s.health]}</span>}
         </span>
-        <span className="block truncate text-xs text-muted">{about}</span>
+        <span className="flex gap-1.5 text-xs text-muted">
+          {warned(s).map((w) => (
+            <span key={w} className="flex shrink-0 items-center gap-1 text-fg" data-warned="">
+              {clusterLevel(s) === 'warn' ? null : <Mark level="warn" size={11} />}
+              {w}
+            </span>
+          ))}
+          <span className="truncate">{about}</span>
+        </span>
       </span>
     </Link>
   );
 }
 
-function Name({ s, large = false }: { s: Summary; large?: boolean }): ReactNode {
+function Name({ s, large = false, counted = false }: { s: Summary; large?: boolean; /** Its warnings as a number, where nothing else lists them. */ counted?: boolean }): ReactNode {
   return (
     <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
       <span className={`max-w-full truncate font-semibold ${large ? 'text-2xl' : 'text-lg'}`} title={s.name}>
@@ -203,6 +214,13 @@ function Name({ s, large = false }: { s: Summary; large?: boolean }): ReactNode 
           Partial
         </Pill>
       )}
+      {(counted ? warned(s) : []).map((w) => (
+        <span key={w} className="flex" data-warned="">
+          <Pill tone="warn" title={s.warnings.join('\n')}>
+            {w}
+          </Pill>
+        </span>
+      ))}
     </span>
   );
 }
