@@ -395,6 +395,11 @@ export function isOverviewHref(href: string | undefined): boolean {
   return /^\/c\/[^/]+\/?$/.test(pathOf(href));
 }
 
+/** The extras' home of a cluster, `/c/{cluster}/x`: no extra and no kind. */
+export function isExtrasHomeHref(href: string | undefined): boolean {
+  return /^\/c\/[^/]+\/x\/?$/.test(pathOf(href));
+}
+
 function pathOf(href: string | undefined): string {
   if (href === undefined) return '';
   return href.split(/[?#]/)[0] ?? '';

@@ -160,6 +160,22 @@ export const EVENTS_ANSWERS = (cluster: string): Readonly<Record<string, unknown
   [`${base(cluster)}line/deployments/shop/checkout-api`]: EVENTS_CHECKOUT_LINE,
 });
 
+/** The same page where the Events and the pods were refused, could not be read, or were read in two namespaces only; and the page of a cluster nothing has happened in. */
+export function eventsOddAnswers(cluster: string, how: 'refused' | 'failed' | 'partial' | 'nothing'): Readonly<Record<string, unknown>> {
+  const state = how === 'refused' ? 'denied' : how === 'failed' ? 'failed' : 'read';
+  const none = { count: 0, state } as const;
+  const empty = { warnings: none, crashLoop: none, oomKilled: none, failedScheduling: none, objectsTouched: none };
+  const source: Section = { state, complete: how === 'nothing', ...(how === 'nothing' ? {} : { note: how === 'partial' ? 'Read in 2 namespaces.' : 'Not read.' }) };
+  const page: Answer = {
+    ...EVENTS_PAGE,
+    ...(how === 'partial' ? { causes: CAUSES.slice(0, 1), tiles: { ...empty, warnings: { count: CAUSES[0]!.count, state: 'read' }, crashLoop: { count: CAUSES[0]!.groups.length, state: 'read' }, objectsTouched: { count: CAUSES[0]!.groups.length, state: 'read' } } } : { causes: [], pods: [], tiles: empty }),
+    ...(how === 'nothing' ? { changes: [] } : {}),
+    sources: { ...EVENTS_PAGE.sources, events: source, pods: source },
+    complete: how === 'nothing',
+  };
+  return Object.fromEntries(Object.keys(EVENTS_ANSWERS(cluster)).filter((at) => at.includes('?window=') && !at.includes('object/')).map((at) => [at, page]));
+}
+
 /** The crash-looping pod the Activity tab is drawn for. */
 export const ACTIVITY_POD = { namespace: 'shop', name: 'checkout-api-6f9c-q0z' };
 

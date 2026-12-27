@@ -275,6 +275,12 @@ function answered(error: unknown): { status: number | undefined; code: string | 
   return { status: typeof status === 'number' ? status : undefined, code: typeof code === 'string' ? code : undefined };
 }
 
+/** Whether a read was refused to the person, rather than failed. */
+export function isRefused(error: unknown): boolean {
+  const { status, code } = answered(error);
+  return status === 403 && code !== undefined && REFUSED_CODES.has(code);
+}
+
 /**
  * A request that produced no answer at all: a problem object, a body that was
  * not JSON, an envelope that broke its own contract, or no status at all.
@@ -290,7 +296,7 @@ function answered(error: unknown): { status: number | undefined; code: string | 
 export function Failure({ error, onRetry }: { error: unknown; onRetry?: (() => void) | undefined }): ReactNode {
   const api = error instanceof ApiError ? error : undefined;
   const { status, code } = answered(error);
-  const refused = status === 403 && code !== undefined && REFUSED_CODES.has(code);
+  const refused = isRefused(error);
 
   const title = refused
     ? 'Refused'
