@@ -263,7 +263,7 @@ func TestTheWaitGivesUpOnAnErrorRatherThanRetryingIt(t *testing.T) {
 // internal/web/nodeshell.go's own header distinguishes from the boundary.
 //
 // Unlike the pod exec, this refusal happens *after* the upgrade and in-band, for
-// the reason serveNodeShell gives: a handshake turned away reaches the dock as
+// the reason FramedNodeShell gives: a handshake turned away reaches the dock as
 // nothing at all. So the test has to complete a real handshake and read the
 // message, which is also what makes it a test of the thing rather than of a
 // status code.
@@ -354,7 +354,7 @@ func TestTheNodeShellIsNotRefusedOnAnUnmarkedCluster(t *testing.T) {
 }
 
 // A Create whose request arrived and whose response did not. Returning "" would
-// tell serveNodeShell there is nothing to clean up, and a
+// tell FramedNodeShell there is nothing to clean up, and a
 // hostPID/hostIPC/hostNetwork pod with the node's root filesystem at /host would
 // sit on the node for its full four-hour activeDeadlineSeconds.
 //
@@ -494,7 +494,7 @@ func (f *fakeCreator) Create(_ context.Context, pod *corev1.Pod, _ metav1.Create
 // the predicate to the behavior. That is why createNodeShell is a function
 // rather than five lines inside a longer one.
 //
-// So this asserts what serveNodeShell actually reads: the *name*, because a name
+// So this asserts what FramedNodeShell actually reads: the *name*, because a name
 // is what makes the deferred removeNodeShell run.
 func TestALostCreateResponseStillYieldsANameToCleanUp(t *testing.T) {
 	spec := nodeShellPod("ip-10-0-3-14", "alpine:3.24")
@@ -506,7 +506,7 @@ func TestALostCreateResponseStillYieldsANameToCleanUp(t *testing.T) {
 		t.Fatal("the failure was swallowed")
 	}
 	if name != spec.Name {
-		t.Errorf("name is %q, want %q — serveNodeShell defers removeNodeShell only for a "+
+		t.Errorf("name is %q, want %q — FramedNodeShell defers removeNodeShell only for a "+
 			"non-empty name, so an empty one leaves a hostPID pod with the node's root "+
 			"filesystem at /host sitting there for four hours", name, spec.Name)
 	}

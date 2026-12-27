@@ -1558,7 +1558,7 @@ func mountRoutes(opts web.Options, front *auth.Auth, shells *terminal.Terminal, 
 		log.Printf("[kubetower] server profile: no local shell, no node shell and no assistant. " +
 			"Those addresses are not registered at all, so each answers exactly what a path that " +
 			"never existed answers, a 404, rather than a handler that refuses. " +
-			" Pod exec is unchanged and is bounded by this pod's RBAC")
+			"Pod exec is unchanged and is bounded by this pod's RBAC")
 	}
 
 	mux.HandleFunc("GET "+auth.LoginPath, front.LoginPage)

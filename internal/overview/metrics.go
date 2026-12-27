@@ -314,7 +314,7 @@ func clusterSource(out ObjectHistory, specs []seriesSpec, outcomes []lineOutcome
 	return strings.Join(parts, "; ")
 }
 
-// rangeQueryStep is rangeQuery with the step chosen by the caller: windows run
+// rangeQueryStep is one range query, its step chosen by the caller: windows run
 // from fifteen minutes to a month, and one step cannot serve them all.
 func rangeQueryStep(ctx context.Context, metrics Metrics, cluster, promQL string, start, end time.Time, step time.Duration) ([]Point, error) {
 	raw, err := metrics.QueryRange(ctx, cluster, promQL, start, end, step)

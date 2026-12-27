@@ -185,7 +185,7 @@ func TestAFramedSessionSaysItEndedAndDoesNotInventAnExitCode(t *testing.T) {
 // The node shell refuses a read-only cluster through the contract's door too, and
 // refuses it **in a frame** rather than with a status.
 //
-// The asymmetry with exec above is deliberate and `serveNodeShell` records why: a
+// The asymmetry with exec above is deliberate and `FramedNodeShell` records why: a
 // handshake that is turned away gives the browser no status and no body, and the
 // node shell is not drawn on a read-only cluster at all — so the only way to
 // reach it is a hand-made socket, which deserves the sentence rather than the

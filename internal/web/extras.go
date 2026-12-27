@@ -261,7 +261,7 @@ func (s *Server) noSwitchReason() string {
 // useOrRefuse runs one write to the extras store about key on cluster -
 // turning it on or off, or one of its settings - and, under the server
 // profile, reviews it first as `use` for the person ctx carries and
-// records it in the audit log (access.Gate.Administer): who, which
+// records it in the audit log (access.Gate.AdministerAnswered): who, which
 // extension, which cluster, and change. A denial never reaches the store.
 //
 // A key this build does not carry skips the review, so the store answers it

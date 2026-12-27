@@ -317,8 +317,8 @@ func FailureWord(err error) string {
 	return "error"
 }
 
-// AdministerAnswered is Administer for a caller that has already reviewed
-// attrs and holds the answer: the write is recorded and done on it, with no
+// AdministerAnswered records and does a write to the console's own settings,
+// for a caller that has already reviewed attrs and holds the answer: there is no
 // second review (#157).
 func (g *Gate) AdministerAnswered(ctx context.Context, cluster string, attrs Attributes, answer Answer, change string,
 	do func() (applied bool, err error)) (Answer, error) {

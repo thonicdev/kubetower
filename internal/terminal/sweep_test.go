@@ -17,12 +17,12 @@ import (
 )
 
 // TestAStartSweepsOnlyWhatAProcessThatIsGoneLeft: a start removes a term- or
-// claude- directory whose owner
-// is provably gone (here a reused PID: this process's PID with another start
+// claude- directory whose owner is provably gone (here a reused PID: this process's PID with another start
 // time), and one with no owner record once it is older than ownerlessTTL. It
 // keeps one whose owner lives however old it is - a second running instance's
-// open shell - a young ownerless one, `claude-workspace` (the assistant's
-// trusted workspaces), and the desktop's own.
+// open shell - a young ownerless one, and `claude-workspace` (the assistant's
+// trusted workspaces). A desktop- directory, left by an older console and with
+// no owner record, goes past the bound too.
 func TestAStartSweepsOnlyWhatAProcessThatIsGoneLeft(t *testing.T) {
 	t.Setenv("KT_IN_CONTAINER", "0")
 	root := t.TempDir()
@@ -43,7 +43,8 @@ func TestAStartSweepsOnlyWhatAProcessThatIsGoneLeft(t *testing.T) {
 		{"term-1004", "", true, false},                                       // ownerless, past the bound
 		{"term-1005", "", false, true},                                       // ownerless and young
 		{"claude-workspace", "", true, true},                                 // never a session directory
-		{"desktop-1006", reused, false, true},                                // sweepLocal's, not this one's
+		{"desktop-1006", "", true, false},                                    // an older console's terminal window, past the bound
+		{"desktop-1008", "", false, true},                                    // the same, and young: its window may be open
 		{"term-notdigits", reused, true, true},                               // not a name MkdirTemp makes
 		{"term-1007", fmt.Sprintf("%d 0 pid:[1]", os.Getpid()), false, true}, // another PID namespace's record: never judged
 	}

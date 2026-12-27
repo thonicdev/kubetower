@@ -371,7 +371,7 @@ type podCreator interface {
 // createNodeShell creates the pod and answers with the name to clean up, even
 // on failure: a Create whose request arrived and whose response was lost (a
 // timeout, a reset, a 503 during an API server roll) has created the pod, and
-// "" would tell serveNodeShell there is nothing to remove, leaving a privileged
+// "" would tell FramedNodeShell there is nothing to remove, leaving a privileged
 // pod on the node until its deadline.
 //
 // Safe because nodeShellPodName ends in random bytes, so the name belongs to

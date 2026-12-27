@@ -277,8 +277,9 @@ func (s *stream) Write(p []byte) (int, error) {
 // errSaidBye is a write that came after the message that ends the session.
 var errSaidBye = errors.New("the session has ended, and said why")
 
-// write sends one frame unless the one that ends the session has been sent: a write that was waiting for the lock meanwhile
-// would otherwise follow it, and the pane replace the reason by a later frame's.
+// write sends one frame unless the one that ends the session has been sent: a
+// write that was waiting for the lock meanwhile would otherwise follow it, and
+// the pane replace the reason by a later frame's.
 // last marks the message as that one.
 func (s *stream) write(body []byte, last bool) error {
 	s.writeMu.Lock()

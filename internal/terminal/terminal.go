@@ -513,8 +513,9 @@ func (t *Terminal) serveShell(w http.ResponseWriter, r *http.Request) {
 // running, or is a reused PID. One whose owner lives is kept however old, as it
 // may be another running instance's open shell; one with no owner record is kept
 // for ownerlessTTL. Only os.MkdirTemp's names are considered, so
-// `claude-workspace` is never touched. Failures are ignored one directory at a
-// time, as in sweepLocal.
+// `claude-workspace` is never touched. A `desktop-` directory is what a console
+// up to 0.10 made for a terminal window; it has no owner record. Failures are
+// ignored one directory at a time.
 func (t *Terminal) sweepSessions() {
 	entries, err := os.ReadDir(t.opts.WorkRoot)
 	if err != nil {
