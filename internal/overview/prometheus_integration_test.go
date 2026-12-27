@@ -151,16 +151,6 @@ func TestPrometheusAnswersAPodsNetworkAndSaysWhenItCannot(t *testing.T) {
 	t.Logf("network support: ok=%v %s", got.Support.Network.OK, got.Support.Network.Detail)
 	t.Logf("filesystem support: ok=%v %s", got.Support.Disk.OK, got.Support.Disk.Detail)
 
-	// What a reader would actually see on the network chart, from real samples.
-	// Logged because the figures under the line are the part of a chart that can
-	// be checked against `kubectl top` or a Grafana panel by hand — a rendered
-	// line cannot be.
-	for _, key := range AllCharts {
-		for _, line := range drawnText(string(got.Chart(key))) {
-			t.Logf("%-8s | %s", key, line)
-		}
-	}
-
 	// This is the check the unit tests cannot make. The counters are there — the
 	// probe just said so — and this is the busiest pod on the cluster, so an empty
 	// series here means the selector is wrong, which is precisely the failure that

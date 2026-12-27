@@ -21,12 +21,12 @@ import (
 //
 // **And the walk has to be of the right mux.**
 // `Mount` registers this whole package as one handler on `/api/`, so asking the
-// process's mux about `/api/dock/terminals` answers `/api/` whatever is
+// process's mux about `/api/forwards` answers `/api/` whatever is
 // registered underneath. The router that holds the decision is `a.mux`, which is
 // why these tests are in this package rather than in `internal/web`.
 
-// addressesTheServerProfileRemoves is what **this package** decides: the desktop
-// terminal and the three forward operations.
+// addressesTheServerProfileRemoves is what **this package** decides: the three
+// forward operations.
 //
 // The four socket channels are removed too, and they are not here: `channels`
 // asks `Channels.Offers`, and the implementation that knows about the profile is
@@ -38,7 +38,6 @@ var addressesTheServerProfileRemoves = []struct {
 	path   string
 	why    string
 }{
-	{http.MethodPost, "/api/dock/terminals", "a pseudo-terminal on the machine running the console, which in a pod is the pod"},
 	// The three forward operations. A forward binds a port in this process and
 	// the browser is handed 127.0.0.1, which from a pod is the person's own
 	// machine: broken whatever the RBAC, and shared by everybody if it worked.
@@ -49,7 +48,7 @@ var addressesTheServerProfileRemoves = []struct {
 
 const addressTheServerProfileKeeps = "/api/c/prod/ws/exec"
 
-func TestTheServerProfileRegistersNoLocalShell(t *testing.T) {
+func TestTheServerProfileRegistersNoForward(t *testing.T) {
 	a := apiForProfile(true)
 
 	for _, address := range addressesTheServerProfileRemoves {
@@ -96,37 +95,12 @@ func TestTheDesktopKeepsEveryAddress(t *testing.T) {
 	}
 }
 
-// TestTheDeskTopTerminalIsNotDecidedByLocalShell guards a mistake that is easy
-// to make.
-//
-// Registering `/api/dock/terminals` where
-// `capabilities.localShell` is true would be wrong. That field is **also** false on a desktop
-// that cannot open a pseudo-terminal — an old Windows — where the address exists
-// and answers `ErrNotInProfile`. Keying registration off it would remove the
-// route on those machines too: a change to the desktop, made by a change scoped
-// to the server. `TestRealResponsesMatchTheSchemasInTheContract` also catches it,
-// because `fakeProfile` reports exactly that shape.
-func TestTheDesktopTerminalIsNotDecidedByLocalShell(t *testing.T) {
-	a := apiForProfile(false)
-	if caps := a.deps.Profile.Capabilities(nil); caps.LocalShell {
-		t.Fatal("this test needs a profile whose localShell is false to mean anything")
-	}
-
-	req := httptest.NewRequest(http.MethodPost, "/api/dock/terminals", nil)
-	if _, pattern := a.mux.Handler(req); pattern == "" {
-		t.Error("the desktop terminal is unregistered on a build with no pseudo-terminal.\n" +
-			"It should exist and refuse: localShell answers what the front end draws, " +
-			"the profile answers what the router holds.")
-	}
-}
-
-// thePreferenceWrites are the seven rail writes, the five column writes and
+// thePreferenceWrites are the six rail writes, the five column writes and
 // the version seen (#80).
 var thePreferenceWrites = []string{
 	"/api/preferences/rail/bar",
 	"/api/preferences/rail/assign",
 	"/api/preferences/rail/move",
-	"/api/preferences/rail/place",
 	"/api/preferences/rail/hide",
 	"/api/preferences/rail/reveal",
 	"/api/preferences/rail/nameplate",

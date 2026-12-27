@@ -35,10 +35,10 @@ const ownerFile = ".kubetower-owner"
 // owner is gone.
 const ownerlessTTL = 7 * 24 * time.Hour
 
-// sessionDirName is exactly what os.MkdirTemp makes of the two session
-// prefixes: the prefix and digits. It must not match `claude-workspace`, the
+// sessionDirName is exactly what os.MkdirTemp makes of a session
+// prefix, a terminal window's of an older console included: the prefix and digits. It must not match `claude-workspace`, the
 // assistant's fixed trusted workspaces, which a bare prefix match would.
-var sessionDirName = regexp.MustCompile(`^(term|claude)-[0-9]+$`)
+var sessionDirName = regexp.MustCompile(`^(term|claude|desktop)-[0-9]+$`)
 
 var (
 	selfOnce  sync.Once

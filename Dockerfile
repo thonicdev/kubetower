@@ -325,8 +325,8 @@ RUN set -eu; \
 # **Left out by default**: CLAUDE_CODE_VERSION is empty unless the build sets it
 # (`--build-arg CLAUDE_CODE_VERSION=2.1.226`, the version the checksums below
 # are for; compose.dev.yaml passes it). Without it the server detects the
-# absence at startup, the drawer stops drawing the control, and /kt-api/claude
-# refuses in words.
+# absence at startup, the drawer stops drawing the control, and the assistant's
+# channel refuses in words.
 ARG CLAUDE_CODE_VERSION=
 ARG CLAUDE_CODE_SHA256_X64=d199d62f2ce2fca6138256f788ecd6157cacc40edb3b50ce22b8f974f816111a
 ARG CLAUDE_CODE_SHA256_ARM64=8c58e37c14e09f0be1b5b42e1fc4f409f1124ccc584a8633b99b7e8e63d79bd0

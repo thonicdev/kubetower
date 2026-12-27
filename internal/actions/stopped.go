@@ -53,13 +53,19 @@ func withoutStopped(body map[string]any, req Request, object *unstructured.Unstr
 
 // stoppedNote is what the plan of a Scale or a Resume says of the annotation
 // the act removes with the field, or nothing where it removes none. A Scale is
-// planned before its count is typed: only a stated zero keeps the annotation.
+// planned before its count is typed, and a zero keeps the annotation, so the
+// plan then says when it goes rather than that it does.
 func stoppedNote(req Request, object *unstructured.Unstructured) string {
-	starts := req.Verb == Resume || (req.Verb == Scale && (req.Replicas == nil || *req.Replicas > 0))
-	if !starts || !keepsStopped(object) {
+	if !keepsStopped(object) {
 		return ""
 	}
-	return "Removes the annotation " + StoppedAnnotation + " too."
+	switch {
+	case req.Verb == Scale && req.Replicas == nil:
+		return "Above 0, also removes the annotation " + StoppedAnnotation + "."
+	case req.Verb == Resume, req.Verb == Scale && *req.Replicas > 0:
+		return "Also removes the annotation " + StoppedAnnotation + "."
+	}
+	return ""
 }
 
 func keepsStopped(object *unstructured.Unstructured) bool {

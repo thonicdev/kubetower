@@ -108,28 +108,16 @@ func (t *Terminal) SetNodeShellImage(image string) error {
 	return err
 }
 
-// NodeShellHandler serves a shell on a node over the terminal's own WebSocket
-// protocol, so the dock mounts the component it already has.
-func (t *Terminal) NodeShellHandler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.serveNodeShell(w, r, wireRaw, pathOrQuery(r, "node"))
-	})
-}
-
-// FramedNodeShell serves the same node shell over api/websocket.md's frame
+// FramedNodeShell serves a shell on a node over api/websocket.md's frame
 // vocabulary, on a node chosen by the caller, not read here.
 //
-// On the framed route the act carries a plan token; internal/api spends it and
+// The act carries a plan token; internal/api spends it and
 // re-derives the node from the facts the operator agreed to, so editing a query
 // string cannot move a confirmed shell to another node.
 //
 // The node must still be a Kubernetes name: it reaches a pod spec, and a name
 // refused here is one sentence rather than an upgrade failure.
 func (t *Terminal) FramedNodeShell(w http.ResponseWriter, r *http.Request, node string) {
-	t.serveNodeShell(w, r, wireFramed, node)
-}
-
-func (t *Terminal) serveNodeShell(w http.ResponseWriter, r *http.Request, speaks wire, node string) {
 	name, ok := t.clusters.Resolve(clusterParam(r))
 	if !ok {
 		http.Error(w, "unknown cluster", http.StatusNotFound)
@@ -146,7 +134,7 @@ func (t *Terminal) serveNodeShell(w http.ResponseWriter, r *http.Request, speaks
 		t.logf("node shell upgrade failed: %v", err)
 		return
 	}
-	stream := t.openStream(conn, speaks)
+	stream := t.openStream(conn)
 	defer stream.close()
 
 	// Refused after the upgrade, unlike serveExec: a rejected handshake gives the
@@ -383,7 +371,7 @@ type podCreator interface {
 // createNodeShell creates the pod and answers with the name to clean up, even
 // on failure: a Create whose request arrived and whose response was lost (a
 // timeout, a reset, a 503 during an API server roll) has created the pod, and
-// "" would tell serveNodeShell there is nothing to remove, leaving a privileged
+// "" would tell FramedNodeShell there is nothing to remove, leaving a privileged
 // pod on the node until its deadline.
 //
 // Safe because nodeShellPodName ends in random bytes, so the name belongs to

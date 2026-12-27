@@ -151,44 +151,6 @@ func TestEveryKindOfPowerShellQuoteIsDoubled(t *testing.T) {
 	}
 }
 
-// Every literal the launch script writes a name into must hold that name and
-// end where it was meant to, with a typographic quote in the name.
-func TestATypographicQuoteCannotEndALiteralInTheLaunchScript(t *testing.T) {
-	cluster := "prod\u2019; Remove-Item C:\\ -Recurse; \u2018"
-	script := string(writeLaunchScript(localRequest{Kind: "pods", Name: "x\u201bz"}, cluster, "kc"))
-
-	line := lineStarting(t, script, "$env:KUBETOWER_CLUSTER = ")
-	if value, rest, ok := psLiteral(line); !ok || value != cluster || rest != "" {
-		t.Errorf("the cluster's literal reads as %q followed by %q:\n%s", value, rest, script)
-	}
-	banner := lineStarting(t, script, "Write-Host 'KubeTower")
-	if value, rest, ok := psLiteral("'KubeTower" + banner); !ok || value != "KubeTower — "+cluster ||
-		rest != " -ForegroundColor Cyan" {
-		t.Errorf("the banner's literal reads as %q followed by %q:\n%s", value, rest, script)
-	}
-	selected := lineStarting(t, script, "Write-Host 'selected")
-	if value, rest, ok := psLiteral("'selected" + selected); !ok || value != "selected: pods x\u201bz" ||
-		rest != " -ForegroundColor DarkGray" {
-		t.Errorf("the selection's literal reads as %q followed by %q:\n%s", value, rest, script)
-	}
-}
-
-// **And the file is read as UTF-8.** Windows PowerShell 5.1 reads a `.ps1`
-// without a byte order mark in the machine's ANSI code page. Read as
-// Windows-1252, the UTF-8 bytes of a character such as U+2011 (E2 80 91) come
-// out as `â€‘` - and `‘` is a quote, so a name the escaping above handled
-// correctly would end its literal anyway. The BOM is what makes 5.1 read the
-// bytes that were written.
-func TestTheLaunchScriptIsWrittenWithAUTF8ByteOrderMark(t *testing.T) {
-	script := writeLaunchScript(localRequest{}, "prod", "kc")
-	if !bytes.HasPrefix(script, []byte{0xEF, 0xBB, 0xBF}) {
-		t.Errorf("the launch script does not start with a UTF-8 byte order mark: % x", script[:min(len(script), 8)])
-	}
-	if bytes.Count(script, []byte{0xEF, 0xBB, 0xBF}) != 1 {
-		t.Error("the byte order mark is written more than once")
-	}
-}
-
 // The PowerShell prompt function puts the tag in a single-quoted literal of its
 // own; with every quote doubled and the tag reduced to safe characters, that
 // literal holds exactly the tag.
@@ -205,15 +167,4 @@ func TestThePowerShellPromptKeepsTheTagInsideItsLiteral(t *testing.T) {
 			t.Errorf("%q: the prompt's literal reads as %q followed by %q", name, value, rest)
 		}
 	}
-}
-
-func lineStarting(t *testing.T, script, prefix string) string {
-	t.Helper()
-	for _, line := range strings.Split(script, "\n") {
-		if strings.HasPrefix(line, prefix) {
-			return strings.TrimPrefix(line, prefix)
-		}
-	}
-	t.Fatalf("no line starts with %q:\n%s", prefix, script)
-	return ""
 }

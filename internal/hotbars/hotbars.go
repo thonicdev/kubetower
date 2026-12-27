@@ -258,57 +258,6 @@ func (s *Store) Move(context string, delta int, contexts []string) (Layout, erro
 	return s.commit(layout, held)
 }
 
-// Place puts a context immediately before or after another one, on that other
-// one's hotbar. It is what a drag ends in: the tile that was dropped on, and
-// which side of it the pointer was.
-// A neighbor rather than an index, because an index is a fact about the list
-// the browser last saw, which may be stale; the server resolves a neighbor
-// against what it holds. Dropping onto another hotbar moves the context there,
-// and a hidden context is revealed by being placed, its removed mark cleared.
-func (s *Store) Place(context, target string, after bool, contexts []string) (Layout, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	if !statefile.Contains(contexts, context) {
-		return Layout{}, fmt.Errorf("%q is not a context in the kubeconfig", context)
-	}
-	if !statefile.Contains(contexts, target) {
-		return Layout{}, fmt.Errorf("%q is not a context in the kubeconfig", target)
-	}
-	// Every refusal comes before any change, so a refused drop leaves memory
-	// and file agreeing.
-	if context != target && statefile.Contains(s.hidden, target) {
-		return Layout{}, fmt.Errorf("%q is hidden; it cannot be dropped onto", target)
-	}
-	s.hidden = statefile.Remove(s.hidden, context)
-	s.removed = statefile.Remove(s.removed, context)
-
-	layout, held := s.reconcile(contexts, "")
-	bar := layout.BarOf(target)
-	if bar == 0 {
-		// Unreachable: a live, unhidden target is on a bar.
-		return Layout{}, fmt.Errorf("%q is on no hotbar", target)
-	}
-	// Dropping a tile on itself is a no-op: a drag that changed its mind.
-	if context == target {
-		return s.commit(layout, held)
-	}
-
-	for i := range layout.Bars {
-		layout.Bars[i] = statefile.Remove(layout.Bars[i], context)
-	}
-	tiles := layout.Bars[bar-1]
-	at := statefile.Index(tiles, target)
-	if at < 0 {
-		// Unreachable: only context was taken out of this bar.
-		at = len(tiles)
-	} else if after {
-		at++
-	}
-	layout.Bars[bar-1] = statefile.Insert(tiles, at, context)
-	return s.commit(layout, held)
-}
-
 // Hide takes a context off the rail. It stays in the kubeconfig, reachable by
 // URL, and keeps its place on its hotbar for when it comes back.
 func (s *Store) Hide(context string, contexts []string) (Layout, error) {
@@ -318,7 +267,7 @@ func (s *Store) Hide(context string, contexts []string) (Layout, error) {
 // Remove hides a context and marks it removed: unlike a Hide, it stays
 // disconnected across a restart (Removed), and a connect leaves it so
 // (IsRemoved), until it is back on the rail: Reveal, or its tile assigned
-// (Assign) or placed (Place). The hide and the mark are one write, under one
+// (Assign). The hide and the mark are one write, under one
 // lock.
 func (s *Store) Remove(context string, contexts []string) (Layout, error) {
 	return s.setHidden(context, true, true, contexts)

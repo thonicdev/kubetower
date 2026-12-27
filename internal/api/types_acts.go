@@ -239,8 +239,9 @@ type PlanRecap struct {
 	// Absent and Unchanged are plain bools: false is the ordinary case.
 	Absent    bool `json:"absent,omitempty"`
 	Unchanged bool `json:"unchanged,omitempty"`
-	// Note is the sentence for a verb where neither a field change nor a target
-	// set describes what happens — a delete, an evict, a restart.
+	// Note is what neither the field change nor the target set says: why there is
+	// no field to show (a delete, an evict, a restart), or what the act changes
+	// beside the field.
 	Note string `json:"note,omitempty"`
 }
 

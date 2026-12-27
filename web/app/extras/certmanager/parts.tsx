@@ -26,26 +26,20 @@ export const BAND_TEXT: Readonly<Record<Band, string>> = {
   none: 'text-muted',
 };
 
-/** The tone a pill takes for a band: the console's `ok`, `warn`, `bad`. */
-export const BAND_TONE: Readonly<Record<Band, string>> = {
-  expired: 'bad',
-  week: 'bad',
-  month: 'warn',
-  later: 'ok',
-  none: 'neutral',
-};
-
 /** A count's weight on the strip: four steps of the same fill. */
 const WEIGHT = ['opacity-60', 'opacity-75', 'opacity-90', 'opacity-100'] as const;
 
-/** Where the strip's scale is labeled, by day. */
-const MARKS = [
+/**
+ * Where the strip's scale is labeled, by day. The first week is a twelfth of
+ * the strip: under 36rem its label would be drawn over Today's, so it leaves.
+ */
+const MARKS: readonly { day: number; label: string; room?: string }[] = [
   { day: 0, label: 'Today' },
-  { day: 7, label: '+7 d' },
+  { day: 7, label: '+7 d', room: 'hidden @xl:inline' },
   { day: 30, label: '+30 d' },
   { day: 60, label: '+60 d' },
   { day: 90, label: '+90 d' },
-] as const;
+];
 
 function weight(n: number, most: number): string {
   if (most <= 1) return WEIGHT[3];
@@ -67,7 +61,7 @@ export function ExpiryStrip({ strip, now }: { strip: readonly number[]; now: str
   const start = Date.parse(now);
   const total = strip.reduce((a, b) => a + b, 0);
   return (
-    <figure data-strip="" className="flex min-w-0 flex-col gap-1">
+    <figure data-strip="" className="@container flex min-w-0 flex-col gap-1">
       <figcaption className="text-2xs text-muted">
         Next {String(strip.length)} days · {String(total)}
       </figcaption>
@@ -90,11 +84,11 @@ export function ExpiryStrip({ strip, now }: { strip: readonly number[]; now: str
           );
         })}
       </div>
-      <div className="relative h-4 text-2xs text-muted" aria-hidden="true">
+      <div data-marks="" className="relative h-4 text-2xs text-muted" aria-hidden="true">
         {MARKS.filter((m) => m.day <= strip.length).map((m) => (
           <span
             key={m.day}
-            className={`absolute top-0 whitespace-nowrap ${m.day === 0 ? '' : m.day === strip.length ? '-translate-x-full' : '-translate-x-1/2'}`}
+            className={`absolute top-0 whitespace-nowrap ${m.room ?? ''} ${m.day === 0 ? '' : m.day === strip.length ? '-translate-x-full' : '-translate-x-1/2'}`}
             style={{ left: `${String((m.day / strip.length) * 100)}%` }}
           >
             {m.label}
@@ -173,14 +167,15 @@ export const BAR_DAYS = 90;
 
 /**
  * Days left as a bar over 90 days: full at 90 or more, empty at expiry; a
- * certificate never issued draws a dashed empty track.
+ * certificate never issued draws a dashed empty track. On a phone the words
+ * alone, which the bar would push past the edge.
  */
 export function DaysBar({ c }: { c: Pick<Certificate, 'daysLeft' | 'band'> }): ReactNode {
   const pct = c.daysLeft === null ? 0 : Math.max(0, Math.min(100, (c.daysLeft / BAR_DAYS) * 100));
   return (
     <div className="flex min-w-0 items-center gap-2" data-days={c.daysLeft === null ? 'none' : String(c.daysLeft)}>
       <div
-        className={`relative h-1.5 w-24 shrink-0 overflow-hidden rounded-full ${
+        className={`relative hidden h-1.5 w-24 shrink-0 overflow-hidden rounded-full sm:block ${
           c.daysLeft === null ? 'border border-dashed border-line' : 'bg-panel-2'
         }`}
         aria-hidden="true"
@@ -191,7 +186,7 @@ export function DaysBar({ c }: { c: Pick<Certificate, 'daysLeft' | 'band'> }): R
           <div className={`absolute inset-y-0 left-0 rounded-full ${BAND_FILL[c.band]}`} style={{ width: `${String(pct)}%` }} />
         )}
       </div>
-      <span className={`truncate text-xs ${BAND_TEXT[c.band]}`}>{daysWord(c)}</span>
+      <span className={`truncate text-xs @max-3xs:whitespace-normal ${BAND_TEXT[c.band]}`}>{daysWord(c)}</span>
     </div>
   );
 }

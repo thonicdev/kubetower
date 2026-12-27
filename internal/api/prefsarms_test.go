@@ -65,11 +65,6 @@ func (p *recordingPrefs) SetRailStep(cluster string, delta int) error {
 	return nil
 }
 
-func (p *recordingPrefs) SetRailPlace(cluster, target string, after bool) error {
-	p.note("SetRailPlace", cluster, target, after)
-	return nil
-}
-
 func (p *recordingPrefs) SetRailNameplate(body RailNameplateWrite) error {
 	// Written out member by member, with a nil spelled differently from an empty
 	// string, because that difference is the whole subject of the nameplate
@@ -328,14 +323,6 @@ func TestTheCorrectedRailAndDensityWritesReachTheStore(t *testing.T) {
 		{what: "assign names a bar and not a slot", id: "setRailAssign",
 			path: "/api/preferences/rail/assign", body: `{"cluster":"prod","bar":3}`,
 			status: http.StatusNoContent, call: "SetRailAssign prod 3"},
-		{what: "place names a neighbor and not a group", id: "setRailPlace",
-			path:   "/api/preferences/rail/place",
-			body:   `{"cluster":"prod","target":"staging"}`,
-			status: http.StatusNoContent, call: "SetRailPlace prod staging false"},
-		{what: "an edge of after is the other side", id: "setRailPlace",
-			path:   "/api/preferences/rail/place",
-			body:   `{"cluster":"prod","target":"staging","edge":"after"}`,
-			status: http.StatusNoContent, call: "SetRailPlace prod staging true"},
 		{what: "density is the console's and carries no kind", id: "setColumnDensity",
 			path: "/api/preferences/columns/density", body: `{"density":"comfortable"}`,
 			status: http.StatusNoContent, call: "SetColumnDensity comfortable"},

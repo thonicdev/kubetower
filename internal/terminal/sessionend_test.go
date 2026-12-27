@@ -149,7 +149,7 @@ func TestARelayedSessionThatEndsSaysSo(t *testing.T) {
 	pty := &endingPTY{closed: make(chan struct{})}
 	sess := &session{pty: pty, workdir: t.TempDir(), exited: make(chan struct{})}
 
-	client, wait := dialFramedStream(t, func(s *stream) {
+	client, wait := dialStream(t, func(s *stream) {
 		defer sess.close()
 		relay(s, sess)
 	})
