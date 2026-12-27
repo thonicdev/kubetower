@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* Settings › Audit (#448)                                                    */
@@ -22,13 +23,6 @@ async function open(page: Page, scene: string, width: number, ready: string): Pr
   await page.setViewportSize({ width, height: 844 });
   await page.goto(`/?scene=${scene}`);
   await page.waitForSelector(ready);
-}
-
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const doc = document.scrollingElement as HTMLElement;
-    return doc.scrollWidth - doc.clientWidth;
-  });
 }
 
 for (const width of [1280, 390]) {

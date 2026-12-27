@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sideways } from './sideways';
 
 /* `?scene=extra-cnpg-<page>`: nothing of the Postgres pages goes past their edge, their long names and the lag read included. The filters scroll in their own line on a phone (`state-head.spec.ts`). */
 
@@ -22,7 +23,7 @@ for (const width of [320, 390, 820]) {
         return [...root.querySelectorAll('*')].filter((e) => e.closest('[data-filters]') === null && e.getBoundingClientRect().right > edge + 0.5).map((e) => `${e.tagName} ${(e.textContent ?? '').slice(0, 20)}`);
       });
       expect(past).toEqual([]);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+      expect(await sideways(page)).toBe(0);
     });
   }
 }

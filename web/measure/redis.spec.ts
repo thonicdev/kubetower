@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { px, show } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* The Redis viewer's hash table: a long field name is one line, ≤ 40 %       */
@@ -36,8 +37,6 @@ test('a hash field far longer than the table is one line within about 40 % of it
       cut: field.scrollWidth > field.clientWidth,
       ellipsis: style.textOverflow,
       title: field.getAttribute('title'),
-      documentScrollWidth: document.documentElement.scrollWidth,
-      documentClientWidth: document.documentElement.clientWidth,
     };
   });
 
@@ -54,7 +53,7 @@ test('a hash field far longer than the table is one line within about 40 % of it
   expect(reading.cut, 'the name is cut, not drawn whole past its cell').toBe(true);
   expect(reading.ellipsis).toBe('ellipsis');
   expect(reading.title).toBe(LONG_FIELD);
-  expect(reading.documentScrollWidth - reading.documentClientWidth, 'the document scrolls sideways').toBeLessThanOrEqual(0);
+  expect(await sideways(page), 'the page scrolls sideways').toBeLessThanOrEqual(0);
 });
 
 test('the scene answers all its page asks for, and any other request is a miss', async ({ page }) => {

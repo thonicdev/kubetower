@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* A pod's Activity tab, with Event Intelligence on (#669)                    */
@@ -19,13 +20,13 @@ async function open(page: Page, scene: string, width: number, ready: string): Pr
   await page.waitForSelector(ready);
 }
 
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const doc = document.scrollingElement as HTMLElement;
+/** The page, or the panel in it, whichever moves the more. */
+async function past(page: Page): Promise<number> {
+  const own = await page.evaluate(() => {
     const panel = document.getElementById('panel');
-    const own = panel === null ? 0 : panel.scrollWidth - panel.clientWidth;
-    return Math.max(doc.scrollWidth - doc.clientWidth, own);
+    return panel === null ? 0 : panel.scrollWidth - panel.clientWidth;
   });
+  return Math.max(await sideways(page), own);
 }
 
 for (const width of [1280, 390]) {
@@ -33,7 +34,7 @@ for (const width of [1280, 390]) {
     await open(page, 'console-activity-on', width, '[data-timeline]');
     await expect(page.locator('[data-timeline] [data-axis] [data-tick]')).toHaveCount(5);
     await expect(page.locator('[data-none]')).toHaveCount(0);
-    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    expect(await past(page)).toBeLessThanOrEqual(0);
   });
 
   test(`a pod nothing happened to draws no timeline and no axis at ${String(width)}`, async ({ page }) => {
@@ -41,6 +42,6 @@ for (const width of [1280, 390]) {
     await expect(page.locator('[data-none]')).toHaveText('None');
     await expect(page.locator('[data-timeline]')).toHaveCount(0);
     await expect(page.locator('[data-tick]')).toHaveCount(0);
-    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    expect(await past(page)).toBeLessThanOrEqual(0);
   });
 }

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* Welcome and What's new (#80, #107)                                         */
@@ -30,13 +31,12 @@ async function open(page: Page, scene: string, width: number): Promise<void> {
 
 /** Where the dialog and each of its lines sit, against the window. */
 async function measure(page: Page): Promise<{
-  scroll: number;
-  client: number;
+  sideways: number;
   dialog: { left: number; right: number };
   outside: string[];
 }> {
-  return page.evaluate(() => {
-    const doc = document.scrollingElement as HTMLElement;
+  const wide = await sideways(page);
+  const read = await page.evaluate(() => {
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
     if (dialog === null) throw new Error('no dialog');
     const box = dialog.getBoundingClientRect();
@@ -49,12 +49,13 @@ async function measure(page: Page): Promise<{
         return r.left < box.left - 0.5 || r.right > box.right + 0.5 || r.width === 0;
       })
       .map((line) => (line.textContent ?? '').trim());
-    return { scroll: doc.scrollWidth, client: doc.clientWidth, dialog: { left: box.left, right: box.right }, outside };
+    return { dialog: { left: box.left, right: box.right }, outside };
   });
+  return { sideways: wide, ...read };
 }
 
 function inside(reading: Awaited<ReturnType<typeof measure>>, width: number): void {
-  expect(reading.scroll, 'the page scrolls sideways').toBe(reading.client);
+  expect(reading.sideways, 'the page scrolls sideways').toBe(0);
   expect(reading.dialog.left, 'the dialog starts left of the window').toBeGreaterThanOrEqual(0);
   expect(reading.dialog.right, 'the dialog ends past the window').toBeLessThanOrEqual(width + 0.5);
   expect(reading.outside, 'a line of the dialog lies outside it').toEqual([]);

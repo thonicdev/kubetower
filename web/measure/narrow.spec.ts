@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 import { MANIFEST_TIMESTAMP } from './pods.fixture';
 import { px, show } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* The console at narrow widths: a phone at 390, a small window at 900        */
@@ -109,12 +110,10 @@ for (const [width, scene, whole] of [
     const seen = await page.evaluate(() => {
       const panel = document.getElementById('panel');
       const box = panel?.querySelector<HTMLElement>('.table-scroll');
-      const page = document.scrollingElement;
-      if (panel === null || box == null || page === null) throw new Error('no list');
+      if (panel === null || box == null) throw new Error('no list');
       return {
         panel: [panel.scrollWidth, panel.clientWidth],
         box: [box.scrollWidth, box.clientWidth],
-        page: page.scrollWidth - page.clientWidth,
         widths: [...panel.querySelectorAll<HTMLElement>('thead th')].map(
           (head) => `${head.textContent.trim()} ${String(Math.round(head.getBoundingClientRect().width))}`,
         ),
@@ -123,7 +122,7 @@ for (const [width, scene, whole] of [
     console.log(`${String(width)}, ${scene}: panel ${seen.panel.join(' in ')}; ${seen.widths.join(', ')}`);
     expect(seen.panel[0], 'the list scrolls sideways').toBeLessThanOrEqual(seen.panel[1] ?? 0);
     expect(seen.box[0], 'the table is wider than its box').toBeLessThanOrEqual(seen.box[1] ?? 0);
-    expect(seen.page, 'the page scrolls sideways').toBeLessThanOrEqual(0);
+    expect(await sideways(page), 'the page scrolls sideways').toBeLessThanOrEqual(0);
     await expect(page.locator('[data-sideways]'), 'a sideways fade is drawn').toHaveCount(0);
     if (whole) expect(await cut(page, '#panel thead [data-label]'), 'a heading is cut').toEqual([]);
   });

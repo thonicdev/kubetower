@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { px, show, stored } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* 3 — the cluster rail is 56px at every width, and has no fold             */
@@ -181,8 +182,6 @@ for (const width of [1280, 500]) {
         right: box.right,
         scrollWidth: rail.scrollWidth,
         clientWidth: rail.clientWidth,
-        documentScrollWidth: document.documentElement.scrollWidth,
-        documentClientWidth: document.documentElement.clientWidth,
         boxes,
       };
     });
@@ -191,10 +190,7 @@ for (const width of [1280, 500]) {
       reading.scrollWidth - reading.clientWidth,
       `the rail scrolls sideways — scrollWidth ${String(reading.scrollWidth)} against clientWidth ${String(reading.clientWidth)}`,
     ).toBeLessThanOrEqual(0);
-    expect(
-      reading.documentScrollWidth - reading.documentClientWidth,
-      `the document scrolls sideways — ${String(reading.documentScrollWidth)} against ${String(reading.documentClientWidth)}`,
-    ).toBeLessThanOrEqual(0);
+    expect(await sideways(page), 'the page scrolls sideways').toBeLessThanOrEqual(0);
     expect(reading.boxes.length, 'nothing on the rail was measured').toBeGreaterThan(2);
     // Kinds is at the foot, and measured with the rest.
     expect(

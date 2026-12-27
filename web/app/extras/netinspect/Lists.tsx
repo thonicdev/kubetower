@@ -101,47 +101,49 @@ function Pods({ overview, ask, go }: { overview: Overview; ask: Ask; go: Go }): 
           No pod
         </p>
       ) : (
-        <table className={`${TABLE} w-full`} data-pods="">
-          <thead>
-            <tr className={HEAD_ROW}>
-              <th className={headCell()}>Pod</th>
-              <th className={headCell()}>Workload</th>
-              <th className={headCell()}>Isolation</th>
-              <th className={headCell()}>Policies</th>
-              <th className={headCell()}>Ask</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((row) => {
-              const id = `${row.namespace}/${row.name}`;
-              return (
-                <tr key={id} data-pod={id} className={ROW}>
-                  <td className={bodyCell()}>
-                    <Link to={`/c/${encodeURIComponent(cluster)}/pods/${encodeURIComponent(row.namespace)}/${encodeURIComponent(row.name)}`} className={`text-accent hover:underline ${focusRing}`}>
-                      <span className="text-muted">{row.namespace}/</span>
-                      {row.name}
-                    </Link>
-                  </td>
-                  <td className={`${bodyCell()} text-muted`}>{row.workload}</td>
-                  <td className={bodyCell()}>
-                    <IsolationChips isolatedIn={row.in} isolatedOut={row.out} hostNetwork={row.hostNetwork} />
-                  </td>
-                  <td className={`${bodyCell()} tabular-nums`}>{row.policies}</td>
-                  <td className={bodyCell()}>
-                    <span className="inline-flex gap-1">
-                      <button type="button" className={`text-accent underline ${focusRing}`} onClick={() => go({ from: id })} title="Ask the verdict from this pod">
-                        from
-                      </button>
-                      <button type="button" className={`text-accent underline ${focusRing}`} onClick={() => go({ to: id })} title="Ask the verdict to this pod">
-                        to
-                      </button>
-                    </span>
-                  </td>
-                </tr>
-              );
-            })}
-          </tbody>
-        </table>
+        <div className="min-w-0 overflow-x-auto">
+          <table className={`${TABLE} w-full`} data-pods="">
+            <thead>
+              <tr className={HEAD_ROW}>
+                <th className={headCell()}>Pod</th>
+                <th className={headCell()}>Workload</th>
+                <th className={headCell()}>Isolation</th>
+                <th className={headCell()}>Policies</th>
+                <th className={headCell()}>Ask</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((row) => {
+                const id = `${row.namespace}/${row.name}`;
+                return (
+                  <tr key={id} data-pod={id} className={ROW}>
+                    <td className={bodyCell()}>
+                      <Link to={`/c/${encodeURIComponent(cluster)}/pods/${encodeURIComponent(row.namespace)}/${encodeURIComponent(row.name)}`} className={`text-accent hover:underline ${focusRing}`}>
+                        <span className="text-muted">{row.namespace}/</span>
+                        {row.name}
+                      </Link>
+                    </td>
+                    <td className={`${bodyCell()} text-muted`}>{row.workload}</td>
+                    <td className={bodyCell()}>
+                      <IsolationChips isolatedIn={row.in} isolatedOut={row.out} hostNetwork={row.hostNetwork} />
+                    </td>
+                    <td className={`${bodyCell()} tabular-nums`}>{row.policies}</td>
+                    <td className={bodyCell()}>
+                      <span className="inline-flex gap-1">
+                        <button type="button" className={`text-accent underline ${focusRing}`} onClick={() => go({ from: id })} title="Ask the verdict from this pod">
+                          from
+                        </button>
+                        <button type="button" className={`text-accent underline ${focusRing}`} onClick={() => go({ to: id })} title="Ask the verdict to this pod">
+                          to
+                        </button>
+                      </span>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       )}
       {page.total > rows.length ? (
         <div className="flex items-center gap-2 text-xs text-muted" data-paging="">
@@ -172,43 +174,45 @@ function Policies({ rows, total, idle, go }: { rows: readonly PolicyRow[]; total
       {shown.length === 0 ? (
         <p className="text-sm text-muted">No policy</p>
       ) : (
-        <table className={`${TABLE} w-full`} data-policies="">
-          <thead>
-            <tr className={HEAD_ROW}>
-              <th className={headCell()}>Policy</th>
-              <th className={headCell()}>Selects</th>
-              <th className={headCell()}>Types</th>
-              <th className={headCell()}>Rules</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((p) => (
-              <tr key={`${p.namespace}/${p.name}`} data-policy={`${p.namespace}/${p.name}`} className={ROW}>
-                <td className={`${bodyCell()} wrap`}>
-                  <span className="mr-1 text-2xs text-muted" title={p.kind}>
-                    {KIND[p.kind] ?? p.kind}
-                  </span>
-                  <span className="text-muted">{p.namespace === '' ? '' : `${p.namespace}/`}</span>
-                  {p.name}
-                  <div className="text-2xs text-muted">{p.selector === '' ? 'all pods' : p.selector}</div>
-                </td>
-                <td className={`${bodyCell()} tabular-nums ${p.selects === 0 ? 'text-warn' : ''}`}>{p.selects === 0 ? 'nothing' : `${String(p.selects)} pods`}</td>
-                <td className={bodyCell()}>
-                  <span className="inline-flex gap-1">
-                    {p.types.map((t) => (
-                      <Pill key={t}>{t}</Pill>
-                    ))}
-                  </span>
-                </td>
-                <td className={`${bodyCell()} wrap`}>
-                  <RuleLines words={p.ingress} empty={p.types.includes('Ingress') ? 'deny all ingress' : ''} />
-                  <RuleLines words={p.egress} empty={p.types.includes('Egress') ? 'deny all egress' : ''} />
-                  {p.broken.length > 0 ? <p className="text-bad" title={p.broken.join('; ')}>unreadable part</p> : null}
-                </td>
+        <div className="min-w-0 overflow-x-auto">
+          <table className={`${TABLE} w-full`} data-policies="">
+            <thead>
+              <tr className={HEAD_ROW}>
+                <th className={headCell()}>Policy</th>
+                <th className={headCell()}>Selects</th>
+                <th className={headCell()}>Types</th>
+                <th className={headCell()}>Rules</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {shown.map((p) => (
+                <tr key={`${p.namespace}/${p.name}`} data-policy={`${p.namespace}/${p.name}`} className={ROW}>
+                  <td className={`${bodyCell()} wrap`}>
+                    <span className="mr-1 text-2xs text-muted" title={p.kind}>
+                      {KIND[p.kind] ?? p.kind}
+                    </span>
+                    <span className="text-muted">{p.namespace === '' ? '' : `${p.namespace}/`}</span>
+                    {p.name}
+                    <div className="text-2xs text-muted">{p.selector === '' ? 'all pods' : p.selector}</div>
+                  </td>
+                  <td className={`${bodyCell()} tabular-nums ${p.selects === 0 ? 'text-warn' : ''}`}>{p.selects === 0 ? 'nothing' : `${String(p.selects)} pods`}</td>
+                  <td className={bodyCell()}>
+                    <span className="inline-flex gap-1">
+                      {p.types.map((t) => (
+                        <Pill key={t}>{t}</Pill>
+                      ))}
+                    </span>
+                  </td>
+                  <td className={`${bodyCell()} wrap`}>
+                    <RuleLines words={p.ingress} empty={p.types.includes('Ingress') ? 'deny all ingress' : ''} />
+                    <RuleLines words={p.egress} empty={p.types.includes('Egress') ? 'deny all egress' : ''} />
+                    {p.broken.length > 0 ? <p className="text-bad" title={p.broken.join('; ')}>unreadable part</p> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {rows.length > shown.length || total > rows.length ? (
         <p className="text-xs text-muted">
@@ -243,44 +247,46 @@ function Namespaces({ overview, onlyDeny, go }: { overview: Overview; onlyDeny: 
       {shown.length === 0 ? (
         <p className="text-sm text-muted">No namespace</p>
       ) : (
-        <table className={`${TABLE} w-full`} data-namespaces="">
-          <thead>
-            <tr className={HEAD_ROW}>
-              <th className={headCell()}>Namespace</th>
-              <th className={headCell()}>Pods</th>
-              <th className={headCell()}>Isolated in</th>
-              <th className={headCell()}>Isolated out</th>
-              <th className={headCell()}>Policies</th>
-              <th className={headCell()}>Default deny</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((n) => (
-              <tr key={n.name} data-namespace={n.name} className={ROW}>
-                <td className={bodyCell()}>
-                  <button type="button" className={`text-accent hover:underline ${focusRing}`} onClick={() => go({ ns: n.name, list: '', show: '', offset: '', node: '' })}>
-                    {n.name}
-                  </button>
-                </td>
-                <td className={`${bodyCell()} tabular-nums`}>{n.pods}</td>
-                <td className={bodyCell()}>
-                  <Fraction part={n.isolatedIn} whole={n.pods} />
-                </td>
-                <td className={bodyCell()}>
-                  <Fraction part={n.isolatedOut} whole={n.pods} />
-                </td>
-                <td className={`${bodyCell()} tabular-nums`}>{n.policies}</td>
-                <td className={bodyCell()}>
-                  <span className="inline-flex gap-1">
-                    {n.defaultDenyIn ? <Pill tone="ok">ingress</Pill> : null}
-                    {n.defaultDenyOut ? <Pill tone="ok">egress</Pill> : null}
-                    {!n.defaultDenyIn && !n.defaultDenyOut ? <span className="text-muted">—</span> : null}
-                  </span>
-                </td>
+        <div className="min-w-0 overflow-x-auto">
+          <table className={`${TABLE} w-full`} data-namespaces="">
+            <thead>
+              <tr className={HEAD_ROW}>
+                <th className={headCell()}>Namespace</th>
+                <th className={headCell()}>Pods</th>
+                <th className={headCell()}>Isolated in</th>
+                <th className={headCell()}>Isolated out</th>
+                <th className={headCell()}>Policies</th>
+                <th className={headCell()}>Default deny</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {shown.map((n) => (
+                <tr key={n.name} data-namespace={n.name} className={ROW}>
+                  <td className={bodyCell()}>
+                    <button type="button" className={`text-accent hover:underline ${focusRing}`} onClick={() => go({ ns: n.name, list: '', show: '', offset: '', node: '' })}>
+                      {n.name}
+                    </button>
+                  </td>
+                  <td className={`${bodyCell()} tabular-nums`}>{n.pods}</td>
+                  <td className={bodyCell()}>
+                    <Fraction part={n.isolatedIn} whole={n.pods} />
+                  </td>
+                  <td className={bodyCell()}>
+                    <Fraction part={n.isolatedOut} whole={n.pods} />
+                  </td>
+                  <td className={`${bodyCell()} tabular-nums`}>{n.policies}</td>
+                  <td className={bodyCell()}>
+                    <span className="inline-flex gap-1">
+                      {n.defaultDenyIn ? <Pill tone="ok">ingress</Pill> : null}
+                      {n.defaultDenyOut ? <Pill tone="ok">egress</Pill> : null}
+                      {!n.defaultDenyIn && !n.defaultDenyOut ? <span className="text-muted">—</span> : null}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {rows.length > shown.length ? (
         <p className="text-xs text-muted">
@@ -313,38 +319,40 @@ function FlowTable({ flows }: { flows: Flows }): ReactNode {
   const shown = flows.rows.slice(0, ROWS);
   return (
     <div className="flex flex-col gap-2">
-      <table className={`${TABLE} w-full`} data-flow-table="">
-        <thead>
-          <tr className={HEAD_ROW}>
-            <th className={headCell()}>From</th>
-            <th className={headCell()}>To</th>
-            <th className={headCell()}>Port</th>
-            <th className={headCell()}>Verdict</th>
-            <th className={headCell()}>Dropped by</th>
-            <th className={headCell()}>Flows</th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((f) => (
-            <tr key={`${f.from}>${f.to}:${String(f.port)}/${f.protocol}:${f.verdict}:${f.reason ?? ''}`} data-flow-row={f.verdict} className={ROW}>
-              <td className={bodyCell()}>{f.from}</td>
-              <td className={bodyCell()}>{f.to}</td>
-              <td className={`${bodyCell()} tabular-nums`}>
-                {f.port === 0 ? f.protocol : `${String(f.port)}/${f.protocol}`}
-              </td>
-              <td className={bodyCell()}>
-                <span title={f.reason}>
-                  <Pill tone={f.verdict === 'DROPPED' ? 'bad' : f.verdict === 'FORWARDED' ? 'ok' : undefined}>{f.verdict.toLowerCase()}</Pill>
-                </span>
-              </td>
-              <td className={`${bodyCell()} text-muted`}>{f.deniedBy.join(', ')}</td>
-              <td className={`${bodyCell()} tabular-nums`} title={f.last}>
-                {f.count}
-              </td>
+      <div className="min-w-0 overflow-x-auto">
+        <table className={`${TABLE} w-full`} data-flow-table="">
+          <thead>
+            <tr className={HEAD_ROW}>
+              <th className={headCell()}>From</th>
+              <th className={headCell()}>To</th>
+              <th className={headCell()}>Port</th>
+              <th className={headCell()}>Verdict</th>
+              <th className={headCell()}>Dropped by</th>
+              <th className={headCell()}>Flows</th>
             </tr>
-          ))}
-        </tbody>
-      </table>
+          </thead>
+          <tbody>
+            {shown.map((f) => (
+              <tr key={`${f.from}>${f.to}:${String(f.port)}/${f.protocol}:${f.verdict}:${f.reason ?? ''}`} data-flow-row={f.verdict} className={ROW}>
+                <td className={bodyCell()}>{f.from}</td>
+                <td className={bodyCell()}>{f.to}</td>
+                <td className={`${bodyCell()} tabular-nums`}>
+                  {f.port === 0 ? f.protocol : `${String(f.port)}/${f.protocol}`}
+                </td>
+                <td className={bodyCell()}>
+                  <span title={f.reason}>
+                    <Pill tone={f.verdict === 'DROPPED' ? 'bad' : f.verdict === 'FORWARDED' ? 'ok' : undefined}>{f.verdict.toLowerCase()}</Pill>
+                  </span>
+                </td>
+                <td className={`${bodyCell()} text-muted`}>{f.deniedBy.join(', ')}</td>
+                <td className={`${bodyCell()} tabular-nums`} title={f.last}>
+                  {f.count}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
       {flows.rows.length > shown.length || flows.truncated ? (
         <p className="text-xs text-muted">
           {shown.length} / {flows.rows.length}
