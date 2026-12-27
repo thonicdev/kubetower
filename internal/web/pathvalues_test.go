@@ -115,8 +115,10 @@ func TestAPolicyIsAskedForByItsNameOrNamespaceAndName(t *testing.T) {
 // The API server admits a `\` in the names of RBAC objects: such an object
 // opens, and a name that could climb out of a path is still refused.
 func TestAnObjectWhoseNameHoldsABackslashOpens(t *testing.T) {
-	cluster := &countingCluster{}
-	_, console := appsConsole(t, cluster)
+	cluster := clustertest.Serve(t, "prod", http.NotFoundHandler())
+	t.Setenv("KT_IN_CONTAINER", "0")
+	console := http.NewServeMux()
+	serverOver(t, cluster.Kubeconfig).Mount(console)
 	mux := http.NewServeMux()
 	mux.Handle("/", console)
 	guarded := RefusePathValues(mux, mux)
