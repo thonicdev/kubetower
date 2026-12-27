@@ -2,6 +2,7 @@ package cluster
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"os/exec"
@@ -477,7 +478,8 @@ func TestAConfigFileUnderTildeIsReadInTheOperatorsHome(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(user, ".aws", "config"), []byte(testAWSConfig), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if !ProfileUsesSSO("~/.aws/config", "prodDevOps") || ProfileUsesSSO("~/.aws/config", "plain") {
+	block := []clientcmdapi.ExecEnvVar{{Name: "AWS_CONFIG_FILE", Value: "~/.aws/config"}}
+	if file := ExecConfigFile(block, "", os.Getenv); !ProfileUsesSSO(file, "prodDevOps") || ProfileUsesSSO(file, "plain") {
 		t.Error("~/.aws/config was not read in the operator's home")
 	}
 }
@@ -938,8 +940,12 @@ func TestTheReadersOfAnExecBlockFollowThePlatform(t *testing.T) {
 // block sets is the block's, on the platform the plugin runs on. Any other
 // path is as it was.
 func TestTheConfigReadIsTheOneTheBlocksHomeNames(t *testing.T) {
-	was := execenv.Windows
-	t.Cleanup(func() { execenv.Windows = was })
+	was, wasHome := execenv.Windows, lookupHome
+	t.Cleanup(func() { execenv.Windows, lookupHome = was, wasHome })
+	lookupHome = func(name string) (string, bool) { return "/home/" + name, name == "ana" }
+	t.Setenv("HOME", "/operator")
+	t.Setenv("USERPROFILE", "/operator")
+	console := map[string]string{"HOME": "/operator", "USERPROFILE": "/operator", "THEIRS": "/theirs"}
 	const shared = "/shared/config"
 	profile := clientcmdapi.ExecEnvVar{Name: "USERPROFILE", Value: "/custom"}
 	named := func(path string) clientcmdapi.ExecEnvVar {
@@ -957,19 +963,39 @@ func TestTheConfigReadIsTheOneTheBlocksHomeNames(t *testing.T) {
 		{"inherited", false, []clientcmdapi.ExecEnvVar{profile}, "$USERPROFILE/.aws/config", "/custom/.aws/config"},
 		{"the last of two values", false, []clientcmdapi.ExecEnvVar{{Name: "USERPROFILE", Value: "/first"}, profile, named("$USERPROFILE/c")}, "", "/custom/c"},
 		{"the block's file over the inherited one", false, []clientcmdapi.ExecEnvVar{profile, named("/srv/config")}, "$USERPROFILE/c", "/srv/config"},
-		{"a home the block does not set", false, []clientcmdapi.ExecEnvVar{profile, named("$HOME/c")}, "", "$HOME/c"},
-		{"a tilde follows HOME", false, []clientcmdapi.ExecEnvVar{profile, named("~/c")}, "", "~/c"},
-		{"another case is another variable", false, []clientcmdapi.ExecEnvVar{{Name: "UserProfile", Value: "/custom"}, named("$USERPROFILE/c")}, "", "$USERPROFILE/c"},
+		{"a home the block does not set", false, []clientcmdapi.ExecEnvVar{profile, named("$HOME/c")}, "", "/operator/c"},
+		{"a tilde follows HOME", false, []clientcmdapi.ExecEnvVar{profile, named("~/c")}, "", "/operator/c"},
+		{"another case is another variable", false, []clientcmdapi.ExecEnvVar{{Name: "UserProfile", Value: "/custom"}, named("$USERPROFILE/c")}, "", "/operator/c"},
 		{"nothing of the block's", false, nil, "$USERPROFILE/c", shared},
 		{"a percent form on Windows", true, []clientcmdapi.ExecEnvVar{{Name: "UserProfile", Value: `C:\custom`}, named(`%USERPROFILE%\c`)}, "", `C:\custom\c`},
 		{"a tilde follows USERPROFILE on Windows", true, []clientcmdapi.ExecEnvVar{profile, named("~/c")}, "", "/custom/c"},
 		{"inherited on Windows", true, []clientcmdapi.ExecEnvVar{{Name: "UserProfile", Value: `C:\custom`}}, `%userprofile%\c`, `C:\custom\c`},
-		// HOMEDRIVE and HOMEPATH are no reference to the home by themselves.
-		{"HOMEPATH on Windows", true, []clientcmdapi.ExecEnvVar{profile, {Name: "HOMEPATH", Value: `\h`}, named(`$HOMEPATH\c`)}, "", `$HOMEPATH\c`},
+		{"HOMEPATH on Windows", true, []clientcmdapi.ExecEnvVar{profile, {Name: "HOMEPATH", Value: `\h`}, named(`$HOMEPATH\c`)}, "", `\h\c`},
+		{"another variable of the block", false, []clientcmdapi.ExecEnvVar{{Name: "OTHER", Value: "/other"}, named("$OTHER/c")}, "", "/other/c"},
+		{"the block's variable over the console's", false, []clientcmdapi.ExecEnvVar{{Name: "THEIRS", Value: "/other"}, named("${THEIRS}/c")}, "", "/other/c"},
+		{"a variable of the console", false, []clientcmdapi.ExecEnvVar{named("/srv/$THEIRS/c")}, "", "/srv//theirs/c"},
+		{"a variable set nowhere", false, []clientcmdapi.ExecEnvVar{named("$NOWHERE/c")}, "", ""},
+		{"an empty value", false, []clientcmdapi.ExecEnvVar{named("")}, "/inherited", os.DevNull},
+		{"a reference in the value is left", false, []clientcmdapi.ExecEnvVar{{Name: "USERPROFILE", Value: "$HOME/x"}, named("$USERPROFILE/c")}, "", "$HOME/x/c"},
+		{"a tilde in the value", false, []clientcmdapi.ExecEnvVar{{Name: "OTHER", Value: "~/x"}, named("$OTHER/c")}, "", "/operator/x/c"},
+		{"another account's home", false, []clientcmdapi.ExecEnvVar{named("~ana/c")}, "", "/home/ana/c"},
+		{"an account there is not", false, []clientcmdapi.ExecEnvVar{named("~nobody-here/c")}, "", ""},
+		{"another account on Windows", true, []clientcmdapi.ExecEnvVar{named(`~ana\c`)}, "", ""},
+		{"a percent form elsewhere", false, []clientcmdapi.ExecEnvVar{{Name: "OTHER", Value: "/other"}, named("%OTHER%/c")}, "", "%OTHER%/c"},
+		{"another percent form on Windows", true, []clientcmdapi.ExecEnvVar{{Name: "Other", Value: `D:\o`}, named(`%OTHER%\c`)}, "", `D:\o\c`},
+		{"a brace never closed, elsewhere", false, []clientcmdapi.ExecEnvVar{named("/srv/${$THEIRS/c")}, "", "/srv/${$THEIRS/c"},
+		{"a brace never closed", true, []clientcmdapi.ExecEnvVar{named(`C:\${THEIRS\c`)}, "", `C:\${THEIRS\c`},
+		{"a percent never closed", true, []clientcmdapi.ExecEnvVar{named(`C:\100%\c`)}, "", `C:\100%\c`},
+		{"quotes and doubled signs on Windows", true, []clientcmdapi.ExecEnvVar{named(`C:\%%$$\'$THEIRS'\c`)}, "", `C:\%$\'$THEIRS'\c`},
 	} {
 		execenv.Windows = c.windows
-		inherited := func(string) string { return c.inherited }
-		if got := ExecConfigFile(c.env, shared, inherited); got != c.want {
+		getenv := func(name string) string {
+			if name == "AWS_CONFIG_FILE" {
+				return c.inherited
+			}
+			return console[name]
+		}
+		if got := ExecConfigFile(c.env, shared, getenv); got != c.want {
 			t.Errorf("%s: the config read is %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -1020,4 +1046,77 @@ func TestAnSSOProfileInTheBlocksOwnHomeKeepsTheSharedCache(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Where the SSO token cache cannot be linked, the profile is looked up in the
+// config the CLI reads: each variable expanded once, no config for an empty
+// path, and the shared cache kept where the file is not known.
+func TestTheSSODecisionReadsTheFileTheCLIReads(t *testing.T) {
+	const theirs = "[profile theirs]\nsso_session = corp\n"
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "config"), []byte(theirs), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wasHome := lookupHome
+	t.Cleanup(func() { lookupHome = wasHome })
+	lookupHome = func(name string) (string, bool) { return other, name == "ana" }
+
+	for _, c := range []struct {
+		name, profile, path string
+		variable, value     string
+		redirected          bool
+	}{
+		{"another variable", "theirs", "$OTHER/config", "OTHER", other, false},
+		{"another variable, a profile without SSO", "keys", "$OTHER/config", "OTHER", other, true},
+		{"a variable set nowhere", "theirs", "$NOWHERE/config", "OTHER", other, false},
+		{"an empty path", "prodDevOps", "", "OTHER", other, true},
+		{"a home that is a reference", "theirs", "$USERPROFILE/config", "USERPROFILE", "$HOME/x", true},
+	} {
+		for _, inherited := range []bool{false, true} {
+			if inherited && (c.path == "" || c.variable == "USERPROFILE") {
+				// An empty path in the console's own environment is no path, and
+				// a home it sets is the operator's.
+				continue
+			}
+			t.Run(fmt.Sprintf("%s, inherited %v", c.name, inherited), func(t *testing.T) {
+				home, _ := awsHomeForTest(t)
+				operator := filepath.Dir(filepath.Dir(home.ConfigFile))
+				t.Setenv("HOME", operator)
+				t.Setenv("USERPROFILE", operator)
+				if err := os.MkdirAll(filepath.Join(operator, "x"), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(operator, "x", "config"), []byte(theirs), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				home.NoLink = errors.New("no symlinks")
+				env := []clientcmdapi.ExecEnvVar{{Name: "AWS_PROFILE", Value: c.profile}}
+				if inherited {
+					// AWSFileFor gives nothing for a path that names no home.
+					home.ConfigFile = ""
+					home.Getenv = func(name string) string {
+						return map[string]string{"AWS_CONFIG_FILE": c.path, c.variable: c.value}[name]
+					}
+				} else {
+					env = append(env, clientcmdapi.ExecEnvVar{Name: c.variable, Value: c.value},
+						clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: c.path})
+				}
+				cfg := &rest.Config{ExecProvider: execConfig(env...)}
+				_, changed, err := home.separate(cfg, "SHOP-EKS-1")
+				if changed != c.redirected || (err == nil) != c.redirected {
+					t.Errorf("changed=%v err=%v, want redirected %v", changed, err, c.redirected)
+				}
+			})
+		}
+	}
+
+	t.Run("another account's home", func(t *testing.T) {
+		home, _ := awsHomeForTest(t)
+		home.NoLink = errors.New("no symlinks")
+		cfg := &rest.Config{ExecProvider: execConfig(clientcmdapi.ExecEnvVar{Name: "AWS_PROFILE", Value: "theirs"},
+			clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: "~ana/config"})}
+		if _, changed, err := home.separate(cfg, "SHOP-EKS-1"); err == nil || changed {
+			t.Errorf("changed=%v err=%v: an SSO profile lost its session", changed, err)
+		}
+	})
 }
