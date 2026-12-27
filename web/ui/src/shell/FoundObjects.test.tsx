@@ -110,6 +110,10 @@ describe('objects found by name', () => {
   it.each([
     ['cut', { more: true }],
     ['short of a kind', { notRead: [{ kind: 'nodes', label: 'Nodes', state: 'forbidden', reason: { code: 'verb_denied', message: 'no' } }] }],
+    [
+      'short of a namespace',
+      { notRead: [{ kind: 'pods', label: 'Pods', partial: true, state: 'unreadable', reason: { code: 'access_unreviewable', message: 'no' } }] },
+    ],
   ] as const)('asks again where the answer in hand is %s', async (_, rest) => {
     answer = () => whole([pod('ledger-api-0')], rest as Partial<Found>);
     const { type, settle } = box();
@@ -118,6 +122,33 @@ describe('objects found by name', () => {
     await type('ger');
     await settle();
     expect(asked).toEqual(['led', 'ledger']);
+  });
+
+  it('asks again where the answer in hand is old', async () => {
+    answer = () => whole([pod('ledger-api-0')]);
+    const { type, settle } = box();
+    await type('led');
+    await settle();
+    await act(async () => { await vi.advanceTimersByTimeAsync(31_000); });
+    await type('ger');
+    await settle();
+    expect(asked).toEqual(['led', 'ledger']);
+  });
+
+  it('says a kind read in part apart from one not read, and keeps its matches', async () => {
+    answer = () =>
+      whole([pod('ledger-api-0')], {
+        notRead: [
+          { kind: 'pods', label: 'Pods', partial: true, state: 'unreadable', reason: { code: 'access_unreviewable', message: 'A namespace is left out.' } },
+          { kind: 'nodes', label: 'Nodes', state: 'forbidden', reason: { code: 'verb_denied', message: 'no' } },
+        ],
+      } as Partial<Found>);
+    const { type, settle, rows, text } = box();
+    await type('ledger');
+    await settle();
+    expect(rows()).toEqual(['ledger-api-0']);
+    expect(text()).toContain('Not searched: NodesNot fully searched: Pods');
+    expect(document.querySelector('[title="Pods: A namespace is left out."]')).not.toBeNull();
   });
 
   it('never shows a row the term on screen does not match', async () => {

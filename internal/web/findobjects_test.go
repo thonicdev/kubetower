@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -9,7 +10,9 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
@@ -27,6 +30,8 @@ type namesServer struct {
 	accepts []string
 	asked   []string
 	endless bool
+	// arrived, when set, is called while a list is being answered.
+	arrived func()
 }
 
 func (f *namesServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -35,6 +40,9 @@ func (f *namesServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.accepts = append(f.accepts, r.Header.Get("Accept"))
 	f.asked = append(f.asked, resource)
 	f.mu.Unlock()
+	if f.arrived != nil {
+		f.arrived()
+	}
 	w.Header().Set("Content-Type", "application/json")
 	if f.refused[resource] {
 		w.WriteHeader(http.StatusForbidden)
@@ -53,7 +61,12 @@ func (f *namesServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			items = append(items, `{"metadata":{"namespace":"a","name":"filler"}}`)
 		}
 	}
-	_, _ = fmt.Fprintf(w, `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","metadata":{"continue":%q},"items":[%s]}`,
+	kind := `"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1"`
+	if resource == "namespaces" && r.Header.Get("Accept") != resources.MetadataOnly {
+		// The console's own list of them, read whole.
+		kind = `"kind":"NamespaceList","apiVersion":"v1"`
+	}
+	_, _ = fmt.Fprintf(w, `{%s,"metadata":{"continue":%q},"items":[%s]}`, kind,
 		next, strings.Join(items, ","))
 }
 
@@ -167,6 +180,93 @@ func TestASearchSaysWhatItLeftOut(t *testing.T) {
 	}
 	if pages != resources.NamesRead/resources.PageSize {
 		t.Errorf("an endless list of pods was read for %d pages, want %d", pages, resources.NamesRead/resources.PageSize)
+	}
+}
+
+// A review that could not be made keeps a namespace's objects back. The kind is
+// said, without a word of what was kept back, and what was read is answered.
+func TestASearchSaysAReviewItCouldNotMake(t *testing.T) {
+	objects := &namesServer{objects: map[string][]string{
+		"pods":     {"pay/ledger-mine", "shop/ledger-shop"},
+		"services": {"pay/ledger-svc"},
+	}}
+	c := findServer(t, true, objects, consoleAllowed(func(q accesstest.Question) (bool, error) {
+		if q.Attributes.Namespace == "shop" {
+			return false, errors.New("the authorizer did not answer")
+		}
+		return q.Attributes.Namespace == "pay", nil
+	}))
+	found, fail := c.FindObjects(asAlice(), "prod", "ledger")
+	if fail != nil {
+		t.Fatalf("%+v", fail)
+	}
+	if got := namesOf(found); got != "services:pay/ledger-svc pods:pay/ledger-mine" && got != "pods:pay/ledger-mine services:pay/ledger-svc" {
+		t.Errorf("found %q; want what could be reviewed", got)
+	}
+	said := false
+	for _, one := range found.NotRead {
+		if strings.Contains(fmt.Sprintf("%+v", one), "shop") {
+			t.Errorf("the kind not read whole names what was kept back: %+v", one)
+		}
+		if one.Kind == "pods" {
+			said = one.Partial && one.State == api.StateUnreadable && one.Reason.Code == api.CodeAccessUnreviewable
+		}
+		if one.Kind == "services" {
+			t.Errorf("services were read whole and are said not to be: %+v", one)
+		}
+	}
+	if !said {
+		t.Errorf("not read: %+v; want pods, in part", found.NotRead)
+	}
+}
+
+// A kind the person may list in no namespace is refused, as Nodes is, and not
+// searched in vain; one they may list where none is, is searched.
+func TestASearchSaysAKindThePersonMayListNowhere(t *testing.T) {
+	objects := &namesServer{objects: map[string][]string{
+		"namespaces": {"/pay", "/vault"},
+		"pods":       {"vault/ledger-hidden"},
+		"services":   {"vault/ledger-hidden"},
+	}}
+	c := findServer(t, true, objects, consoleAllowed(func(q accesstest.Question) (bool, error) {
+		return q.Attributes.Namespace == "pay" && q.Attributes.Resource != "pods", nil
+	}))
+	found, fail := c.FindObjects(asAlice(), "prod", "ledger")
+	if fail != nil {
+		t.Fatalf("%+v", fail)
+	}
+	if len(found.Items) != 0 || found.More {
+		t.Errorf("found %+v, more %v; want nothing", found.Items, found.More)
+	}
+	states := map[string]api.State{}
+	for _, one := range found.NotRead {
+		states[one.Kind] = one.State
+		if strings.Contains(fmt.Sprintf("%+v", one), "vault") {
+			t.Errorf("a refusal names a namespace: %+v", one)
+		}
+	}
+	if states["pods"] != api.StateForbidden {
+		t.Errorf("not read: %+v; want pods refused", found.NotRead)
+	}
+	if _, ok := states["services"]; ok {
+		t.Errorf("not read: %+v; services may be listed in pay", found.NotRead)
+	}
+}
+
+func TestASearchReadsAFewKindsAtATime(t *testing.T) {
+	var now, most atomic.Int32
+	objects := &namesServer{arrived: func() {
+		n := now.Add(1)
+		for old := most.Load(); n > old && !most.CompareAndSwap(old, n); old = most.Load() {
+		}
+		time.Sleep(50 * time.Millisecond)
+		now.Add(-1)
+	}}
+	if _, fail := findServer(t, false, objects, nil).FindObjects(context.Background(), "prod", "ledger"); fail != nil {
+		t.Fatalf("%+v", fail)
+	}
+	if got := most.Load(); got < 2 || got > 4 {
+		t.Errorf("%d kinds were read at once, want several and at most 4", got)
 	}
 }
 

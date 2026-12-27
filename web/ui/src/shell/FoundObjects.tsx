@@ -121,12 +121,18 @@ export function FoundObjects({ cluster, term }: { cluster: string; term: string 
         ) : null}
         {!waiting && !failed && items.length === 0 ? <p>No object matches</p> : null}
         {found?.more === true ? <p className="text-warn">More match than are shown</p> : null}
-        {unread.length > 0 ? (
-          <p className="text-warn" title={unread.map((kind) => `${kind.label}: ${kind.reason.message}`).join('\n')}>
-            Not searched: {unread.map((kind) => kind.label).join(', ')}
-          </p>
-        ) : null}
+        <Unread said="Not searched" kinds={unread.filter((kind) => kind.partial !== true)} />
+        <Unread said="Not fully searched" kinds={unread.filter((kind) => kind.partial === true)} />
       </div>
     </section>
+  );
+}
+
+function Unread({ said, kinds }: { said: string; kinds: Found['notRead'] }): ReactNode {
+  if (kinds.length === 0) return null;
+  return (
+    <p className="text-warn" title={kinds.map((kind) => `${kind.label}: ${kind.reason.message}`).join('\n')}>
+      {said}: {kinds.map((kind) => kind.label).join(', ')}
+    </p>
   );
 }

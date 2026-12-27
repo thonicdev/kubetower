@@ -7,10 +7,12 @@ package web
 // only (resources.Names), at most resources.NamesRead of each, within
 // findWait. Each kind is reviewed for the person before anything of it is
 // named, and what they may not list is neither named nor counted: `more` is
-// about their own matches. A kind that was not read is in NotRead with why.
+// about their own matches. A kind that was not read, or not in every namespace,
+// is in NotRead with why; what was read of it is still answered.
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -55,6 +57,14 @@ type foundObject struct {
 	object     resources.Named
 }
 
+// foundKind is what one kind answered: its matches, and the failure to say.
+// partial is a failure that left out a part of the kind and not all of it.
+type foundKind struct {
+	matches []foundObject
+	failure *api.Failure
+	partial bool
+}
+
 // FindObjects answers the operation for the person behind ctx. wanted is
 // compared in lower case, which is what every Kubernetes name is in.
 func (c apiClusters) FindObjects(ctx context.Context, name, wanted string) (api.Found, *api.Failure) {
@@ -68,8 +78,7 @@ func (c apiClusters) FindObjects(ctx context.Context, name, wanted string) (api.
 	defer cancel()
 
 	reader := resources.ReaderFor(s.gate, client)
-	matches := make([][]foundObject, len(findKinds))
-	failures := make([]error, len(findKinds))
+	kinds := make([]foundKind, len(findKinds))
 	slots := make(chan struct{}, findInFlight)
 	var wg sync.WaitGroup
 	for i, slug := range findKinds {
@@ -78,48 +87,59 @@ func (c apiClusters) FindObjects(ctx context.Context, name, wanted string) (api.
 		wg.Add(1)
 		slots <- struct{}{}
 		safego.Go("find: one kind", func() error {
-			objects, _, err := resources.Names(ctx, reader, question)
+			objects, seen, err := resources.Names(ctx, reader, question)
 			if err != nil {
 				return err
 			}
+			if len(objects) == 0 && seen.Narrowed && !seen.Unreviewed {
+				// Nothing of it is theirs: whether they may list it anywhere is
+				// asked of every namespace, not of those that hold one.
+				if _, err := (apiReads{s: s}).listableIn(ctx, name, client.Context, seen, nil); err != nil {
+					return err
+				}
+			}
 			for _, object := range objects {
 				if rank, ok := findRank(object.Name, wanted); ok {
-					matches[i] = append(matches[i], foundObject{rank: rank, kind: i, object: object})
+					kinds[i].matches = append(kinds[i].matches, foundObject{rank: rank, kind: i, object: object})
 				}
+			}
+			if seen.Unreviewed {
+				kinds[i].partial = true
+				kinds[i].failure = api.Fail(api.StateUnreadable, api.CodeAccessUnreviewable,
+					"A namespace whose access review could not be made is left out.").
+					Within(api.Scope{Cluster: name, Verb: "list", Resource: slug}).Retryable()
 			}
 			return nil
 		}, func(err error) {
-			failures[i] = err
+			if err != nil {
+				kinds[i] = foundKind{failure: stateOf(err, api.Scope{Cluster: name, Verb: "list", Resource: slug})}
+			}
 			<-slots
 			wg.Done()
 		})
 	}
 	wg.Wait()
 
-	out := foundOf(name, matches, failures)
-	if len(out.NotRead) == len(findKinds) {
+	if !slices.ContainsFunc(kinds, func(k foundKind) bool { return k.failure == nil || k.partial }) {
 		// Nothing was read: the search failed, it did not find nothing.
-		first := out.NotRead[0]
-		return api.Found{}, &api.Failure{State: first.State, Reason: first.Reason}
+		return api.Found{}, kinds[0].failure
 	}
-	return out, nil
+	return foundOf(name, kinds), nil
 }
 
 // foundOf is the answer: the best matches first, findShown of them, and each
-// kind that was not read with its reason.
-func foundOf(cluster string, matches [][]foundObject, failures []error) api.Found {
+// kind that was not read, or not whole, with its reason.
+func foundOf(cluster string, kinds []foundKind) api.Found {
 	out := api.Found{Items: []api.FoundObject{}, NotRead: []api.FoundNotRead{}}
 	var all []foundObject
 	for i, slug := range findKinds {
-		descriptor, _ := resources.Lookup(slug)
-		if err := failures[i]; err != nil {
-			failure := stateOf(err, api.Scope{Cluster: cluster, Verb: "list", Resource: slug})
+		if failure := kinds[i].failure; failure != nil {
+			descriptor, _ := resources.Lookup(slug)
 			out.NotRead = append(out.NotRead, api.FoundNotRead{
-				Kind: slug, Label: descriptor.Title, State: failure.State, Reason: failure.Reason,
+				Kind: slug, Label: descriptor.Title, Partial: kinds[i].partial, State: failure.State, Reason: failure.Reason,
 			})
-			continue
 		}
-		all = append(all, matches[i]...)
+		all = append(all, kinds[i].matches...)
 	}
 	sort.Slice(all, func(i, j int) bool {
 		a, b := all[i], all[j]

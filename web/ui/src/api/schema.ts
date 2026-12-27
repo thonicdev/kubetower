@@ -2697,7 +2697,7 @@ export interface components {
             items: components["schemas"]["FoundObject"][];
             /** @description More of the person's own matches exist than `items` holds. */
             more: boolean;
-            /** @description The kinds a search reads that could not be read this time: a name missing from `items` may be one of theirs. */
+            /** @description The kinds a search reads that could not be read this time, or not in every namespace: a name missing from `items` may be one of theirs. */
             notRead: components["schemas"]["FoundNotRead"][];
         };
         FoundObject: {
@@ -2711,6 +2711,8 @@ export interface components {
             /** @description The kind's slug. */
             kind: string;
             label: string;
+            /** @description Set where a part of the kind was read: `items` may hold objects of it. */
+            partial?: boolean;
             state: components["schemas"]["State"];
             reason: components["schemas"]["Reason"];
         };

@@ -4922,8 +4922,9 @@ components:
         notRead:
           type: array
           description: >-
-            The kinds a search reads that could not be read this time: a name
-            missing from `items` may be one of theirs.
+            The kinds a search reads that could not be read this time, or not
+            in every namespace: a name missing from `items` may be one of
+            theirs.
           items: { $ref: '#/components/schemas/FoundNotRead' }
 
     FoundObject:
@@ -4943,6 +4944,11 @@ components:
       properties:
         kind: { type: string, description: The kind's slug. }
         label: { type: string }
+        partial:
+          type: boolean
+          description: >-
+            Set where a part of the kind was read: `items` may hold objects of
+            it.
         state: { $ref: '#/components/schemas/State' }
         reason: { $ref: '#/components/schemas/Reason' }
 
