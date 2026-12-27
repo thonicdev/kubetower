@@ -91,7 +91,7 @@ function Body({ sbom, signature }: { sbom: Sbom; signature: Signature | null | u
               None
             </p>
           ) : (
-            <div className="min-w-0 overflow-x-auto">
+            <div className="@container min-w-0 overflow-x-auto">
               <table className={`${TABLE} w-full`} data-components="">
                 <thead>
                   <tr className={HEAD_ROW}>
@@ -119,12 +119,12 @@ function Body({ sbom, signature }: { sbom: Sbom; signature: Signature | null | u
 function ComponentRow({ c }: { c: Component }): ReactNode {
   return (
     <tr className={ROW} data-component={c.name} title={c.purl}>
-      <td className={`${bodyCell(true)} max-w-48 truncate text-xs lg:max-w-72`}>{c.name}</td>
-      <td className={`${bodyCell(true)} max-w-32 truncate font-mono text-xs lg:max-w-48 text-muted`} title={c.version}>
+      <td className={`${bodyCell(true)} max-w-72 truncate text-xs md:max-w-[min(--spacing(72),calc(40cqw_-_--spacing(23.7)))]`}>{c.name}</td>
+      <td className={`${bodyCell(true)} max-w-48 truncate font-mono text-xs md:max-w-[min(--spacing(48),calc(25cqw_-_--spacing(12.812)))] text-muted`} title={c.version}>
         {c.version === '' ? '—' : c.version}
       </td>
       <td className={`${bodyCell(true)} text-xs text-muted`}>{c.type === '' ? '—' : c.type}</td>
-      <td className={`${bodyCell(true)} max-w-40 truncate text-xs lg:max-w-64`} title={c.license}>
+      <td className={`${bodyCell(true)} max-w-64 truncate text-xs md:max-w-[min(--spacing(64),calc(30cqw_-_--spacing(13.775)))]`} title={c.license}>
         {c.license === '' ? <span className="text-muted">—</span> : c.license}
       </td>
       <td className={`${bodyCell(true)} truncate text-xs text-muted`}>{c.container}</td>
@@ -146,7 +146,7 @@ function Images({ sbom, signature }: { sbom: Sbom; signature: Signature | null |
           {sbomAbsent(sbom) ? '—' : n(sbom.total)} components
         </span>
       </div>
-      <div className="min-w-0 overflow-x-auto">
+      <div className="@container min-w-0 overflow-x-auto">
         <table className={`${TABLE} w-full`} data-sbom-images="">
           <thead>
             <tr className={HEAD_ROW}>
@@ -160,10 +160,10 @@ function Images({ sbom, signature }: { sbom: Sbom; signature: Signature | null |
             {sbom.images.map((i) => (
               <tr key={i.container} className={ROW} data-sbom-image={i.container}>
                 <td className={bodyCell(true)}>{i.container}</td>
-                <td className={`${bodyCell(true)} max-w-44 truncate text-xs lg:max-w-96`} title={i.image}>
+                <td className={`${bodyCell(true)} max-w-96 truncate text-xs md:max-w-[min(--spacing(96),calc(50cqw_-_--spacing(41.875)))]`} title={i.image}>
                   {i.image}
                 </td>
-                <td className={`${bodyCell(true)} max-w-28 truncate font-mono text-xs lg:max-w-64 text-muted`} title={i.digest}>
+                <td className={`${bodyCell(true)} max-w-64 truncate font-mono text-xs md:max-w-[min(--spacing(64),calc(50cqw_-_--spacing(57.875)))] text-muted`} title={i.digest}>
                   {i.digest === undefined || i.digest === '' ? '—' : i.digest}
                 </td>
                 {i.absent === true ? (

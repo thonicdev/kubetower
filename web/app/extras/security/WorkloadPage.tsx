@@ -180,7 +180,7 @@ function Head({ detail }: { detail: Detail }): ReactNode {
           ))
         )}
       </div>
-      <div className="min-w-0 overflow-x-auto">
+      <div className="@container min-w-0 overflow-x-auto">
         <table className={`${TABLE} w-full`} data-containers="">
           <thead>
             <tr className={HEAD_ROW}>
@@ -198,7 +198,7 @@ function Head({ detail }: { detail: Detail }): ReactNode {
             {detail.containers.map((c) => (
               <tr key={c.container} className={ROW} data-container={c.container}>
                 <td className={bodyCell(true)}>{c.container}</td>
-                <td className={`${bodyCell(true)} max-w-36 truncate text-xs lg:max-w-96`} title={c.image}>
+                <td className={`${bodyCell(true)} max-w-96 truncate text-xs md:max-w-[min(--spacing(96),calc(100cqw_-_--spacing(135.75)))]`} title={c.image}>
                   {c.image}
                 </td>
                 <td className={`${bodyCell(true)} text-xs`}>
@@ -309,7 +309,7 @@ function CveTab({ detail, source }: { detail: Detail; source: Source | undefined
           {unscanned ? 'not scanned' : 'None'}
         </p>
       ) : (
-        <div className="min-w-0 overflow-x-auto">
+        <div className="@container min-w-0 overflow-x-auto">
           <table className={`${TABLE} w-full`} data-cves="">
             <thead>
               <tr className={HEAD_ROW}>
@@ -354,13 +354,13 @@ function CveRow({ c }: { c: Cve }): ReactNode {
         <SevChip severity={c.severity} />
       </td>
       <td className={`${bodyCell(true)} text-right text-xs tabular-nums`}>{c.score === undefined ? '—' : c.score.toFixed(1)}</td>
-      <td className={`${bodyCell(true)} max-w-32 truncate text-xs lg:max-w-56`} title={c.pkg}>
+      <td className={`${bodyCell(true)} max-w-56 truncate text-xs md:max-w-[min(--spacing(56),calc(50cqw_-_--spacing(57.625)))]`} title={c.pkg}>
         {c.pkg}
       </td>
-      <td className={`${bodyCell(true)} max-w-28 font-mono text-xs break-words whitespace-normal lg:max-w-40 lg:truncate text-muted`} title={c.installed}>
+      <td className={`${bodyCell(true)} max-w-40 truncate font-mono text-xs md:max-xl:break-words md:max-xl:whitespace-normal md:max-w-[min(--spacing(40),calc(25cqw_-_--spacing(16.812)))] text-muted`} title={c.installed}>
         {c.installed}
       </td>
-      <td className={`${bodyCell(true)} max-w-28 font-mono text-xs break-words whitespace-normal lg:max-w-40 lg:truncate ${c.fixed === '' ? 'text-muted' : 'text-ok'}`} title={c.fixed}>
+      <td className={`${bodyCell(true)} max-w-40 truncate font-mono text-xs md:max-xl:break-words md:max-xl:whitespace-normal md:max-w-[min(--spacing(40),calc(25cqw_-_--spacing(16.812)))] ${c.fixed === '' ? 'text-muted' : 'text-ok'}`} title={c.fixed}>
         {c.fixed === '' ? '—' : c.fixed}
       </td>
       <td className={`${bodyCell(true)} truncate text-xs text-muted`}>{c.container}</td>
