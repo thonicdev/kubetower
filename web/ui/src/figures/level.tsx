@@ -28,10 +28,6 @@ export const SAID: Readonly<Record<Level, string>> = { bad: 'Failure', warn: 'At
 /** A state's color, for a drawing. What is fine is the logo's blue and not green. */
 export const ink = (level: Level): string => VAR[level];
 
-/** The same over an area. What is unknown is hatched: its color is that of what is off. */
-export const fill = (level: Level): string =>
-  level === 'unknown' ? `repeating-linear-gradient(135deg, ${ink(level)} 0 3px, transparent 3px 6px)` : ink(level);
-
 /** `color` over a surface, opaque: a figure behind it does not show through. */
 export const shade = (color: string, share: number, on = 'var(--color-panel)'): string => `color-mix(in srgb, ${color} ${String(share)}%, ${on})`;
 

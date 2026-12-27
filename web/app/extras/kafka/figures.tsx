@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
-import { Field, IsoScene, Mark, Pill, deckOf, places, type Level, type Stack } from '@kubetower/ui';
+import { Field, IsoScene, Mark, Pill, deckOf, type Level, type Stack } from '@kubetower/ui';
 
 import type { Broker, State, Summary, Topic } from './data';
 import { DASH, bytes, count } from './parts';
 import { unreadHint } from './states';
 
 /** Kafka's words as the six states every drawing uses, and what is drawn of a
- *  cluster and of its brokers. */
+ *  cluster's brokers. */
 
 const HEALTH_LEVEL: Readonly<Record<Summary['health'], Level>> = { ready: 'ok', notReady: 'bad', paused: 'off', unknown: 'unknown' };
 
@@ -32,18 +32,6 @@ export function brokerLevel(b: Broker): Level {
   if (b.unread !== undefined) return 'unknown';
   const share = diskShare(b);
   return share === null || share <= 0.75 ? 'ok' : share > 0.9 ? 'bad' : 'warn';
-}
-
-const MAX_DRAWN = 25;
-const PLATES = 3;
-
-/** A cluster's brokers on its deck. How many there are is all the list knows,
- *  so the deck carries the cluster's state and no broker is blamed for it. */
-export function ClusterScene({ s, unit, old }: { s: Summary; unit: number; old: boolean }): ReactNode {
-  const n = Math.min(MAX_DRAWN, Math.max(1, s.brokers ?? 1));
-  const filled = s.brokers === null ? null : s.health === 'paused' || s.brokers === 0 ? 0 : PLATES;
-  const stacks: Stack[] = places(n).map((p, i) => ({ key: String(i), ...p, level: 'ok', plates: PLATES, filled }));
-  return <IsoScene stacks={stacks} decks={[deckOf(stacks, clusterLevel(s))]} unit={unit} old={old} />;
 }
 
 /** Over this many brokers, one cell each, and their cards behind their tab. */
