@@ -6,7 +6,7 @@ import { sideways } from './sideways';
 test.use({ colorScheme: 'dark' });
 
 for (const width of [320, 390, 820]) {
-  for (const scene of ['', '-many', '-wrong', '-large', '-partial', '-calm', '-cluster', '-sick']) {
+  for (const scene of ['', '-one', '-two', '-five', '-forty', '-many', '-wrong', '-large', '-partial', '-calm', '-cluster', '-sick']) {
     test(`at ${String(width)} ${scene === '' ? 'list' : scene.slice(1)} draws nothing past the edge`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(`/?scene=extra-cnpg${scene}`);
@@ -28,41 +28,44 @@ for (const width of [320, 390, 820]) {
   }
 }
 
-/** A line with several things wrong says each of them, and none is cut. */
+/** A tile with several things wrong says each of them, and none is cut. */
 for (const width of [320, 390, 820, 1280]) {
-  test(`at ${String(width)} a line says all that is wrong with its cluster`, async ({ page }) => {
+  test(`at ${String(width)} a tile says all that is wrong with its cluster`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/?scene=extra-cnpg-wrong');
-    const wrong = page.locator('[data-wrong]');
-    await wrong.first().waitFor();
-    const said = await wrong.evaluateAll((all) =>
+    const cards = page.locator('[data-cluster-card^="reports/"]');
+    await cards.first().waitFor();
+    const said = await cards.evaluateAll((all) =>
       all.map((e) => {
-        const box = e.parentElement?.getBoundingClientRect();
-        const cut = [...e.getClientRects()].some((r) => box === undefined || r.right > box.right + 0.5 || r.bottom > box.bottom + 0.5);
-        return [e.textContent, cut];
+        const box = e.getBoundingClientRect();
+        const cut = [...e.querySelectorAll('[data-tower], [data-troubles] *, [data-facts] *')].some((x) => [...x.getClientRects()].some((q) => q.right > box.right + 0.5 || q.bottom > box.bottom + 0.5));
+        return [e.textContent, cut] as const;
       }),
     );
     expect(said.length).toBeGreaterThan(10);
     for (const [text, cut] of said) {
-      expect(text).toMatch(/archive failing · backup .* · certs /);
-      expect(cut, String(text)).toBe(false);
+      expect(text).toMatch(/WAL archive failing.*Certs .*backup /);
+      expect(cut, text).toBe(false);
     }
   });
+}
 
-  test(`at ${String(width)} a cluster of eleven instances holds in its card`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 844 });
-    await page.goto('/?scene=extra-cnpg-large');
+/** What the list is worth: five healthy clusters in a line or two, four tiles at least in a line from 1280 px. */
+for (const [width, columns, high] of [
+  [390, 1, 520],
+  [820, 3, 200],
+  [1280, 4, 200],
+  [1600, 5, 100],
+] as const) {
+  test(`at ${String(width)} five clusters take ${String(columns)} in a line, all of one size`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-cnpg-five&welcome=off');
     const cards = page.locator('[data-cluster-card]');
-    await cards.first().waitFor();
-    await expect(cards).toHaveCount(2);
-    const out = await cards.evaluateAll((all) =>
-      all.flatMap((card) => {
-        const box = card.getBoundingClientRect();
-        return [...card.querySelectorAll('[data-iso], [data-left-out]')].map((e) => e.getBoundingClientRect()).filter((r) => r.top < box.top || r.bottom > box.bottom || r.left < box.left || r.right > box.right).length;
-      }),
-    );
-    expect(out).toEqual([0, 0]);
-    await expect(page.locator('[data-left-out="3"]')).toHaveCount(2);
+    await expect(cards).toHaveCount(5);
+    const boxes = await cards.evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+    expect(boxes.filter((b) => b.top === boxes[0]?.top)).toHaveLength(columns);
+    expect(new Set(boxes.map((b) => `${b.width.toFixed(1)}x${b.height.toFixed(1)}`)).size).toBe(1);
+    expect((boxes.at(-1)?.bottom ?? 0) - (boxes[0]?.top ?? 0)).toBeLessThan(high);
   });
 }
 

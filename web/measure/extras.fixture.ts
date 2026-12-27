@@ -990,6 +990,14 @@ const CNPG_ORDERS: CnpgDetail = {
 
 const CNPG_POD: CnpgPod = { pod: 'orders-2', role: 'replica', of: ORDERS };
 
+/** Five of one instance, none backed up nor archived, of several versions, one of them not said. */
+const PG_FIVE = ([['atlas', 'atlas', 57, '18.1'], ['forum', 'community', 25, '17.6'], ['ledger', 'billing', 57, undefined], ['notes', 'notes', 25, '16.10'], ['wiki', 'docs', 57, '18.1']] as const).map(([name, ns, certDays, version]): CnpgSummary => {
+  const one = pgSummary(ns, name, { archive: { state: 'none' }, backup: { state: 'none', expected: false, late: false, scheduled: 0, recent: [], total: 0 } }, { states: ['healthy'], certDays });
+  if (version === undefined) delete one.image;
+  else one.image = `ghcr.io/cloudnative-pg/postgresql:${version}`;
+  return one;
+});
+
 export const CNPG_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('cnpg')]: CNPG_OVERVIEW,
   [`${base('cnpg')}clusters/shop/orders`]: CNPG_ORDERS,
@@ -2005,6 +2013,10 @@ export const EXTRA_SCENES = {
     },
   },
   'extra-cnpg-wrong': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: CNPG_WRONG } },
+  'extra-cnpg-one': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_OVERVIEW, clusters: PG_FIVE.slice(0, 1) } } },
+  'extra-cnpg-two': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_OVERVIEW, clusters: PG_CLUSTERS.slice(1, 3) } } },
+  'extra-cnpg-five': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_OVERVIEW, clusters: PG_FIVE } } },
+  'extra-cnpg-forty': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_MANY, clusters: CNPG_MANY.clusters.slice(0, 40) } } },
   'extra-cnpg-large': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_WRONG, clusters: CNPG_WRONG.clusters.slice(-2) } } },
   'extra-cnpg-many': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: CNPG_MANY } },
   'extra-cnpg-partial': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: CNPG_PARTIAL } },

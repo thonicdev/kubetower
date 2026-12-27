@@ -43,22 +43,17 @@ export const memberLevel = (m: Member, s: Summary): Level => worst([instanceLeve
 export const shortName = (i: Instance, at: number): string => (i.role === 'primary' ? 'P' : (/-(\d+)$/.exec(i.name)?.[1] ?? String(at + 1)));
 
 const MAX_REPLICAS = 7;
-/** The replicas a drawing in a list holds at its own scale; more make it smaller, not taller. */
-const ROOMY = 3;
-/** From this scale on a drawing has the room to say what it leaves out. */
-const NAMED = 10;
 const PLATES = { primary: 6, replica: 3 } as const;
 
 /**
  * The primary, what it streams to, and where its WAL is archived: the deck is
- * the cluster, and the archive stands off it. In a list the heights are the
- * roles; once the disks are measured, ten plates are an instance's whole disk.
+ * the cluster, and the archive stands off it. The heights are the roles; once
+ * the disks are measured, ten plates are an instance's whole disk.
  */
 export function ClusterScene({
   s,
   unit,
   old = false,
-  label = false,
   members,
   lag,
   highlight,
@@ -66,8 +61,6 @@ export function ClusterScene({
   s: Summary;
   unit: number;
   old?: boolean;
-  /** Said aloud: absent where the words are beside it. */
-  label?: boolean;
   members?: readonly Member[];
   lag?: Lag | undefined;
   highlight?: string | undefined;
@@ -107,7 +100,7 @@ export function ClusterScene({
   ];
   // An empty deck: the operator has named no instance yet.
   if (stacks.length === 0) stacks.push({ key: '', gx: 0, gy: 0, level: 'ok', plates: PLATES.replica, filled: 0 });
-  const decks = [deckOf(stacks, label ? healthLevel(s) : clusterLevel(s), 1.25)];
+  const decks = [deckOf(stacks, healthLevel(s), 1.25)];
   const wires: Wire[] =
     primary === undefined
       ? []
@@ -129,11 +122,8 @@ export function ClusterScene({
     wires.push({ key: 'archive', from: primary.name, to: 'archive', level: archive, title });
   }
   const said = `Topology: ${s.instances.map(instanceWords).join('; ')}${archive === 'off' ? '' : `; WAL archive ${s.archive.state}`}`;
-  // A deck is 5.2 cells deep and as wide as its replicas.
-  const wide = (n: number) => 7.7 + (n - 1) * 2.4;
-  const scale = label || shown.length <= ROOMY ? 1 : wide(ROOMY) / wide(shown.length);
-  const scene = <IsoScene label={label ? said : undefined} stacks={stacks} decks={decks} wires={wires} unit={unit * scale} old={old} />;
-  if (left.length === 0 || unit < NAMED) return scene;
+  const scene = <IsoScene label={said} stacks={stacks} decks={decks} wires={wires} unit={unit} old={old} />;
+  if (left.length === 0) return scene;
   const level = worst(left.map(levelOf));
   return (
     <span className="flex min-w-0 flex-col items-center gap-1">

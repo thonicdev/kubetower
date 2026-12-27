@@ -1,0 +1,123 @@
+import { useLayoutEffect, useRef, type ReactNode } from 'react';
+
+import { useAsked } from '../components/useAsked';
+import { focusRing } from '../focus';
+import { ChipLine } from './ChipLine';
+import { Mark, SAID, rank } from './level';
+import type { Part } from './StateHead';
+
+export interface ListPart extends Part {
+  /** It holds for every one of them: said once, with no number. */
+  all?: boolean;
+}
+
+/**
+ * The head of a list in one line: its name, how many there are, and what is not
+ * calm about them, the gravest first. Each part is a filter, and the total lets
+ * go of it. What is fine is in the total and has no part of its own, except
+ * while an address filters on it. A count over a list cut short is a floor.
+ */
+export function ListHead({
+  title,
+  total,
+  parts = [],
+  picked = '',
+  onPick,
+  floor = false,
+  noun,
+  one,
+  calm,
+}: {
+  title: string;
+  /** Null for a population that was not read. */
+  total: number | null;
+  parts?: readonly ListPart[];
+  picked?: string;
+  onPick?: (key: string) => void;
+  floor?: boolean;
+  /** What is counted, in the plural: "clusters". */
+  noun: string;
+  one: string;
+  /** What is true of each of them where nothing is wrong: "healthy". */
+  calm?: string | undefined;
+}): ReactNode {
+  // The part picked stays while it counts nothing: it is the way out of its filter. So does one no part answers to.
+  const known = parts.filter((p) => p.key === picked || (p.count > 0 && p.level !== 'ok')).sort((a, b) => rank(a.level) - rank(b.level));
+  const chips: readonly ListPart[] = picked === '' || parts.some((p) => p.key === picked) ? known : [...known, { key: picked, level: 'unknown', label: picked, count: 0 }];
+  const ge = floor ? '≥ ' : '';
+  const single = total === 1 && !floor;
+  const ask = useAsked(picked);
+
+  // A chip goes with what it counted, and would take the focus with it: the
+  // one that took its place has it then, or the page's name where none is left.
+  const head = useRef<HTMLElement>(null);
+  const held = useRef<{ key: string; at: number } | null>(null);
+  useLayoutEffect(() => {
+    const was = held.current;
+    if (was === null) return;
+    const at = chips.findIndex((p) => p.key === was.key);
+    if (at >= 0) {
+      was.at = at;
+      return;
+    }
+    held.current = null;
+    const left = head.current?.querySelectorAll<HTMLElement>('[data-part]') ?? [];
+    (left[Math.min(was.at, left.length - 1)] ?? head.current?.querySelector('h1'))?.focus();
+  });
+
+  const chip = 'flex min-h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-left text-xs pointer-coarse:min-h-11';
+  return (
+    <header ref={head} className="flex flex-wrap items-center gap-x-3 gap-y-1" data-list-head="">
+      <h1 tabIndex={-1} className={`min-w-0 text-xl font-medium wrap-anywhere ${focusRing}`}>
+        {title}
+      </h1>
+      {total === null ? (
+        <p className="flex items-center gap-1.5 text-xs text-muted" data-total="unread">
+          <Mark level="unknown" size={12} />
+          Not read
+        </p>
+      ) : (
+        <ChipLine label={`Filter the ${noun}`} picked={picked} gap="gap-x-1 sm:gap-x-2">
+          <li className="max-w-full max-sm:max-w-none max-sm:shrink-0">
+            <button type="button" data-total={total} aria-pressed={picked === ''} onClick={() => onPick?.(ask(() => ''))} className={`${chip} hover:bg-panel-2 ${focusRing}`}>
+              <span className="font-semibold tabular-nums">
+                {ge}
+                {total}
+              </span>
+              <span className="min-w-0 wrap-anywhere text-muted max-sm:whitespace-nowrap">
+                {single ? one : noun}
+                {calm === undefined || floor || total === 0 ? '' : single ? `, ${calm}` : `, all ${calm}`}
+              </span>
+            </button>
+          </li>
+          {chips.map((p) => (
+            <li key={p.key} className="max-w-full max-sm:max-w-none max-sm:shrink-0">
+              <button
+                type="button"
+                data-part={p.key}
+                aria-pressed={picked === p.key}
+                onFocus={() => {
+                  held.current = { key: p.key, at: chips.indexOf(p) };
+                }}
+                onBlur={() => {
+                  held.current = null;
+                }}
+                onClick={() => onPick?.(ask((was) => (was === p.key ? '' : p.key)))}
+                className={`${chip} ${picked === p.key ? 'bg-panel-2 ring-1 ring-accent ring-inset' : 'hover:bg-panel-2'} ${focusRing}`}
+              >
+                <Mark level={p.level} size={11} label={SAID[p.level]} />
+                {p.all === true ? null : (
+                  <span className="font-semibold tabular-nums">
+                    {ge}
+                    {p.count}
+                  </span>
+                )}
+                <span className="min-w-0 wrap-anywhere text-muted max-sm:whitespace-nowrap">{p.label}</span>
+              </button>
+            </li>
+          ))}
+        </ChipLine>
+      )}
+    </header>
+  );
+}

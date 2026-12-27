@@ -1,16 +1,16 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useParams } from 'react-router';
-import { Field, Mark, OldAnswer, Pending, StateHead, Windowed, focusRing, rank, useDeclarePageFacts, useUrlParameter, type Level } from '@kubetower/ui';
+import { useParams } from 'react-router';
+import { ListHead, OldAnswer, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type Level, type TileFact, type Trouble } from '@kubetower/ui';
 
 import { CnpgProblem, clusterHref, overviewQuery, type Overview, type Summary } from './data';
-import { ClusterScene, backupSays, clusterLevel, clusterSays, healthLevel } from './figures';
-import { ArchivePill, BackupPill, CertPill, HEALTH_LABEL, HealthPill, major, until } from './parts';
+import { backupSays, clusterLevel, clusterSays, healthLevel, instanceLevel } from './figures';
+import { HEALTH_LABEL, instanceWords, major, until } from './parts';
 import { Problem, Sources } from './states';
 
 /**
- * The Postgres (CNPG) page: each CloudNativePG cluster as its primary, its
- * replicas and its WAL archive, the ones that need a look first and larger.
+ * The Postgres (CNPG) page: each CloudNativePG cluster as a small tile, a
+ * plate for each of its instances, the ones that need a look first.
  *
  * Read from `GET /x/{cluster}/cnpg/`, again every 30 s while the page is open
  * and the browser tab visible.
@@ -45,11 +45,6 @@ export function matches(s: Summary, f: Filter): boolean {
 
 const TITLE = 'Postgres (CNPG)';
 
-/** How many clusters that need a look are drawn large, and from how many calm
- *  ones on they are one cell and one line each. */
-const LOUD = 6;
-const MANY = 12;
-
 const keyOf = (s: Summary) => `${s.namespace}/${s.name}`;
 
 export function CnpgPage(): ReactNode {
@@ -59,12 +54,12 @@ export function CnpgPage(): ReactNode {
   // Not installed, or not asked yet: there is no population to give a figure of.
   const absent = query.error instanceof CnpgProblem && query.error.kind === 'absent';
   return (
-    <div className="flex flex-col gap-5 p-4" data-cnpg-page="" aria-busy={query.isFetching}>
+    <div className="flex flex-col gap-2 p-4" data-cnpg-page="" aria-busy={query.isFetching}>
       {query.data !== undefined ? (
         <Board overview={query.data} cluster={cluster} old={query.isError} stale={<OldAnswer query={query} />} />
       ) : (
         <>
-          {query.isError && !absent ? <StateHead title={TITLE} noun="clusters" parts={null} picked="" onPick={() => {}} /> : <h1 className="text-sm font-medium text-muted">{TITLE}</h1>}
+          {query.isError && !absent ? <ListHead title={TITLE} noun="clusters" one="cluster" total={null} /> : <h1 className="text-xl font-medium">{TITLE}</h1>}
           {query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="CloudNativePG's clusters" />}
         </>
       )}
@@ -79,25 +74,27 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
   const part = (key: Exclude<Filter, ''>, level: Level, label: string) => ({ key, level, label, count: o.clusters.filter((s) => matches(s, key)).length });
   // As bad as each other, the one whose instances fail comes before the one whose archive does: it is what the head counts.
   const list = o.clusters.filter((s) => matches(s, filter)).sort((a, b) => rank(clusterLevel(a)) - rank(clusterLevel(b)) || rank(healthLevel(a)) - rank(healthLevel(b)) || keyOf(a).localeCompare(keyOf(b)));
-  const loud = list.filter((s) => clusterLevel(s) !== 'ok').slice(0, LOUD);
-  const rest = list.slice(loud.length);
-  const many = rest.length > MANY;
-  const to = (s: Summary) => clusterHref(cluster, s.namespace, s.name);
+  const bare = o.complete && o.clusters.length > 1 && o.clusters.every((s) => s.backup.state === 'none');
   return (
     <>
-      <StateHead
+      <ListHead
         title={TITLE}
         noun="clusters"
         one="cluster"
+        total={o.clusters.length}
         floor={!o.complete}
-        parts={[part('degraded', 'bad', 'Degraded'), part('switchover', 'busy', 'Switchover'), part('progressing', 'busy', 'In progress'), part('healthy', 'ok', 'Healthy')]}
-        extra={[
+        calm={o.clusters.every((s) => clusterLevel(s) === 'ok') ? 'healthy' : undefined}
+        parts={[
+          part('degraded', 'bad', 'Degraded'),
           part('archive', 'bad', 'Archive failing'),
           part('backupFailed', 'bad', 'Backup failed'),
           part('certExpired', 'bad', 'Cert expired'),
           part('backup', 'warn', `Backup > ${o.staleAfterHours === 24 ? '1 day' : `${String(o.staleAfterHours)} h`}`),
           part('certs', 'warn', `Certs < ${String(o.certWarnDays)} days`),
-          part('none', 'off', 'Not backed up'),
+          part('switchover', 'busy', 'Switchover'),
+          part('progressing', 'busy', 'In progress'),
+          part('healthy', 'ok', 'Healthy'),
+          { ...part('none', 'off', bare ? 'None backed up' : 'Not backed up'), all: bare },
         ]}
         picked={filter}
         onPick={setShow}
@@ -112,37 +109,21 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
         <p className="text-sm text-muted" data-none="">
           No match.
         </p>
-      ) : null}
-      {loud.length === 0 ? null : (
-        <ul className={`grid gap-3 ${loud.length > 1 ? 'xl:grid-cols-2' : ''}`} aria-label="Postgres clusters that need a look">
-          {loud.map((s) => (
-            <li key={keyOf(s)} className="min-w-0" data-cluster-card={keyOf(s)} data-level={clusterLevel(s)}>
-              <Loud s={s} to={to(s)} now={now} old={old} />
-            </li>
-          ))}
-        </ul>
-      )}
-      {many ? (
-        <Field
-          label="Every other Postgres cluster"
-          old={old}
-          groups={rest.map((s) => ({
-            key: keyOf(s),
-            label: s.name,
-            sub: [s.namespace, HEALTH_LABEL[s.health], ...new Set([...wrong(s, now), backupSays(s, now)])].join(', '),
-            level: clusterLevel(s),
-            to: to(s),
-            cells: [{ key: 'cluster', level: clusterLevel(s), title: keyOf(s) }],
-          }))}
-        />
-      ) : null}
-      {rest.length === 0 ? null : (
-        <Windowed items={rest} key={filter}>
+      ) : (
+        <Windowed items={list} key={filter}>
           {(shown) => (
-            <ul className={many ? 'grid gap-x-3 gap-y-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4' : 'grid gap-3 sm:grid-cols-2 lg:grid-cols-3'} aria-label="Postgres clusters">
+            <ul className={TILES} aria-label="Postgres clusters">
               {shown.map((s) => (
                 <li key={keyOf(s)} className="min-w-0" data-cluster-card={keyOf(s)} data-level={clusterLevel(s)}>
-                  {many ? <Line s={s} to={to(s)} now={now} old={old} /> : <Card s={s} to={to(s)} now={now} old={old} />}
+                  <TowerTile
+                    to={clusterHref(cluster, s.namespace, s.name)}
+                    name={s.name}
+                    sub={s.namespace}
+                    drawing={<Tower plates={instances(s).map(instanceLevel)} old={old} />}
+                    troubles={troubles(s, now)}
+                    facts={facts(s, now, bare)}
+                    title={about(s, now)}
+                  />
                 </li>
               ))}
             </ul>
@@ -153,135 +134,50 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
   );
 }
 
-const EDGE: Readonly<Record<Level, string>> = { bad: 'border-bad/60', warn: 'border-warn/60', busy: 'border-line', unknown: 'border-line', off: 'border-line', ok: 'border-line' };
+/** The primary first: the top of its tower. */
+const instances = (s: Summary) => [...s.instances].sort((a, b) => Number(b.role === 'primary') - Number(a.role === 'primary'));
 
-interface One {
-  s: Summary;
-  to: string;
-  now: number;
-  old: boolean;
+const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
+
+/** What is wrong with a cluster. A late backup is said by its age among the facts, and here where nothing else is wrong. */
+function troubles(s: Summary, now: number): Trouble[] {
+  const all: Trouble[] = [];
+  if (s.health !== 'healthy') all.push({ level: healthLevel(s), word: HEALTH_LABEL[s.health], more: clusterSays(s) });
+  if (s.archive.state === 'failing') all.push({ level: 'bad', word: 'WAL archive failing', more: s.archive.message });
+  if (s.backup.state === 'failing') all.push({ level: 'bad', word: 'Backup failed', more: s.backup.message });
+  if (s.certs.earliest !== undefined && (s.certs.state === 'warn' || s.certs.state === 'bad')) all.push({ level: s.certs.state, word: `Certs ${until(s.certs.earliest, now)}` });
+  if (s.backup.state === 'never') all.push({ level: 'warn', word: 'No backup yet' });
+  if (s.backup.state === 'late' && all.length === 0) all.push({ level: 'warn', word: 'Late backup' });
+  return all;
 }
 
-function Loud({ s, to, now, old }: One): ReactNode {
-  // What the archive and the backups answered, where one of them failed.
-  const said = [s.archive.state === 'failing' ? s.archive.message : undefined, s.backup.state === 'failing' ? s.backup.message : undefined].filter((m) => m !== undefined && m !== '');
-  return (
-    <Link to={to} className={`grid h-full grid-cols-1 items-center gap-4 rounded-2xl border bg-panel p-4 hover:bg-panel-2 sm:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] ${EDGE[clusterLevel(s)]} ${focusRing}`}>
-      <span className="flex justify-center">
-        <ClusterScene s={s} unit={19} old={old} />
-      </span>
-      <span className="flex min-w-0 flex-col gap-2">
-        <Name s={s} large />
-        <span className="text-base wrap-anywhere">{clusterSays(s)}</span>
-        {said.map((m) => (
-          <span key={m} className="flex items-start gap-2 text-sm text-muted">
-            <span className="pt-1">
-              <Mark level="bad" size={12} />
-            </span>
-            <span className="line-clamp-2 min-w-0 wrap-anywhere" title={m}>
-              {m}
-            </span>
-          </span>
-        ))}
-        <Pills s={s} now={now} />
-        <Figures s={s} />
-      </span>
-    </Link>
-  );
-}
-
-function Card({ s, to, now, old }: One): ReactNode {
-  return (
-    <Link to={to} className={`flex h-full flex-col gap-3 rounded-2xl border bg-panel p-4 hover:bg-panel-2 ${EDGE[clusterLevel(s)]} ${focusRing}`}>
-      <span className="flex h-28 items-end justify-center">
-        <ClusterScene s={s} unit={12} old={old} />
-      </span>
-      <Name s={s} />
-      <Pills s={s} now={now} />
-      <Figures s={s} />
-    </Link>
-  );
-}
-
-/** What is wrong with a cluster beside its health, said on the line that has no room for its pills. */
-function wrong(s: Summary, now: number): string[] {
+/** The line of facts. Where no cluster is backed up the head says it once, and the certificates have its place. */
+function facts(s: Summary, now: number, bare: boolean): TileFact[] {
+  const version = major(s.image);
+  const said = ['failing', 'never'].includes(s.backup.state);
   return [
-    ...(s.archive.state === 'failing' ? ['archive failing'] : []),
-    ...(s.backup.state === 'failing' || s.backup.late ? [backupSays(s, now)] : []),
-    ...(s.certs.earliest !== undefined && (s.certs.state === 'warn' || s.certs.state === 'bad') ? [`certs ${until(s.certs.earliest, now)}`] : []),
+    { key: 'ready', text: `${String(s.ready)}/${String(s.expected)} ready`, strong: true },
+    ...(bare
+      ? s.certs.state === 'ok' && s.certs.earliest !== undefined
+        ? [{ key: 'certs', text: `certs ${until(s.certs.earliest, now)}` }]
+        : []
+      : said
+        ? []
+        : [{ key: 'backup', text: backupSays(s, now), strong: s.backup.late }]),
+    ...(version === undefined ? [] : [{ key: 'version', text: `PG ${version}` }]),
   ];
 }
 
-/** One line where there are many. */
-function Line({ s, to, now, old }: One): ReactNode {
-  const version = major(s.image);
-  const bad = wrong(s, now);
-  const calm = [s.namespace, `${String(s.ready)}/${String(s.expected)}`, ...(version === undefined ? [] : [`PG ${version}`]), ...(bad.includes(backupSays(s, now)) ? [] : [backupSays(s, now)])];
-  const about = [...bad, ...calm].join(' · ');
-  const level = clusterLevel(s);
-  return (
-    <Link to={to} title={[s.name, about, clusterSays(s)].join('\n')} className={`flex min-h-14 items-center gap-2 rounded-lg px-2 py-1 hover:bg-panel ${focusRing}`}>
-      <span className="flex w-14 shrink-0 justify-center">
-        <ClusterScene s={s} unit={5} old={old} />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="flex items-center gap-1.5 text-sm font-medium">
-          {level === 'ok' ? null : <Mark level={level} size={12} />}
-          <span className="truncate">{s.name}</span>
-          {s.health === 'healthy' ? null : <span className="shrink-0 text-xs font-normal text-muted">{HEALTH_LABEL[s.health]}</span>}
-        </span>
-        <span className={`block text-xs text-muted tabular-nums ${bad.length === 0 ? 'truncate' : 'wrap-anywhere'}`}>
-          {bad.length === 0 ? null : (
-            <span className="font-medium text-fg" data-wrong="">
-              {bad.join(' · ')}
-              {' · '}
-            </span>
-          )}
-          {calm.join(' · ')}
-        </span>
-      </span>
-    </Link>
-  );
-}
-
-function Name({ s, large = false }: { s: Summary; large?: boolean }): ReactNode {
-  return (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <span className={`max-w-full truncate font-semibold ${large ? 'text-2xl' : 'text-lg'}`} title={s.name}>
-        {s.name}
-      </span>
-      <span className="max-w-full truncate text-xs text-muted">{s.namespace}</span>
-      {s.health === 'healthy' ? null : <HealthPill s={s} />}
-    </span>
-  );
-}
-
-function Pills({ s, now }: { s: Summary; now: number }): ReactNode {
-  return (
-    <span className="flex flex-wrap gap-1">
-      <BackupPill s={s} now={now} />
-      <ArchivePill s={s} />
-      <CertPill s={s} now={now} />
-    </span>
-  );
-}
-
-function Figures({ s }: { s: Summary }): ReactNode {
-  const version = major(s.image);
-  return (
-    <span className="mt-auto flex min-w-0 flex-wrap items-baseline gap-x-4 gap-y-1 text-xs text-muted" data-figures="">
-      <span>
-        <span className="text-base font-semibold text-fg tabular-nums">
-          {s.ready}/{s.expected}
-        </span>{' '}
-        ready
-      </span>
-      {s.primary === undefined ? null : (
-        <span className="max-w-full truncate" title={s.primary}>
-          primary {s.primary}
-        </span>
-      )}
-      {version === undefined ? null : <span>PG {version}</span>}
-    </span>
-  );
+/** The tooltip: all that the tile leaves out or cuts. */
+function about(s: Summary, now: number): string {
+  return [
+    keyOf(s),
+    ...troubles(s, now).map((t) => (t.more === undefined || t.more === '' ? t.word : `${t.word}: ${t.more}`)),
+    ...instances(s).map((i) => `${i.name}: ${instanceWords(i)}`),
+    cap(backupSays(s, now)),
+    { ok: 'WAL archived', failing: '', pending: 'WAL archive pending', none: 'No WAL archive' }[s.archive.state],
+    s.certs.earliest === undefined ? '' : `Certs ${until(s.certs.earliest, now)}`,
+  ]
+    .filter((line) => line !== '')
+    .join('\n');
 }
