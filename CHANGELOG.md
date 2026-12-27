@@ -105,6 +105,9 @@ its short title there.
 - **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
   while the extra is on, an outline while it is off; a custom extra gets one
   made from its name (#872).
+- **A phone's list ends at its last row.** The text its gauges hold for screen
+  readers ran past the row, and left a few empty pixels under the last one
+  (#904).
 
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
