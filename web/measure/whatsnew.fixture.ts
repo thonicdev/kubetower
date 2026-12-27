@@ -28,11 +28,11 @@ export const NEXT_RELEASE: Release = {
   version: '99.0.0',
   name: 'Extras you read at a glance',
   highlights: [
-    { title: 'Kafka Explorer draws each cluster, its brokers and its topics by size', kind: 'changed', extra: 'kafka' },
-    { title: 'Postgres (CNPG) draws its primary, its replicas and what links them', kind: 'changed', extra: 'cnpg' },
-    { title: 'Each extra has a home that says how it is doing', kind: 'added' },
+    { title: 'Kafka Explorer draws each cluster, its brokers and its topics', kind: 'changed', extra: 'kafka' },
+    { title: 'Postgres (CNPG) draws each cluster, its disks and its backups', kind: 'changed', extra: 'cnpg' },
+    { title: 'Each extra has an emblem in Settings → Extra, drawn as what it does', kind: 'added' },
     { title: 'Links are easier to read', kind: 'fixed' },
-    { title: 'A long workload name leaves its namespace room', kind: 'fixed' },
+    { title: 'Cert Manager and KubeCron read better on a narrow screen', kind: 'fixed' },
   ],
 };
 
