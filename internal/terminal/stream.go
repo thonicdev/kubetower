@@ -137,7 +137,7 @@ type stream struct {
 	conn    *websocket.Conn
 	writeMu sync.Mutex
 	// saidBye is set under writeMu with the message that ends the session, a
-	// farewell or an `exit` frame: it is the last message this socket carries
+	// `state` or an `exit` frame: it is the last message this socket carries
 	// (a ping may still follow), and write refuses whatever comes after.
 	saidBye bool
 
@@ -320,13 +320,14 @@ func (s *stream) send(frame serverFrame) error {
 	if err != nil {
 		return err
 	}
-	// `exit` is the last frame on every channel: api/websocket.md.
-	return s.write(body, frame.Type == "exit")
+	// `exit` and `state` each end the session: api/websocket.md.
+	return s.write(body, frame.Type == "exit" || frame.Type == "state")
 }
 
 // refuse says no in a `state` frame with the envelope's vocabulary, so a pane can
 // draw the session cap and a read-only cluster differently, and a refusal is
-// never a silent close.
+// never a silent close. It ends the session: nothing follows it, so a farewell
+// said before the socket closes does not take its place. The caller closes.
 func (s *stream) refuse(state, code, message string) {
 	_ = s.send(serverFrame{
 		Type:   "state",
