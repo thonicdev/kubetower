@@ -297,6 +297,24 @@ describe('the Postgres (CNPG) page', () => {
     expect(document.querySelector<HTMLElement>('[data-cluster-card]')?.dataset['clusterCard']).toBe('db/z-sick');
   });
 
+  it('says on its tile that a backup failed, and why, the whole message in the tooltip', async () => {
+    const why = `upload of the base backup failed: ${'connection reset by peer, '.repeat(6)}gave up`;
+    const lost = summary('orders', {
+      archive: { state: 'failing', message: 'archive command failed with exit code 1' },
+      backup: { state: 'failing', expected: true, late: false, scheduled: 1, recent: [], total: 1, message: why },
+    });
+    const alone = summary('stock', { backup: { ...lost.backup } });
+    stub({ [OVERVIEW]: { body: overview([lost, alone]) } });
+    mount();
+    await screen.findByText('orders');
+    const tile = (name: string) => document.querySelector(`[data-cluster-card="db/${name}"]`);
+    const title = (name: string) => tile(name)?.closest('[title]')?.getAttribute('title') ?? tile(name)?.querySelector('[title]')?.getAttribute('title');
+    expect(tile('stock')?.textContent).toContain(`Backup failed · ${why.slice(0, 40)}`);
+    expect(tile('stock')?.textContent).not.toContain('gave up');
+    expect(tile('orders')?.textContent).toContain('WAL archive failing · archive command failed with exit code 1 · Backup failed');
+    expect(title('orders')?.split('\n')).toEqual(expect.arrayContaining(['WAL archive failing: archive command failed with exit code 1', `Backup failed: ${why}`]));
+  });
+
   it('says a late backup where nothing fails, and all healthy where nothing is late', async () => {
     const late = { ...summary('x').backup, state: 'late' as const, late: true, lastSuccess: '2026-11-08T10:00:00Z' };
     stub({ [OVERVIEW]: { body: overview([summary('a', { backup: late }), summary('b'), summary('c')]) } });
