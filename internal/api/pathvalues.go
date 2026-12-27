@@ -22,14 +22,12 @@ var dnsLabel = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 //
 //   - {namespace} and {ns} are DNS labels, as every namespace is.
 //   - {name} and {node} hold no `/` and no `%`, as Kubernetes requires of a
-//     name in a path, nor a `\`, with three exceptions. An object's own page
+//     name in a path, nor a `\`, with two exceptions. An object's own page
 //     (`/r/{kind}/`) admits a `\`, which a ClusterRole's name may hold, but
-//     for a `.` or `..` beside it. An application's
-//     (`/apps/{origin}/`) is free text a person chose (`team/shop`,
-//     `100% done?`). A policy's (`/policies/{engine}/{name}`, the security
-//     extension) is the name its report gives, `namespace/name` for a
-//     namespaced one: one `/` at most, between two parts neither empty, `.`
-//     nor `..`, and no `%`.
+//     for a `.` or `..` beside it. A policy's (`/policies/{engine}/{name}`,
+//     the security extension) is the name its report gives, `namespace/name`
+//     for a namespaced one: one `/` at most, between two parts neither empty,
+//     `.` nor `..`, and no `%`.
 //   - {cluster} and {c} are a kubeconfig's context names, which may hold a
 //     `/` (an EKS ARN): only the rule on every segment applies to them.
 //
@@ -85,7 +83,6 @@ func PathValueProblem(routes *http.ServeMux, r *http.Request) string {
 			}
 		case "name", "node":
 			switch {
-			case strings.Contains(pattern, "/apps/{origin}/"):
 			case strings.HasSuffix(pattern, PolicyPattern):
 				if !PolicyName(value) {
 					return "the policy is not a name or a namespace/name"

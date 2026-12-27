@@ -13,8 +13,28 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+### Changed
+
+- **Scale offers the count a stopped workload ran before.** A Deployment or a
+  StatefulSet that an application's Stop left at zero is offered its own count
+  again, from the annotation `kubetower.dev/stopped-replicas`. Scaling it up, or
+  resuming a CronJob, removes that annotation (#865).
+
+### Removed
+
+- **The Applications page, with its Stop and Start.** Its saved addresses open
+  the cluster's overview, and its switch in Settings is gone. An application
+  that is stopped stays stopped: start it before upgrading, or afterwards with
+  Scale on each Deployment and StatefulSet and Resume on each CronJob. On a
+  CronJob, `kubetower.dev/stopped-replicas: "true"` says that it was suspended
+  before the Stop too; on a Deployment or a StatefulSet, `"0"` says that it was
+  at zero. A count over 1000 is not offered, and Scale does not take it: set it
+  in the manifest editor. The Events column of the lists stays (#865).
+
 ### Fixed
 
+- **Links are easier to read.** Their blue was too dark for text on the
+  console's surfaces, from 3.3:1 to 4.0:1; it is now over 4.5:1 on each (#866).
 - **An object whose name holds a `\` opens.** Kubernetes admits one in the name
   of a ClusterRole, and its page answered that the address was refused (#880).
 

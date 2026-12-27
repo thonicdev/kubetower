@@ -6,8 +6,8 @@ import { mountApp } from '../../testing/harness';
 
 /**
  * One press can bring back every choice the console's extras file holds: each
- * switch reads again the extensions, the Applications switch and the menus, of
- * every cluster, with no reload.
+ * switch reads again the extensions and the menus, of every cluster, with no
+ * reload.
  */
 
 afterEach(() => {
@@ -33,7 +33,7 @@ function serve(): { sent: string[]; read: string[] } {
     if (init?.method === 'PUT') {
       served.sent.push(path);
       on = true;
-      return path.endsWith('/settings/apps') ? json(200, { enabled: on, writable: true }) : Promise.resolve(new Response(null, { status: 204 }));
+      return Promise.resolve(new Response(null, { status: 204 }));
     }
     served.read.push(path);
     if (path.endsWith('/extensions/suggestions')) {
@@ -43,7 +43,6 @@ function serve(): { sent: string[]; read: string[] } {
       const row = (key: string) => ({ key, label: key, enabled: on, pinned: false, writable: true, settings: [] });
       return json(200, { state: 'ok', items: [row('redis'), row('helm')], truncated: false });
     }
-    if (path.endsWith('/settings/apps')) return json(200, { enabled: on, writable: true });
     if (path.endsWith('/nav')) return json(200, { state: 'ok', data: { groups: [] } });
     const reads: Record<string, unknown> = {
       '/api/session': { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' },
@@ -76,9 +75,7 @@ function serve(): { sent: string[]; read: string[] } {
 }
 
 const EXTRAS = '/settings/extra?cluster=';
-const GENERAL = '/settings/general?cluster=';
 const extra = (key: string): Element | null => document.querySelector(`[data-extra="${key}"] [role="switch"]`);
-const apps = (): Element | null => document.querySelector('[data-settings="applications"] [role="switch"]');
 
 async function reads(what: () => Element | null, checked: boolean): Promise<Element> {
   await waitFor(() => {
@@ -88,28 +85,12 @@ async function reads(what: () => Element | null, checked: boolean): Promise<Elem
 }
 
 describe('a press on one switch', () => {
-  it('on Applications, draws the extras as the console keeps them', async () => {
+  it('on an extra, draws every other one as the console keeps it', async () => {
     const served = serve();
-    const { router } = mountApp(`${EXTRAS}prod`);
-    await reads(() => extra('redis'), false);
-    await act(() => router.navigate(`${GENERAL}prod`));
-    fireEvent.click(await reads(apps, false));
-    await reads(apps, true);
-    await act(() => router.navigate(`${EXTRAS}prod`));
-    await reads(() => extra('redis'), true);
-    await reads(() => extra('helm'), true);
-    expect(served.sent).toEqual(['/api/c/prod/settings/apps']);
-  });
-
-  it('on an extra, draws the Applications switch as the console keeps it', async () => {
-    const served = serve();
-    const { router } = mountApp(`${GENERAL}prod`);
-    await reads(apps, false);
-    await act(() => router.navigate(`${EXTRAS}prod`));
+    mountApp(`${EXTRAS}prod`);
+    await reads(() => extra('helm'), false);
     fireEvent.click(await reads(() => extra('redis'), false));
     await reads(() => extra('helm'), true);
-    await act(() => router.navigate(`${GENERAL}prod`));
-    await reads(apps, true);
     expect(served.sent).toEqual(['/api/c/prod/extensions/redis']);
   });
 
@@ -122,26 +103,22 @@ describe('a press on one switch', () => {
     });
     await act(() => router.navigate(`${EXTRAS}staging`));
     await reads(() => extra('redis'), false);
-    await act(() => router.navigate(`${GENERAL}staging`));
-    await reads(apps, false);
     await act(() => router.navigate(`${EXTRAS}prod`));
     fireEvent.click(await reads(() => extra('redis'), false));
     await reads(() => extra('redis'), true);
     const before = menus();
     await act(() => router.navigate(`${EXTRAS}staging`));
     await reads(() => extra('redis'), true);
-    await act(() => router.navigate(`${GENERAL}staging`));
-    await reads(apps, true);
     await act(() => router.navigate('/c/staging'));
     await waitFor(() => {
       expect(menus()).toBeGreaterThan(before);
     });
   });
 
-  it('on a suggestion, draws the Applications switch as the console keeps it', async () => {
+  it('on a suggestion, draws the extras as the console keeps them', async () => {
     const served = serve();
-    const { router } = mountApp(`${GENERAL}prod`);
-    await reads(apps, false);
+    const { router } = mountApp(`${EXTRAS}prod`);
+    await reads(() => extra('helm'), false);
     await act(() => router.navigate('/c/prod'));
     await waitFor(() => {
       expect(document.querySelector('[data-suggestion-on]')).not.toBeNull();
@@ -150,7 +127,7 @@ describe('a press on one switch', () => {
     await waitFor(() => {
       expect(served.sent).toEqual(['/api/c/prod/extensions/redis']);
     });
-    await act(() => router.navigate(`${GENERAL}prod`));
-    await reads(apps, true);
+    await act(() => router.navigate(`${EXTRAS}prod`));
+    await reads(() => extra('helm'), true);
   });
 });

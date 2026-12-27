@@ -449,8 +449,8 @@ describe('the editor', () => {
     await mount();
 
     // A key in the accent, as `ManifestLines` draws a `key` token.
-    expect(colourOf(token('kind'))).toBe('var(--color-accent)');
-    expect(colourOf(token('replicas'))).toBe('var(--color-accent)');
+    expect(colourOf(token('kind'))).toBe('var(--text-color-accent)');
+    expect(colourOf(token('replicas'))).toBe('var(--text-color-accent)');
     // A number in `warn`, as the server's `number`; a plain word uncolored.
     expect(token('3').classList.contains('cm-yaml-scalar')).toBe(true);
     expect(colourOf(token('3'))).toBe('var(--color-warn)');
@@ -489,7 +489,7 @@ describe('the editor', () => {
     await mount();
     type(`${document}\n`);
 
-    expect(colourOf(token(key))).toBe('var(--color-accent)');
+    expect(colourOf(token(key))).toBe('var(--text-color-accent)');
   });
 
   it('draws punctuation as the read view does: a key\'s colon in the text color, a dash muted', async () => {
