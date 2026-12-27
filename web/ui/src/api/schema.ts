@@ -396,6 +396,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/find": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The objects whose name holds what was typed.
+         * @description Reads names only, of a fixed set of built-in kinds and a bounded number of objects of each; Secrets and custom resources are not among them. The whole name first, then the names it starts, then the others. **Only what the person asking may list is in the answer**: an object they may not see is neither named nor counted.
+         */
+        get: operations["findObjects"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/extensions": {
         parameters: {
             query?: never;
@@ -1903,26 +1923,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/preferences/rail/place": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Drop one cluster's tile beside another.
-         * @description The rail has no groups. See `RailPlaceWrite` for why the body names a neighbor and never a position.
-         */
-        post: operations["setRailPlace"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/preferences/rail/hide": {
         parameters: {
             query?: never;
@@ -2196,26 +2196,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/dock/terminals": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * Open a terminal on the machine running the console.
-         * @description Available only where `capabilities.desktopTerminal` is true, and refused with 403 everywhere else. In a shared profile this shell would run with the process's own credentials rather than the caller's, which is why the condition that disables it is tested.
-         */
-        post: operations["openDesktopTerminal"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/logs/containers": {
         parameters: {
             query?: never;
@@ -2439,7 +2419,6 @@ export interface components {
          *     `rbac_not_in_profile` is a **403** on a preview or an act that would change RBAC (roles, cluster roles and their bindings, group `rbac.authorization.k8s.io`) under the server profile: this version does not make such a change whoever asks, because the console does not yet review the `bind` and `escalate` verbs. It is refused before any review and before anything is sent; it is never `rbac_denied`, since nobody's rights said no and no RoleBinding changes the answer. The desktop profiles are unchanged.
          *     Two more answers about a write that is neither a refusal nor done, each with its own code so that a client branches on `code` and never on the title. `not_sent` is a **503**: the write never left the console - its time ran out before it was handed to the client, the console's rate limit for the cluster held it, or no connection to the API server was made - so nothing reached the cluster and running it again is safe. `not_answered` is a **504**: the write left and no answer came back - the deadline cut it, or the connection ended after it was written - or the API server answered that it timed out, so it may still happen; either way whether it happened is not known, and a client must not run it again on its own.
          *     `not_saved` is a **500** on a write to the console's own preferences: the change took effect and could not be written down, so it is in effect now and gone at the next start. It is never `invalid_request`, which says nothing happened.
-         *     `cluster_disconnected` is a **409** from `openDesktopTerminal` when the operator disconnected the cluster from the rail: the cluster may be fine, nothing reached it, and Connect is the remedy. It is never `rbac_denied`, since nobody's rights said no.
          */
         Problem: {
             /**
@@ -2456,7 +2435,7 @@ export interface components {
              * @description Stable and branchable, as ReasonCode is for states.
              * @enum {string}
              */
-            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "cluster_disconnected" | "mcp_off" | "mcp_read_only";
+            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "mcp_off" | "mcp_read_only";
             scope?: components["schemas"]["Scope"];
             /** @description On a `plan_changed` 409 only: the plan as it stands **now**, re-derived from the same request, so the operator reads what changed and confirms that rather than being handed a spent token and a sentence. */
             plan?: components["schemas"]["ConfirmationPlan"];
@@ -2511,13 +2490,8 @@ export interface components {
              * @enum {string}
              */
             mode: "desktop" | "container" | "shared";
-            /**
-             * @description **This console can open a pseudo-terminal on the machine it runs on**, which is what the `terminal` channel is: a shell beside the process, scoped to a cluster's kubeconfig context, drawn as a pane in the page.
-             *     It is not *a terminal window on the person's own desktop*, which is `desktopTerminal` below. A console in a container answers false to that and true to this, and the in-page shell control is drawn from this one.
-             */
+            /** @description **This console can open a pseudo-terminal on the machine it runs on**, which is what the `terminal` channel is: a shell beside the process, scoped to a cluster's kubeconfig context, drawn as a pane in the page. */
             localShell: boolean;
-            /** @description A terminal **window on the operator's own machine**, opened by `/api/dock/terminals` - the console and the operator share a desktop. False in every profile but `desktop`, and the gate on that operation. */
-            desktopTerminal?: boolean;
             /** @description This build can open a shell inside a pod: the exec channel is registered and there is a cluster to open it on. On the desktop that is the whole answer - the credentials are the operator's own. **Under `shared` it is not the answer for any one pod**: whether Shell is drawn on a pod is that pod's `DetailPage.shell`, asked for the person and for the console's own ServiceAccount on that pod. One review of `create pods/exec` in every namespace would answer false to a person granted it in some namespaces only. Every member describes the build; the console still re-reads them every minute under `shared`. */
             podExec: boolean;
             nodeShell: boolean;
@@ -2718,6 +2692,32 @@ export interface components {
         };
         NavOccupancyEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["NavOccupancy"];
+        };
+        Found: {
+            items: components["schemas"]["FoundObject"][];
+            /** @description More of the person's own matches exist than `items` holds. */
+            more: boolean;
+            /** @description The kinds a search reads that could not be read this time, or not in every namespace: a name missing from `items` may be one of theirs. */
+            notRead: components["schemas"]["FoundNotRead"][];
+        };
+        FoundObject: {
+            /** @description The kind's slug. */
+            kind: string;
+            label: string;
+            namespace?: string;
+            ref: components["schemas"]["Ref"];
+        };
+        FoundNotRead: {
+            /** @description The kind's slug. */
+            kind: string;
+            label: string;
+            /** @description Set where a part of the kind was read: `items` may hold objects of it. */
+            partial?: boolean;
+            state: components["schemas"]["State"];
+            reason: components["schemas"]["Reason"];
+        };
+        FoundEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
+            data?: components["schemas"]["Found"];
         };
         Extension: {
             /** @description Stable, and the same string on both sides of the extension contract. It is persisted, so changing one silently un-enables a page. */
@@ -3220,7 +3220,7 @@ export interface components {
         CustomEnabled: {
             enabled: boolean;
         };
-        /** @description One view drawn. `series` is a Prometheus view's, each point placed in the view from 0 to 1 (`x` across the window, `y` from `min` to `max`) so the browser draws without scaling; `columns` and `rows` an objects view's. `cut` says more was answered than is drawn. */
+        /** @description One view drawn. `series` is a Prometheus view's, each point placed in the view from 0 to 1 (`x` across the window, `y` from `min` to `max`) so the browser draws without scaling; `columns` and `rows` an objects view's. `cut` says more was answered than is drawn. `warnings`, at most 5 of one line of 300 characters each, are Prometheus's own: the answer may be partial, so an empty `series` beside one does not say there is no data. */
         CustomView: {
             id: string;
             title: string;
@@ -3234,6 +3234,7 @@ export interface components {
             columns: string[];
             rows: string[][];
             cut: boolean;
+            warnings?: string[];
         };
         CustomSeries: {
             labels: {
@@ -4587,7 +4588,7 @@ export interface components {
         RestartsPanelEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
             items?: components["schemas"]["RestartEntry"][];
         };
-        /** @description One band of the workload phase bar. **Data and not a drawing**: markup composed on the server is the one thing this contract refuses everywhere. */
+        /** @description One band of the workload phase bar. **Data and not a drawing**: markup composed on the server is the one thing this contract refuses everywhere. `ref` opens the list holding exactly these pods, and is absent where the list cannot be narrowed to them. */
         PhaseEntry: {
             phase: string;
             count: number;
@@ -5166,7 +5167,7 @@ export interface components {
                 absent: boolean;
                 /** @default false */
                 unchanged: boolean;
-                /** @description The sentence where neither a field change nor a target set describes it. */
+                /** @description What neither the field change nor the target set says: why there is no field to show, or what the act changes beside the field. */
                 note?: string;
             };
             /** @description Where a dry run produced one. */
@@ -5371,39 +5372,18 @@ export interface components {
             /** @description The hotbar to put on screen, 1-based. Bounded by `preferences.rail.barCount`. */
             bar: number;
         };
-        /** @description Send one cluster's tile to one hotbar. The field is `bar` and not "slot", which would read as a position within a bar - what `/rail/place` does. */
+        /** @description Send one cluster's tile to one hotbar. The field is `bar` and not "slot", which would read as a position within a bar. */
         RailAssignWrite: {
             cluster: string;
             bar: number;
         };
-        /** @description Nudge one tile one place along its hotbar. `direction` is what the two buttons send. `order` is accepted for the client that has a position in hand and is the weaker of the two, for the reason `RailPlaceWrite` gives: a position is a fact about the list the browser last saw, and the server holds the arrangement. Exactly one of the two. */
+        /** @description Nudge one tile one place along its hotbar. `direction` is what the two buttons send. `order` is accepted for the client that has a position in hand and is the weaker of the two: a position is a fact about the list the browser last saw, and the server holds the arrangement. Exactly one of the two. */
         RailMoveWrite: {
             cluster: string;
             /** @enum {string} */
             direction?: "up" | "down";
             order?: number;
         } & (unknown | unknown);
-        /**
-         * @description Placing a tile puts it **beside another tile**, and a drop onto a tile on
-         *     another hotbar moves it there. The rail has no groups.
-         *
-         *     Deliberately "beside this tile" and not "at index 4". An index is a fact
-         *     about the list the browser last saw; two drags in quick succession, or a drag
-         *     against a rail one render old, then land somewhere nobody pointed at. A
-         *     neighbor is a fact about the arrangement itself, which the server holds and
-         *     resolves this against. The browser never has a copy of it and never gets a
-         *     say in the position.
-         */
-        RailPlaceWrite: {
-            cluster: string;
-            /** @description The tile to land beside. A hidden tile cannot be dropped onto, and a tile dropped on itself is a no-op rather than an error - it is what a drag that changed its mind produces. */
-            target: string;
-            /**
-             * @default before
-             * @enum {string}
-             */
-            edge: "before" | "after";
-        };
         RailTileWrite: {
             cluster: string;
             /** @description On a hide, marks the cluster removed: the rail's Remove, which also disconnects it. A removed cluster stays disconnected, across a restart and on a connect, until it is back on the rail: a reveal, or its tile assigned or placed, clears the mark. Ignored on a reveal. */
@@ -5436,7 +5416,7 @@ export interface components {
             /** @description This column's share of the table - `Column.width` carries what that means. **One column per request, and a gesture is therefore several requests**: widening one column means the ones after it give up the same room between them, so a client posts the whole arrangement it is drawing, the dragged column first and one request each in turn. The bounds here are the endpoint's; the store clamps to 56 and 720, and a client scales a whole set rather than letting one number be clamped, because a clamped number is a changed ratio. */
             width: number | null;
         };
-        /** @description Move one column. `target` and `edge` are the drop the store actually performs - beside another column, for the reason `RailPlaceWrite` gives at length. `order` remains for a client holding a position and is the weaker of the two. Exactly one. */
+        /** @description Move one column. `target` and `edge` are the drop the store actually performs - beside another column, never "at index 4": an index is a fact about the list the browser last saw, a neighbor one about the arrangement the server holds. `order` remains for a client holding a position and is the weaker of the two. Exactly one. */
         ColumnPlaceWrite: {
             kind: string;
             /**
@@ -5540,27 +5520,6 @@ export interface components {
              * @enum {string}
              */
             scope?: "all" | "widths" | "order" | "hidden";
-        };
-        /**
-         * @description A terminal window on the machine running the console, pointed at one cluster and nothing else - not a socket and not a dock tab. It is a real application window: `internal/terminal/localterm.go` writes a script into a session directory and launches it.
-         *     **No `cwd`, `cols` or `rows`.** There is no pseudo-terminal on this side to size, and no working directory to choose - the session directory is the server's, because that is where the per-session kubeconfig lives.
-         */
-        DesktopTerminalRequest: {
-            /** @description Which cluster the window's `KUBECONFIG` points at, and nothing else. */
-            cluster: string;
-            namespace?: string;
-            kind?: string;
-            name?: string;
-        };
-        TerminalSession: {
-            id: string;
-            /**
-             * @description The WebSocket path to attach to, specified in `api/websocket.md`. It is handed over rather than constructed by the client, so that the session and the socket cannot drift apart.
-             *     **Absent where there is nothing to attach to.** A desktop terminal is an application window on the person's machine; it has no socket. An absent channel is the honest answer, and a client reads it as "there is nothing to open here" rather than dialling it.
-             */
-            channel?: string;
-            /** Format: date-time */
-            openedAt?: string;
         };
         Container: {
             name: string;
@@ -6366,6 +6325,36 @@ export interface operations {
                     "application/json": components["schemas"]["NavOccupancyEnvelope"];
                 };
             };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    findObjects: {
+        parameters: {
+            query: {
+                /** @description A part of the name, compared without case. */
+                name: string;
+            };
+            header?: never;
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The matches, and what was not read. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FoundEnvelope"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
@@ -8574,35 +8563,6 @@ export interface operations {
             500: components["responses"]["NotSaved"];
         };
     };
-    setRailPlace: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["RailPlaceWrite"];
-            };
-        };
-        responses: {
-            /** @description Written. */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
-            };
-            400: components["responses"]["BadRequest"];
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Refused"];
-            500: components["responses"]["NotSaved"];
-        };
-    };
     setRailHide: {
         parameters: {
             query?: never;
@@ -9004,44 +8964,6 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             500: components["responses"]["NotSaved"];
-        };
-    };
-    openDesktopTerminal: {
-        parameters: {
-            query?: never;
-            header: {
-                /** @description Required on every mutation. The session is a cookie, so a cross-site form post would otherwise carry it; a custom header cannot be set cross-origin without a preflight the browser then refuses. Paired with an `Origin` check on the server - either alone has a known hole. */
-                "X-KubeTower-Request": components["parameters"]["RequestMarker"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: {
-            content: {
-                "application/json": components["schemas"]["DesktopTerminalRequest"];
-            };
-        };
-        responses: {
-            /** @description The session, and the channel to attach to. */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TerminalSession"];
-                };
-            };
-            401: components["responses"]["Unauthenticated"];
-            403: components["responses"]["Refused"];
-            /** @description `cluster_disconnected`: the cluster is disconnected from the rail, so no window is opened and no session kubeconfig is written; connect it again first. `limit_reached` as elsewhere. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/problem+json": components["schemas"]["Problem"];
-                };
-            };
         };
     };
     listLogContainers: {

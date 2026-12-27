@@ -420,14 +420,8 @@ func isSecretKind(kind string) bool {
 	return false
 }
 
-// ClaudeHandler serves a Claude Code session over the terminal's own WebSocket
-// protocol, so the dock mounts the component it already has.
-func (t *Terminal) ClaudeHandler() http.Handler {
-	return t.claudeHandler(wireRaw)
-}
-
-// FramedAssistantHandler serves the same session over api/websocket.md's
-// frame vocabulary.
+// FramedAssistantHandler serves a Claude Code session over api/websocket.md's
+// frame vocabulary, in the pane a shell is drawn in.
 //
 // Whether it is registered at all is decided by `Channels.Offers` in the
 // router: the server profile ships no assistant control, absent rather than
@@ -435,16 +429,10 @@ func (t *Terminal) ClaudeHandler() http.Handler {
 // leave a flag as the only thing between a shared console and an assistant on
 // one person's subscription with the pod's credentials.
 func (t *Terminal) FramedAssistantHandler() http.Handler {
-	return t.claudeHandler(wireFramed)
+	return http.HandlerFunc(t.serveClaude)
 }
 
-func (t *Terminal) claudeHandler(speaks wire) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.serveClaude(w, r, speaks)
-	})
-}
-
-func (t *Terminal) serveClaude(w http.ResponseWriter, r *http.Request, speaks wire) {
+func (t *Terminal) serveClaude(w http.ResponseWriter, r *http.Request) {
 	name, ok := t.clusters.Resolve(clusterParam(r))
 	if !ok {
 		http.Error(w, "unknown cluster", http.StatusNotFound)
@@ -456,7 +444,7 @@ func (t *Terminal) serveClaude(w http.ResponseWriter, r *http.Request, speaks wi
 		t.logf("claude upgrade failed: %v", err)
 		return
 	}
-	stream := t.openStream(conn, speaks)
+	stream := t.openStream(conn)
 	defer stream.close()
 
 	// As the shell: a local process the transport gate never sees.

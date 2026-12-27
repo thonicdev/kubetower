@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import { headCell, HEAD_ROW, PAD, TABLE } from '../../components/tableLook';
 import type { MetricsPanel, PhaseEntry } from './data';
+import { RefLink } from './RefLink';
 
 /**
  * The small shapes the dashboard's panels are built from.
@@ -105,22 +106,29 @@ export function InitMark(): ReactNode {
  * `pad` is the headings' horizontal padding, and it must be the cells' own: a
  * table whose rows pad tighter than its headings draws every heading off its
  * column. The overview's tables pad 4px a side below `2xl`.
+ *
+ * `stacks` is for a table whose rows are `STACK_ROW`s: below `md` the headings
+ * go, for the eye alone, and each row is drawn on several lines. On a phone a
+ * table of five columns otherwise shows the first two, and the name and what is
+ * wrong with it are off the panel's edge.
  */
 export function PanelTable({
   label,
   head,
   pad = PAD,
+  stacks = false,
   children,
 }: {
   label: string;
   head: readonly { key: string; text: ReactNode; numeric?: boolean }[];
   pad?: string;
+  stacks?: boolean;
   children: ReactNode;
 }): ReactNode {
   return (
     <div className="table-scroll min-w-0 overflow-x-auto">
-      <table className={`${TABLE} w-full`} aria-label={label}>
-        <thead>
+      <table className={`${TABLE} w-full${stacks ? ' max-md:block' : ''}`} aria-label={label}>
+        <thead className={stacks ? 'max-md:sr-only' : undefined}>
           <tr className={HEAD_ROW}>
             {head.map((column) => (
               <th
@@ -133,11 +141,36 @@ export function PanelTable({
             ))}
           </tr>
         </thead>
-        <tbody>{children}</tbody>
+        <tbody className={stacks ? 'max-md:block' : undefined}>{children}</tbody>
       </table>
     </div>
   );
 }
+
+/**
+ * A row of a `stacks` table. Below `md` its cells wrap onto lines: the name and
+ * the age (`STACK_NAME`, `STACK_AGE`), then, past a break, the rest in the order
+ * of the columns or the one `STACK_WHAT` gives. Tab follows the order drawn
+ * where the browser has `reading-flow`, and the columns' where it has not.
+ */
+export const STACK_ROW =
+  "border-b border-line/50 max-md:flex max-md:flex-wrap max-md:items-center max-md:[reading-flow:flex-visual] max-md:py-1.5 max-md:before:order-3 max-md:before:basis-full max-md:before:content-['']";
+/** Every cell of such a row: no fixed height, after the break, and whole, on two
+ *  lines if need be: a phone has no hover to read a cut name by. */
+export const STACK_CELL =
+  'max-md:order-5 max-md:h-auto max-md:max-w-full max-md:**:wrap-anywhere max-md:**:whitespace-normal';
+/** The name, first and whole. */
+export const STACK_NAME =
+  'max-md:order-1 max-md:h-auto max-md:w-auto max-md:max-w-none max-md:min-w-0 max-md:flex-1 max-md:**:wrap-anywhere max-md:**:whitespace-normal';
+export const STACK_AGE = 'max-md:order-2 max-md:h-auto';
+/** The sentence saying what is wrong: wrapped and not cut at any width, and on a
+ *  line of its own below `md`. A second line costs less than a cut cause. */
+export const STACK_WHAT =
+  'max-md:order-4 max-md:h-auto max-md:max-w-none max-md:basis-full **:data-pill:rounded-lg **:data-pill:whitespace-normal';
+/** An event's message: the last line of its row. */
+export const STACK_TEXT = 'max-md:order-6 max-md:h-auto max-md:max-w-none max-md:basis-full';
+/** A count with no heading above it: `41×`. */
+export const STACK_TIMES = "max-md:after:content-['×']";
 
 /**
  * The pod phase breakdown, as one bar.
@@ -146,11 +179,9 @@ export function PanelTable({
  * there is no arithmetic here beyond a share of a total, which is the one sum a
  * client may do because it has every term.
  *
- * **The whole bar leads to the pod list and no band leads anywhere narrower.**
- * Nothing narrower is addressable: the filter above a table matches a name and a
- * namespace, not a phase, so a "Failed 3" that quietly landed on the unfiltered
- * list would be a link that lies about what it did. That is why the server sends
- * no `ref` on a band and the destination is the panel's own.
+ * **A phase is a link only where the server sent a `ref`**, which it does where
+ * the pod list can be narrowed to exactly the pods counted. The link is on the
+ * figures and not on the band, which can be a pixel wide.
  */
 export function PhaseBar({ phases }: { phases: readonly PhaseEntry[] }): ReactNode {
   const total = phases.reduce((sum, phase) => sum + phase.count, 0);
@@ -180,7 +211,11 @@ export function PhaseBar({ phases }: { phases: readonly PhaseEntry[] }): ReactNo
               aria-hidden="true"
               className={`h-2 w-2 shrink-0 rounded-xs ${FILL[phase.tone ?? 'normal'] ?? 'bg-accent'}`}
             />
-            <span className="text-muted">{phase.phase}</span>
+            {phase.ref === undefined ? (
+              <span className="text-muted">{phase.phase}</span>
+            ) : (
+              <RefLink reference={phase.ref} />
+            )}
             <span className="tabular-nums">{phase.count}</span>
           </li>
         ))}

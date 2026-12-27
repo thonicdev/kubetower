@@ -15,6 +15,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/thonicdev/kubetower/internal/cluster/execenv"
+	"github.com/thonicdev/kubetower/internal/cluster/procstart"
 )
 
 // What decides whether a private AWS home needs the SSO token cache, and the
@@ -391,7 +392,8 @@ const staleAWSHomeAge = 7 * 24 * time.Hour
 // removes nothing**: that console may hold a client whose HOME is a home
 // nothing has touched for a week (an idle context, a static-key profile), and
 // removing it would fail its next token until it restarts. A marker whose
-// process is gone is removed.
+// process is gone is removed, and so is one whose pid another program took
+// over: the marker holds when its console started (sameStart).
 //
 // **One host's**: a pid means something only on the host that wrote it. A
 // cache directory on a network home shared by several hosts would let one
@@ -441,7 +443,7 @@ func sweepAWSHomesAs(base string, uid int, now time.Time, self int, alive func(i
 		n, err := strconv.Atoi(pid)
 		switch {
 		case err == nil && n == self:
-		case err == nil && alive(n):
+		case err == nil && alive(n) && sameStart(filepath.Join(base, e.Name()), n):
 			other = true
 		default:
 			_ = os.Remove(filepath.Join(base, e.Name()))
@@ -493,7 +495,21 @@ func markLive(base string, self int) error {
 	if err := removeLiveMarker(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return err
 	}
-	return createNoFollow(path, 0o600)
+	_, start := procstart.Of(self)
+	return createNoFollow(path, start, 0o600)
+}
+
+// sameStart is whether the running process pid may be the console that wrote
+// marker. Only two start times that differ say it is not: a marker with none,
+// as an older console wrote it, or a process that may not be opened, is taken
+// for a console.
+func sameStart(marker string, pid int) bool {
+	written, err := os.ReadFile(marker)
+	if err != nil || len(written) == 0 {
+		return true
+	}
+	_, start := procstart.Of(pid)
+	return start == "" || start == string(written)
 }
 
 func liveMarker(base string, pid int) string {
@@ -502,8 +518,7 @@ func liveMarker(base string, pid int) string {
 
 // UnmarkAWSHomes removes this console's marker (liveMarkerPrefix), called once
 // as it shuts down. Without it the marker waits for a later sweep to find its
-// pid gone, and a pid reused in the meantime, frequent on Windows, keeps it
-// and skips every sweep while it lasts. A marker that is not there is no
+// pid gone or taken over. A marker that is not there is no
 // error: a console that built no AWS home wrote none under a base that does
 // not exist.
 func UnmarkAWSHomes() error {

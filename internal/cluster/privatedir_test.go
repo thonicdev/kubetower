@@ -323,14 +323,14 @@ func TestCreateNoFollowRefusesWhatIsAlreadyThere(t *testing.T) {
 	if err := os.WriteFile(plain, []byte("kept"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := createNoFollow(plain, 0o600); err == nil {
+	if err := createNoFollow(plain, "", 0o600); err == nil {
 		t.Error("createNoFollow(plain) succeeded over what was there")
 	}
 	if got, _ := os.ReadFile(plain); string(got) != "kept" {
 		t.Errorf("the existing file reads %q, want it untouched", got)
 	}
 	fresh := filepath.Join(dir, "fresh")
-	if err := createNoFollow(fresh, 0o600); err != nil {
+	if err := createNoFollow(fresh, "", 0o600); err != nil {
 		t.Fatalf("createNoFollow on a free path: %v", err)
 	}
 
@@ -347,7 +347,7 @@ func TestCreateNoFollowRefusesWhatIsAlreadyThere(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, path := range []string{linked, dangling} {
-		if err := createNoFollow(path, 0o600); err == nil {
+		if err := createNoFollow(path, "", 0o600); err == nil {
 			t.Errorf("createNoFollow(%s) succeeded over what was there", filepath.Base(path))
 		}
 	}

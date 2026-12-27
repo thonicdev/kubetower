@@ -367,8 +367,7 @@ export interface IconRecipe {
   flip?: boolean;
 }
 
-/** What the server keeps (`nameplates.MaxIcon`), and what the seed field stops at. */
-export const MAX_ICON_BYTES = 1024;
+/** What the seed field stops at. */
 export const MAX_SEED = 64;
 
 const isStyle = (value: unknown): value is IconStyle =>

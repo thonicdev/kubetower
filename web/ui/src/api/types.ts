@@ -43,6 +43,7 @@ export type NavDiscovery = Schemas['NavDiscovery'];
 /** Whether each kind of a cluster's menu holds an object the person may see,
  *  by slug (`kindOfHref` of its entry's href). */
 export type NavOccupancy = Schemas['NavOccupancy'];
+export type Found = Schemas['Found'];
 export type KindOccupancy = Schemas['KindOccupancy'];
 
 /**
@@ -63,7 +64,6 @@ export type Preferences = Schemas['Preferences'];
 export type KindPreferences = Schemas['KindPreferences'];
 export type RailTileWrite = Schemas['RailTileWrite'];
 export type RailMoveWrite = Schemas['RailMoveWrite'];
-export type RailPlaceWrite = Schemas['RailPlaceWrite'];
 export type RailNameplateWrite = Schemas['RailNameplateWrite'];
 export type RailBarWrite = Schemas['RailBarWrite'];
 

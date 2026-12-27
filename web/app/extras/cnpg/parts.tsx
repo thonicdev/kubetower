@@ -1,13 +1,13 @@
 import type { ReactNode } from 'react';
 import { Pill } from '@kubetower/ui';
 
-import type { BackupMark, Health, Instance, InstanceState, ReplicaLag, Summary } from './data';
+import type { Health, Instance, InstanceState, ReplicaLag, Summary } from './data';
 
 /**
- * The drawings the pages share: the topology, the ready ring, the backup
- * timeline, the bars, and the words. Hand-made SVG on the theme's tokens
- * (`stroke-ok`, `fill-bad/20`…): every class is written out whole, since
- * Tailwind finds utilities by scanning source text.
+ * The drawings the pages share: the topology, the ready ring, the bars, and
+ * the words. Hand-made SVG on the theme's tokens (`stroke-ok`, `fill-bad/20`…):
+ * every class is written out whole, since Tailwind finds utilities by scanning
+ * source text.
  */
 
 // --- words ------------------------------------------------------------------
@@ -20,17 +20,14 @@ export const HEALTH_LABEL: Readonly<Record<Health, string>> = {
   progressing: 'In progress',
 };
 
-export const HEALTH_TONE: Readonly<Record<Health, 'ok' | 'warn' | 'bad' | 'info'>> = {
-  healthy: 'ok',
-  switchover: 'info',
-  degraded: 'warn',
-  failing: 'bad',
-  progressing: 'info',
-};
-
-/** A pill's grade for a health: the switchover and the work in progress draw
- *  in the info tone, in the same pill as every other state. */
-export const healthPill = (h: Health): string => HEALTH_TONE[h];
+/** A cluster's health in words. Calm is gray: a color is kept for what is not. */
+export function HealthPill({ s }: { s: Summary }): ReactNode {
+  return (
+    <Pill tone={s.health === 'degraded' || s.health === 'failing' ? 'bad' : undefined} title={s.phaseReason ?? s.phase}>
+      {HEALTH_LABEL[s.health]}
+    </Pill>
+  );
+}
 
 const STATE_WORD: Readonly<Record<InstanceState, string>> = {
   healthy: 'streaming',
@@ -99,8 +96,14 @@ export function BackupPill({ s, now }: { s: Summary; now: number }): ReactNode {
       );
     case 'never':
       return (
-        <Pill tone="bad" title="Backups are configured or asked for, and none has completed.">
+        <Pill tone="warn" title="Backups are configured or asked for, and none has completed.">
           no backup yet
+        </Pill>
+      );
+    case 'unread':
+      return (
+        <Pill neutral="muted" title="The backups were not all read.">
+          backups not read
         </Pill>
       );
     case 'failing':
@@ -116,7 +119,7 @@ export function BackupPill({ s, now }: { s: Summary; now: number }): ReactNode {
         </Pill>
       );
     default:
-      return <Pill tone="ok">backup {ago(b.lastSuccess, now)}</Pill>;
+      return <Pill neutral="muted">backup {ago(b.lastSuccess, now)}</Pill>;
   }
 }
 
@@ -137,7 +140,7 @@ export function ArchivePill({ s }: { s: Summary }): ReactNode {
     case 'pending':
       return <Pill title="Configured; the operator has not reported on it yet.">WAL archive pending</Pill>;
     default:
-      return <Pill tone="ok">WAL archived</Pill>;
+      return <Pill neutral="muted">WAL archived</Pill>;
   }
 }
 
@@ -322,66 +325,10 @@ export function ReadyRing({ ready, expected }: { ready: number; expected: number
   );
 }
 
-// --- the backup timeline ------------------------------------------------------
-
-const PHASE_FILL: Readonly<Record<string, string>> = {
-  completed: 'fill-ok',
-  failed: 'fill-bad',
-  walArchivingFailing: 'fill-bad',
-  'invalid backup definition': 'fill-bad',
-  running: 'fill-accent',
-  started: 'fill-accent',
-  finalizing: 'fill-accent',
-};
-
-const markTime = (m: BackupMark) => Date.parse(m.stoppedAt ?? m.startedAt ?? m.createdAt ?? '');
-
-/**
- * Thirty days of backups on one axis, now at the right: one mark per Backup,
- * colored by its phase, and a rule at 24 h - the age past which a cluster's
- * last success counts as late.
- */
-export function BackupTimeline({ backups, now, days = 30 }: { backups: readonly BackupMark[]; now: number; days?: number }): ReactNode {
-  const width = 600;
-  const height = 46;
-  const span = days * DAY;
-  const left = 8;
-  const right = width - 8;
-  const xOf = (t: number) => right - ((now - t) / span) * (right - left);
-  const marks = backups.filter((m) => {
-    const t = markTime(m);
-    return !Number.isNaN(t) && now - t <= span && t <= now + HOUR;
-  });
-  const older = backups.length - marks.length;
-  return (
-    <figure className="flex flex-col gap-1" data-backup-timeline="">
-      <svg role="img" aria-label={`${String(marks.length)} backups in the last ${String(days)} days${older > 0 ? `, ${String(older)} older` : ''}`} viewBox={`0 0 ${String(width)} ${String(height)}`} className="h-auto w-full">
-        <line x1={left} y1={22} x2={right} y2={22} className="stroke-line" strokeWidth={2} />
-        {[7, 14, 21, 28].map((d) => (
-          <g key={d}>
-            <line x1={xOf(now - d * DAY)} y1={17} x2={xOf(now - d * DAY)} y2={27} className="stroke-line" strokeWidth={1} />
-            <text x={xOf(now - d * DAY)} y={42} textAnchor="middle" className="fill-muted text-2xs">{`${String(d)} d`}</text>
-          </g>
-        ))}
-        <line x1={xOf(now - DAY)} y1={6} x2={xOf(now - DAY)} y2={32} className="stroke-warn" strokeWidth={1} strokeDasharray="2 2" />
-        <text x={xOf(now - DAY) - 4} y={12} textAnchor="end" className="fill-warn text-2xs">
-          24 h
-        </text>
-        {marks.map((m) => (
-          <circle key={m.name} cx={xOf(markTime(m))} cy={22} r={5} className={`${PHASE_FILL[m.phase] ?? 'fill-muted'} stroke-bg`} strokeWidth={1.5} data-mark={m.phase}>
-            <title>{`${m.name}: ${m.phase}${m.error === undefined ? '' : ` - ${m.error}`}`}</title>
-          </circle>
-        ))}
-      </svg>
-      {marks.length === 0 ? <figcaption className="text-2xs text-muted">{`No backup in ${String(days)} d`}</figcaption> : null}
-    </figure>
-  );
-}
-
 /** A used-over-capacity bar. Untrustworthy capacity is said, not drawn. */
 export function Bar({ used, total, label, warnAt = 0.8, badAt = 0.9 }: { used: number; total: number; label: string; warnAt?: number; badAt?: number }): ReactNode {
   const share = total <= 0 ? 0 : Math.min(1, used / total);
-  const tone = share >= badAt ? 'bg-bad' : share >= warnAt ? 'bg-warn' : 'bg-ok';
+  const tone = share >= badAt ? 'bg-bad' : share >= warnAt ? 'bg-warn' : 'bg-deck';
   return (
     <div className="flex min-w-0 flex-col gap-0.5" data-bar="">
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-line" role="img" aria-label={label}>

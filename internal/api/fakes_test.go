@@ -199,6 +199,16 @@ func (fakeClusters) NavOccupancy(context.Context, string) (NavOccupancy, *Failur
 	}, Note: "the custom resource kinds could not be listed"}, nil
 }
 
+func (fakeClusters) FindObjects(context.Context, string, string) (Found, *Failure) {
+	return Found{
+		Items: []FoundObject{{Kind: "pods", Label: "Pods", Namespace: "payments",
+			Ref: Ref{Text: "ledger-api-0", Href: "/c/prod/pods?namespace=payments&open=ledger-api-0"}}},
+		More: true,
+		NotRead: []FoundNotRead{{Kind: "nodes", Label: "Nodes", State: StateForbidden,
+			Reason: Because(CodeVerbDenied, "you may not list nodes")}},
+	}, nil
+}
+
 // Extensions is empty rather than absent: this build carries extensions and none
 // is enabled on this cluster, which is the `empty` arm and a different sentence
 // from a build that carries none.
@@ -469,7 +479,6 @@ func (fakePrefs) SetRailBar(int) error                              { return nil
 func (fakePrefs) SetRailAssign(string, int) error                   { return nil }
 func (fakePrefs) SetRailMove(string, int) error                     { return nil }
 func (fakePrefs) SetRailStep(string, int) error                     { return nil }
-func (fakePrefs) SetRailPlace(string, string, bool) error           { return nil }
 func (fakePrefs) SetRailHidden(string, bool, bool) error            { return nil }
 func (fakePrefs) SetRailNameplate(RailNameplateWrite) error         { return nil }
 func (fakePrefs) SetColumnWidth(string, string, *int) error         { return nil }
@@ -1452,11 +1461,6 @@ func (fakeActs) PreviewDebug(_ context.Context, _ string, req DebugRequest) (Pla
 }
 
 type fakeDock struct{}
-
-func (fakeDock) OpenDesktopTerminal(DesktopTerminalRequest) (TerminalSession, error) {
-	opened := testMoment
-	return TerminalSession{ID: "term-1", Channel: "/api/ws/terminal", OpenedAt: &opened}, nil
-}
 
 func (fakeDock) LogContainers(context.Context, ObjectRef) ([]Container, *Failure) {
 	return []Container{

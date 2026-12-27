@@ -106,7 +106,7 @@ func posixScriptArgv(shell []string, script string) []string {
 //   - The cluster name is a single-quoted literal in a variable, not
 //     interpolated into the double-quoted string: a context name is somebody
 //     else's data, and PowerShell expands `$` and backticks in double quotes.
-//     psEscapeSingle (localterm.go) does the doubling.
+//     psEscapeSingle (psquote.go) does the doubling.
 //   - `$([char]27)`, not a literal ESC byte, since the string goes through
 //     ComposeCommandLine.
 //   - `$ExecutionContext.SessionState.Path.CurrentLocation` rather than

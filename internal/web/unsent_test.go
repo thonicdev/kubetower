@@ -34,13 +34,10 @@ func TestARequestTheGuardHeldBackIsNeitherAForbiddenNorABadRequest(t *testing.T)
 			t.Errorf("%s: a held-back request reads as %+v, want unclassified and not forbidden", name, failure)
 		}
 	}
-	if got := refusalName(edit.RefusedUnsent); got != "unsent" {
-		t.Errorf("refusalName(RefusedUnsent) = %q, want %q", got, "unsent")
-	}
 }
 
 // A write refused because its audit record could not be written reaches the
-// contract as its own sentinel and refusal word, and an enveloped answer as
+// contract as its own sentinel, and an enveloped answer as
 // the retryable "could not act" code - never as a denial.
 func TestAnUnrecordedWriteIsItsOwnRefusal(t *testing.T) {
 	refused := edit.Refuse(edit.RefusedUnrecorded, "the console did not delete pods api-1: it could not write the audit record of it first")
@@ -50,9 +47,6 @@ func TestAnUnrecordedWriteIsItsOwnRefusal(t *testing.T) {
 	failure := stateOf(refused, api.Scope{Cluster: "prod"})
 	if failure == nil || failure.Reason.Code != api.CodeAccessUnreviewable || failure.State == api.StateForbidden {
 		t.Errorf("an unrecorded write reads as %+v", failure)
-	}
-	if got := refusalName(edit.RefusedUnrecorded); got != "unrecorded" {
-		t.Errorf("refusalName(RefusedUnrecorded) = %q", got)
 	}
 }
 
@@ -69,9 +63,6 @@ func TestAWriteNeverSentIsNotARefusal(t *testing.T) {
 	if failure := stateOf(refused, api.Scope{Cluster: "prod"}); failure == nil || failure.State == api.StateForbidden {
 		t.Errorf("a write never sent reads as %+v", failure)
 	}
-	if got := refusalName(edit.RefusedNotSent); got != "not-sent" {
-		t.Errorf("refusalName(RefusedNotSent) = %q", got)
-	}
 }
 
 // One sent with no answer back is its own sentinel too - a 504, never the 403
@@ -85,8 +76,5 @@ func TestAWriteNeverAnsweredIsNotARefusal(t *testing.T) {
 	if failure := stateOf(refused, api.Scope{Cluster: "prod"}); failure == nil || failure.State == api.StateForbidden ||
 		failure.Reason.Code != api.CodeTimeout {
 		t.Errorf("a write never answered reads as %+v", failure)
-	}
-	if got := refusalName(edit.RefusedUnanswered); got != "unanswered" {
-		t.Errorf("refusalName(RefusedUnanswered) = %q", got)
 	}
 }

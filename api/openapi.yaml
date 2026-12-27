@@ -818,6 +818,35 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/c/{cluster}/find:
+    get:
+      operationId: findObjects
+      tags: [clusters]
+      summary: The objects whose name holds what was typed.
+      description: >-
+        Reads names only, of a fixed set of built-in kinds and a bounded number
+        of objects of each; Secrets and custom resources are not among them.
+        The whole name first, then the names it starts, then the others.
+        **Only what the person asking may list is in the answer**: an object
+        they may not see is neither named nor counted.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - name: name
+          in: query
+          required: true
+          description: A part of the name, compared without case.
+          schema: { type: string, minLength: 2, maxLength: 253 }
+      responses:
+        '200':
+          description: The matches, and what was not read.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FoundEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/c/{cluster}/extensions:
     get:
       operationId: listExtensions
@@ -3114,27 +3143,6 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '500': { $ref: '#/components/responses/NotSaved' }
 
-  /api/preferences/rail/place:
-    post:
-      operationId: setRailPlace
-      tags: [preferences]
-      summary: Drop one cluster's tile beside another.
-      description: >-
-        The rail has no groups. See `RailPlaceWrite` for why the body names a
-        neighbor and never a position.
-      parameters: [{ $ref: '#/components/parameters/RequestMarker' }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/RailPlaceWrite' }
-      responses:
-        '204': { description: Written. }
-        '400': { $ref: '#/components/responses/BadRequest' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Refused' }
-        '500': { $ref: '#/components/responses/NotSaved' }
-
   /api/preferences/rail/hide:
     post:
       operationId: setRailHide
@@ -3438,39 +3446,6 @@ paths:
   # -------------------------------------------------------------------------
   # Dock: terminals, the log stream, port-forwards.
   # -------------------------------------------------------------------------
-
-  /api/dock/terminals:
-    post:
-      operationId: openDesktopTerminal
-      tags: [dock]
-      summary: Open a terminal on the machine running the console.
-      description: >-
-        Available only where `capabilities.desktopTerminal` is true, and refused with 403
-        everywhere else. In a shared profile this shell would run with the process's
-        own credentials rather than the caller's, which is why the condition that
-        disables it is tested.
-      parameters: [{ $ref: '#/components/parameters/RequestMarker' }]
-      requestBody:
-        required: false
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/DesktopTerminalRequest' }
-      responses:
-        '201':
-          description: The session, and the channel to attach to.
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/TerminalSession' }
-        '401': { $ref: '#/components/responses/Unauthenticated' }
-        '403': { $ref: '#/components/responses/Refused' }
-        '409':
-          description: >-
-            `cluster_disconnected`: the cluster is disconnected from the rail, so no
-            window is opened and no session kubeconfig is written; connect it again
-            first. `limit_reached` as elsewhere.
-          content:
-            application/problem+json:
-              schema: { $ref: '#/components/schemas/Problem' }
 
   /api/logs/containers:
     get:
@@ -4267,11 +4242,6 @@ components:
         the change took effect and could not be written down, so it is in effect
         now and gone at the next start. It is never `invalid_request`, which
         says nothing happened.
-
-        `cluster_disconnected` is a **409** from `openDesktopTerminal` when the
-        operator disconnected the cluster from the rail: the cluster may be
-        fine, nothing reached it, and Connect is the remedy. It is never
-        `rbac_denied`, since nobody's rights said no.
       required: [status, title, code]
       properties:
         type: { type: string, format: uri-reference, default: "about:blank" }
@@ -4320,9 +4290,6 @@ components:
             # A change to RBAC under the server profile, which this version
             # does not make: a 403 before any review, never `rbac_denied`.
             - rbac_not_in_profile
-            # A request on a cluster the operator disconnected from the rail:
-            # a 409, nothing was sent, and Connect is the remedy.
-            - cluster_disconnected
             # A request of `kubetower mcp` while its switch in Settings is
             # off: a 403, and the switch ends every MCP session at once.
             - mcp_off
@@ -4448,16 +4415,6 @@ components:
             **This console can open a pseudo-terminal on the machine it runs on**,
             which is what the `terminal` channel is: a shell beside the process,
             scoped to a cluster's kubeconfig context, drawn as a pane in the page.
-
-            It is not *a terminal window on the person's own desktop*, which is
-            `desktopTerminal` below. A console in a container answers false to that
-            and true to this, and the in-page shell control is drawn from this one.
-        desktopTerminal:
-          type: boolean
-          description: >-
-            A terminal **window on the operator's own machine**, opened by
-            `/api/dock/terminals` - the console and the operator share a desktop.
-            False in every profile but `desktop`, and the gate on that operation.
         podExec:
           type: boolean
           description: >-
@@ -4949,6 +4906,59 @@ components:
         - type: object
           properties:
             data: { $ref: '#/components/schemas/NavOccupancy' }
+
+    Found:
+      type: object
+      required: [items, more, notRead]
+      additionalProperties: false
+      properties:
+        items:
+          type: array
+          maxItems: 50
+          items: { $ref: '#/components/schemas/FoundObject' }
+        more:
+          type: boolean
+          description: More of the person's own matches exist than `items` holds.
+        notRead:
+          type: array
+          description: >-
+            The kinds a search reads that could not be read this time, or not
+            in every namespace: a name missing from `items` may be one of
+            theirs.
+          items: { $ref: '#/components/schemas/FoundNotRead' }
+
+    FoundObject:
+      type: object
+      required: [kind, label, ref]
+      additionalProperties: false
+      properties:
+        kind: { type: string, description: The kind's slug. }
+        label: { type: string }
+        namespace: { type: string }
+        ref: { $ref: '#/components/schemas/Ref' }
+
+    FoundNotRead:
+      type: object
+      required: [kind, label, state, reason]
+      additionalProperties: false
+      properties:
+        kind: { type: string, description: The kind's slug. }
+        label: { type: string }
+        partial:
+          type: boolean
+          description: >-
+            Set where a part of the kind was read: `items` may hold objects of
+            it.
+        state: { $ref: '#/components/schemas/State' }
+        reason: { $ref: '#/components/schemas/Reason' }
+
+    FoundEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ValueArms'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/Found' }
 
     Extension:
       type: object
@@ -5795,7 +5805,10 @@ components:
         One view drawn. `series` is a Prometheus view's, each point placed in
         the view from 0 to 1 (`x` across the window, `y` from `min` to `max`)
         so the browser draws without scaling; `columns` and `rows` an objects
-        view's. `cut` says more was answered than is drawn.
+        view's. `cut` says more was answered than is drawn. `warnings`, at most
+        5 of one line of 300 characters each, are Prometheus's own: the answer
+        may be partial, so an empty `series` beside one does not say there is no
+        data.
       properties:
         id: { type: string }
         title: { type: string }
@@ -5816,6 +5829,10 @@ components:
             type: array
             items: { type: string }
         cut: { type: boolean }
+        warnings:
+          type: array
+          maxItems: 5
+          items: { type: string, maxLength: 300 }
     CustomSeries:
       type: object
       additionalProperties: false
@@ -8636,6 +8653,8 @@ components:
       description: >-
         One band of the workload phase bar. **Data and not a drawing**: markup
         composed on the server is the one thing this contract refuses everywhere.
+        `ref` opens the list holding exactly these pods, and is absent where the
+        list cannot be narrowed to them.
       required: [phase, count]
       properties:
         phase: { type: string }
@@ -9613,7 +9632,9 @@ components:
             unchanged: { type: boolean, default: false }
             note:
               type: string
-              description: The sentence where neither a field change nor a target set describes it.
+              description: >-
+                What neither the field change nor the target set says: why there is
+                no field to show, or what the act changes beside the field.
         diff:
           type: string
           description: Where a dry run produced one.
@@ -10102,7 +10123,7 @@ components:
       type: object
       description: >-
         Send one cluster's tile to one hotbar. The field is `bar` and not "slot",
-        which would read as a position within a bar - what `/rail/place` does.
+        which would read as a position within a bar.
       additionalProperties: false
       required: [cluster, bar]
       properties:
@@ -10114,7 +10135,7 @@ components:
       description: >-
         Nudge one tile one place along its hotbar. `direction` is what the two
         buttons send. `order` is accepted for the client that has a position in hand
-        and is the weaker of the two, for the reason `RailPlaceWrite` gives: a
+        and is the weaker of the two: a
         position is a fact about the list the browser last saw, and the server holds
         the arrangement. Exactly one of the two.
       additionalProperties: false
@@ -10126,31 +10147,6 @@ components:
         cluster: { type: string, maxLength: 253 }
         direction: { type: string, enum: [up, down] }
         order: { type: integer, minimum: 0, maximum: 9999 }
-
-    RailPlaceWrite:
-      type: object
-      description: |
-        Placing a tile puts it **beside another tile**, and a drop onto a tile on
-        another hotbar moves it there. The rail has no groups.
-
-        Deliberately "beside this tile" and not "at index 4". An index is a fact
-        about the list the browser last saw; two drags in quick succession, or a drag
-        against a rail one render old, then land somewhere nobody pointed at. A
-        neighbor is a fact about the arrangement itself, which the server holds and
-        resolves this against. The browser never has a copy of it and never gets a
-        say in the position.
-      additionalProperties: false
-      required: [cluster, target]
-      properties:
-        cluster: { type: string, maxLength: 253 }
-        target:
-          type: string
-          maxLength: 253
-          description: >-
-            The tile to land beside. A hidden tile cannot be dropped onto, and a
-            tile dropped on itself is a no-op rather than an error - it is what a
-            drag that changed its mind produces.
-        edge: { type: string, enum: [before, after], default: before }
 
     RailTileWrite:
       type: object
@@ -10244,8 +10240,9 @@ components:
       type: object
       description: >-
         Move one column. `target` and `edge` are the drop the store actually
-        performs - beside another column, for the reason `RailPlaceWrite` gives at
-        length. `order` remains for a client holding a position and is the weaker of
+        performs - beside another column, never "at index 4": an index is a fact
+        about the list the browser last saw, a neighbor one about the arrangement the
+        server holds. `order` remains for a client holding a position and is the weaker of
         the two. Exactly one.
       additionalProperties: false
       required: [kind, column]
@@ -10432,47 +10429,6 @@ components:
             Which arrangement to forget. Absent is `all`.
 
     # ---- Dock ------------------------------------------------------------
-
-    DesktopTerminalRequest:
-      type: object
-      additionalProperties: false
-      required: [cluster]
-      description: >-
-        A terminal window on the machine running the console, pointed at one cluster
-        and nothing else - not a socket and not a dock tab. It is a real application
-        window: `internal/terminal/localterm.go` writes a script into a session
-        directory and launches it.
-
-        **No `cwd`, `cols` or `rows`.** There is no pseudo-terminal on this side to
-        size, and no working directory to choose - the session directory is the
-        server's, because that is where the per-session kubeconfig lives.
-      properties:
-        cluster:
-          type: string
-          maxLength: 253
-          description: >-
-            Which cluster the window's `KUBECONFIG` points at, and nothing else.
-        namespace: { type: string, maxLength: 253 }
-        kind: { type: string, maxLength: 128 }
-        name: { type: string, maxLength: 253 }
-
-    TerminalSession:
-      type: object
-      required: [id]
-      properties:
-        id: { type: string }
-        channel:
-          type: string
-          description: >-
-            The WebSocket path to attach to, specified in `api/websocket.md`. It is
-            handed over rather than constructed by the client, so that the session and
-            the socket cannot drift apart.
-
-            **Absent where there is nothing to attach to.** A desktop terminal is an
-            application window on the person's machine; it has no socket. An absent
-            channel is the honest answer, and a client reads it as "there is nothing
-            to open here" rather than dialling it.
-        openedAt: { type: string, format: date-time }
 
     Container:
       type: object

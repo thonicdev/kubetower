@@ -51,11 +51,6 @@ var (
 	// `rbac_not_in_profile`, never `rbac_denied`: nobody's rights said no, and
 	// no RoleBinding changes the answer.
 	ErrRBACNotInProfile = errors.New("RBAC changes are not available in the server profile in this version")
-	// ErrClusterDisconnected — the operator disconnected the cluster from the
-	// rail, so nothing was sent to it. A 409 with its own code,
-	// `cluster_disconnected`: connecting it again is the remedy, not anybody's
-	// rights.
-	ErrClusterDisconnected = errors.New("cluster disconnected")
 	// ErrConflict — the object moved under the write.
 	ErrConflict = errors.New("conflict")
 	// ErrLimitReached — a process-wide limit is full.
@@ -314,6 +309,10 @@ type Clusters interface {
 	// person behind ctx may see. A kind whose answer could
 	// not be had is OccupancyUnknown, never none.
 	NavOccupancy(ctx context.Context, cluster string) (NavOccupancy, *Failure)
+	// FindObjects is the objects whose name holds name, among the kinds a search
+	// reads and those the person behind ctx may list. A kind that could not be
+	// read is named in NotRead.
+	FindObjects(ctx context.Context, cluster, name string) (Found, *Failure)
 	// Extensions is what this build carries, each with its state on this cluster.
 	Extensions(ctx context.Context, cluster string) ([]Extension, *Failure)
 	// ExtensionSuggestions is every extension that is off on this cluster, could
@@ -422,8 +421,6 @@ type PreferenceStore interface {
 	// arm the two arrows send, and the one that needs no agreement about the
 	// list the browser last saw.
 	SetRailStep(cluster string, delta int) error
-	// SetRailPlace drops a tile beside another, on that other one's hotbar.
-	SetRailPlace(cluster, target string, after bool) error
 	// SetRailHidden hides or reveals one tile; removed, with hidden, marks it
 	// removed (left disconnected at startup). A reveal clears the mark.
 	SetRailHidden(cluster string, hidden, removed bool) error
@@ -622,13 +619,6 @@ type LogQuery struct {
 
 // Dock is terminals, the log stream and port-forwards.
 type Dock interface {
-	// OpenDesktopTerminal is available only where capabilities.desktopTerminal
-	// is true, and returns ErrNotInProfile everywhere else. Not `localShell`,
-	// which is the in-page pane and is true in a container. In a shared profile
-	// this shell would run with the process's own credentials rather than the
-	// caller's.
-	OpenDesktopTerminal(req DesktopTerminalRequest) (TerminalSession, error)
-
 	LogContainers(ctx context.Context, ref ObjectRef) ([]Container, *Failure)
 	// StreamLogs drives the stream, calling emit for every frame. It returns a
 	// Failure only for a condition established *before* the stream opened;

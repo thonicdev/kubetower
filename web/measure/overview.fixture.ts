@@ -70,10 +70,10 @@ const OVERVIEW: Answered<Answer<'/api/c/{cluster}/overview'>> = {
     phases: {
       state: 'ok',
       items: [
-        { phase: 'Running', count: 178, tone: 'ok', ref: ref('Running', `/c/${CLUSTER}/pods?phase=Running`) },
-        { phase: 'Pending', count: 4, tone: 'warn', ref: ref('Pending', `/c/${CLUSTER}/pods?phase=Pending`) },
-        { phase: 'Succeeded', count: 3, tone: 'muted', ref: ref('Succeeded', `/c/${CLUSTER}/pods?phase=Succeeded`) },
-        { phase: 'Failed', count: 2, tone: 'bad', ref: ref('Failed', `/c/${CLUSTER}/pods?phase=Failed`) },
+        { phase: 'Running', count: 178, tone: 'ok', ref: ref('Running', `/c/${CLUSTER}/pods?filter=Status%3ARunning`) },
+        { phase: 'Pending', count: 4, tone: 'warn', ref: ref('Pending', `/c/${CLUSTER}/pods?filter=Status%3AContainerCreating&filter=Status%3APending`) },
+        { phase: 'Succeeded', count: 3, tone: 'muted', ref: ref('Succeeded', `/c/${CLUSTER}/pods?filter=Status%3ASucceeded`) },
+        { phase: 'Failed', count: 2, tone: 'bad', ref: ref('Failed', `/c/${CLUSTER}/pods?filter=Status%3AError&filter=Status%3AEvicted`) },
       ],
     },
 
@@ -566,6 +566,42 @@ const QUIET = {
 export const OVERVIEW_QUIET_ANSWERS: Readonly<Record<string, unknown>> = {
   ...OVERVIEW_ANSWERS,
   [`/api/c/${CLUSTER}/overview`]: QUIET,
+};
+
+/** A cluster with nothing wrong on it: no failure, nothing restarting, no warning. */
+const CALM = {
+  ...OVERVIEW,
+  data: {
+    ...OVERVIEW.data,
+    allWell: true,
+    alerts: { state: 'empty', items: [] },
+    trouble: { state: 'empty', items: [] },
+    restarting: { state: 'empty', items: [] },
+    events: { state: 'empty', items: [] },
+    counts: {
+      state: 'ok',
+      items: [
+        { kind: 'deployments', label: 'Deployments', count: 42, healthy: 42, tone: 'ok', ref: ref('Deployments', `/c/${CLUSTER}/deployments`) },
+        { kind: 'statefulsets', label: 'StatefulSets', count: 7, healthy: 7, tone: 'ok', ref: ref('StatefulSets', `/c/${CLUSTER}/statefulsets`) },
+        { kind: 'daemonsets', label: 'DaemonSets', count: 9, healthy: 9, tone: 'ok', ref: ref('DaemonSets', `/c/${CLUSTER}/daemonsets`) },
+        { kind: 'jobs', label: 'Jobs', count: 23, healthy: 23, tone: 'ok', ref: ref('Jobs', `/c/${CLUSTER}/jobs`) },
+        { kind: 'cronjobs', label: 'CronJobs', count: 11, ref: ref('CronJobs', `/c/${CLUSTER}/cronjobs`) },
+        { kind: 'services', label: 'Services', count: 58, ref: ref('Services', `/c/${CLUSTER}/services`) },
+      ],
+    },
+    phases: {
+      state: 'ok',
+      items: [
+        { phase: 'Running', count: 184, tone: 'ok', ref: ref('Running', `/c/${CLUSTER}/pods?filter=Status%3ARunning`) },
+        { phase: 'Succeeded', count: 3, tone: 'muted', ref: ref('Succeeded', `/c/${CLUSTER}/pods?filter=Status%3ASucceeded`) },
+      ],
+    },
+  },
+};
+
+export const OVERVIEW_CALM_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...OVERVIEW_ANSWERS,
+  [`/api/c/${CLUSTER}/overview`]: CALM,
 };
 
 /** The rail's hotbars: one cluster on one bar, and three clusters on three bars. */

@@ -15,7 +15,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/cluster"
 )
 
-// The read-only guard on /kt-api/exec.
+// The read-only guard on a pod shell.
 //
 // This endpoint opens a root-equivalent prompt inside a running workload. The
 // shell terminal two clicks away refuses `kubectl exec` on the same cluster —
@@ -115,9 +115,9 @@ func TestExecIsRefusedOnAReadOnlyClusterAndAllowedElsewhere(t *testing.T) {
 			// No namespace or pod: an ordinary cluster therefore stops at name
 			// validation, which is exactly how we tell "refused by the guard"
 			// from "allowed past it".
-			req := httptest.NewRequest(http.MethodGet, "/kt-api/exec?cluster="+c.cluster, nil)
+			req := httptest.NewRequest(http.MethodGet, "/exec?cluster="+c.cluster, nil)
 
-			term.ExecHandler().ServeHTTP(rec, req)
+			term.FramedExecHandler().ServeHTTP(rec, req)
 
 			if rec.Code != c.want {
 				t.Errorf("got %d, want %d — %s\n  body: %s",
@@ -142,8 +142,8 @@ func TestTheRefusalNamesTheClusterAndTheSetting(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	term.ExecHandler().ServeHTTP(rec,
-		httptest.NewRequest(http.MethodGet, "/kt-api/exec?cluster=prod-eks&namespace=default&pod=api", nil))
+	term.FramedExecHandler().ServeHTTP(rec,
+		httptest.NewRequest(http.MethodGet, "/exec?cluster=prod-eks&namespace=default&pod=api", nil))
 
 	body := rec.Body.String()
 	if !strings.Contains(body, "prod-eks") {
@@ -167,8 +167,8 @@ func TestWithNoReadOnlyListNothingIsRefused(t *testing.T) {
 	}
 
 	rec := httptest.NewRecorder()
-	term.ExecHandler().ServeHTTP(rec,
-		httptest.NewRequest(http.MethodGet, "/kt-api/exec?cluster=any", nil))
+	term.FramedExecHandler().ServeHTTP(rec,
+		httptest.NewRequest(http.MethodGet, "/exec?cluster=any", nil))
 
 	if rec.Code == http.StatusForbidden {
 		t.Error("exec was refused on a cluster nobody marked read-only")
@@ -224,7 +224,7 @@ func TestAShellInAToolContainerIsRefused(t *testing.T) {
 			v.Add("command", arg)
 		}
 		rec := httptest.NewRecorder()
-		term.ExecHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/kt-api/exec?"+v.Encode(), nil))
+		term.FramedExecHandler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/exec?"+v.Encode(), nil))
 		if got := rec.Code == http.StatusForbidden; got != c.refused {
 			t.Errorf("%s %q answered %d: %s", c.container, c.command, rec.Code, strings.TrimSpace(rec.Body.String()))
 		}

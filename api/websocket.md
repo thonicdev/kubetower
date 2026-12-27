@@ -22,14 +22,14 @@ the spec, that is a defect in this file and not a property of sockets.
 
 `terminal` is the **host** shell: it resolves a kubeconfig context and runs a
 command line on the machine running the console, which is the session
-`capabilities.localShell` gates and `POST /api/dock/terminals` opens. `exec` is
+`capabilities.localShell` gates. `exec` is
 the **pod** shell, interactive rather than one command, through client-go. Both
 are mutating doors, which is why the read-only fence refuses both: a guardrail
 that refuses a gesture through one door and permits it through the next is worse
 than none.
 
-The four upgrades are registered **without a method** — `"/kt-api/terminal"`,
-not `"GET /kt-api/terminal"` — because an upgrade is not a verb. Any route table
+The upgrades are registered **without a method** — `"/api/c/{cluster}/ws/exec"`,
+not `"GET /api/c/{cluster}/ws/exec"` — because an upgrade is not a verb. Any route table
 regenerated from the spec has to preserve that, and a generator that emits `GET`
 for these has produced a router that rejects the handshake.
 
@@ -333,9 +333,7 @@ session that is not this console's is outside this contract.
 
 `capabilities.localShell` reports `PTYSupported()`:
 a pane in the page, served wherever a pseudo-terminal can be opened beside the
-process, which is the condition the channel itself checks. A terminal *window on
-the desktop the process runs on* is a different thing, false in a container, and
-is reported separately as `capabilities.desktopTerminal`.
+process, which is the condition the channel itself checks.
 
 ## What has not been decided here
 

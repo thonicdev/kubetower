@@ -40,7 +40,7 @@ func TestEveryRatedQueryCoversItsStep(t *testing.T) {
 		for name, ask := range map[string]func(Metrics){
 			"pod":     func(m Metrics) { PodHistory(context.Background(), m, "any", "ns", "pod", window) },
 			"node":    func(m Metrics) { NodeHistory(context.Background(), m, "any", "node-1", window) },
-			"cluster": func(m Metrics) { ZoomClusterHistory(context.Background(), m, "any", window) },
+			"cluster": func(m Metrics) { clusterLines(context.Background(), m, "any", window, "CPU", "Memory") },
 		} {
 			m := &recordingMetrics{answer: matrix(t, [2]any{1.0, "1"}), probe: everyCounter(t)}
 			ask(m)
@@ -70,7 +70,7 @@ func TestEveryRatedQueryCoversItsStep(t *testing.T) {
 func TestThePodCgroupFallbackCoversItsStep(t *testing.T) {
 	for _, window := range Windows {
 		m := &recordingMetrics{answer: []byte(`{"status":"success","data":{"result":[]}}`), probe: exported(t)}
-		ZoomClusterHistory(context.Background(), m, "any", window)
+		clusterLines(context.Background(), m, "any", window, "CPU", "Memory")
 		rated := 0
 		for _, query := range m.queries {
 			if !strings.Contains(query, `container=""`) {

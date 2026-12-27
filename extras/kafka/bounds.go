@@ -70,19 +70,24 @@ var (
 type refusal struct {
 	mu  sync.Mutex
 	err error
+	// ends is closed with the connection whose answer was refused.
+	ends <-chan struct{}
 }
 
-func (r *refusal) set(err error) error {
+func (r *refusal) set(err error) error { return r.ending(err, nil) }
+
+// ending is set for an answer refused halfway, which ends its connection.
+func (r *refusal) ending(err error, ends <-chan struct{}) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.err = err
+	r.err, r.ends = err, ends
 	return err
 }
 
-func (r *refusal) get() error {
+func (r *refusal) get() (<-chan struct{}, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.err
+	return r.ends, r.err
 }
 
 // guarded is a broker connection that sends reads and nothing else (allowed),
@@ -107,6 +112,20 @@ type guarded struct {
 	// what remains of its body.
 	head []byte
 	left int64
+
+	closing sync.Once
+	closed  chan struct{}
+}
+
+// guard is conn, guarded.
+func guard(conn net.Conn, no *refusal, signsIn bool) *guarded {
+	return &guarded{Conn: conn, no: no, signsIn: signsIn, closed: make(chan struct{})}
+}
+
+func (g *guarded) Close() error {
+	err := g.Conn.Close()
+	g.closing.Do(func() { close(g.closed) })
+	return err
 }
 
 func (g *guarded) Write(p []byte) (int, error) {
@@ -161,15 +180,15 @@ func (g *guarded) readHead(p []byte) (int, error) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if len(g.asked) == 0 {
-		return 0, g.no.set(fmt.Errorf("an answer to nothing that was asked: %w", io.ErrUnexpectedEOF))
+		return 0, g.no.ending(fmt.Errorf("an answer to nothing that was asked: %w", io.ErrUnexpectedEOF), g.closed)
 	}
 	key := g.asked[0]
 	g.asked = g.asked[1:]
 	if size > answerLimit[key] && key == fetchKey {
-		return 0, g.no.set(startOf(g.Conn, g.fetch))
+		return 0, g.no.ending(startOf(g.Conn, g.fetch), g.closed)
 	}
 	if size > answerLimit[key] {
-		return 0, g.no.set(fmt.Errorf("%w: %d bytes to request %d, of %d at most", errTooLarge, size, key, answerLimit[key]))
+		return 0, g.no.ending(fmt.Errorf("%w: %d bytes to request %d, of %d at most", errTooLarge, size, key, answerLimit[key]), g.closed)
 	}
 	g.left = size
 	return n, err

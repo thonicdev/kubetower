@@ -75,7 +75,7 @@ func TestEveryOperationAnMCPSessionReachesDeclaresItsRefusal(t *testing.T) {
 	// Pinned, as the origin guard's count is: an operation that leaves the set
 	// by declaring `security: []` is one this test stops sending, and the
 	// change has to be seen here.
-	const sessionOps = 102
+	const sessionOps = 101
 	if len(ops) != sessionOps {
 		t.Fatalf("the contract lists %d operations behind a session, not %d: a public one added or one made public is decided here", len(ops), sessionOps)
 	}

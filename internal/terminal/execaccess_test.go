@@ -37,13 +37,13 @@ func TestAnExecThePersonMayNotOpenIsRefusedOverTheSocket(t *testing.T) {
 	}
 	guarded := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := identity.Who{Name: "erin@example.com", Method: identity.SSO, Groups: []string{"oidc:dev"}}
-		term.ExecHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), who)))
+		term.FramedExecHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), who)))
 	})
 	srv := httptest.NewServer(guarded)
 	t.Cleanup(srv.Close)
 
 	got := dialAndRead(t, "ws"+strings.TrimPrefix(srv.URL, "http")+
-		"/kt-api/exec?cluster=unreachable&namespace=shop&pod=api-1")
+		"/exec?cluster=unreachable&namespace=shop&pod=api-1")
 	if !strings.Contains(got, "may not create pods/exec api-1 in namespace shop") {
 		t.Errorf("the pane was not told the review refused it: %q", got)
 	}

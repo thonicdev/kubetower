@@ -1,6 +1,6 @@
 //go:build !windows && !darwin
 
-package terminal
+package procstart
 
 import (
 	"errors"
@@ -10,10 +10,10 @@ import (
 	"syscall"
 )
 
-// processStart reports whether pid is a running process and, where /proc says
+// Of reports whether pid is a running process and, where /proc says
 // it, its start time in clock ticks since boot. Signal 0 tells whether the PID
 // exists: ESRCH is gone, anything else (EPERM included) is alive.
-func processStart(pid int) (alive bool, start string) {
+func Of(pid int) (alive bool, start string) {
 	if err := syscall.Kill(pid, 0); errors.Is(err, syscall.ESRCH) {
 		return false, ""
 	}
@@ -35,10 +35,10 @@ func processStart(pid int) (alive bool, start string) {
 	return true, fields[19]
 }
 
-// pidNamespace names this process's PID namespace ("pid:[4026531836]"), so an
+// Namespace names this process's PID namespace ("pid:[4026531836]"), so an
 // owner record made in another one is never judged by PIDs it does not see.
 // Empty where it cannot be read.
-func pidNamespace() string {
+func Namespace() string {
 	ns, err := os.Readlink("/proc/self/ns/pid")
 	if err != nil {
 		return ""

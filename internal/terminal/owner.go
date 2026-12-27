@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/thonicdev/kubetower/internal/cluster/procstart"
 )
 
 // ownerFile is the name of the owner record inside a session directory.
@@ -35,10 +37,10 @@ const ownerFile = ".kubetower-owner"
 // owner is gone.
 const ownerlessTTL = 7 * 24 * time.Hour
 
-// sessionDirName is exactly what os.MkdirTemp makes of the two session
-// prefixes: the prefix and digits. It must not match `claude-workspace`, the
+// sessionDirName is exactly what os.MkdirTemp makes of a session
+// prefix, a terminal window's of an older console included: the prefix and digits. It must not match `claude-workspace`, the
 // assistant's fixed trusted workspaces, which a bare prefix match would.
-var sessionDirName = regexp.MustCompile(`^(term|claude)-[0-9]+$`)
+var sessionDirName = regexp.MustCompile(`^(term|claude|desktop)-[0-9]+$`)
 
 var (
 	selfOnce  sync.Once
@@ -50,8 +52,8 @@ var (
 func self() string {
 	selfOnce.Do(func() {
 		pid := os.Getpid()
-		_, start := processStart(pid)
-		selfOwner = fmt.Sprintf("%d %s %s", pid, orDash(start), orDash(pidNamespace()))
+		_, start := procstart.Of(pid)
+		selfOwner = fmt.Sprintf("%d %s %s", pid, orDash(start), orDash(procstart.Namespace()))
 	})
 	return selfOwner
 }
@@ -107,10 +109,10 @@ func ownerGone(dir string) (gone, known bool) {
 		namespace = fromDash(fields[2])
 	}
 	// Another PID namespace's PID is not ours to judge: kept.
-	if namespace != pidNamespace() {
+	if namespace != procstart.Namespace() {
 		return false, true
 	}
-	alive, start := processStart(pid)
+	alive, start := procstart.Of(pid)
 	if !alive {
 		return true, true
 	}

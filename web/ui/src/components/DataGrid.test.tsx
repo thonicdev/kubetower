@@ -863,8 +863,7 @@ describe('the grip', () => {
 
   it('moves a column with Alt, as a neighbor and a side', () => {
     /*
-      Never as an index. `RailPlaceWrite` carries the argument at length and
-      `ColumnPlaceWrite` repeats it: an index is a fact about the list the browser
+      Never as an index: an index is a fact about the list the browser
       last saw, and this panel is redrawn every two seconds.
     */
     const placed: [string, string, string][] = [];

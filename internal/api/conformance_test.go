@@ -155,7 +155,7 @@ var order = []string{
 	"launchSignIn", "handoffLaunch",
 	"login", "logout", "getSignInMethods", "startSingleSignOn", "finishSingleSignOn",
 	"getSession", "getCapabilities",
-	"listClusters", "probeCluster", "disconnectCluster", "connectCluster", "reconnectCluster", "getNav", "getNavGroup", "getNavOccupancy", "listExtensions", "listExtensionSuggestions", "setExtensionEnabled",
+	"listClusters", "probeCluster", "disconnectCluster", "connectCluster", "reconnectCluster", "getNav", "getNavGroup", "getNavOccupancy", "findObjects", "listExtensions", "listExtensionSuggestions", "setExtensionEnabled",
 	"setExtensionSetting",
 	"getSettings", "listKubeconfigContexts", "saveSettings", "saveNodeShellSettings", "getHealth",
 	"getMetricsSource", "saveMetricsSource",
@@ -182,12 +182,12 @@ var order = []string{
 	"clearState",
 	"getKindPreferences", "setKindPreferences",
 	"getPreferences",
-	"setRailBar", "setRailAssign", "setRailMove", "setRailPlace", "setRailHide",
+	"setRailBar", "setRailAssign", "setRailMove", "setRailHide",
 	"setRailReveal", "setRailNameplate",
 	"setColumnSize", "setColumnPlace", "setColumnShow", "setColumnDensity", "resetColumns",
 	"addColumnField", "removeColumnField", "setColumnLabel", "exportColumns", "importColumns",
 	"setSeenVersion",
-	"openDesktopTerminal", "listLogContainers", "streamLogs",
+	"listLogContainers", "streamLogs",
 	"listForwards", "openForward", "closeForward",
 }
 
@@ -215,6 +215,7 @@ func exercises() map[string]exercise {
 		"getNav":                   {status: 200, path: at("/api/c/prod/nav")},
 		"getNavGroup":              {status: 200, path: at("/api/c/prod/nav/custom-resources")},
 		"getNavOccupancy":          {status: 200, path: at("/api/c/prod/nav/occupancy")},
+		"findObjects":              {status: 200, path: at("/api/c/prod/find?name=ledger")},
 		"listExtensions":           {status: 200, path: at("/api/c/prod/extensions")},
 		"listExtensionSuggestions": {status: 200, path: at("/api/c/prod/extensions/suggestions")},
 		"setExtensionEnabled": {status: 204, path: at("/api/c/prod/extensions/sample-extra"),
@@ -340,8 +341,6 @@ func exercises() map[string]exercise {
 			body: sends(`{"cluster":"prod","bar":2}`)},
 		"setRailMove": {status: 204, path: at("/api/preferences/rail/move"),
 			body: sends(`{"cluster":"prod","order":0}`)},
-		"setRailPlace": {status: 204, path: at("/api/preferences/rail/place"),
-			body: sends(`{"cluster":"prod","target":"staging","edge":"after"}`)},
 		"setRailHide": {status: 204, path: at("/api/preferences/rail/hide"),
 			body: sends(`{"cluster":"prod"}`)},
 		"setRailReveal": {status: 204, path: at("/api/preferences/rail/reveal"),
@@ -370,8 +369,6 @@ func exercises() map[string]exercise {
 		"setSeenVersion": {status: 204, path: at("/api/preferences/seen-version"),
 			body: sends(`{"version":"0.2.0"}`)},
 
-		"openDesktopTerminal": {status: 201, path: at("/api/dock/terminals"),
-			body: sends(`{"cluster":"prod","namespace":"default","kind":"pods","name":"api-1"}`)},
 		"listLogContainers": {status: 200,
 			path: at("/api/logs/containers?cluster=prod&kind=pods&namespace=default&name=api-1")},
 		"streamLogs": {status: 200,
@@ -1107,7 +1104,7 @@ func TestEveryOperationTheOriginGuardRefusesDeclaresA403(t *testing.T) {
 
 // guardedOperations is how many operations of the contract another site is
 // refused (TestEveryOperationTheOriginGuardRefusesDeclaresA403).
-const guardedOperations = 63
+const guardedOperations = 61
 
 // notGuarded are the operations that change something and are not behind
 // the origin guard, each with its reason. handoffLaunch is a second launch on

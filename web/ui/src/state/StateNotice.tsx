@@ -244,6 +244,38 @@ export function GoneNotice({ what, detail }: { what: string; detail?: string | u
 }
 
 /**
+ * The codes of a 403 that is an answer about the person: a right they do not
+ * hold, a cluster they may not write to, or something this console's profile
+ * does not offer.
+ *
+ * A closed list, and never the status alone: a proxy's page, a request the
+ * console took for another site's and a Secret that is not the one expected
+ * are 403 too, and are failures. A code that is not here is drawn as a failure
+ * until somebody adds it; `app/extras/refusals.test.ts` fails on one the server
+ * writes and nobody classed.
+ */
+export const REFUSED_CODES: ReadonlySet<string> = new Set([
+  'list_forbidden',
+  'forbidden',
+  'rbac_denied',
+  'exec_forbidden',
+  'tunnel_forbidden',
+  'read_only',
+  'not_available_in_this_profile',
+  'rbac_not_in_profile',
+  'verb_denied',
+  'pod_security',
+  'admission_denied',
+]);
+
+/** What the server answered with. Read off the error and not off its class: an
+ *  extra may carry the same two facts in an error of its own. */
+function answered(error: unknown): { status: number | undefined; code: string | undefined } {
+  const { status, code } = (error instanceof Error ? error : {}) as { status?: unknown; code?: unknown };
+  return { status: typeof status === 'number' ? status : undefined, code: typeof code === 'string' ? code : undefined };
+}
+
+/**
  * A request that produced no answer at all: a problem object, a body that was
  * not JSON, an envelope that broke its own contract, or no status at all.
  *
@@ -251,24 +283,30 @@ export function GoneNotice({ what, detail }: { what: string; detail?: string | u
  * proxy or a misconfigured route, an `EnvelopeError` is a bug in this product,
  * and telling an operator `unreadable` for either sends them to look at a
  * cluster that is working.
+ *
+ * A read refused to the person (`REFUSED_CODES`) comes this way too and is not
+ * a failure: it is said as a refusal, in the server's words.
  */
 export function Failure({ error, onRetry }: { error: unknown; onRetry?: (() => void) | undefined }): ReactNode {
   const api = error instanceof ApiError ? error : undefined;
+  const { status, code } = answered(error);
+  const refused = status === 403 && code !== undefined && REFUSED_CODES.has(code);
 
-  const title =
-    api === undefined
+  const title = refused
+    ? 'Refused'
+    : status === undefined
       ? 'Something failed'
       : api instanceof EnvelopeError
         ? "The console's own API answered out of contract"
         : api instanceof NotJsonError
           ? 'The answer was not JSON'
-          : api.status === 0
+          : status === 0
             ? 'The console could not be reached'
-            : `The request failed (${String(api.status)})`;
+            : `The request failed (${String(status)})`;
 
   return (
-    <div role="alert" data-box className="rounded-lg border border-line bg-panel-2 p-3 text-sm">
-      <p className="font-medium text-bad">{title}</p>
+    <div role="alert" data-box data-refused={refused ? code : undefined} className="rounded-lg border border-line bg-panel-2 p-3 text-sm">
+      <p className={`font-medium ${refused ? 'text-warn' : 'text-bad'}`}>{title}</p>
       <p className="mt-1 text-muted">{error instanceof Error ? error.message : String(error)}</p>
       {/* The server's own plain-text sentence, where it sent one - the extension
           gate's refusal is the case this exists for. Text, never markup: React
@@ -278,7 +316,7 @@ export function Failure({ error, onRetry }: { error: unknown; onRetry?: (() => v
           {api.excerpt}
         </p>
       ) : null}
-      {api?.code !== undefined ? <p className="mt-1 text-xs text-muted">code: {api.code}</p> : null}
+      {code !== undefined && !refused ? <p className="mt-1 text-xs text-muted">code: {code}</p> : null}
       {onRetry !== undefined ? (
         <button type="button" onClick={onRetry} className={`mt-2 ${btnSecondary}`}>
           Try again

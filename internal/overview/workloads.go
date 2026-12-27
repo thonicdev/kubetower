@@ -657,21 +657,26 @@ func phaseClass(phase corev1.PodPhase) string {
 // into their own segment, so a crash-looping cluster does not draw as healthy.
 func phaseBreakdown(pods []corev1.Pod) []Segment {
 	counts := map[corev1.PodPhase]int{}
+	words := statusWords{}
 	notReady := 0
 	for i := range pods {
 		pod := &pods[i]
 		if pod.Status.Phase == corev1.PodRunning && !podHealthy(pod) {
 			notReady++
+			words.add(notReadyLabel, pod)
 			continue
 		}
 		counts[pod.Status.Phase]++
+		words.add(string(pod.Status.Phase), pod)
 	}
 
 	var out []Segment
 	for _, p := range phaseOrder {
 		if p.phase == corev1.PodRunning && notReady > 0 {
-			out = append(out, Segment{Label: "Running", Value: counts[p.phase], Class: phaseClass(p.phase)})
-			out = append(out, Segment{Label: "Not ready", Value: notReady, Class: ClassBad})
+			out = append(out, Segment{Label: p.label, Value: counts[p.phase], Class: phaseClass(p.phase),
+				Statuses: words.only(string(p.phase))})
+			out = append(out, Segment{Label: notReadyLabel, Value: notReady, Class: ClassBad,
+				Statuses: words.only(notReadyLabel)})
 			continue
 		}
 		if counts[p.phase] == 0 {
@@ -679,8 +684,56 @@ func phaseBreakdown(pods []corev1.Pod) []Segment {
 			// show in the legend.
 			continue
 		}
-		out = append(out, Segment{Label: p.label, Value: counts[p.phase], Class: phaseClass(p.phase)})
+		out = append(out, Segment{Label: p.label, Value: counts[p.phase], Class: phaseClass(p.phase),
+			Statuses: words.only(string(p.phase))})
 	}
+	return out
+}
+
+// notReadyLabel is the slice of Running pods that are not ready. No phase has
+// a space in it, so it is never one's name.
+const notReadyLabel = "Not ready"
+
+// maxStatuses bounds the words of one slice: they become an address, and the
+// list refuses more than 64 filters.
+const maxStatuses = 20
+
+// statusWords is, per word of the Pods list's Status column, the slices of the
+// bar whose pods read it. The Status column is not the phase (a Failed pod
+// reads `Evicted` or `Error`, a crash-looping one is Running), so a slice can
+// be listed only through its words, and only where no other slice has one of
+// them. Lowered, because the list compares without case.
+type statusWords map[string]map[string]string
+
+func (w statusWords) add(slice string, pod *corev1.Pod) {
+	word := resources.PodStatus(pod)
+	key := strings.ToLower(word)
+	if w[key] == nil {
+		w[key] = map[string]string{}
+	}
+	if _, seen := w[key][slice]; !seen {
+		w[key][slice] = word
+	}
+}
+
+// only is the words that list exactly this slice, or nil: a word another slice
+// shares, one the filter could not carry, or too many of them.
+func (w statusWords) only(slice string) []string {
+	var out []string
+	for _, slices := range w {
+		word, ours := slices[slice]
+		if !ours {
+			continue
+		}
+		if len(slices) > 1 || word == "" || strings.TrimSpace(word) != word {
+			return nil
+		}
+		out = append(out, word)
+	}
+	if len(out) > maxStatuses {
+		return nil
+	}
+	sort.Strings(out)
 	return out
 }
 
@@ -770,7 +823,7 @@ func restarting(pods []corev1.Pod, limit int, now time.Time) ([]Restarting, int)
 
 // lastTermination reads the reason and the instant of a container's previous
 // termination in one read, so the adjacent cells cannot disagree about whether
-// there was one. The stamp is UTC, as zoomStamp's.
+// there was one. The stamp is UTC, so it does not depend on whose clock drew it.
 //
 // A restart count with no termination state is ordinary: the kubelet keeps only
 // the latest, and a reboot or its garbage collector removes it. It draws an em
@@ -801,7 +854,7 @@ func lastTermination(c corev1.ContainerStatus, now time.Time) lastExit {
 	// ShortDuration clamps a clock disagreement to zero rather than
 	// printing an exit in the future.
 	out.ago = resources.ShortDuration(now.Sub(t.FinishedAt.Time))
-	out.title = zoomStamp(t.FinishedAt.Time)
+	out.title = t.FinishedAt.UTC().Format("Jan 2 15:04:05 MST")
 	return out
 }
 

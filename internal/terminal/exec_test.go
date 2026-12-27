@@ -120,7 +120,7 @@ func TestAResizeFrameAheadOfTheFirstReadIsTheSizeTheExecStartsWith(t *testing.T)
 	defer sizes.close()
 
 	pumping := make(chan struct{})
-	client, wait := dialFramedStream(t, func(s *stream) {
+	client, wait := dialStream(t, func(s *stream) {
 		close(pumping)
 		s.pump(&input, sizes.push)
 	})
@@ -209,11 +209,11 @@ func TestAnExecThatCannotReachItsClusterSaysSoInThePane(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := httptest.NewServer(term.ExecHandler())
+	srv := httptest.NewServer(term.FramedExecHandler())
 	t.Cleanup(srv.Close)
 
 	got := dialAndRead(t, "ws"+strings.TrimPrefix(srv.URL, "http")+
-		"/kt-api/exec?cluster=unreachable&namespace=default&pod=api")
+		"/exec?cluster=unreachable&namespace=default&pod=api")
 
 	if strings.TrimSpace(got) == "" {
 		t.Fatal("the pane was told nothing. An exec that fails silently is indistinguishable " +
@@ -250,12 +250,12 @@ func TestAnExecLineNamesWhoOpenedIt(t *testing.T) {
 	// What the guard does, and nothing more.
 	guarded := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		who := identity.Who{Name: "alice@example.com", Method: identity.SSO}
-		term.ExecHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), who)))
+		term.FramedExecHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), who)))
 	})
 	srv := httptest.NewServer(guarded)
 	t.Cleanup(srv.Close)
 	_ = dialAndRead(t, "ws"+strings.TrimPrefix(srv.URL, "http")+
-		"/kt-api/exec?cluster=unreachable&namespace=default&pod=api")
+		"/exec?cluster=unreachable&namespace=default&pod=api")
 
 	deadline := time.Now().Add(5 * time.Second)
 	for {

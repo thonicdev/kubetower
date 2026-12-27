@@ -1,8 +1,8 @@
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { NotJsonError } from '../api';
-import { Failure, PANEL_BOX, Pending, StateNotice } from './StateNotice';
+import { ApiError, EnvelopeError, NotJsonError } from '../api';
+import { Failure, PANEL_BOX, Pending, REFUSED_CODES, StateNotice } from './StateNotice';
 
 afterEach(cleanup);
 
@@ -29,6 +29,44 @@ describe('Failure', () => {
     const { container } = render(<Failure error={new NotJsonError(401, 'text/html')} />);
 
     expect(container.querySelector('[data-excerpt]')).toBeNull();
+  });
+
+  it.each([...REFUSED_CODES])('says a 403 %s as a refusal, in the words of the server', (code) => {
+    render(<Failure error={new ApiError(403, 'You may not list pods here.', { code })} onRetry={() => undefined} />);
+
+    const notice = screen.getByRole('alert');
+    expect(notice.getAttribute('data-refused')).toBe(code);
+    expect(notice.textContent).toBe('RefusedYou may not list pods here.Try again');
+    expect(screen.getByText('Refused').className).toContain('text-warn');
+  });
+
+  // An error an extra makes of its own carries the same two facts.
+  const own = (status: number, code: string) => Object.assign(new Error('said by the route'), { status, code });
+
+  it("says an extra's own error as a refusal too", () => {
+    render(<Failure error={own(403, 'tunnel_forbidden')} />);
+
+    expect(screen.getByText('Refused')).toBeDefined();
+  });
+
+  it.each([
+    ['a 403 with a code nobody classed', new ApiError(403, 'no', { code: 'brand_new' }), 'The request failed (403)'],
+    ['a 403 with no code', new ApiError(403, 'Forbidden'), 'The request failed (403)'],
+    ["a request taken for another site's", new ApiError(403, 'no', { code: 'origin_rejected' }), 'The request failed (403)'],
+    ['a Secret that is not the one expected', own(403, 'secret_unusable'), 'The request failed (403)'],
+    ["a proxy's page answered 403", new NotJsonError(403, 'text/html'), 'The answer was not JSON'],
+    ['a review that could not be made', new ApiError(503, 'no', { code: 'list_unreviewed' }), 'The request failed (503)'],
+    ["the console's own account not granted", new ApiError(503, 'no', { code: 'console_not_granted' }), 'The request failed (503)'],
+    ['a refusal code on another status', new ApiError(502, 'no', { code: 'list_forbidden' }), 'The request failed (502)'],
+    ["a failure in an extra's own error", own(502, 'exec_failed'), 'The request failed (502)'],
+    ['an answer out of contract', new EnvelopeError('no items'), "The console's own API answered out of contract"],
+    ['a console that did not answer', new ApiError(0, 'network error'), 'The console could not be reached'],
+    ['an error with no status', new Error('boom'), 'Something failed'],
+  ])('keeps %s a failure', (_, error, title) => {
+    render(<Failure error={error} />);
+
+    expect(screen.getByRole('alert').hasAttribute('data-refused')).toBe(false);
+    expect(screen.getByText(title).className).toContain('text-bad');
   });
 });
 

@@ -32,7 +32,7 @@ import {
 import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_MANY_ZONES_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
 import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS, EVENTS_REASONS_ANSWERS } from './events.fixture';
 import { EVENTS_NODES_ANSWERS } from './events-nodes.fixture';
-import { kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicsHiddenAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
+import { kafkaLargeAnswers, kafkaManyAnswers, kafkaPartialAnswers, kafkaSmallAnswers, kafkaWarnedAnswers, kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicsHiddenAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
 import { jvmClassHistogram } from './jvm-histogram.fixture';
 import { jvmMemoryHistory } from './jvm-history.fixture';
 import { jvmThreadDump } from './jvm-threads.fixture';
@@ -1008,6 +1008,77 @@ export const CNPG_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   } satisfies Rows,
 };
 
+/** Three hundred clusters: mostly calm, a few of each trouble. */
+const CNPG_MANY: CnpgOverview = (() => {
+  const [moving, broken, growing] = PG_CLUSTERS;
+  const calm = PG_CLUSTERS.filter((c) => c.health === 'healthy' && c.backup.state === 'ok');
+  const things = ['orders', 'catalog', 'invoices', 'users', 'stock', 'reviews', 'sessions', 'tickets', 'prices', 'archive'];
+  const teams = ['shop', 'payments', 'data', 'identity', 'search', 'support', 'mobile', 'partners', 'reports', 'media'];
+  const clusters = Array.from({ length: 300 }, (_, i): CnpgSummary => {
+    const from = (i % 97 === 5 ? broken : i % 89 === 7 ? moving : i % 83 === 9 ? growing : calm[i % calm.length]) ?? pgSummary('shop', 'orders');
+    const name = `${things[i % 10] ?? 'db'}-${String(Math.floor(i / 10) + 1).padStart(2, '0')}`;
+    const own = (each: string | undefined) => each?.replace(from.name, name);
+    return {
+      ...from,
+      namespace: teams[Math.floor(i / 7) % 10] ?? 'shop',
+      name,
+      primary: own(from.primary) ?? `${name}-1`,
+      target: own(from.target) ?? `${name}-1`,
+      ...(from.phaseReason === undefined ? {} : { phaseReason: own(from.phaseReason) ?? '' }),
+      instances: from.instances.map((each) => ({ ...each, name: own(each.name) ?? each.name })),
+    };
+  });
+  return { ...CNPG_OVERVIEW, clusters };
+})();
+
+/** Twenty clusters with three things wrong each, and two of eleven instances: one in trouble, one calm. */
+const CNPG_WRONG: CnpgOverview = {
+  ...CNPG_OVERVIEW,
+  clusters: [
+    ...Array.from({ length: 20 }, (_, i) => pgSummary('reports', `orders-${String(i + 1).padStart(2, '0')}`, { archive: { state: 'failing', message: 'exit status 2' } }, { backupAgo: 31 * HOUR, certDays: 5 })),
+    pgSummary('shop', 'a-large', { health: 'degraded', phase: 'Waiting for the instances to become active' }, { states: [...Array.from({ length: 10 }, () => 'healthy' as const), 'failed'] }),
+    pgSummary('shop', 'z-large', {}, { states: Array.from({ length: 11 }, () => 'healthy' as const) }),
+  ],
+};
+
+/** The list cut short, the backups refused, and one cluster nobody reported on. */
+const CNPG_PARTIAL: CnpgOverview = {
+  ...CNPG_OVERVIEW,
+  complete: false,
+  note: 'Clusters were read in 3 of 5 namespaces.',
+  clusters: PG_CLUSTERS.slice(1, 5).map((c, i) => (i === 3 ? { ...c, instances: c.instances.map((each) => ({ ...each, state: 'unknown' as const })), archive: { state: 'pending' as const } } : c)).map((c, i) => {
+    // What the server says of a plugin's backups, and of none configured, where it may not list them.
+    const found = { scheduled: c.backup.scheduled, recent: [], total: 0 };
+    return i === 0 ? c : { ...c, backup: i === 1 ? { ...found, state: 'none' as const, expected: false, late: false } : { ...found, state: 'never' as const, expected: true, late: true } };
+  }),
+  sources: [{ kind: 'backups.postgresql.cnpg.io', state: 'refused', complete: false, note: 'You may not list Backups.' }],
+};
+
+/** A cluster in trouble: a failed replica, one left on another timeline, disks filling, and long names. */
+const CNPG_SICK: CnpgDetail = (() => {
+  const name = 'customer-notifications-preferences';
+  const s = pgSummary('customer-communications-platform', name, {
+    health: 'degraded',
+    phase: 'Waiting for the instances to become active',
+    ready: 2,
+    archive: { state: 'failing', message: 'unexpected failure invoking barman-cloud-wal-archive: exit status 2' },
+    nodesUsed: 1,
+  }, { states: ['healthy', 'failed', 'replicating', 'healthy'], backupAgo: 31 * HOUR, certDays: 5 });
+  const instances = s.instances.map((each, n) => (n === 3 ? { ...each, timeline: 1 } : each));
+  const disk = (claim: string, used: number, size: number) => ({ claim, usedBytes: used * 1024 ** 3, capacityBytes: size * 1024 ** 3, trustworthy: true });
+  return {
+    ...CNPG_ORDERS,
+    summary: { ...s, instances },
+    members: instances.map((each, n) => ({
+      ...each,
+      ...(n === 1 ? {} : { pod: { phase: 'Running', ready: true, restarts: n === 2 ? 4 : 0, node: 'worker-pool-general-purpose-7c9d', roleLabel: each.role } }),
+      ...(n === 1 ? {} : { data: disk(each.name, [18.6, 0, 16.8, 9.4][n] ?? 9, 20), wal: disk(`${each.name}-wal`, [9.3, 0, 2.1, 1.8][n] ?? 1, 10) }),
+    })),
+    backups: ORDERS_BACKUPS.filter((_, i) => i > 0).flatMap((b, i) => (i % 5 === 1 ? [b, { ...b, name: `${b.name}-b` }] : i === 8 ? [] : [b])),
+    conditions: [{ type: 'Ready', status: 'False', reason: 'ClusterIsNotReady', message: 'Cluster is not ready' }],
+  };
+})();
+
 /** One statement's answer. */
 const SQL_ANSWER = {
   database: 'app',
@@ -1892,6 +1963,19 @@ export const EXTRA_SCENES = {
       [base('cnpg')]: new ExtraProblem(502, { code: 'kind_unresolved', message: 'Resolving clusters.postgresql.cnpg.io failed.', detail: 'the server was unable to return a response in the time allotted' }),
     },
   },
+  'extra-cnpg-wrong': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: CNPG_WRONG } },
+  'extra-cnpg-large': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_WRONG, clusters: CNPG_WRONG.clusters.slice(-2) } } },
+  'extra-cnpg-many': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: CNPG_MANY } },
+  'extra-cnpg-partial': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: CNPG_PARTIAL } },
+  'extra-cnpg-calm': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_OVERVIEW, clusters: PG_CLUSTERS.slice(3, 6) } } },
+  'extra-cnpg-sick': { key: 'cnpg', answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders`]: CNPG_SICK,
+      [`${base('cnpg')}clusters/${CNPG_SICK.summary.namespace}/${CNPG_SICK.summary.name}/lag`]: {
+        primary: CNPG_SICK.members[0]?.name ?? '',
+        replicas: CNPG_SICK.members.slice(2).map((m, i) => ({ name: m.name, state: i === 0 ? 'catchup' : 'streaming', sync: 'async', ...(i === 0 ? { write: 41.2, flush: 58, replay: 312 } : { write: 0.0012 }) })),
+      } satisfies Lag,
+    }, at: 'x/cnpg/clusters/shop/orders' },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
   // The table window: the owner's session and a page of orders.
   'extra-cnpg-window': {
@@ -1959,7 +2043,16 @@ export const EXTRA_SCENES = {
   },
   // The Kafka Explorer: its clusters, one cluster's topics and brokers, one topic.
   'extra-kafka': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER) },
-  'extra-kafka-topics': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-one': { key: 'kafka', answers: kafkaManyAnswers(EXTRA_CLUSTER, 1) },
+  'extra-kafka-many': { key: 'kafka', answers: kafkaManyAnswers(EXTRA_CLUSTER, 300) },
+  'extra-kafka-warned': { key: 'kafka', answers: kafkaWarnedAnswers(EXTRA_CLUSTER, 9) },
+  'extra-kafka-warned-many': { key: 'kafka', answers: kafkaWarnedAnswers(EXTRA_CLUSTER, 40) },
+  'extra-kafka-small': { key: 'kafka', answers: kafkaSmallAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-partial': { key: 'kafka', answers: kafkaPartialAnswers(EXTRA_CLUSTER) },
+  'extra-kafka-cluster': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-large': { key: 'kafka', answers: kafkaLargeAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-large-brokers': { key: 'kafka', answers: kafkaLargeAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?tab=brokers' },
+  'extra-kafka-topics': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?as=list' },
   'extra-kafka-brokers': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?tab=brokers' },
   'extra-kafka-unread': { key: 'kafka', answers: kafkaUnreadAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?tab=brokers' },
   'extra-kafka-topic': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events/topics/invoice.created' },
@@ -1979,7 +2072,7 @@ export const EXTRA_SCENES = {
   'extra-kafka-user-one': { key: 'kafka', answers: kafkaLockedAnswers(EXTRA_CLUSTER, 1), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-user-pick': { key: 'kafka', answers: kafkaLockedAnswers(EXTRA_CLUSTER, 3), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-user-none': { key: 'kafka', answers: kafkaLockedAnswers(EXTRA_CLUSTER, 0), at: 'x/kafka/clusters/shop/events' },
-  'extra-kafka-topics-hidden': { key: 'kafka', answers: kafkaTopicsHiddenAnswers(EXTRA_CLUSTER, 2), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-topics-hidden': { key: 'kafka', answers: kafkaTopicsHiddenAnswers(EXTRA_CLUSTER, 2), at: 'x/kafka/clusters/shop/events?as=list' },
   'extra-kafka-topics-unseen': { key: 'kafka', answers: kafkaTopicsHiddenAnswers(EXTRA_CLUSTER, 0), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-brokers-hidden': { key: 'kafka', answers: kafkaTopicsHiddenAnswers(EXTRA_CLUSTER, 2), at: 'x/kafka/clusters/shop/events?tab=brokers' },
   'extra-kafka-user-refused': { key: 'kafka', answers: kafkaSecretRefusedAnswers(EXTRA_CLUSTER, (status, body) => new ExtraProblem(status, body)), at: 'x/kafka/clusters/shop/events?user=nightly-export' },

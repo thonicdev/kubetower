@@ -24,6 +24,7 @@ export function RefLink({
   reference,
   ring = focusRing,
   fill = false,
+  wraps = false,
 }: {
   reference: Ref;
   /** One line as wide as the cell gives it, cut with an ellipsis at the end,
@@ -34,6 +35,9 @@ export function RefLink({
    *  hint ("Open <name>") stays the link's accessible name, so a screen reader
    *  hears what it says everywhere else. */
   fill?: boolean;
+  /** Whole, on as many lines as it needs, where a cut name has no room for a
+   *  hover: a phone. */
+  wraps?: boolean;
   /** Which of `focus.ts`'s rings. `focusRing` wherever the link has room
    *  outside itself; `focusRingInside` inside a `Pill`, whose `truncate` clips
    *  at a padding of one pixel top and bottom and cut the default ring off
@@ -42,7 +46,7 @@ export function RefLink({
 }): ReactNode {
   const href = reference.href;
   // `truncate` only cuts a box, so a filling reference is a block.
-  const shape = fill ? 'block truncate' : 'truncate';
+  const shape = wraps ? 'wrap-anywhere' : fill ? 'block truncate' : 'truncate';
   const title = fill ? reference.text : reference.hint;
 
   if (href === undefined || !href.startsWith('/')) {

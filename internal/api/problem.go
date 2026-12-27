@@ -36,7 +36,6 @@ type ProblemCode string
 // The codes the spec declares.
 const (
 	ProblemSessionExpired ProblemCode = "session_expired"
-	ProblemNotAuthed      ProblemCode = "not_authenticated"
 	ProblemOriginRejected ProblemCode = "origin_rejected"
 	ProblemReadOnly       ProblemCode = "read_only"
 	ProblemNotInProfile   ProblemCode = "not_available_in_this_profile"
@@ -75,10 +74,6 @@ const (
 	// profile before any review (ErrRBACNotInProfile). A 403, never
 	// `rbac_denied`: nobody's rights said no.
 	ProblemRBACNotInProfile ProblemCode = "rbac_not_in_profile"
-	// ProblemClusterDisconnected is a request refused because the operator
-	// disconnected its cluster from the rail (ErrClusterDisconnected). A 409:
-	// nothing was sent, and Connect is the remedy.
-	ProblemClusterDisconnected ProblemCode = "cluster_disconnected"
 	// ProblemMCPOff is a request of `kubetower mcp` while its switch in
 	// Settings is off (internal/mcp/mcpgate): turning the switch off ends every
 	// MCP session at once.

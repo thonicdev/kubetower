@@ -9,32 +9,6 @@ import (
 	"time"
 )
 
-// --- Terminals --------------------------------------------------------------
-
-// openDesktopTerminal opens a terminal on the machine running the console.
-// Refused with 403 where `capabilities.desktopTerminal` is false: in a shared
-// profile the shell would run with the process's credentials, not the
-// caller's, and hiding the button is not a control.
-func (a *API) openDesktopTerminal(w http.ResponseWriter, r *http.Request) {
-	var body DesktopTerminalRequest
-	// The body is optional here, so an empty request is not malformed.
-	if r.ContentLength > 0 {
-		if !decode(w, r, maxBody, &body) {
-			return
-		}
-	}
-	if a.deps.Dock == nil {
-		missing(w, "a dock")
-		return
-	}
-	session, err := a.deps.Dock.OpenDesktopTerminal(body)
-	if err != nil {
-		fail(w, err)
-		return
-	}
-	writeJSON(w, http.StatusCreated, session)
-}
-
 // --- Logs -------------------------------------------------------------------
 
 func (a *API) listLogContainers(w http.ResponseWriter, r *http.Request) {

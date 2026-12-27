@@ -116,6 +116,11 @@ export interface DialogProps {
    *  `h-[75vh]` - because the two have different reasons for their height and
    *  neither reason belongs to the dialog. */
   size?: 'default' | 'wide' | 'viewport' | 'sheet';
+  /** Where it is held. `top` keeps its top edge still while its height changes:
+   *  for a dialog whose own buttons change what it shows. Centred, such a
+   *  button moves from under the finger, and the next press can land on the
+   *  veil. Default `center`. */
+  place?: 'center' | 'top';
   /** `danger` frames the box in red - a tinted border - so an act that removes
    *  something is recognized while the pointer is still moving, before the
    *  button is read. No bar down the left edge, on every danger dialog alike.
@@ -132,6 +137,7 @@ export function Dialog({
   showClose = true,
   takesEscape = true,
   size = 'default',
+  place = 'center',
   tone = 'default',
 }: DialogProps): ReactNode {
   const titleId = useId();
@@ -152,7 +158,7 @@ export function Dialog({
         // The veil. `z-40` keeps it over the page and under nothing in particular:
         // which dialog owns Escape is the `layer` above, so this number is only
         // about paint.
-        className={`fixed inset-0 z-40 flex items-center justify-center bg-bg/80 p-4 ${VEIL[size]}`}
+        className={`fixed inset-0 z-40 flex justify-center bg-bg/80 p-4 ${place === 'top' ? 'items-start sm:pt-[8vh]' : 'items-center'} ${VEIL[size]}`}
         onMouseDown={(event) => {
           pressedVeil.current = event.target === event.currentTarget;
         }}
@@ -180,7 +186,7 @@ export function Dialog({
 
           <div
             data-dialog-body=""
-            className="min-h-0 flex-1 overflow-auto px-4 pt-3 pb-4"
+            className={`min-h-0 flex-1 overflow-auto px-4 pt-3 pb-4 ${place === 'top' ? '[scrollbar-gutter:stable]' : ''}`}
           >
             {children}
           </div>
