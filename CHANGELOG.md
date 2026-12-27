@@ -19,6 +19,11 @@ dialog draws it first, as a New extra line.
   StatefulSet that an application's Stop left at zero is offered its own count
   again, from the annotation `kubetower.dev/stopped-replicas`. Scaling it up, or
   resuming a CronJob, removes that annotation (#865).
+- **The AWS SDK's credentials modules are up to date.** After an
+  `aws sso login`, the next refresh of an EKS cluster uses the new session.
+  Those still good go on signing while new ones are asked for. Expired
+  credentials never sign, those of an instance role that the SDK extends past
+  their end included (#817).
 
 ### Removed
 
@@ -39,6 +44,12 @@ dialog draws it first, as a New extra line.
   certificate's expiry is read without scrolling, and the labels of the next
   90 days no longer cover each other. In KubeCron, when a job last failed is
   one line on a tablet (#867).
+- **An EKS cluster that refuses the console names the account that signed.**
+  After a renewal of the credentials, the account shown could be the one
+  before (#817).
+- **A page no longer waits for another one's AWS credentials.** While AWS did
+  not answer, each request waited for those before it, past its own deadline
+  (#817).
 
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
