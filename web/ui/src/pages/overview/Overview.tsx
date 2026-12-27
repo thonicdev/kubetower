@@ -781,7 +781,7 @@ function TroubleRow({ row }: { row: TroubleEntry }): ReactNode {
         {row.scope === undefined ? (
           '—'
         ) : (
-          <span className={CUT_NAME}>
+          <span className={`${CUT_NAME} max-md:max-w-none`}>
             <RefLink reference={row.scope} fill />
           </span>
         )}
@@ -897,7 +897,7 @@ function RestartRow({ row }: { row: RestartEntry }): ReactNode {
         {row.scope === undefined ? (
           '—'
         ) : (
-          <span className={CUT_NAME}>
+          <span className={`${CUT_NAME} max-md:max-w-none`}>
             <RefLink reference={row.scope} fill />
           </span>
         )}
@@ -908,7 +908,7 @@ function RestartRow({ row }: { row: RestartEntry }): ReactNode {
       <td className={`${STACK_CELL} ${bodyCell(false, TABLE_PAD)}`}>
         <span className="flex items-baseline gap-1.5">
           {row.init ? <InitMark /> : null}
-          <span className="min-w-0 max-w-40 truncate xl:max-w-none" title={row.container}>
+          <span className="min-w-0 max-w-40 truncate max-md:max-w-none xl:max-w-none" title={row.container}>
             {row.container}
           </span>
         </span>
@@ -1098,7 +1098,7 @@ function WarningRow({ event }: { event: EventEntry }): ReactNode {
         {event.scope === undefined ? (
           '—'
         ) : (
-          <span className={CUT_NAME}>
+          <span className={`${CUT_NAME} max-md:max-w-none`}>
             <RefLink reference={event.scope} fill />
           </span>
         )}

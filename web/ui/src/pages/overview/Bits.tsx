@@ -108,9 +108,9 @@ export function InitMark(): ReactNode {
  * column. The overview's tables pad 4px a side below `2xl`.
  *
  * `stacks` is for a table whose rows are `STACK_ROW`s: below `md` the headings
- * go and each row is drawn on several lines. On a phone a table of five columns
- * otherwise shows the first two, and the name and what is wrong with it are off
- * the panel's edge.
+ * go, for the eye alone, and each row is drawn on several lines. On a phone a
+ * table of five columns otherwise shows the first two, and the name and what is
+ * wrong with it are off the panel's edge.
  */
 export function PanelTable({
   label,
@@ -128,7 +128,7 @@ export function PanelTable({
   return (
     <div className="table-scroll min-w-0 overflow-x-auto">
       <table className={`${TABLE} w-full${stacks ? ' max-md:block' : ''}`} aria-label={label}>
-        <thead className={stacks ? 'max-md:hidden' : undefined}>
+        <thead className={stacks ? 'max-md:sr-only' : undefined}>
           <tr className={HEAD_ROW}>
             {head.map((column) => (
               <th
@@ -150,13 +150,16 @@ export function PanelTable({
 /**
  * A row of a `stacks` table. Below `md` its cells wrap onto lines: the name and
  * the age (`STACK_NAME`, `STACK_AGE`), then, past a break, the rest in the order
- * of the columns or the one `STACK_WHAT` gives.
+ * of the columns or the one `STACK_WHAT` gives. Tab follows the order drawn
+ * where the browser has `reading-flow`, and the columns' where it has not.
  */
 export const STACK_ROW =
-  "border-b border-line/50 max-md:flex max-md:flex-wrap max-md:items-center max-md:py-1.5 max-md:before:order-3 max-md:before:basis-full max-md:before:content-['']";
-/** Every cell of such a row: no fixed height, and after the break. */
-export const STACK_CELL = 'max-md:order-5 max-md:h-auto max-md:max-w-full';
-/** Whole, on two lines if need be: a phone has no hover to read a cut name by. */
+  "border-b border-line/50 max-md:flex max-md:flex-wrap max-md:items-center max-md:[reading-flow:flex-visual] max-md:py-1.5 max-md:before:order-3 max-md:before:basis-full max-md:before:content-['']";
+/** Every cell of such a row: no fixed height, after the break, and whole, on two
+ *  lines if need be: a phone has no hover to read a cut name by. */
+export const STACK_CELL =
+  'max-md:order-5 max-md:h-auto max-md:max-w-full max-md:**:wrap-anywhere max-md:**:whitespace-normal';
+/** The name, first and whole. */
 export const STACK_NAME =
   'max-md:order-1 max-md:h-auto max-md:w-auto max-md:max-w-none max-md:min-w-0 max-md:flex-1 max-md:**:wrap-anywhere max-md:**:whitespace-normal';
 export const STACK_AGE = 'max-md:order-2 max-md:h-auto';

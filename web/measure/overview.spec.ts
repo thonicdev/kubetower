@@ -438,6 +438,34 @@ test('a row in trouble shows its name and its cause whole at 390x844', async ({ 
   }
 });
 
+// A phone has no hover: what a cell cuts there cannot be read at all.
+test('no stacked row of the overview cuts a value at 390x844', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?scene=overview');
+  for (const { label } of OVERVIEW_TABLES) {
+    const table = page.locator(`table[aria-label="${label}"]`);
+    await table.locator('tbody tr').first().waitFor();
+    const cut = await table.evaluate((one) =>
+      [...one.querySelectorAll('tbody td *')]
+        .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth)
+        .map((el) => el.textContent),
+    );
+    expect(cut, label).toEqual([]);
+  }
+});
+
+test('a stacked row keeps its headings for a screen reader, and Tab takes its name first', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?scene=overview');
+  const table = page.getByRole('table', { name: 'Workloads not in the state they declare' });
+  const row = table.locator('tbody tr').first();
+  await row.waitFor();
+  await expect(table.getByRole('columnheader')).toHaveText(['Kind', 'Namespace', 'Name', 'What', 'Since']);
+  await row.getByRole('link', { name: 'ledger-api' }).focus();
+  await page.keyboard.press('Tab');
+  await expect(row.getByRole('link', { name: 'Deployment' })).toBeFocused();
+});
+
 test('no table of the overview is wider than its panel at 390x844', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?scene=overview');
