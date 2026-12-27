@@ -368,3 +368,37 @@ test('at 320 a long list holds every row at the counted height, and its end in o
   expect([...heights], 'a row is not the height the window counts').toEqual([87]);
   expect(new Set(ends).size, `the end moved: ${ends.join(' ')}`).toBe(1);
 });
+
+// The list's own rows and spacers are its height: a text for screen readers that
+// escapes its row makes the end run past the last one, once that one is drawn.
+for (const scene of ['console-pods-many', 'console-pods', 'console-pods-statuses', 'console-pods-security', 'console-deployments', 'console-ingresses']) {
+  test(`${scene}: the list ends at its last row, at every width`, async ({ page }) => {
+    const past = (): Promise<number> =>
+      page.evaluate(() => {
+        const body = document.querySelector('#panel tbody');
+        let at = body?.parentElement ?? null;
+        while (at !== null && !['auto', 'scroll'].includes(getComputedStyle(at).overflowY)) at = at.parentElement;
+        if (body === null || at === null) return -1;
+        // The table's box and not the body's: it holds the border under the last row.
+        const table = body.closest('table') ?? body;
+        const last = table.getBoundingClientRect().bottom - at.clientTop - at.getBoundingClientRect().top + at.scrollTop;
+        // Whole pixels: a scroll height is a rounded number, the table's end is not.
+        const over = Math.trunc(at.scrollHeight - Math.max(last, at.clientHeight));
+        at.scrollTop = at.scrollHeight;
+        return over;
+      });
+    const found: string[] = [];
+    for (const width of [320, 390, 820, 1280]) {
+      await page.setViewportSize({ width, height: 420 });
+      await show(page, scene);
+      await page.locator('#panel tbody tr[data-rowid]').first().waitFor();
+      const before = await past();
+      // The last rows are drawn: nothing stands in for rows after them.
+      await expect(page.locator('#panel tbody > tr').last()).toHaveAttribute('data-rowid', /./);
+      const after = await past();
+      found.push(`${String(width)}: ${String(before)} then ${String(after)}`);
+    }
+    console.log(`${scene}, px past the last row: ${found.join(', ')}`);
+    expect(found).toEqual(['320: 0 then 0', '390: 0 then 0', '820: 0 then 0', '1280: 0 then 0']);
+  });
+}
