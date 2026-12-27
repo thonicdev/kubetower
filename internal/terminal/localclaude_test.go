@@ -7,21 +7,6 @@ import (
 	"testing"
 )
 
-// The desktop window is a plain shell: it stays beside its kubeconfig and
-// starts no assistant.
-func TestAPlainDesktopShellKeepsItsOwnDirectory(t *testing.T) {
-	req := localRequest{Cluster: "prod-eks"}
-
-	script := string(writeLaunchScript(req, "prod-eks", `C:\tmp\s\kubeconfig`))
-
-	if strings.Contains(script, "Set-Location") {
-		t.Errorf("a plain shell was moved out of the directory holding its kubeconfig:\n%s", script)
-	}
-	if strings.Contains(script, "claude") {
-		t.Errorf("a plain shell starts Claude:\n%s", script)
-	}
-}
-
 // The pre-trust of the dock's workspaces has to be able to find Claude Code's
 // config.
 //

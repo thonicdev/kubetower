@@ -246,7 +246,7 @@ export function refusalOf(error: unknown): Refusal | undefined {
  *   a Try again under a refusal is a button that cannot work.
  *
  * - **Unknown cluster** is `absent` with `no_such_kind`, as the console's own
- *   pages draw a context it does not serve (`ClusterHome`, `Overview`). Its
+ *   pages draw a context it does not serve (`Overview`). Its
  *   scope is the cluster alone, and it carries the console's sentence and no
  *   detail: the detail is the Go error, which says the same thing again.
  *

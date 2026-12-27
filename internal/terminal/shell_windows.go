@@ -9,8 +9,6 @@ import "os/exec"
 //
 // PowerShell 7 first, then Windows PowerShell, which every Windows has, then
 // cmd.exe, reached only on a machine with neither and the least verified path.
-// localterm_windows.go's powerShell() uses the same order but refuses cmd.exe,
-// since it runs a PowerShell script file; here a bare prompt is still a prompt.
 //
 // `-NoProfile` is the analogue of `--norc --noprofile`, for both its reasons:
 //

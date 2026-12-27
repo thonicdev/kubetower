@@ -469,7 +469,6 @@ func (fakePrefs) SetRailBar(int) error                              { return nil
 func (fakePrefs) SetRailAssign(string, int) error                   { return nil }
 func (fakePrefs) SetRailMove(string, int) error                     { return nil }
 func (fakePrefs) SetRailStep(string, int) error                     { return nil }
-func (fakePrefs) SetRailPlace(string, string, bool) error           { return nil }
 func (fakePrefs) SetRailHidden(string, bool, bool) error            { return nil }
 func (fakePrefs) SetRailNameplate(RailNameplateWrite) error         { return nil }
 func (fakePrefs) SetColumnWidth(string, string, *int) error         { return nil }
@@ -1452,11 +1451,6 @@ func (fakeActs) PreviewDebug(_ context.Context, _ string, req DebugRequest) (Pla
 }
 
 type fakeDock struct{}
-
-func (fakeDock) OpenDesktopTerminal(DesktopTerminalRequest) (TerminalSession, error) {
-	opened := testMoment
-	return TerminalSession{ID: "term-1", Channel: "/api/ws/terminal", OpenedAt: &opened}, nil
-}
 
 func (fakeDock) LogContainers(context.Context, ObjectRef) ([]Container, *Failure) {
 	return []Container{

@@ -106,6 +106,16 @@ describe('the custom extras section', () => {
     expect(document.querySelector('[data-custom-extra]')).toBeNull();
   });
 
+  it('lights the emblem of an active one only, each drawn from its own id', async () => {
+    serve([extra('active'), extra('disabled', { id: 'queue-depth' }), extra('review', { id: 'team-board' })]);
+    await mounted();
+    await waitFor(() => expect(document.querySelectorAll('[data-custom-extra]')).toHaveLength(3));
+    const drawn = [...document.querySelectorAll('[data-custom-extra] [data-emblem]')];
+    expect(drawn.map((one) => one.getAttribute('data-emblem'))).toEqual(['on', 'off', 'off']);
+    // The two that are off differ by their drawing alone.
+    expect(drawn[1]?.innerHTML).not.toBe(drawn[2]?.innerHTML);
+  });
+
   it('draws a list that could not be read as one line, never as an empty section', async () => {
     const detail = "the custom extras' state file cannot be read (/state/custom-extras.json): invalid character";
     vi.stubGlobal('fetch', () =>

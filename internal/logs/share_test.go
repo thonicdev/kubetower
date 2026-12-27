@@ -43,7 +43,7 @@ func TestOnePersonCannotHoldEveryFollowAndSignOutEndsTheirs(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancels = append(cancels, cancel)
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet,
-			front.URL+"/kt-api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app&follow=1", nil)
+			front.URL+"/api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app&follow=1", nil)
 		if err != nil {
 			t.Fatal(err)
 		}

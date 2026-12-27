@@ -236,7 +236,7 @@ func (a *API) setExtensionSetting(w http.ResponseWriter, r *http.Request) {
 // what. These writes change what every person of the console sees. On the
 // desktop the name is the one user's. Under the server profile the extension
 // writes also leave an audit record, written where they are reviewed
-// (access.Gate.Administer).
+// (access.Gate.AdministerAnswered).
 func consoleWrite(r *http.Request, format string, args ...any) {
 	log.Printf("[kubetower] %s", identity.Line(r.Context(), "console write: "+format, args...))
 }

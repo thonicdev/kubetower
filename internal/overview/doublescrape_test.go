@@ -41,7 +41,7 @@ import (
 func theWrapper() string { return "avg without (" + scrapeLabels + ") (" }
 
 // everyPrometheusQueryThisPackageSends drives each Prometheus-backed entry point
-// in metrics.go and zoom.go and returns the PromQL that came out.
+// in metrics.go and returns the PromQL that came out.
 //
 // Driving the callers rather than reading the four variables is the point: a
 // fifth query added to any of these paths is collected here without this test
@@ -57,28 +57,15 @@ func everyPrometheusQueryThisPackageSends(t *testing.T) map[string]string {
 		out[fmt.Sprintf("clusterHistory[%d]", i)] = q
 	}
 
-	// The same two over a chosen window. It references the dashboard's strings
-	// rather than copying them, and this proves that it still does.
-	zoom := &recordingMetrics{answer: matrix(t, [2]any{1.0, "1"})}
-	ZoomClusterHistory(context.Background(), zoom, "any", WindowFor("6h"))
-	for i, q := range zoom.queries {
-		out[fmt.Sprintf("ZoomClusterHistory[%d]", i)] = q
-	}
-
 	// Both again on a Prometheus with no per-container series, where they fall
-	// back to the pods' own cgroups. The first two queries of each are
-	// the container sums already collected above; the two after them are the
-	// fallback's, asked only on this path.
-	for name, ask := range map[string]func(Metrics){
-		"clusterHistory":     func(m Metrics) { clusterHistory(context.Background(), m, "any") },
-		"ZoomClusterHistory": func(m Metrics) { ZoomClusterHistory(context.Background(), m, "any", WindowFor("6h")) },
-	} {
-		fallback := &recordingMetrics{answer: []byte(`{"status":"success","data":{"result":[]}}`), probe: exported(t)}
-		ask(fallback)
-		for i, q := range fallback.queries {
-			if i >= 2 {
-				out[fmt.Sprintf("%s, pod cgroups[%d]", name, i)] = q
-			}
+	// back to the pods' own cgroups. The first two queries are the container
+	// sums already collected above; the two after them are the fallback's, asked
+	// only on this path.
+	fallback := &recordingMetrics{answer: []byte(`{"status":"success","data":{"result":[]}}`), probe: exported(t)}
+	clusterHistory(context.Background(), fallback, "any")
+	for i, q := range fallback.queries {
+		if i >= 2 {
+			out[fmt.Sprintf("clusterHistory, pod cgroups[%d]", i)] = q
 		}
 	}
 
@@ -96,14 +83,13 @@ func everyPrometheusQueryThisPackageSends(t *testing.T) map[string]string {
 func TestEveryClusterAndTopPodQueryDeduplicatesBeforeSumming(t *testing.T) {
 	queries := everyPrometheusQueryThisPackageSends(t)
 
-	// Ten: two for the dashboard, two for its zoom, two for each of their
-	// pod-cgroup fallbacks, two for the board. An unexpected count is not a
+	// Six: two for the dashboard, two for its pod-cgroup fallback, two for the
+	// board. An unexpected count is not a
 	// pass — a path that answered nothing would otherwise satisfy every
 	// assertion below by having nothing to assert on, which is an empty
 	// answer wearing a success.
-	if len(queries) != 10 {
-		t.Fatalf("collected %d queries, want 10 (cluster ×2, zoom ×2, their pod-cgroup fallbacks ×2 each, "+
-			"top pods ×2): %v", len(queries), queries)
+	if len(queries) != 6 {
+		t.Fatalf("collected %d queries, want 6 (cluster ×2, their pod-cgroup fallbacks ×2, top pods ×2): %v", len(queries), queries)
 	}
 
 	for name, q := range queries {

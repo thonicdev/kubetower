@@ -44,7 +44,7 @@ func asAlice(ctx context.Context, stands *atomic.Bool) context.Context {
 func followFor(t *testing.T, s *Streamer, stands *atomic.Bool, meanwhile func()) string {
 	t.Helper()
 	r := httptest.NewRequest(http.MethodGet,
-		"/kt-api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil)
+		"/api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil)
 	ctx, abandon := context.WithCancel(asAlice(r.Context(), stands))
 	defer abandon()
 	rec := httptest.NewRecorder()

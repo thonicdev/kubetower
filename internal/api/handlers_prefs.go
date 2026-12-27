@@ -104,7 +104,7 @@ func step(w http.ResponseWriter, direction string) (int, bool) {
 	return 0, false
 }
 
-// edgeAfter reads the `edge` that both place writes carry. Absent is `before`,
+// edgeAfter reads the `edge` that a column's place write carries. Absent is `before`,
 // the schema's default; any other value is refused rather than read as
 // `before`, which would answer a mistyped `after` with the opposite and a 204.
 func edgeAfter(w http.ResponseWriter, edge *string) (bool, bool) {
@@ -119,22 +119,6 @@ func edgeAfter(w http.ResponseWriter, edge *string) (bool, bool) {
 	}
 	badRequest(w, "edge is before or after")
 	return false, false
-}
-
-// setRailPlace drops a tile beside another tile, never at an index: a
-// neighbor is a fact about the server's arrangement, an index only about the
-// list the browser last saw (see `internal/hotbars`.Place).
-func (a *API) setRailPlace(w http.ResponseWriter, r *http.Request) {
-	var body RailPlaceWrite
-	if !decode(w, r, maxBody, &body) ||
-		!requireAll(w, "cluster", body.Cluster, "target", body.Target) || !a.prefsOrMissing(w) {
-		return
-	}
-	after, ok := edgeAfter(w, body.Edge)
-	if !ok {
-		return
-	}
-	wrote(w, a.deps.Prefs.SetRailPlace(body.Cluster, *body.Target, after))
 }
 
 // setRailHide and setRailReveal are two routes rather than one toggle, so a

@@ -32,13 +32,6 @@ func refreshSecondsOf(every time.Duration) int {
 	return seconds
 }
 
-// RefusalUnknownKind is a request naming a kind this cluster does not serve: an
-// uninstalled CRD, one served by no version, or a bare name two groups claim.
-// Not RefusalUnknownCluster: the cluster answered, and a client must tell "your
-// context is gone" from "your CRD is gone". It belongs with the other words in
-// refusal.go.
-const RefusalUnknownKind = "unknown-kind"
-
 // listKind is the kind a list is about, reduced to what the list does with it:
 // its name, how to fetch it, and where a row leads. A closure rather than a
 // second handler, because built-in and custom resource kinds differ only in
