@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"os/user"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -50,14 +52,11 @@ func AnyProfileUsesSSO(configFile string, profiles []string) (bool, string) {
 // session in it and fails as an expired login. So an unreadable file, or a
 // chain that loops, answers true. A config file that does not exist, or a
 // profile it does not define, answers false: SSO needs the file.
+//
+// configFile is the path itself, with nothing left to expand
+// (ExecConfigFile), and "" where it is not known.
 func ProfileUsesSSO(configFile, profile string) bool {
 	if configFile == "" {
-		return true
-	}
-	// `~` as the CLI expands it, against the operator's own home: read as a
-	// literal path it would answer ENOENT, the unsafe answer.
-	configFile, ok := ExpandHome(configFile)
-	if !ok {
 		return true
 	}
 	f, err := os.Open(configFile)
@@ -273,33 +272,117 @@ func expandBlockHome(env []clientcmdapi.ExecEnvVar, path string, windows bool) (
 }
 
 // ExecConfigFile is the AWS config the SSO decision reads for a separated exec
-// block env: the block's own AWS_CONFIG_FILE, then given (AWSFileFor's answer
-// for this process), then this process's own value.
+// block env: the file the CLI reads, from the block's own AWS_CONFIG_FILE, then
+// given (AWSFileFor's answer for this process), then this process's own value.
+//
+// It is "" where the file is not known, which ProfileUsesSSO answers as SSO,
+// and os.DevNull where the block sets AWS_CONFIG_FILE empty: the CLI then reads
+// no config, rather than the shared one.
 //
 // **A reference to a home variable the block sets is the block's**, whether
 // the block or this process wrote the path: ExpandExecHomes and ExecAWSFile
-// leave it for the CLI, which expands it against the block's value. Read
-// against the console's home, an SSO profile only the block's file defines
-// would be missed. A reference to any other home is left to ProfileUsesSSO.
-//
-// Only a leading reference to the home is followed, so this is not always the
-// file the CLI reads. The CLI also expands any other variable
-// (`$OTHER/config`), reads no config where the block sets AWS_CONFIG_FILE
-// empty, and expands a block's home that is itself a reference (`$HOME/x`)
-// once less than the decision does.
+// leave it for the CLI, which expands it against the block's value. Any other
+// reference to the home is the operator's.
 func ExecConfigFile(env []clientcmdapi.ExecEnvVar, given string, getenv func(string) string) string {
-	path, _ := execenv.Lookup(env, "AWS_CONFIG_FILE")
-	own := path != ""
+	path, own := execenv.Lookup(env, "AWS_CONFIG_FILE")
+	if own && path == "" {
+		return os.DevNull
+	}
 	if !own {
 		path = getenv("AWS_CONFIG_FILE")
+		if given != "" && !BlockSetsHome(env, path, execenv.Windows) {
+			path = given
+		}
 	}
-	if expanded, ok := expandBlockHome(env, path, execenv.Windows); ok {
-		return expanded
+	if !BlockSetsHome(env, path, execenv.Windows) {
+		var ok bool
+		if path, ok = expandHome(path, execenv.Windows, getenv); !ok {
+			return ""
+		}
 	}
-	if !own && given != "" {
-		return given
+	path, ok := expandVariables(env, path, execenv.Windows, getenv)
+	if !ok {
+		return ""
+	}
+	if path, ok = expandTilde(env, path, execenv.Windows, getenv); !ok {
+		return ""
 	}
 	return path
+}
+
+// What the CLI takes for a variable in a path (Python's posixpath and ntpath
+// expandvars). On Windows a part in single quotes is left as written, and `%%`
+// and `$$` are one character.
+var (
+	unixVariables    = regexp.MustCompile(`\$(\w+|\{[^}]*\}?)`)
+	windowsVariables = regexp.MustCompile(`'[^']*'?|%(%|[^%]*%?)|\$(\$|[-\w]+|\{[^}]*\}?)`)
+)
+
+// expandVariables is path with each variable replaced once, by the exec block's
+// value and else by this process's. ok is false when one is set nowhere, or is
+// empty in this process: the CLI would leave the first as written.
+func expandVariables(env []clientcmdapi.ExecEnvVar, path string, windows bool, getenv func(string) string) (string, bool) {
+	forms := unixVariables
+	if windows {
+		forms = windowsVariables
+	}
+	known := true
+	expanded := forms.ReplaceAllStringFunc(path, func(ref string) string {
+		var name string
+		switch {
+		case ref == "%%", ref == "$$":
+			return ref[:1]
+		case ref[0] == '\'':
+			return ref
+		case ref[0] == '%' && len(ref) > 1 && strings.HasSuffix(ref, "%"):
+			name = ref[1 : len(ref)-1]
+		case strings.HasPrefix(ref, "${") && strings.HasSuffix(ref, "}"):
+			name = ref[2 : len(ref)-1]
+		case ref[0] == '%', strings.HasPrefix(ref, "${"):
+			// Never closed: not a reference.
+			return ref
+		default:
+			name = ref[1:]
+		}
+		if value, ok := execenv.LookupOn(env, name, windows); ok {
+			return value
+		}
+		value := getenv(name)
+		known = known && value != ""
+		return value
+	})
+	return expanded, known
+}
+
+// lookupHome is the home directory of an account of this host.
+var lookupHome = func(name string) (string, bool) {
+	account, err := user.Lookup(name)
+	if err != nil || account.HomeDir == "" {
+		return "", false
+	}
+	return account.HomeDir, true
+}
+
+// expandTilde is path with a leading `~`, or `~name` for another account's
+// home, expanded as the CLI does after the variables. ok is false for a home
+// that is not known; on Windows that is every `~name`, which the CLI guesses
+// from the folder of the current profile.
+func expandTilde(env []clientcmdapi.ExecEnvVar, path string, windows bool, getenv func(string) string) (string, bool) {
+	if !strings.HasPrefix(path, "~") {
+		return path, true
+	}
+	if _, _, own := homeReference(path, windows); own {
+		if expanded, ok := expandBlockHome(env, path, windows); ok {
+			return expanded, true
+		}
+		return expandHome(path, windows, getenv)
+	}
+	if windows {
+		return "", false
+	}
+	name, rest, _ := strings.Cut(path[1:], "/")
+	home, ok := lookupHome(name)
+	return home + "/" + rest, ok
 }
 
 // readAWSProfiles reads the profile sections of an AWS config file: `[default]`

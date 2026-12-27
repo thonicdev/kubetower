@@ -996,3 +996,59 @@ func TestTheSessionReadsAnSSOProfileInTheBlocksOwnHome(t *testing.T) {
 		})
 	}
 }
+
+// Where the SSO token cache cannot be linked, the session looks a profile up in
+// the config the CLI reads, as the clusters' clients do.
+func TestTheSessionReadsTheConfigTheCLIReads(t *testing.T) {
+	const theirs = "[profile theirs]\nsso_session = corp\n"
+	other := t.TempDir()
+	if err := os.WriteFile(filepath.Join(other, "config"), []byte(theirs), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name, path      string
+		variable, value string
+		inherited       bool
+		redirected      bool
+	}{
+		{"another variable", "$OTHER/config", "OTHER", other, false, false},
+		{"another variable, inherited", "$OTHER/config", "OTHER", other, true, false},
+		{"an account there is not", "~no-such-account/config", "OTHER", other, false, false},
+		{"an empty path", "", "OTHER", other, false, true},
+		{"a home that is a reference", "$USERPROFILE/config", "USERPROFILE", "$HOME/x", false, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			operator, _ := fakeOperatorHome(t)
+			for _, dir := range []string{".aws", "x"} {
+				if err := os.MkdirAll(filepath.Join(operator, dir), 0o700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(operator, dir, "config"), []byte(theirs), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			workdir := t.TempDir()
+			// A real directory where the link belongs: the link fails on every platform.
+			if err := os.MkdirAll(filepath.Join(workdir, sessionAWSHomeDir, ".aws", "sso"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			home := newSessionAWSHome(workdir)
+			env := []clientcmdapi.ExecEnvVar{{Name: "AWS_PROFILE", Value: "theirs"}}
+			if c.inherited {
+				home.ConfigFile = ""
+				home.Getenv = func(name string) string {
+					return map[string]string{"AWS_CONFIG_FILE": c.path, c.variable: c.value}[name]
+				}
+			} else {
+				env = append(env, clientcmdapi.ExecEnvVar{Name: c.variable, Value: c.value},
+					clientcmdapi.ExecEnvVar{Name: "AWS_CONFIG_FILE", Value: c.path})
+			}
+			cfg := eksConfig()
+			cfg.AuthInfos["eks"].Exec.Env = env
+			changed, err := home.separate(cfg)
+			if changed != c.redirected || (err == nil) != c.redirected {
+				t.Errorf("changed=%v err=%v, want redirected %v", changed, err, c.redirected)
+			}
+		})
+	}
+}
