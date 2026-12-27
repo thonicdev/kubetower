@@ -165,9 +165,9 @@ export function ClusterView({
               {d.backups.slice(0, 8).map((b) => (
                 <li key={b.name} className="flex min-w-0 flex-wrap items-center gap-2">
                   <Pill tone={phaseLevel(b.phase) === 'bad' ? 'bad' : undefined} neutral="muted">{b.phase}</Pill>
-                  <span className="truncate">{b.name}</span>
+                  <span className="min-w-0 wrap-anywhere">{b.name}</span>
                   <span className="text-muted">{ago(b.stoppedAt ?? b.startedAt ?? b.createdAt, now)}</span>
-                  {b.error === undefined ? null : <span className="truncate text-bad" title={b.error}>{b.error}</span>}
+                  {b.error === undefined ? null : <span className="min-w-0 text-bad wrap-anywhere">{b.error}</span>}
                 </li>
               ))}
             </ul>
