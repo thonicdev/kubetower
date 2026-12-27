@@ -61,6 +61,12 @@ export const SETTINGS_EXTRA_ITEMS: readonly ExtensionInfo[] = [
     unavailable: { code: 'not_served', reason: 'certificates.cert-manager.io is not served on this cluster.' },
   }),
   row('security', 'Security Center', 'Vulnerabilities from trivy-operator', false),
+  row('events', 'Event Intelligence', 'What changed before it broke', true, [], {
+    pinned: true, writable: false, locked: 'pinned', reason: 'Set by the deployment (KT_EXTRAS).',
+  }),
+  row('kafka', 'Kafka Explorer', 'Topics, groups and their lag', true),
+  row('dns', 'DNS', 'What CoreDNS answers', true),
+  row('storage', 'Storage Inspector', 'Volumes and what they hold', true),
 ];
 
 /** Delivery Center's column for the Pods list of `pods.fixture.ts`: each pod

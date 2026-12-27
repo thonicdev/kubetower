@@ -28,6 +28,18 @@ describe('Emblem', () => {
     expect(svg({ name: 'shield', of: 'x', state: 'off' })).not.toContain('grayscale');
   });
 
+  it('bare, draws the object alone: no plinth, gray rather than an outline while off', () => {
+    for (const name of [...DRAWINGS, undefined]) {
+      const [on, off] = (['on', 'off'] as const).map((state) => svg({ name, of: 'x', state, bare: true }));
+      expect(on).not.toContain('var(--color-muted)');
+      expect(on).not.toContain('-51 -55 102 84');
+      expect(on).not.toContain('grayscale');
+      expect(off).toContain('grayscale');
+      // The same filled shapes, whatever the state.
+      expect(off?.slice(off.indexOf('>'))).toBe(on?.slice(on.indexOf('>')));
+    }
+  });
+
   it('draws no empty path', () => {
     for (const name of DRAWINGS) expect(svg({ name, of: 'x' }), name).not.toContain(' d=""');
   });

@@ -145,6 +145,13 @@ const PRESSURE_UPDATE: CustomExtra = {
   },
 };
 
+/** Installed, with an update held for its new query. */
+const HELD: CustomExtra = {
+  ...PRESSURE_ON,
+  update: { version: '0.2.0', sha256: SUM_D, state: 'held', diff: { addedQueries: [{ id: 'psi', query: 'node_pressure_cpu_waiting_seconds_total' }], removedQueries: [], addedKinds: [], removedKinds: [] } },
+};
+const OFF: CustomExtra = { ...LATENCY, id: 'checkout-queue-depth', name: 'Checkout queue depth by region', version: '2.10.0', state: 'disabled' };
+
 /** A series of `n` points along a wave, placed from 0 to 1 as the server does. */
 function wave(labels: Record<string, string>, phase: number, n = 36): components['schemas']['CustomSeries'] {
   const values = Array.from({ length: n }, (_, i) => 0.4 + 0.25 * Math.sin(i / 5 + phase) + 0.05 * phase);
@@ -266,7 +273,7 @@ const json = (status: number, body: unknown): Promise<Response> =>
  */
 export function answerCustomExtras(
   cluster: string,
-  how: { failList?: boolean | 'later'; narrowed?: boolean; updates?: boolean } = {},
+  how: { failList?: boolean | 'later'; narrowed?: boolean; updates?: boolean; states?: boolean } = {},
 ): void {
   // When the list was first read: one that fails later answers for the two
   // seconds the page takes to start, then no more.
@@ -277,6 +284,8 @@ export function answerCustomExtras(
   let items: CustomExtra[] =
     how.narrowed === true
       ? [LATENCY, { ...PRESSURE, state: 'active' }]
+      : how.states === true
+        ? [LATENCY, LATENCY_UPDATE, HELD, DNS_ON, OFF]
       : how.updates === true
         ? [LATENCY, LATENCY_UPDATE, PRESSURE_ON, PRESSURE_UPDATE, DNS_ON, DNS_UPDATE]
         : [LATENCY, PRESSURE];
