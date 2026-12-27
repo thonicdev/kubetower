@@ -101,6 +101,7 @@ describe('the Activity view', () => {
     // Only the window is a control: no tiles, no filters.
     expect(document.querySelector('[data-tile]')).toBeNull();
     expect(document.querySelector('select')).toBeNull();
+    expect(screen.queryAllByRole('slider')).toEqual([]);
     expect(fetch.mock.calls.map(([u]) => String(u))).toEqual([ROUTE]);
     fireEvent.click(screen.getByRole('button', { name: '15 min' }));
     await waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u).includes('window=15m'))).toBe(true));

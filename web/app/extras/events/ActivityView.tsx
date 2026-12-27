@@ -1,10 +1,11 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Failure, Pending as Waiting, type ExtensionTabProps } from '@kubetower/ui';
+import { Failure, OldAnswer, Pending as Waiting, type ExtensionTabProps } from '@kubetower/ui';
 
 import { DEFAULT_WINDOW, objectQuery, type Window } from './data';
-import { NO_FILTERS, narrow, normalCount, shownTypes } from './model';
-import { Causes, Correlations, Sources, Timeline, WindowPicker, useHighlight } from './parts';
+import { BINS, NO_FILTERS, axisOf, narrow, normalCount, normalSaid, shownTypes } from './model';
+import { Causes, Sources, WindowPicker, useHighlight } from './parts';
+import { Correlations, Timeline, shownChanges } from './timeline';
 
 /**
  * What Event Intelligence says about a Pod, Deployment, StatefulSet, DaemonSet,
@@ -24,6 +25,7 @@ export default function ActivityView({ cluster, kind, namespace, name }: Extensi
   const narrowed = useMemo(() => (answer === undefined ? [] : narrow(answer, NO_FILTERS)), [answer]);
   const [normal, setNormal] = useState(false);
   const causes = useMemo(() => shownTypes(narrowed, NO_FILTERS, normal), [narrowed, normal]);
+  const axis = useMemo(() => (answer === undefined ? { start: 0, end: 0 } : axisOf(causes, shownChanges(answer), answer.since, answer.generatedAt)), [causes, answer]);
   const highlight = useHighlight();
   if (namespace === undefined) return null;
   return (
@@ -39,10 +41,10 @@ export default function ActivityView({ cluster, kind, namespace, name }: Extensi
         )
       ) : (
         <>
-          {query.isError ? <Failure error={query.error} onRetry={() => void query.refetch()} /> : null}
+          <OldAnswer query={query} />
           <Sources answer={answer} />
-          <Correlations answer={answer} causes={causes} highlight={highlight} compact />
-          <Timeline answer={answer} causes={causes} highlight={highlight} normal={{ on: normal, count: normalCount(narrowed), onToggle: () => setNormal(!normal) }} compact />
+          <Correlations answer={answer} causes={causes} axis={axis} highlight={highlight} compact />
+          <Timeline answer={answer} causes={causes} highlight={highlight} clock={{ axis, span: [0, BINS], onSpan: () => {} }} old={query.isError} normal={{ on: normal, count: normalSaid(narrowed), any: normalCount(narrowed) > 0, onToggle: () => setNormal(!normal) }} compact />
           <Causes cluster={cluster} answer={answer} causes={causes} highlight={highlight} hidden={normal ? 0 : normalCount(narrowed)} />
         </>
       )}

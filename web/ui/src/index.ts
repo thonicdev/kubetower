@@ -74,7 +74,7 @@ export { externalHref } from './externalHref';
 // this product is organized around has been reintroduced in a page nobody here
 // reviews.
 export { ListView, ValueView, type ListViewProps, type ValueViewProps } from './state/Result';
-export { StateNotice, Failure, Pending, GoneNotice, isGoneProblem, type StateNoticeProps } from './state/StateNotice';
+export { StateNotice, Failure, isRefused, Pending, GoneNotice, isGoneProblem, type StateNoticeProps } from './state/StateNotice';
 export { OldAnswer } from './state/OldAnswer';
 export { NoMetrics, NO_METRICS, type NoMetricsProps } from './state/NoMetrics';
 
@@ -137,7 +137,7 @@ export { useDebounced } from './components/useDebounced';
 // tints and why the neutral pill exists; `tone` is the server's grade as a
 // string, so an extra passes it through rather than mapping it.
 export { Pill, type PillProps } from './components/Pill';
-export type { IconName } from './components/Icon';
+export { Icon, type IconName } from './components/Icon';
 
 // How the console writes an instant and a span: an extra draws no time of its own.
 export { formatInstant, formatClock, shortDuration } from './components/instant';

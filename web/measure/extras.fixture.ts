@@ -1757,10 +1757,16 @@ export const EXTRA_SCENES = {
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-events': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER) },
   'extra-events-namespace': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER), at: 'x/events?namespace=shop' },
-  'extra-events-refused': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'refused') },
-  'extra-events-failed': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'failed') },
-  'extra-events-partial': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'partial') },
-  'extra-events-nothing': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'nothing') },
+  'extra-events-namespace-refused': {
+    key: 'events',
+    answers: { ...EVENTS_ANSWERS(EXTRA_CLUSTER), ...Object.fromEntries(Object.entries(eventsOddAnswers(EXTRA_CLUSTER, 'refused', (status, body) => new ExtraProblem(status, body))).map(([at, body]) => [`${at}&namespace=shop`, body])) },
+    at: 'x/events?namespace=shop',
+  },
+  'extra-events-refused': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'refused', (status, body) => new ExtraProblem(status, body)) },
+  'extra-events-pods-refused': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'pods', (status, body) => new ExtraProblem(status, body)) },
+  'extra-events-failed': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'failed', (status, body) => new ExtraProblem(status, body)) },
+  'extra-events-partial': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'partial', (status, body) => new ExtraProblem(status, body)) },
+  'extra-events-nothing': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'nothing', (status, body) => new ExtraProblem(status, body)) },
   // The same page with names as long as Kubernetes allows (#34).
   'extra-events-long': { key: 'events', answers: EVENTS_LONG_ANSWERS(EXTRA_CLUSTER) },
   // Long reasons, with and without a change before them, at a phone's width (#584).
