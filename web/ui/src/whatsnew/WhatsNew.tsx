@@ -281,6 +281,17 @@ function News({ releases, unseen, onOpen }: { releases: readonly Release[]; unse
     const box = head.current?.closest('[data-dialog-body]');
     if (head.current !== null && box instanceof HTMLElement && getComputedStyle(head.current).position === 'sticky') box.scrollTop = 0;
   }, [at]);
+  // What is reached with Tab stops under the head, not behind it.
+  useEffect(() => {
+    const held = head.current;
+    if (held === null || typeof ResizeObserver === 'undefined') return undefined;
+    const sized = new ResizeObserver(() => {
+      const sticks = getComputedStyle(held).position === 'sticky';
+      held.parentElement?.style.setProperty('--whats-new-head', sticks ? `${String(held.offsetHeight)}px` : '0px');
+    });
+    sized.observe(held);
+    return () => sized.disconnect();
+  }, []);
   if (one === undefined) return null;
   const step = (to: number): void => setPicked(releases[to]?.version);
   return (
@@ -420,7 +431,7 @@ function Highlights({ of, onOpen }: { of: readonly Highlight[]; onOpen: () => vo
               <Link
                 to={hrefOf(each.extra ?? '')}
                 onClick={onClick(hrefOf(each.extra ?? ''))}
-                className={`flex h-full min-w-0 items-center gap-3 rounded-xl border border-line bg-bg/60 p-3 hover:border-accent/60 hover:bg-panel-2 ${focusRing}`}
+                className={`flex h-full min-w-0 items-center gap-3 rounded-xl border border-line bg-bg/60 p-3 hover:border-accent/60 hover:bg-panel-2 scroll-mt-(--whats-new-head) scroll-mb-16 ${focusRing}`}
               >
                 <span className="flex w-28 shrink-0 justify-center">
                   <Emblem name={shipped?.find((own) => own.key === each.extra)?.emblem} of={each.extra ?? ''} width={112} />
