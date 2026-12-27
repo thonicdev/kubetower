@@ -36,6 +36,7 @@
   --color-panel:   #161b22;
   --color-panel-2: #1c2230;
   --color-line:    #262d3a;
+  --color-bar:     #667080;   /* a scrollbar's thumb: 3:1 on the three grounds above */
   --color-fg:      #e6e9ef;
   --color-muted:   #8b95a5;
   --color-accent:  #326ce5;   /* Kubernetes blue */
@@ -323,6 +324,33 @@
 }
 
 @layer base {
+  /* Thin dark scrollbars. Windows draws a wide gray one with arrows. Only where
+     there is a mouse: a phone's bar takes no room, and a drawn one would. Firefox
+     has no such part, and takes the standard one. */
+  @media (hover: hover) and (pointer: fine) {
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track,
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+    ::-webkit-scrollbar-thumb {
+      border-radius: 4px;
+      background: var(--color-bar);
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--color-muted);
+    }
+    @supports not selector(::-webkit-scrollbar) {
+      * {
+        scrollbar-width: thin;
+        scrollbar-color: var(--color-bar) transparent;
+      }
+    }
+  }
+
   /* The document ground. Four declarations:
 
      - `color-scheme: dark` is what makes the scrollbars, the form controls and
@@ -380,30 +408,6 @@
    ========================================================================== */
 
 @layer components {
-  /* A thin dark scrollbar, for a dialog that is only read: Windows draws a wide
-     grey one with arrows. Firefox has no such part, and takes the standard one. */
-  .kt-thin-bar::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  .kt-thin-bar::-webkit-scrollbar-track,
-  .kt-thin-bar::-webkit-scrollbar-corner {
-    background: transparent;
-  }
-  .kt-thin-bar::-webkit-scrollbar-thumb {
-    border-radius: 4px;
-    background: var(--color-line);
-  }
-  .kt-thin-bar::-webkit-scrollbar-thumb:hover {
-    background: var(--color-muted);
-  }
-  @supports not selector(::-webkit-scrollbar) {
-    .kt-thin-bar {
-      scrollbar-width: thin;
-      scrollbar-color: var(--color-line) transparent;
-    }
-  }
-
   /* --- one line per row, and the exception is on the cell -----------------
 
      Wrapping cells by default lets one long name in one column put every other

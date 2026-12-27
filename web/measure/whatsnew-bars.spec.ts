@@ -25,7 +25,7 @@ for (const width of [390, 820, 1280]) {
       });
     const first = await read();
     // Not the proof of nothing: this browser draws its scrollbars, some releases are not seen, and the row is longer than the dialog.
-    expect(first.drawn).toBeGreaterThan(10);
+    expect(first.drawn, 'any other bar of the console').toBe(8);
     expect(await page.locator('[data-whats-new-pick][data-unseen]').count()).toBeGreaterThan(10);
     expect(first.rowScrolls).toBe(true);
     expect({ wider: first.wider, underRow: first.underRow }).toEqual({ wider: 0, underRow: 0 });
