@@ -247,7 +247,7 @@ describe('the half an operator opens the dashboard for', () => {
     // Alerts, lifted out of the table so a red pill in the twenty-third row is
     // not the only sign.
     expect(text).toContain('under memory pressure');
-    expect(text).toContain('kubelet has observed memory pressure');
+    expect(page().querySelector('[title="kubelet has observed memory pressure"]')?.textContent).toBe('under memory pressure');
 
     // The panel the dashboard exists for.
     expect(text).toContain('Not in the state it should be in');
@@ -470,7 +470,6 @@ describe('a metrics source with nothing to say is not drawn', () => {
       }),
     );
 
-    expect(headings()).toContain('Over time');
     // One quiet line, the server's sentence on hover (#127).
     const line = page().querySelector('[data-no-metrics][data-state="unreachable"]');
     expect(line?.textContent).toBe('No metrics available');
@@ -487,7 +486,6 @@ describe('a metrics source with nothing to say is not drawn', () => {
       }),
     );
 
-    expect(headings()).toContain('Over time');
     const line = page().querySelector('[data-no-metrics][data-state="unreadable"]');
     expect(line?.textContent).toBe('No metrics available');
     expect(line?.getAttribute('title')).toContain('panicked');
@@ -522,13 +520,11 @@ describe('a metrics source with nothing to say is not drawn', () => {
       }),
     );
 
-    expect(headings()).toContain('Over time');
-    expect(text).toContain('No metrics');
-    // The caption is a sentence about lines that drew nothing, and the lines
-    // already say so: it is on hover, not a paragraph under them.
+    // The caption is a sentence about lines that drew nothing, and a line
+    // already says so: it is on hover.
     expect(text).not.toContain(WHY);
-    const heading = [...page().querySelectorAll('h2')].find((h) => h.textContent === 'Over time');
-    expect(heading?.getAttribute('title')).toBe(WHY);
+    const said = [...page().querySelectorAll('p')].filter((one) => one.textContent === 'No metrics');
+    expect(said.map((one) => one.getAttribute('title'))).toEqual([WHY, WHY]);
   });
 
   it('draws a line that reads beside one this Prometheus cannot chart, and not the other', async () => {
@@ -551,12 +547,13 @@ describe('a metrics source with nothing to say is not drawn', () => {
       }),
     );
 
-    expect(headings()).toContain('Over time');
-    expect(page().querySelector('svg[aria-label^="CPU used"]')).not.toBeNull();
+    // In its tile, and its source on hover: a pod-cgroup sum is not the
+    // container sum.
+    const line = page().querySelector('[data-capacity="CPU"] svg[aria-label^="CPU used"]');
+    expect(line).not.toBeNull();
+    expect(line?.closest('figure')?.getAttribute('title')).toContain('from pod cgroups: this Prometheus has no per-container series');
+    expect(page().querySelectorAll('[aria-label^="Memory used"]')).toHaveLength(0);
     expect(text).not.toContain('Nothing to chart');
-    // The source of a drawn line stays in view: it is what stops a
-    // pod-cgroup sum being read as the container sum.
-    expect(text).toContain('from pod cgroups: this Prometheus has no per-container series');
   });
 
   it('draws no Most used panel where the leaderboard is empty', async () => {
@@ -641,7 +638,6 @@ describe('the machines are the Nodes page, not a panel here', () => {
     // The node alert, opening the node it is about.
     const alert = page().querySelector<HTMLAnchorElement>('a[href="/c/prod/nodes?search=node-2&open=node-2"]');
     expect(alert?.textContent).toBe('node-2');
-    expect(page().textContent).toContain('kubelet has observed memory pressure');
   });
 });
 
@@ -784,11 +780,8 @@ describe('a restarting row says which kind of container it is', () => {
     const mark = marked?.querySelector('[data-init-mark]');
     expect(mark).not.toBeNull();
     expect(mark?.textContent).toBe('init');
-    // The mark is on the Container cell and not in a column of its own: the
-    // Restarting table is one of the tables that lose width at 1024px, and a
-    // column carrying one boolean is the first thing that reflow should not have
-    // to spend.
-    expect(marked?.querySelectorAll('td')[2]?.querySelector('[data-init-mark]')).not.toBeNull();
+    // Beside the pod, which is drawn at every width: the container is not.
+    expect(marked?.querySelectorAll('td')[1]?.querySelector('[data-init-mark]')).not.toBeNull();
     expect(marked?.querySelectorAll('td')).toHaveLength(6);
 
     // Nothing is drawn for an app container. The absence is the unmarked case,
@@ -833,7 +826,7 @@ describe('a restarting row says which kind of container it is', () => {
     // The client draws the order it is given, and a sort added here would be a
     // second opinion about ranking that nothing on the server would notice.
     const containers = restartRows().map((row) => row.querySelectorAll('td')[2]?.textContent?.trim());
-    expect(containers).toEqual(['api', 'worker', 'initwait-for-db']);
+    expect(containers).toEqual(['api', 'worker', 'wait-for-db']);
   });
 });
 
@@ -852,7 +845,10 @@ describe('a warning event is six facts and not a sentence', () => {
     // that fired once are the same row, and the first is an incident.
     expect(text).toContain('340');
     expect(text).toContain('BackOff');
-    expect(page().querySelector('a[href="/c/prod/events?namespace=default"]')).not.toBeNull();
+    // Its object opens, and its namespace is beside it: two of one name differ.
+    const row = page().querySelector('table[aria-label="Recent warning events"] tbody tr');
+    expect(row?.querySelector('a')?.textContent).toBe('Pod/api-0');
+    expect(row?.textContent).toContain('default');
   });
 });
 
@@ -924,7 +920,7 @@ describe('no table on the dashboard is clipped away by its panel', () => {
     }
   });
 
-  it('marks the cell that holds a sentence, on the cell and not on a child', async () => {
+  it('keeps a message on one line, and whole on hover', async () => {
     stubFetch(withOverview({ body: brokenCluster }));
     mountApp('/c/prod');
 
@@ -932,13 +928,10 @@ describe('no table on the dashboard is clipped away by its panel', () => {
       expect(page().textContent).toContain('Back-off restarting failed container');
     });
 
-    // `white-space` is inherited into every element inside the cell, so an
-    // `overflow-wrap` on a span in there is inert and defeats the obvious fix.
-    // The class goes on the cell.
-    const message = [...page().querySelectorAll('td')].find(
-      (cell) => cell.textContent === 'Back-off restarting failed container',
-    );
-    expect(message?.classList.contains('message')).toBe(true);
+    // One line, cut by its cell, with the whole of it on hover.
+    const message = page().querySelector('span[title="Back-off restarting failed container"]');
+    expect(message?.textContent).toBe('Back-off restarting failed container');
+    expect(message?.closest('td')?.className).toContain('max-w-0');
   });
 });
 
@@ -993,13 +986,13 @@ describe('the capacity ring', () => {
     mountApp('/c/prod');
 
     await waitFor(() => {
-      expect(page().querySelector('[data-donut="CPU"]')).not.toBeNull();
+      expect(page().querySelector('[data-capacity="CPU"]')).not.toBeNull();
     });
 
     // 2.3 of 8 cores. The ring is **requested**, which is what decides whether
     // the next pod schedules and is the only figure available without a metrics
     // backend at all.
-    const ring = page().querySelector('[data-donut="CPU"] [data-percent]');
+    const ring = page().querySelector('[data-capacity="CPU"] [data-percent]');
     expect(ring?.getAttribute('data-percent')).toBe('29');
     // The grading is the server's `tone`, never re-derived: the thresholds are a
     // scheduling fact and they live where the figures are computed.
@@ -1007,7 +1000,7 @@ describe('the capacity ring', () => {
 
     // The reading beside the shape, because nothing on this page may depend on
     // the reader's ability to judge an angle.
-    expect(page().querySelector('[data-donut="CPU"]')?.textContent).toContain('2.3 cores');
+    expect(page().querySelector('[data-capacity="CPU"]')?.textContent).toContain('29% requested');
   });
 
   it('says which arc is which, and draws used as a second arc inside it', async () => {
@@ -1028,10 +1021,10 @@ describe('the capacity ring', () => {
     mountApp('/c/prod');
 
     await waitFor(() => {
-      expect(page().querySelector('[data-donut="CPU"]')).not.toBeNull();
+      expect(page().querySelector('[data-capacity="CPU"]')).not.toBeNull();
     });
 
-    const tile = page().querySelector('[data-donut="CPU"]');
+    const tile = page().querySelector('[data-capacity="CPU"]');
     // Both quantities named in words. A swatch matches each to its arc and is
     // never the only distinction - color alone is one some readers
     // cannot see.
@@ -1040,23 +1033,11 @@ describe('the capacity ring', () => {
     // Each against the same whole, because a pair with two denominators is not
     // a pair - and each line is its percentage, with the quantity on hover as
     // `used / total`, both halves the server's texts.
-    const lines = [...(tile?.querySelectorAll('figcaption [data-measure]') ?? [])];
-    expect(lines).toHaveLength(2);
-    for (const line of lines) {
-      expect(line.querySelector('[data-share]')?.textContent).toBe('29%');
-      // This fixture sends no `requestedOf` / `usedOf`, so the line falls back
-      // to joining the two readings' own server texts.
-      expect(line.getAttribute('title')).toBe('2.3 cores / 8 cores');
-      expect(line.querySelector('.sr-only')?.textContent).toBe('2.3 cores / 8 cores');
-      // No bar under a line: the ring above is its shape.
-      expect(line.querySelector('[data-gauged]')).toBeNull();
-      // No quantity drawn on the line itself.
-      const drawn = line.cloneNode(true) as HTMLElement;
-      drawn.querySelectorAll('.sr-only').forEach((node) => {
-        node.remove();
-      });
-      expect(drawn.textContent).not.toContain('cores');
-    }
+    const lines = [...(tile?.querySelectorAll('[data-reading]') ?? [])];
+    expect(lines.map((line) => line.textContent)).toEqual(['29% requested', '29% used']);
+    // This fixture sends no `requestedOf` / `usedOf`, so a line falls back to
+    // joining the two readings' own server texts.
+    expect(lines.map((line) => line.getAttribute('title'))).toEqual(['2.3 cores / 8 cores', '2.3 cores / 8 cores']);
 
     // The graded arc is `requested` and it is the **last** circle in the group -
     // the over-commit test below reads `circles.at(-1)`, so drawing `used`
@@ -1095,12 +1076,12 @@ describe('the capacity ring', () => {
     mountApp('/c/prod');
 
     await waitFor(() => {
-      expect(page().querySelector('[data-donut="CPU"]')).not.toBeNull();
+      expect(page().querySelector('[data-capacity="CPU"]')).not.toBeNull();
     });
 
-    const lines = [...(page().querySelectorAll('[data-donut="CPU"] figcaption [data-measure]') ?? [])];
+    const lines = [...(page().querySelectorAll('[data-capacity="CPU"] [data-reading]') ?? [])];
     expect(lines.map((line) => line.getAttribute('title'))).toEqual(['2.3 / 8 cores', '0.37 / 8 cores']);
-    expect(lines.map((line) => line.querySelector('[data-share]')?.textContent)).toEqual(['29%', '5%']);
+    expect(lines.map((line) => line.textContent)).toEqual(['29% requested', '5% used']);
   });
 
   it('draws no inner arc where the metrics backend said nothing', async () => {
@@ -1122,10 +1103,10 @@ describe('the capacity ring', () => {
     mountApp('/c/prod');
 
     await waitFor(() => {
-      expect(page().querySelector('[data-donut="CPU"]')).not.toBeNull();
+      expect(page().querySelector('[data-capacity="CPU"]')).not.toBeNull();
     });
 
-    const tile = page().querySelector('[data-donut="CPU"]');
+    const tile = page().querySelector('[data-capacity="CPU"]');
     expect(tile?.querySelector('[data-arc="used"]')).toBeNull();
     // The ring itself is still drawn - `requested` needs no metrics backend -
     // and the used line says the dash and a short word, with the server's
@@ -1139,8 +1120,7 @@ describe('the capacity ring', () => {
     // And no percentage on that line: `0%` would be the same made-up finding
     // as an arc at 0%. The requested line,
     // measured, keeps its own.
-    const shares = [...(tile?.querySelectorAll('[data-share]') ?? [])].map((one) => one.textContent);
-    expect(shares).toEqual(['29%']);
+    expect(tile?.textContent.match(/\d+%/g)).toEqual(['29%']);
   });
 
   it('draws used from the reading of now where the history says it has none', async () => {
@@ -1170,12 +1150,12 @@ describe('the capacity ring', () => {
     mountApp('/c/prod');
 
     await waitFor(() => {
-      expect(page().querySelector('[data-donut="CPU"]')).not.toBeNull();
+      expect(page().querySelector('[data-capacity="CPU"]')).not.toBeNull();
     });
 
-    const tile = page().querySelector('[data-donut="CPU"]');
+    const tile = page().querySelector('[data-capacity="CPU"]');
     expect(tile?.querySelector('[data-arc="used"]')).not.toBeNull();
-    expect(tile?.textContent).toContain('230m');
+    expect(tile?.querySelector('[data-reading="used"]')?.getAttribute('title')).toBe('230m / 8 cores');
     expect(tile?.textContent).not.toContain('not measured');
     expect(tile?.textContent).not.toContain('no history');
     // And nowhere else: a cluster with no Prometheus draws no history section
@@ -1216,18 +1196,18 @@ describe('the capacity ring', () => {
     mountApp('/c/prod');
 
     await waitFor(() => {
-      expect(page().querySelector('[data-donut="CPU"]')).not.toBeNull();
+      expect(page().querySelector('[data-capacity="CPU"]')).not.toBeNull();
     });
 
     // An over-committed cluster is a normal state, and capping the *number* as
     // well as the shape would hide the only reading that matters.
-    const ring = page().querySelector('[data-donut="CPU"] [data-percent]');
+    const ring = page().querySelector('[data-capacity="CPU"] [data-percent]');
     expect(ring?.getAttribute('data-percent')).toBe('118');
-    expect(page().querySelector('[data-donut="CPU"]')?.textContent).toContain('118%');
+    expect(page().querySelector('[data-capacity="CPU"]')?.textContent).toContain('118%');
     // The requested line under it says the same real figure, never a clamped
     // 100%, with the quantities on hover.
-    const requestedLine = page().querySelector('[data-donut="CPU"] figcaption [data-measure]');
-    expect(requestedLine?.querySelector('[data-share]')?.textContent).toBe('118%');
+    const requestedLine = page().querySelector('[data-capacity="CPU"] [data-reading]');
+    expect(requestedLine?.textContent).toBe('118% requested');
     expect(requestedLine?.getAttribute('title')).toBe('9.4 cores / 8 cores');
 
     // The arc itself is clamped: it cannot be drawn outside the track.
@@ -1236,7 +1216,7 @@ describe('the capacity ring', () => {
     expect(Number(dash[1])).toBeCloseTo(0, 5);
   });
 
-  it('draws no ring at all where nothing was measured, and says why inside the frame', async () => {
+  it('draws no ring at all where nothing was measured, and says why', async () => {
     const unmeasured = structuredClone(brokenCluster) as { data: { capacity: { items: unknown[] } } };
     unmeasured.data.capacity.items = [
       {
@@ -1261,12 +1241,12 @@ describe('the capacity ring', () => {
     expect(
       page().querySelectorAll('[data-capacity="Memory"] [data-percent]'),
     ).toHaveLength(0);
-    // And the reason is **inside** the frame: a chart-shaped blank with an
-    // explanation somewhere below it is how "this cluster has no capacity
-    // reading" gets read as "this chart is broken".
-    expect(page().querySelector('[data-donut-empty="true"]')?.textContent).toContain(
-      'the cluster reported no capacity',
-    );
+    // And the reason is on the empty ring and on the reading beside it, which
+    // is a dash and never a figure.
+    expect(page().querySelector('[data-donut-empty="true"]')?.getAttribute('aria-label')).toBe('Memory: the cluster reported no capacity');
+    const tile = page().querySelector('[data-capacity="Memory"]');
+    expect(tile?.querySelector('[data-unmeasured]')?.getAttribute('title')).toBe('the pod list could not be read');
+    expect(tile?.textContent).not.toMatch(/\d/);
   });
 });
 
@@ -1335,18 +1315,20 @@ describe('a failed panel, an empty one and a whole one read differently', () => 
         [],
       ),
     );
-    const cell = warnings.querySelector('td.message');
-    expect(cell?.textContent).toBe('probe failed: rate(x[5m]) over budget');
+    const said = warnings.querySelector('td span[title^="probe failed"]');
+    expect(said?.textContent).toBe('probe failed: rate(x[5m]) over budget');
   });
 
-  it('lets an empty panel say it is empty, and no more, when that is true', async () => {
-    const warnings = await draw(withEvents({ state: 'empty', items: [] }, []));
+  it('draws no list of warnings where the whole feed was read and holds none', async () => {
+    stubFetch(withOverview({ body: withEvents({ state: 'empty', items: [] }, []) }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(page().textContent).toContain('Restarting');
+    });
 
-    expect(warnings.querySelector('[data-panel-mark]')).toBeNull();
-    expect(warnings.hasAttribute('data-incomplete')).toBe(false);
-    expect(warnings.querySelector('[role="status"]')?.getAttribute('data-state')).toBe('empty');
-    expect(warnings.textContent).toContain('Nothing here');
-    expect(warnings.textContent).not.toContain('answered');
+    expect([...page().querySelectorAll('h2')].map((one) => one.textContent)).not.toContain('Recent warnings');
+    expect(page().textContent).not.toContain('Nothing here');
+    expect(page().querySelector('[data-panel-mark]')).toBeNull();
   });
 
   it('marks the panel whose read failed and withdraws that claim', async () => {
@@ -1396,7 +1378,7 @@ describe('a failed panel, an empty one and a whole one read differently', () => 
    */
   it('marks the panel the failure names, not the one whose title looks like it', async () => {
     const warnings = await draw(
-      withEvents({ state: 'empty', items: [] }, [
+      withEvents(brokenCluster.data.events, [
         { panel: 'Recent warnings', reason: 'a name that matches nothing', affects: ['trouble'] },
       ]),
     );
@@ -1550,7 +1532,7 @@ describe('every attention list pages, and the page belongs to the cluster', () =
 
   it.each([
     ['trouble', 'Workloads not in the state they declare', 10],
-    ['events', 'Recent warning events', 100],
+    ['events', 'Recent warning events', 10],
   ] as const)('pages the %s list, %s, at %i', async (key, label, size) => {
     stubFetch(withOverview({ body: withMany(key, size * 2 + 5) }));
     mountApp('/c/prod');

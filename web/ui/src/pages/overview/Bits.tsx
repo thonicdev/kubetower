@@ -107,10 +107,8 @@ export function InitMark(): ReactNode {
  * table whose rows pad tighter than its headings draws every heading off its
  * column. The overview's tables pad 4px a side below `2xl`.
  *
- * `stacks` is for a table whose rows are `STACK_ROW`s: below `md` the headings
- * go, for the eye alone, and each row is drawn on several lines. On a phone a
- * table of five columns otherwise shows the first two, and the name and what is
- * wrong with it are off the panel's edge.
+ * `stacks` is for a table whose rows are `LINE_ROW`s: its headings are there for
+ * a screen reader alone, and below `md` each row is drawn on two lines.
  */
 export function PanelTable({
   label,
@@ -120,7 +118,7 @@ export function PanelTable({
   children,
 }: {
   label: string;
-  head: readonly { key: string; text: ReactNode; numeric?: boolean }[];
+  head: readonly { key: string; text: ReactNode; numeric?: boolean; className?: string }[];
   pad?: string;
   stacks?: boolean;
   children: ReactNode;
@@ -128,13 +126,13 @@ export function PanelTable({
   return (
     <div className="table-scroll min-w-0 overflow-x-auto">
       <table className={`${TABLE} w-full${stacks ? ' max-md:block' : ''}`} aria-label={label}>
-        <thead className={stacks ? 'max-md:sr-only' : undefined}>
+        <thead className={stacks ? 'sr-only' : undefined}>
           <tr className={HEAD_ROW}>
             {head.map((column) => (
               <th
                 key={column.key}
                 scope="col"
-                className={`${headCell(pad)}${column.numeric === true ? ' text-right' : ''}`}
+                className={`${headCell(pad)}${column.numeric === true ? ' text-right' : ''}${column.className === undefined ? '' : ` ${column.className}`}`}
               >
                 {column.text}
               </th>
@@ -148,37 +146,19 @@ export function PanelTable({
 }
 
 /**
- * A row of a `stacks` table. Below `md` its cells wrap onto lines: the name and
- * the age (`STACK_NAME`, `STACK_AGE`), then, past a break, the rest in the order
- * of the columns. Tab follows the order drawn
- * where the browser has `reading-flow`, and the columns' where it has not.
- */
-export const STACK_ROW =
-  "border-b border-line/50 max-md:flex max-md:flex-wrap max-md:items-center max-md:[reading-flow:flex-visual] max-md:py-1.5 max-md:before:order-3 max-md:before:basis-full max-md:before:content-['']";
-/** Every cell of such a row: no fixed height, after the break, and whole, on two
- *  lines if need be: a phone has no hover to read a cut name by. */
-export const STACK_CELL =
-  'max-md:order-5 max-md:h-auto max-md:max-w-full max-md:**:wrap-anywhere max-md:**:whitespace-normal';
-/** The name, first and whole. */
-export const STACK_NAME =
-  'max-md:order-1 max-md:h-auto max-md:w-auto max-md:max-w-none max-md:min-w-0 max-md:flex-1 max-md:**:wrap-anywhere max-md:**:whitespace-normal';
-export const STACK_AGE = 'max-md:order-2 max-md:h-auto';
-/** An event's message: the last line of its row. */
-export const STACK_TEXT = 'max-md:order-6 max-md:h-auto max-md:max-w-none max-md:basis-full';
-/**
  * A row of the two attention lists: one line, and below `md` two short ones that
  * never wrap, so ten rows are a screen of a phone and not three. The row names
  * its columns and each cell its place in them; what is cut is whole on hover, and on the object's page.
  */
 export const LINE_ROW =
-  'border-b border-line/50 max-md:grid max-md:items-center max-md:py-1.5 max-md:[reading-flow:grid-rows]';
+  'border-b border-line/50 last:border-b-0 max-md:grid max-md:items-center max-md:px-1.5 max-md:py-1.5 max-md:[reading-flow:grid-rows]';
 export const LINE_CELL = 'max-md:h-auto max-md:min-w-0 max-md:py-0';
 
 /** How bad a row is, as a dot before it, and as a word for who does not see it. */
-export function ToneDot({ tone }: { tone?: string | undefined }): ReactNode {
+export function ToneDot({ tone, small = false }: { tone?: string | undefined; small?: boolean }): ReactNode {
   const word = tone === 'bad' ? 'Failing' : tone === 'warn' ? 'Warning' : undefined;
   return (
-    <span data-tone={tone ?? 'normal'} title={word} className={`size-2 shrink-0 rounded-full ${FILL[tone ?? 'normal'] ?? 'bg-accent'}`}>
+    <span data-tone={tone ?? 'normal'} title={word} className={`${small ? 'size-1.5' : 'size-2'} shrink-0 rounded-full ${FILL[tone ?? 'normal'] ?? 'bg-accent'}`}>
       {word === undefined ? null : <span className="sr-only">{word}</span>}
     </span>
   );
@@ -198,44 +178,45 @@ export const STACK_TIMES = "max-md:after:content-['×']";
  * the pod list can be narrowed to exactly the pods counted. The link is on the
  * figures and not on the band, which can be a pixel wide.
  */
-export function PhaseBar({ phases }: { phases: readonly PhaseEntry[] }): ReactNode {
+export function PhaseBar({ phases, heading }: { phases: readonly PhaseEntry[]; heading: ReactNode }): ReactNode {
   const total = phases.reduce((sum, phase) => sum + phase.count, 0);
   if (total === 0) {
-    return <p className="text-xs text-muted">This cluster reported no pods to break down.</p>;
+    return (
+      <>
+        {heading}
+        <p className="text-xs text-muted">This cluster reported no pods to break down.</p>
+      </>
+    );
   }
 
   return (
-    <div className="flex flex-col gap-1.5">
-      <span className="flex h-2 w-full overflow-hidden rounded-full bg-white/10">
+    <>
+      <div className="flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
+        {heading}
+        {/* The figures as text: nothing on this page depends on the reader's
+            ability to judge a width or on hovering. */}
+        <ul className="flex flex-wrap gap-x-3 gap-y-0.5">
+          {phases.map((phase) => (
+            <li key={phase.phase} className="flex items-center gap-1.5 text-xs">
+              <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${FILL[phase.tone ?? 'normal'] ?? 'bg-accent'}`} />
+              {phase.ref === undefined ? <span className="text-muted">{phase.phase}</span> : <RefLink reference={phase.ref} />}
+              <span className="tabular-nums">{phase.count}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <span className="flex h-1.5 w-full gap-px overflow-hidden rounded-full">
         {phases.map((phase) => (
           <span
             key={phase.phase}
             title={`${phase.phase}: ${String(phase.count)}`}
             data-phase={phase.phase}
-            className={`block h-full ${FILL[phase.tone ?? 'normal'] ?? 'bg-accent'}`}
+            className={`block h-full min-w-0.5 ${FILL[phase.tone ?? 'normal'] ?? 'bg-accent'}`}
             style={{ width: `${String((phase.count / total) * 100)}%` }}
           />
         ))}
       </span>
-      {/* The figures repeated as text: nothing on this page depends on the
-          reader's ability to judge an angle or on hovering. */}
-      <ul className="flex flex-wrap gap-x-3 gap-y-1">
-        {phases.map((phase) => (
-          <li key={phase.phase} className="flex items-center gap-1 text-xs">
-            <span
-              aria-hidden="true"
-              className={`h-2 w-2 shrink-0 rounded-xs ${FILL[phase.tone ?? 'normal'] ?? 'bg-accent'}`}
-            />
-            {phase.ref === undefined ? (
-              <span className="text-muted">{phase.phase}</span>
-            ) : (
-              <RefLink reference={phase.ref} />
-            )}
-            <span className="tabular-nums">{phase.count}</span>
-          </li>
-        ))}
-      </ul>
-    </div>
+    </>
   );
 }
 
