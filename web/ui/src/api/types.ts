@@ -43,6 +43,7 @@ export type NavDiscovery = Schemas['NavDiscovery'];
 /** Whether each kind of a cluster's menu holds an object the person may see,
  *  by slug (`kindOfHref` of its entry's href). */
 export type NavOccupancy = Schemas['NavOccupancy'];
+export type Found = Schemas['Found'];
 export type KindOccupancy = Schemas['KindOccupancy'];
 
 /**

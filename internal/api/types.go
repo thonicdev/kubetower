@@ -344,6 +344,34 @@ type NavOccupancy struct {
 	Note string `json:"note,omitempty"`
 }
 
+// Found is what one search by name found (FindObjects).
+type Found struct {
+	Items []FoundObject `json:"items"`
+	// More is set when the person's own matches are more than Items holds.
+	More bool `json:"more"`
+	// NotRead is the kinds this search reads that could not be read, or not in
+	// every namespace, so a name that is not in Items is not said to be nowhere.
+	NotRead []FoundNotRead `json:"notRead"`
+}
+
+// FoundObject is one object whose name matches. Ref opens it.
+type FoundObject struct {
+	Kind      string `json:"kind"`
+	Label     string `json:"label"`
+	Namespace string `json:"namespace,omitempty"`
+	Ref       Ref    `json:"ref"`
+}
+
+// FoundNotRead is a kind a search could not read, and why. Partial is one read
+// in part: Items may hold objects of it.
+type FoundNotRead struct {
+	Kind    string `json:"kind"`
+	Label   string `json:"label"`
+	Partial bool   `json:"partial,omitempty"`
+	State   State  `json:"state"`
+	Reason  Reason `json:"reason"`
+}
+
 // Extension is one of the additive pages, with its state on this cluster.
 type Extension struct {
 	Key   string `json:"key"`

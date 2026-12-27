@@ -152,6 +152,7 @@ func (a *API) routes() {
 	m.HandleFunc("GET /api/c/{cluster}/nav/{group}", a.getNavGroup)
 	// The literal segment wins over {group}; no menu group is keyed `occupancy`.
 	m.HandleFunc("GET /api/c/{cluster}/nav/occupancy", a.getNavOccupancy)
+	m.HandleFunc("GET /api/c/{cluster}/find", a.findObjects)
 	m.HandleFunc("GET /api/c/{cluster}/extensions", a.listExtensions)
 	// A POST because it runs the probe now rather than reading a known state.
 	m.HandleFunc("POST /api/c/{cluster}/probe", a.guard(a.probeCluster))

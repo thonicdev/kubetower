@@ -35,6 +35,7 @@ import type {
   KindPreferences,
   NavMenu,
   NavOccupancy,
+  Found,
   Preferences,
   RailNameplateWrite,
   Session,
@@ -230,6 +231,12 @@ export async function getNavGroup(
  */
 export async function getNavOccupancy(cluster: string, signal?: AbortSignal): Promise<ValueResult<NavOccupancy>> {
   return asValue(await request(url('/api/c/{cluster}/nav/occupancy', { cluster }), signal ? { signal } : {}));
+}
+
+/** The objects whose name holds `name`. */
+export async function findObjects(cluster: string, name: string, signal?: AbortSignal): Promise<ValueResult<Found>> {
+  const asked = `${url('/api/c/{cluster}/find', { cluster })}?${new URLSearchParams({ name }).toString()}`;
+  return asValue(await request(asked, signal ? { signal } : {}));
 }
 
 /**

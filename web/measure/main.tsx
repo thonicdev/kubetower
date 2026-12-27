@@ -40,6 +40,7 @@ import { redis } from '../app/extras/redis';
 
 import { ACTIVITY_EXTRA, ACTIVITY_QUIET, EVENTS_COLUMN_ANSWERS, activityAnswers, activityPath } from './events.fixture';
 import { UPDATE_STEPS, updateSettings } from './update.fixture';
+import { FIND_ANSWER } from './find.fixture';
 import { RELEASES, replaceReleases } from '../ui/src/whatsnew/changelog';
 import { NEXT_RELEASE, WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers, whatsNewRealAnswers } from './whatsnew.fixture';
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
@@ -1835,6 +1836,12 @@ const CONSOLES: Readonly<
   // the shell's own reads answered too.
   'site-overview': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...OVERVIEW_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
   'site-in-cluster': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...IN_CLUSTER_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
+  // The box above the menu with an object's name typed in it (#871): matches
+  // of several kinds, more than are shown, and a kind that was not read.
+  'console-find': {
+    at: `/c/${OVERVIEW_CLUSTER}`,
+    answers: { ...OVERVIEW_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]), [`/api/c/${OVERVIEW_CLUSTER}/find`]: FIND_ANSWER },
+  },
   // The Deployments list with Pod Debugging on: its Pending column.
   'console-deployments-pending': {
     at: DEPLOYMENTS_PATH,
