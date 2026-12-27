@@ -15,7 +15,7 @@ export function Tower({ plates, old = false }: { plates: readonly Level[]; old?:
   const [thick, gap] = shown.length <= 3 ? [6, 3] : [4, 2];
   const high = 16 + shown.length * (thick + gap) - gap;
   return (
-    <svg aria-hidden="true" data-tower={shown.length} viewBox={`0 ${String((high - 42) / 2)} 48 42`} width={36} height={31.5} className={`shrink-0 ${old ? 'opacity-60 grayscale' : ''}`}>
+    <svg aria-hidden="true" data-tower={shown.length} data-old={old ? '' : undefined} viewBox={`0 ${String((high - 42) / 2)} 48 42`} width={36} height={31.5} className={`shrink-0 ${old ? 'opacity-60 grayscale' : ''}`}>
       {shown.map((level, i) => ({ level, y: i * (thick + gap) })).reverse().map(({ level, y }) => {
         const outline = level === 'off' || level === 'unknown' ? { fill: 'var(--color-panel)', stroke: ink(level), strokeWidth: 1.5, strokeDasharray: '3 2' } : undefined;
         const side = (share: number) => outline ?? { fill: shade(ink(level), share, '#000') };
@@ -93,4 +93,4 @@ export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { 
 }
 
 /** As many tiles in a line as fit, all of one width: one on a phone, four from 1280 px. */
-export const TILES = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-3';
+export const TILES = 'grid grid-cols-[repeat(auto-fill,minmax(min(100%,calc(var(--spacing)*56)),1fr))] gap-3';

@@ -71,7 +71,7 @@ describe('a read that fails under an answer already drawn', () => {
     ['the storage', storage.routes, 'x/storage', EXTRA_SCENES['extra-storage'].answers, '[data-claim]', true],
     ['the certificates', certmanager.routes, 'x/certmanager', EXTRA_SCENES['extra-certmanager'].answers, '[data-cert]', true],
     ['one CronJob', kubecron.routes, 'x/kubecron/shop/nightly-export', { [`/x/${EXTRA_CLUSTER}/kubecron/cronjobs/shop/nightly-export`]: HISTORY }, '[data-square]', true],
-    ['the Postgres clusters', cnpg.routes, 'x/cnpg', CNPG_ANSWERS, '[data-stack]', false],
+    ['the Postgres clusters', cnpg.routes, 'x/cnpg', CNPG_ANSWERS, '[data-tower]', false],
     ['one Postgres cluster', cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, '[data-stack]', false],
     ['the events', events.routes, 'x/events', EXTRA_SCENES['extra-events'].answers, '[data-workload]', true],
     ['DNS', dns.routes, 'x/dns', EXTRA_SCENES['extra-dns'].answers, '[data-tile="qps"]', false],
@@ -95,15 +95,16 @@ describe('a read that fails under an answer already drawn', () => {
 
   it('grays the Postgres clusters of an old answer, and draws them in color again', async () => {
     const { reads, again } = draw(cnpg.routes, 'x/cnpg', CNPG_ANSWERS);
-    await drawn('[data-iso]');
-    expect(document.querySelector('[data-iso][data-old]')).toBeNull();
+    await drawn('[data-tower]');
+    expect(document.querySelector('[data-tower][data-old]')).toBeNull();
     reads.fail = true;
     await again(false);
     await drawn('[data-stale]');
-    expect(document.querySelectorAll('[data-iso]:not([data-old])')).toHaveLength(0);
+    expect(document.querySelectorAll('[data-tower]:not([data-old])')).toHaveLength(0);
     reads.fail = false;
     await again(false);
-    await waitFor(() => expect(document.querySelector('[data-iso][data-old]')).toBeNull());
+    await waitFor(() => expect(document.querySelector('[data-tower][data-old]')).toBeNull());
+    expect(document.querySelector('[data-tower]')).not.toBeNull();
   });
 
   const DAY_RUN = { id: 'r1', namespace: 'shop', cronJob: 'sitemap-generator', pod: 'sitemap-generator-1', trigger: 'scheduled', startedAt: `${TODAY}T00:00:00Z`, status: 'succeeded', retryCount: 0, logSizeBytes: 40, durationMs: 5000, exitCode: 0 };
