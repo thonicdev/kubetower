@@ -88,6 +88,7 @@ for (const { scene, kept, wide, under } of TABLES) {
       const all = await page.locator('[data-under]').count();
       expect(all > 0).toBe(under);
       await expect(page.locator('[data-under]:visible')).toHaveCount(width < 1280 ? all : 0);
+      if (scene === 'security' && width < 1280) await expect(page.locator('[data-workload-row] [data-under]').first()).toHaveText(/^Signature (Pass|Fail|Skipped)$/);
       expect(tables[0]?.columns).toEqual(expect.arrayContaining(width < 1280 ? kept : [...kept, ...wide]));
     });
   }

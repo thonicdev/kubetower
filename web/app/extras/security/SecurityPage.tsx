@@ -470,7 +470,8 @@ function WorkloadTable({ rows, cluster, read }: { rows: readonly Workload[]; clu
 }
 
 /** Columns shown only where the table is at least 60rem, 64rem or 80rem wide.
- *  The signature and the components are on the workload's page too. */
+ *  Before, the signature is under the name; the components are counted on the
+ *  workload's page, in its SBOM tab. */
 const ROOM = 'hidden @wide:table-cell';
 const WIDE = 'hidden @5xl:table-cell';
 const WIDER = 'hidden @7xl:table-cell';
@@ -509,6 +510,11 @@ const WorkloadRow = memo(function WorkloadRow({
           <span className="text-muted">{w.kind}/</span>
           {w.name}
         </Link>
+        {w.signature?.verdict === undefined ? null : (
+          <span data-under="" className="block text-2xs text-muted @wide:hidden">
+            Signature <SignatureCell signature={w.signature} />
+          </span>
+        )}
       </td>
       <td className={`${bodyCell(true)} ${WIDER} max-w-60 truncate text-xs`} title={w.images.join('\n')}>
         {first}
