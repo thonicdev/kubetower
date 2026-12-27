@@ -40,6 +40,10 @@ dialog draws it first, as a New extra line.
 
 - **Links are easier to read.** Their blue was too dark for text on the
   console's surfaces, from 3.3:1 to 4.0:1; it is now over 4.5:1 on each (#866).
+- **Cert Manager and KubeCron read better on a narrow screen.** On a phone a
+  certificate's expiry is read without scrolling, and the labels of the next
+  90 days no longer cover each other. In KubeCron, when a job last failed is
+  one line on a tablet (#867).
 - **An EKS cluster that refuses the console names the account that signed.**
   After a renewal of the credentials, the account shown could be the one
   before (#817).
