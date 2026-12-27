@@ -106,7 +106,7 @@ function WorkloadFix({ group: g }: { group: WorkloadRows }): ReactNode {
       {commands.length === 0 ? null : (
         <details data-how-to-fix="" className="rounded-md border border-line bg-panel-2 p-2.5">
           <summary className={`cursor-pointer text-xs font-semibold ${focusRing}`}>How to fix</summary>
-          <pre ref={block} className="mt-2 overflow-x-auto font-mono text-2xs whitespace-pre select-all">
+          <pre ref={block} className="mt-2 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere] select-all">
             {commands.join('\n')}
           </pre>
           <div className="mt-2 flex items-center gap-2">

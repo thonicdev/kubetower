@@ -122,7 +122,7 @@ function PrometheusBanner(): ReactNode {
         </a>
       </div>
       <div className="flex min-w-0 items-center gap-2">
-        <code ref={block} data-install="" className="min-w-0 flex-1 overflow-x-auto rounded-md border border-line bg-panel-2 px-1.5 py-1 font-mono text-2xs whitespace-pre select-all">
+        <code ref={block} data-install="" className="min-w-0 flex-1 rounded-md border border-line bg-panel-2 px-1.5 py-1 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere] select-all">
           {PROMETHEUS_INSTALL}
         </code>
         <CopyButton value={PROMETHEUS_INSTALL} label="Copy" selectRef={block} />

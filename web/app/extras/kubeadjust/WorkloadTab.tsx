@@ -77,7 +77,7 @@ function Body({ cluster, tab }: { cluster: string; tab: WorkloadTabData }): Reac
           {tab.commands.length === 0 ? null : (
             <section aria-label="How to apply" data-commands="" className="rounded-md border border-line bg-panel-2 p-2.5">
               <h3 className={heading}>How to apply</h3>
-              <pre ref={block} className="mt-2 overflow-x-auto font-mono text-2xs whitespace-pre select-all">
+              <pre ref={block} className="mt-2 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere] select-all">
                 {text}
               </pre>
               <div className="mt-2 flex flex-wrap items-center gap-2">

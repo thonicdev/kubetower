@@ -257,26 +257,33 @@ export function Matrix({ columns, fits, total, limit = 30, nominated }: { column
       {/* A grid of colored cells, not a list's rows: drawn with ARIA's table
           roles so it reads as one, without the lists' table look. */}
       <div className="overflow-x-auto">
-        <div role="table" aria-label="Node fit" className="flex w-max flex-col gap-0.5 text-2xs">
-          <div role="row" className="flex gap-0.5">
-            <span role="columnheader" className="sticky left-0 w-32 shrink-0 bg-panel px-1 text-muted">
+        {/* One grid for every row: a check is at least as wide as its longest
+            word, and at most 3.5rem, so the names stay whole in a narrow panel. */}
+        <div
+          role="table"
+          aria-label="Node fit"
+          className="grid justify-start gap-0.5 text-2xs"
+          style={{ gridTemplateColumns: `minmax(5.75rem, 12rem) repeat(${String(columns.length)}, minmax(min-content, 3.5rem))` }}
+        >
+          <div role="row" className="contents">
+            <span role="columnheader" className="sticky left-0 self-end bg-panel px-1 text-muted">
               Node
             </span>
             {columns.map((c) => (
               <span
                 key={c.key}
                 role="columnheader"
-                className="w-14 shrink-0 truncate text-center text-muted"
+                className="self-end px-0.5 text-center leading-tight text-muted"
                 title={columnTitle(c)}
               >
                 {c.label}
-                {c.computed ? '' : ' *'}
+                {c.computed ? '' : '\u00a0*'}
               </span>
             ))}
           </div>
           {shown.map((f, row) => (
-            <div role="row" key={f.node} data-fit={f.node} data-failing={f.failing} className="flex gap-0.5">
-              <span role="rowheader" className="sticky left-0 w-32 shrink-0 truncate bg-panel px-1" title={f.node}>
+            <div role="row" key={f.node} data-fit={f.node} data-failing={f.failing} className="contents">
+              <span role="rowheader" className="sticky left-0 truncate bg-panel px-1" title={f.node}>
                 {row === 0 ? <span className="text-accent" title="Closest: fewest failed checks, a node short of room before one a rule keeps the pod off">★ </span> : null}
                 {f.node}
                 {nominated !== undefined && f.node === nominated ? (
@@ -292,7 +299,7 @@ export function Matrix({ columns, fits, total, limit = 30, nominated }: { column
                   data-cell={cell.key}
                   data-ok={cell.ok === null ? 'unknown' : String(cell.ok)}
                   title={cell.detail ?? (cell.ok === true ? 'passes' : '')}
-                  className={`flex h-5 w-14 shrink-0 items-center justify-center rounded-sm ${
+                  className={`flex h-5 min-w-8 items-center justify-center rounded-sm ${
                     cell.ok === null ? 'border border-dashed border-line text-muted' : cell.ok ? 'bg-ok/20 text-ok' : 'bg-bad/25 text-bad'
                   }`}
                 >
