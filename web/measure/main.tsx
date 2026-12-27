@@ -1864,7 +1864,45 @@ function extraInConsole(name: string): (typeof CONSOLES)[string] | undefined {
   };
 }
 
-const consoleScene = CONSOLES[scene] ?? extraInConsole(scene);
+/** `?scene=console-extras-home[-calm|-partial|-refused|-namespace|-nothing]`: the extras of the console on one cluster, three of them with a figure; `-calm` fails two of the three reads, `-refused` one, with the Events refused. */
+function extrasHome(name: string): (typeof CONSOLES)[string] | undefined {
+  if (!name.startsWith('console-extras-home')) return undefined;
+  const lit = ['argocd', 'certmanager', 'dns', 'kubecron', 'netinspect', 'redis', 'storage'];
+  const read = ['events', 'cnpg', 'kafka'];
+  const shown = extras.filter((one) => [...lit, ...read].includes(one.key));
+  const path = `/api/c/${OVERVIEW_CLUSTER}/nav`;
+  const nav = OVERVIEW_ANSWERS[path] as { state: string; data: { groups: readonly unknown[] } };
+  const items = [...shown.map((one) => ({ text: one.nav.label, href: `/c/${OVERVIEW_CLUSTER}/x/${one.key}` })), { text: 'Queue depth', href: `/c/${OVERVIEW_CLUSTER}/x/custom/queue-depth` }];
+  const calm = { clusters: 3, degraded: 0, switchover: 0, progressing: 0, healthy: 3, archiveFailing: 0, backupFailed: 0, backupLate: 0, certsExpired: 0, certsExpiring: 0, complete: true };
+  const none = { notReady: 0, unknown: 0, paused: 0, ready: 0, warned: 0, complete: true };
+  const refused = new ExtraProblem(403, { code: 'list_forbidden', message: 'The cluster says you may not list events here, so none can be shown.' });
+  const failed = new ExtraProblem(502, { code: 'list_failed', message: "Strimzi's Kafka clusters could not be listed." });
+  // What the three home routes answer, in the order they are asked.
+  const said: readonly [events: unknown, cnpg: unknown, kafka: unknown] = name.endsWith('-calm')
+    ? [failed, calm, failed]
+    : name.endsWith('-partial')
+      ? [{ warnings: 1834, complete: false }, { ...calm, clusters: 500, healthy: 499, degraded: 1, complete: false }, { ...none, ready: 2, complete: false }]
+      : name.endsWith('-refused')
+        ? [refused, calm, failed]
+        : name.endsWith('-namespace')
+          ? [{ warnings: 12, complete: true, namespace: 'shop' }, { ...calm, namespace: 'shop' }, refused]
+        : name.endsWith('-nothing')
+          ? [{ warnings: 0, complete: true }, { ...calm, clusters: 0, healthy: 0 }, none]
+          : [{ warnings: 502, complete: true }, { ...calm, clusters: 6, healthy: 5, degraded: 1 }, { ...none, notReady: 1, ready: 2 }];
+  const answers = Object.fromEntries(read.map((key, i) => [`/x/${OVERVIEW_CLUSTER}/${key}/home`, said[i]]));
+  return {
+    at: `/c/${OVERVIEW_CLUSTER}/x`,
+    answers: {
+      ...OVERVIEW_ANSWERS,
+      [path]: { ...nav, data: { ...nav.data, groups: [...nav.data.groups, { key: 'extra', label: 'Extra', deferred: false, items }] } },
+      [`/api/c/${OVERVIEW_CLUSTER}/extensions`]: { state: 'ok', items: extras.map((one) => ({ key: one.key, label: one.nav.label, enabled: shown.includes(one) || one.key === 'security', settings: [], writable: true, ...(one.key === 'security' ? { unavailable: { code: 'not_served', reason: 'vulnerabilityreports.aquasecurity.github.io' } } : {}) })) },
+    },
+    extensions: extras,
+    extra: answers,
+  };
+}
+
+const consoleScene = CONSOLES[scene] ?? extrasHome(scene) ?? extraInConsole(scene);
 // Opened for its picture, the shell's own reads are answered too: a miss stops the picture.
 if (consoleScene !== undefined) answerFromFixture(parameters.has('pictured') ? { ...shellReads([OVERVIEW_CLUSTER]), ...consoleScene.answers } : consoleScene.answers);
 if (scene === 'custom-extras') answerCustomExtras(OVERVIEW_CLUSTER);

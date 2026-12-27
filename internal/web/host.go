@@ -269,24 +269,36 @@ func (h host) list(r *http.Request, name string, q extension.ListQuery) (extensi
 	if q.Each != nil && q.Columns {
 		return extension.Page{}, errors.New("a list read as a table cannot also be walked: ask for Columns or for Each")
 	}
+	if q.Once && (q.Limit <= 0 || q.Each != nil || q.Columns) {
+		return extension.Page{}, errors.New("a list read once needs a Limit, and is neither walked nor read as a table")
+	}
 	if q.Columns {
 		return h.listTable(r, client, q, base, question)
 	}
 	if q.Each != nil {
 		return h.listEach(r, client, q, base, question)
 	}
-	namespaced, more := false, false
+	namespaced, more, within := false, false, ""
 	items, seen, err := access.List(r.Context(), h.s.gate, client.Context, question,
 		func(item *unstructured.Unstructured) string { return item.GetNamespace() },
 		func(ctx context.Context) ([]unstructured.Unstructured, error) {
 			api := client.Dynamic.Resource(q.GVR)
 			var lister func(context.Context, metav1.ListOptions) (*unstructured.UnstructuredList, error)
-			if q.Namespace == "" {
+			if q.Namespace == "" && q.Once && access.Narrowing(ctx) {
+				var err error
+				if within, err = h.onlyNamespace(ctx, name, client, q, question); err != nil {
+					return nil, err
+				}
+			}
+			switch {
+			case within != "":
+				lister = api.Namespace(within).List
+			case q.Namespace == "":
 				lister = api.List
-			} else {
+			default:
 				lister = api.Namespace(q.Namespace).List
 			}
-			if q.Limit > 0 && !access.Narrowing(ctx) {
+			if q.Limit > 0 && (q.Once || !access.Narrowing(ctx)) {
 				// One request for the rows asked for. Not from the watch
 				// cache at version "0", which may ignore a limit and send
 				// the whole list.
@@ -319,13 +331,49 @@ func (h host) list(r *http.Request, name string, q extension.ListQuery) (extensi
 	if err != nil {
 		return extension.Page{}, err
 	}
-	if keep == 0 && seen.Narrowed {
+	// Not for a read held to one request: the rows left unread may be theirs,
+	// and asking about every namespace is the cost Once is there to avoid.
+	if keep == 0 && seen.Narrowed && !q.Once {
 		if err := h.listedNowhere(r.Context(), name, client, seen); err != nil {
 			return extension.Page{}, err
 		}
 	}
-	page.Items = items[:keep]
+	if within != "" && !seen.Unreviewed {
+		// Complete speaks of that namespace: only the limit can have cut it.
+		page.Complete, page.Note = !more, ""
+		if more {
+			page.Note = limitNote(q.Limit, question)
+		}
+	}
+	page.Items, page.Within = items[:keep], within
 	return page, nil
+}
+
+// onlyNamespace is the one namespace the person may list q's kind in, for a
+// read held to one request: read there, that request holds their rows and not
+// the cluster's first ones. Empty where they may in several, where a review
+// could not be made or the namespaces cannot be established. An error where
+// they may in none: a refusal, and nothing was read. The reviews are the ones
+// narrowing asks, held by the gate for this person alone, and what is read is
+// narrowed again as any list is.
+func (h host) onlyNamespace(ctx context.Context, name string, client *cluster.Client, q extension.ListQuery,
+	question access.Attributes) (string, error) {
+	held := h.s.namespaceAnswer(ctx, name)
+	if held.state() != namespacesListed {
+		return "", nil
+	}
+	allowed, complete, err := h.s.gate.ListableIn(ctx, client.Context, question, held.names)
+	if err != nil {
+		return "", err
+	}
+	if !complete || len(allowed) != 1 {
+		return "", nil
+	}
+	scoped, err := namespacedKind(ctx, client, q.GVR)
+	if err != nil || !scoped {
+		return "", err
+	}
+	return allowed[0], nil
 }
 
 // listedNowhere is the refusal for a person who may list a kind across every

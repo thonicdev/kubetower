@@ -327,6 +327,26 @@ function heard(s: Summary, sources: readonly Source[]): Summary {
   return { ...s, backup: { ...s.backup, state: 'unread', late: false } };
 }
 
+/** The extras' home's figures: what the Clusters alone say, from one request. */
+export interface Home {
+  clusters: number;
+  degraded: number;
+  switchover: number;
+  progressing: number;
+  healthy: number;
+  archiveFailing: number;
+  backupFailed: number;
+  backupLate: number;
+  certsExpired: number;
+  certsExpiring: number;
+  /** False where Clusters were left out: the figures are the least there is. */
+  complete: boolean;
+  /** The only namespace counted, where the person may list no other. */
+  namespace?: string;
+}
+
+export const getHome = (cluster: string) => read<Home>(`${base(cluster)}home`, undefined, (b) => typeof b.clusters === 'number' && typeof b.complete === 'boolean', 'its figures');
+
 export function getOverview(cluster: string, signal?: AbortSignal): Promise<Overview> {
   return read<Overview>(overviewPath(cluster), signal, (b) => Array.isArray(b.clusters) && typeof b.counts === 'object', 'its overview').then((o) => ({ ...o, clusters: o.clusters.map((s) => heard(s, o.sources)) }));
 }
