@@ -84,7 +84,7 @@ export function PodBody({ view }: { view: PodViewData }): ReactNode {
       <SectionNote what="Claims" section={view.claimsRead} />
 
       {view.fits.length > 0 ? (
-        <div className="grid gap-4 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
           <section aria-label="Node fit" className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel px-3.5 py-3">
             <h3 className="text-sm font-semibold">Node fit</h3>
             <Matrix columns={view.columns} fits={view.fits} total={view.nodesTotal} {...(row.preemption?.nominated === undefined || row.preemption.nominated === '' ? {} : { nominated: row.preemption.nominated })} />
