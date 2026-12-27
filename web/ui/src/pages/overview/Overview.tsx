@@ -904,7 +904,7 @@ function Restarting({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): 
  */
 function RestartRow({ row }: { row: RestartEntry }): ReactNode {
   return (
-    <tr className={`${LINE_ROW} ${row.init ? 'max-md:grid-cols-[auto_minmax(--spacing(18),auto)_minmax(0,auto)_max-content]' : 'max-md:grid-cols-[auto_minmax(0,auto)_minmax(0,auto)_max-content]'}`} data-init={row.init ? 'true' : 'false'}>
+    <tr className={`${LINE_ROW} ${row.init ? 'max-md:grid-cols-[auto_minmax(--spacing(18),1fr)_minmax(0,auto)_auto]' : 'max-md:grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)_max-content]'}`} data-init={row.init ? 'true' : 'false'}>
       {/*
         The same pattern as the trouble and warning tables: a 52-character pod
         name - `kube-prometheus-stack-prometheus-node-exporter-x2k9p` - can make
@@ -927,7 +927,7 @@ function RestartRow({ row }: { row: RestartEntry }): ReactNode {
       <td className={`${LINE_CELL} max-md:col-start-2 max-md:row-start-2 ${bodyCell(false, TABLE_PAD)}`}>
         <span className="flex items-baseline gap-1.5">
           {row.init ? <InitMark /> : null}
-          <span className="min-w-0 max-w-40 truncate max-md:max-w-none xl:max-w-none" title={row.container}>
+          <span className={`min-w-0 max-w-40 truncate ${row.init ? 'max-md:max-w-none' : 'max-md:max-w-20'} xl:max-w-none`} title={row.container}>
             {row.container}
           </span>
         </span>
