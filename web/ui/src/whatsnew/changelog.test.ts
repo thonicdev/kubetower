@@ -71,12 +71,18 @@ describe('the changelog', () => {
     ]);
   });
 
-  it('draws a changed entry only where it redraws an extra, before the rest', () => {
-    const text = '## 1.0.0\n\n### Added\n\n- **One.**\n\n### Changed\n\n- **Plain.**\n- **Kafka Explorer is drawn.** <!-- redone: kafka -->\n- **Not this.** <!-- extra: dns -->\n\n### Fixed\n\n- **Two.** <!-- redone: dns -->\n';
+  it('draws a changed entry where it redraws an extra, before the rest, or carries the mark', () => {
+    const text = '## 1.0.0\n\n### Added\n\n- **One.**\n\n### Changed\n\n- **Plain.**\n- **Kafka Explorer is drawn.** <!-- redone: kafka -->\n- **Not this.** <!-- extra: dns -->\n- **The overview is shorter.** <!-- highlight -->\n\n### Fixed\n\n- **Two.** <!-- redone: dns -->\n';
     expect(parseChangelog(text)[0]?.highlights).toEqual([
       { title: 'Kafka Explorer is drawn', kind: 'changed', extra: 'kafka' },
       { title: 'One', kind: 'added' },
+      { title: 'The overview is shorter', kind: 'changed' },
     ]);
+  });
+
+  it('never draws an entry whose subject a later release removed', () => {
+    const text = '## 1.0.0\n\n### Added\n\n- **A page.** <!-- gone -->\n- **An extra.** <!-- extra: dns --> <!-- gone -->\n- **Stays, `<!-- gone -->` and all.**\n\n### Fixed\n\n- **A fix.** <!-- highlight --> <!-- gone -->\n';
+    expect(parseChangelog(text)[0]?.highlights).toEqual([{ title: 'Stays, <!-- gone --> and all', kind: 'added' }]);
   });
 
   it('names the extra an entry introduces, and never draws a marker as a word (#121)', () => {

@@ -6,22 +6,45 @@ built from its tag.
 
 This file is built into the console, whose What's new dialog shows each
 release's highlights: every entry under `### Added`, and an entry under
-`### Fixed` that ends with `<!-- highlight -->`, by its bold lead, at most five
-per release. Keep the bold lead one short sentence: it is all the dialog draws.
+`### Changed` or `### Fixed` that ends with `<!-- highlight -->`, by its bold
+lead, at most five per release. Keep the bold lead one short sentence: it is all
+the dialog draws.
 An entry that introduces an extra carries `<!-- extra: <key> -->`, and the
 dialog draws it first, with its emblem. An entry under `### Changed` that draws
-an extra anew carries `<!-- redone: <key> -->`: it is drawn the same way, and no
-other Changed entry is drawn. What follows the version in a release's heading is
+an extra anew carries `<!-- redone: <key> -->`, and is drawn the same way. An
+entry whose subject a later release removed carries `<!-- gone -->`, and the
+dialog no longer draws it. What follows the version in a release's heading is
 its short title there.
 
-## Unreleased
+## 0.11.1 — Smaller tiles, and the capacity first
+
+### Changed
+
+- **The Overview opens on the capacity again.** The capacity and its charts come
+  first, then the workloads, as in 0.10.2. What is not in the state it should be
+  in comes under them, one short line each, and the containers that restarted
+  most after it: ten at a time, with how many there are beside the title (#936).
+  <!-- highlight -->
+- **Settings › Extra lists the extras in low tiles.** The 14 of them fit on one
+  screen, and a phone draws one row each. An extra's name opens its About, which
+  also holds its star on a phone. A custom extra has the same tile; its origin
+  and its hash are in its About (#939). <!-- highlight -->
+- **Postgres (CNPG) lists its clusters as small tiles.** At least four fit in a
+  line at 1280 px, each with a small drawing of one plate for each instance,
+  what is wrong in words, and one line of facts. The head is one line, and says
+  once what is true of every cluster (#941). <!-- redone: cnpg -->
+- **Kafka Explorer lists its clusters as small tiles too**, one plate for each
+  broker (#942). <!-- redone: kafka -->
+- **Every scrollbar of the console is thin and dark**, where there is a mouse
+  (#945).
 
 ### Removed
 
 - **`All extras` is gone from the menu, with its page.** The menu already lists
   the extras that are on. A saved address of the page opens the cluster's
   overview. The API loses `/x/{cluster}/events/home`, and the same route of
-  `kafka` and `cnpg` (#935).
+  `kafka` and `cnpg`: the three came with the page, in 0.11.0, and served only
+  it (#935).
 
 ### Fixed
 
@@ -30,6 +53,10 @@ its short title there.
   still opens every release. No sideways scrollbar is left, and the other one is
   thin and dark (#934).
   <!-- highlight -->
+- **Five screens no longer scroll sideways on a desktop or a tablet**: Pod
+  Debugging's `Node fit`, KubeAdjust's commands, Network Inspector's proposed
+  policy, the Kubeconfig list of Settings › General, and a workload in Security
+  Center. A text too long for its column is cut there, whole on hover (#944).
 
 ## 0.11.0 — What needs a look comes first
 
@@ -40,7 +67,7 @@ its short title there.
   that are off are apart. Event Intelligence, Kafka Explorer and Postgres (CNPG)
   give one figure each, kept five minutes; an extra with no figure shows none.
   Where the read was cut short, the figure says `≥`; someone who may list only
-  several namespaces then gets no number (#907).
+  several namespaces then gets no number (#907). <!-- gone -->
 - **Find an object by a part of its name.** The box above the menu lists the
   matching pods, workloads, services, ingresses, config maps, claims, namespaces
   and nodes, and Enter opens one. Only what you may list is searched, and the
