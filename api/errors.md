@@ -88,8 +88,17 @@ the server profile in this version". It is never `rbac_denied`: no RoleBinding
 changes the answer. The desktop profiles are unchanged. A bulk row refused for
 this reason carries `reason.code` `rbac_not_in_profile`, never `verb_denied`.
 
-A write the cluster answers 400 (a manifest that does not decode into its kind)
-is a 400 `invalid_request`, never a 403: no right was refused.
+A write the cluster refuses for another reason than a right is never a 403, and
+`detail` keeps the cluster's sentence:
+
+| The cluster answers | This API answers |
+|---|---|
+| 400, 413 or 422: malformed, too large, not valid | 400 `invalid_request` |
+| 409: an object of this name exists, or it changed | 409 `conflict` |
+| 404: the object or its namespace is not there | 404 `not_found` |
+
+A quota, Pod Security and an admission policy that answers 403 are still
+`rbac_denied`: Kubernetes answers them as it does a missing right.
 
 ## The envelope is a value wrapper, not a response wrapper
 
