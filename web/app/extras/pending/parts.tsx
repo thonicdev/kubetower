@@ -172,22 +172,23 @@ export function PreemptionStrip({ preemption: p }: { preemption: Preemption }): 
 /**
  * One node's requested against allocatable, for CPU and memory, with - when
  * a pod is picked - its request laid after what is already reserved: green
- * where it would fit, red where it would not.
+ * where it would fit, red where it would not. Where both bars have no room
+ * beside the name, they go under it.
  */
 export function NodeBars({ bars, request, limit = 40 }: { bars: readonly NodeBar[]; request?: Readonly<Record<string, number>>; limit?: number }): ReactNode {
   const [all, setAll] = useState(false);
   const shown = all ? bars : bars.slice(0, limit);
   return (
-    <div data-node-bars="" className="flex flex-col gap-2">
+    <div data-node-bars="" className="@container flex flex-col gap-2">
       <div className="flex gap-x-3 text-2xs uppercase tracking-wide text-muted">
-        <span className="w-40 shrink-0">Node</span>
+        <span className="hidden w-40 shrink-0 @md:block">Node</span>
         <span className="min-w-0 flex-1">CPU requested</span>
         <span className="min-w-0 flex-1">Memory requested</span>
       </div>
       <ul className="flex flex-col gap-1.5">
         {shown.map((b) => (
-          <li key={b.name} data-node={b.name} className="flex items-center gap-x-3 text-xs">
-            <span className="flex w-40 min-w-0 shrink-0 items-center gap-1" title={b.name}>
+          <li key={b.name} data-node={b.name} className="flex flex-wrap items-center gap-x-3 text-xs @md:flex-nowrap">
+            <span className="flex w-full min-w-0 shrink-0 items-center gap-1 @md:w-40" title={b.name}>
               <span className="truncate">{b.name}</span>
               {b.cordoned ? <span className="shrink-0 text-2xs text-warn">cordoned</span> : null}
               {!b.ready ? <span className="shrink-0 text-2xs text-bad">not ready</span> : null}
@@ -376,11 +377,11 @@ export function QuotaBar({ quota }: { quota: NonNullable<Failure['quota']> }): R
   const unit = quota.resource.endsWith('cpu') ? 'cpu' : quota.resource.endsWith('memory') ? 'memory' : quota.resource;
   const pct = hard > 0 ? (used / hard) * 100 : 100;
   return (
-    <div data-quota={quota.name} className="flex items-center gap-2">
-      <span className="shrink-0 text-2xs text-muted">
+    <div data-quota={quota.name} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <span className="min-w-0 text-2xs text-muted wrap-anywhere">
         quota {quota.name}, {quota.resource}
       </span>
-      <span className="relative block h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-white/10">
+      <span data-quota-bar="" className="relative block h-2 min-w-24 flex-1 overflow-hidden rounded-full bg-white/10">
         <span className={`absolute inset-y-0 left-0 ${pct >= 100 ? 'bg-bad' : 'bg-warn'}`} style={{ width: `${Math.min(pct, 100)}%` }} />
       </span>
       <span className="shrink-0 text-2xs tabular-nums">
