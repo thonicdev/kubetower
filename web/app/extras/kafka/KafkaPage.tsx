@@ -79,7 +79,7 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
           { key: 'unknown', level: 'unknown', label: HEALTH_LABEL.unknown, count: n('unknown') },
           { key: 'ready', level: 'ok', label: HEALTH_LABEL.ready, count: n('ready') },
         ]}
-        extra={[{ key: 'warnings', level: 'warn', label: 'Warnings', count: n('warnings') }]}
+        extra={[{ key: 'warnings', level: 'warn', label: n('warnings') === 1 ? 'Warning' : 'Warnings', count: n('warnings') }]}
         picked={filter}
         onPick={setShow}
       />

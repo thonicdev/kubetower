@@ -129,11 +129,12 @@ describe('the Kafka clusters', () => {
     if (calm === undefined) throw new Error('the fixture holds no calm cluster');
     const some = (n: number) => [...Array.from({ length: n }, (_, i) => ({ ...calm, name: `warned-${String(i)}`, warnings: ['Old version.', 'One listener is open.'] })), { ...calm, name: 'asleep', health: 'paused' as const, warnings: ['Old version.'] }];
     const unsaid = () => all('[data-kafka-card]').filter((e) => !/\d warnings?|Old version\./.test(e.textContent ?? '')).map((e) => e.getAttribute('data-kafka-card'));
-    // Nine in cards.
+    // Nine in cards. The large figure is the warnings, and not the one that is paused.
     draw('', { [BASE]: { ...o, clusters: some(9) } });
     await drawn('[data-kafka-card]');
     expect(all('[data-kafka-card]')).toHaveLength(10);
     expect(all('[data-kafka-card]').filter((e) => e.textContent?.includes('Old version.One listener is open.'))).toHaveLength(6);
+    expect(document.querySelector('[data-verdict]')?.textContent).toBe('10warnings/ 10 clusters');
     expect(unsaid()).toEqual([]);
     expect(document.querySelector('[data-kafka-card$="/asleep"] [data-warned]')?.textContent).toBe('1 warning');
     cleanup();
