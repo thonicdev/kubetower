@@ -76,7 +76,7 @@ describe('the Kafka clusters', () => {
     const o = kafkaAnswers('demo')[BASE] as Overview;
     draw('', { [BASE]: { ...o, pools: { state: 'refused', note: 'You may not list them.', complete: false }, clusters: o.clusters.map((c) => ({ ...c, brokers: null, controllers: null })) } });
     await drawn('[data-kafka-card]');
-    expect(document.querySelector('[data-kafka-card] [data-figures]')?.textContent).toContain('—');
+    expect(document.querySelector('[data-kafka-card] [data-facts]')?.textContent).toContain('—');
     expect(document.querySelector('[data-notes]')?.textContent).toContain('You may not list them.');
   });
 
@@ -88,7 +88,7 @@ describe('the Kafka clusters', () => {
     await drawn(`[data-state="${state}"]`);
     expect(document.querySelector('pre') !== null).toBe(code === 'list_forbidden');
     // Nothing to read is not a read that was refused, and neither is a zero.
-    expect(document.querySelector('[data-verdict]')?.getAttribute('data-verdict')).toBe(state === 'absent' ? undefined : 'unread');
+    expect(document.querySelector('[data-total]')?.getAttribute('data-total')).toBe(state === 'absent' ? undefined : 'unread');
   });
 
   it('draws first what needs a look, and counts a paused cluster apart from a failed one', async () => {
@@ -99,50 +99,93 @@ describe('the Kafka clusters', () => {
     draw('', { [BASE]: { ...o, clusters: [as('a', 'ready'), as('b', 'paused'), as('c', 'ready', ['Old version.']), as('d', 'notReady'), as('e', 'unknown')] } });
     await drawn('[data-kafka-card]');
     expect(all('[data-kafka-card]').map((e) => e.getAttribute('data-level'))).toEqual(['bad', 'warn', 'unknown', 'off', 'ok']);
-    expect(document.querySelector('[data-verdict]')?.textContent).toBe('1not ready/ 5 clusters');
-    expect(document.querySelector('[data-part="paused"]')?.textContent).toBe('1Paused');
+    expect(all('[data-total], [data-part]').map((e) => e.textContent)).toEqual(['5clusters', '1Not ready', '1With warnings', '1No status', '1Paused']);
     fireEvent.click(document.querySelector('[data-part="notReady"]') as Element);
     await waitFor(() => expect(all('[data-kafka-card]')).toHaveLength(1));
   });
 
-  it('blames no broker for the state of its cluster: the deck carries it', async () => {
-    draw('?show=notReady');
-    await drawn('[data-kafka-card] [data-deck="bad"]');
-    expect(all('[data-kafka-card] [data-stack]').map((e) => e.getAttribute('data-level')).filter((level) => level !== 'ok')).toEqual([]);
+  it('blames no broker for the state of its cluster, and draws an outline for those it was not told of', async () => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const [one] = o.clusters;
+    if (one === undefined) throw new Error('the fixture holds no cluster');
+    const clusters = [{ ...one, name: 'down', health: 'notReady' as const, brokers: 3 }, { ...one, name: 'unread', brokers: null }, { ...one, name: 'zero', brokers: 0 }];
+    draw('', { [BASE]: { ...o, clusters } });
+    await drawn('[data-kafka-card]');
+    const plates = (name: string) => all(`[data-kafka-card$="/${name}"] [data-plate]`).map((e) => e.getAttribute('data-plate'));
+    expect([plates('down'), plates('unread'), plates('zero')]).toEqual([['ok', 'ok', 'ok'], ['unknown'], ['off']]);
+    expect(document.querySelector('[data-kafka-card$="/zero"] [data-facts]')?.textContent).toContain('0 brokers');
   });
 
-  it('draws many as a cell and a line each, one stop for Tab on the cells', async () => {
+  it.each([
+    ['notReady', ['shop/failed']],
+    ['warnings', ['shop/warned']],
+    ['unknown', ['shop/unsaid']],
+    ['paused', ['shop/asleep']],
+    ['ready', ['shop/warned', 'shop/calm']],
+    ['nonsense', ['shop/failed', 'shop/warned', 'shop/unsaid', 'shop/asleep', 'shop/calm']],
+  ])('an address that shows %s draws those and no other', async (show, names) => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const [one] = o.clusters;
+    if (one === undefined) throw new Error('the fixture holds no cluster');
+    const as = (name: string, health: Overview['clusters'][number]['health'], warnings: string[] = []) => ({ ...one, namespace: 'shop', name, health, warnings });
+    draw(`?show=${show}`, { [BASE]: { ...o, clusters: [as('calm', 'ready'), as('warned', 'ready', ['Old version.']), as('asleep', 'paused'), as('unsaid', 'unknown'), as('failed', 'notReady')] } });
+    await drawn('[data-kafka-card]');
+    expect(all('[data-kafka-card]').map((e) => e.getAttribute('data-kafka-card'))).toEqual(names);
+  });
+
+  it('counts at least as many where the list was cut short, and exactly where it was not', async () => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const total = () => document.querySelector('[data-total]')?.textContent;
+    draw('', { [BASE]: { ...o, complete: false, note: 'Two namespaces were not read.' } });
+    await drawn('[data-kafka-card]');
+    expect(total()).toBe('≥ 4clusters');
+    expect(document.querySelector('[data-part="notReady"]')?.textContent).toContain('≥ 1');
+    expect(document.querySelector('[data-notes]')?.textContent).toContain('Two namespaces were not read.');
+    cleanup();
+    draw('', { [BASE]: { ...o, complete: true } });
+    await drawn('[data-kafka-card]');
+    expect(total()).toBe('4clusters');
+  });
+
+  it('calls them all ready only where none has a warning', async () => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const calm = o.clusters.find((c) => c.health === 'ready' && c.warnings.length === 0);
+    if (calm === undefined) throw new Error('the fixture holds no calm cluster');
+    draw('', { [BASE]: { ...o, clusters: [calm, { ...calm, name: 'warned', warnings: ['Old version.'] }] } });
+    await drawn('[data-kafka-card]');
+    expect(document.querySelector('[data-total]')?.textContent).toBe('2clusters');
+  });
+
+  it('draws the plates of a paused cluster as off', async () => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const [one] = o.clusters;
+    if (one === undefined) throw new Error('the fixture holds no cluster');
+    draw('', { [BASE]: { ...o, clusters: [{ ...one, health: 'paused' as const, brokers: 2 }] } });
+    await drawn('[data-kafka-card]');
+    expect(all('[data-kafka-card] [data-plate]').map((e) => e.getAttribute('data-plate'))).toEqual(['off', 'off']);
+  });
+
+  it('draws three hundred by the hundred', async () => {
     const o = kafkaAnswers('demo')[BASE] as Overview;
     const calm = o.clusters.find((c) => c.health === 'ready' && c.warnings.length === 0);
     if (calm === undefined) throw new Error('the fixture holds no calm cluster');
     draw('', { [BASE]: { ...o, clusters: Array.from({ length: 300 }, (_, i) => ({ ...calm, name: `events-${String(i)}` })) } });
-    await drawn('[data-field]');
-    expect(all('[data-field-group]')).toHaveLength(300);
-    expect(all('[data-field-group][tabindex="0"]')).toHaveLength(1);
-    expect(document.querySelector('[data-field-group="shop/events-7"], [data-field-group$="/events-7"]')?.getAttribute('href')).toContain('/clusters/');
-    expect(all('[data-kafka-card]').length).toBeLessThan(300);
+    await drawn('[data-kafka-card]');
+    expect(document.querySelector('[data-total]')?.textContent).toBe('300clusters, all ready');
+    expect(all('[data-kafka-card]')).toHaveLength(100);
   });
 
-  it('lists the warnings of the first six, and counts those of every other one', async () => {
+  it('names two warnings on every tile, and counts the others', async () => {
     const o = kafkaAnswers('demo')[BASE] as Overview;
     const calm = o.clusters.find((c) => c.health === 'ready' && c.warnings.length === 0);
     if (calm === undefined) throw new Error('the fixture holds no calm cluster');
-    const some = (n: number) => [...Array.from({ length: n }, (_, i) => ({ ...calm, name: `warned-${String(i)}`, warnings: ['Old version.', 'One listener is open.'] })), { ...calm, name: 'asleep', health: 'paused' as const, warnings: ['Old version.'] }];
-    const unsaid = () => all('[data-kafka-card]').filter((e) => !/\d warnings?|Old version\./.test(e.textContent ?? '')).map((e) => e.getAttribute('data-kafka-card'));
-    // Nine in cards. The large figure is the warnings, and not the one that is paused.
-    draw('', { [BASE]: { ...o, clusters: some(9) } });
+    const some = Array.from({ length: 30 }, (_, i) => ({ ...calm, name: `warned-${String(i)}`, warnings: ['Old version.', 'One listener is open.', 'A third.', 'A fourth.'] }));
+    draw('', { [BASE]: { ...o, clusters: [...some, { ...calm, name: 'asleep', health: 'paused' as const, warnings: ['Old version.'] }, { ...calm, name: 'calm' }] } });
     await drawn('[data-kafka-card]');
-    expect(all('[data-kafka-card]')).toHaveLength(10);
-    expect(all('[data-kafka-card]').filter((e) => e.textContent?.includes('Old version.One listener is open.'))).toHaveLength(6);
-    expect(document.querySelector('[data-verdict]')?.textContent).toBe('10warnings/ 10 clusters');
-    expect(unsaid()).toEqual([]);
-    expect(document.querySelector('[data-kafka-card$="/asleep"] [data-warned]')?.textContent).toBe('1 warning');
-    cleanup();
-    // Thirty in lines, and one that has none says none.
-    draw('', { [BASE]: { ...o, clusters: [...some(30), { ...calm, name: 'calm' }] } });
-    await drawn('[data-field]');
-    expect(unsaid()).toEqual([expect.stringMatching(/\/calm$/)]);
-    expect(document.querySelector('[data-field-group$="/asleep"]')?.getAttribute('aria-label')).toContain('1 warning');
+    const said = (name: string) => document.querySelector(`[data-kafka-card$="/${name}"] [data-troubles]`)?.textContent;
+    expect(new Set(some.map((c) => said(c.name)))).toEqual(new Set(['Old version. · One listener is open. · +2 warnings']));
+    expect([said('asleep'), said('calm')]).toEqual(['Old version. · Paused', undefined]);
+    expect(document.querySelector('[data-kafka-card$="/warned-7"] a')?.getAttribute('title')).toContain('A fourth.');
   });
 
   it('says why one is not ready, and grays an old answer', async () => {
@@ -152,6 +195,7 @@ describe('the Kafka clusters', () => {
     draw('', answers);
     await drawn('[data-kafka-card]');
     expect(document.querySelector('[data-kafka-card]')?.textContent).toContain('Pod events-0 is unschedulable.');
+    expect(document.querySelector('[data-kafka-card] a')?.getAttribute('title')).toContain('Not ready: Pod events-0 is unschedulable.');
     expect(document.querySelector('[data-kafka-card] .grayscale')).toBeNull();
     answers[BASE] = json({ code: 'unreachable', message: 'no answer' }, 502);
     await act(() => client.refetchQueries());
@@ -162,7 +206,7 @@ describe('the Kafka clusters', () => {
     draw('', { [BASE]: { complete: true, clusters: [], pools: { state: 'read', complete: true } } });
     await drawn('[data-empty]');
     expect(document.querySelector('[data-state]')).toBeNull();
-    expect(document.querySelector('[data-verdict="empty"]')?.textContent).toBe('0clusters');
+    expect(document.querySelector('[data-total]')?.textContent).toBe('0clusters');
   });
 });
 
@@ -404,7 +448,9 @@ describe('what was not read', () => {
     const o = answers[BASE] as Overview;
     draw('', { ...answers, [BASE]: { ...o, clusters: o.clusters.map((c) => (c.name === 'events' ? { ...c, cut: ['listeners', 'warnings'], listeners: [] } : c)) } });
     await drawn('[data-kafka-card="shop/events"]');
-    expect(document.querySelector('[data-kafka-card="shop/events"]')?.textContent).toMatch(/Partial.*listeners?—|Partial.*—\s*listeners?/);
+    const tile = document.querySelector('[data-kafka-card="shop/events"]');
+    expect(tile?.textContent).toContain('Partial · Not all listed: listeners, warnings');
+    expect(tile?.closest('[title]')?.getAttribute('title') ?? tile?.querySelector('[title]')?.getAttribute('title')).toContain('— listeners');
     expect(document.querySelector('[data-kafka-card="billing/ledger"]')?.textContent).not.toContain('Partial');
   });
 

@@ -6,7 +6,7 @@ import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 
 import '../app/theme.css';
 
 import type { Cell, Column, EnvVar, PodContainer } from '../ui/src/api';
-import { StateHead } from '../ui/src/figures/StateHead';
+import { ListHead } from '../ui/src/figures/ListHead';
 import { DataGrid, type GridColumn } from '../ui/src/components/DataGrid';
 import { Dialog } from '../ui/src/components/Dialog';
 import { IconSprite } from '../ui/src/components/Icon';
@@ -763,22 +763,24 @@ function answerFromFixture(answers: Readonly<Record<string, unknown>>): void {
   };
 }
 
-function StateHeadScene() {
+function ListHeadScene() {
   const [picked, setPicked] = useState('archiving');
   const long = 'ContinuousArchivingOfTheWriteAheadLogIsFailingOnEveryReplica';
   return (
     <div className="flex flex-col gap-4 p-4">
-      <StateHead
+      <ListHead
         title="Postgres"
         noun={`clusters.postgresql.example.${long.toLowerCase()}`}
+        one="cluster"
+        total={19}
         parts={[
           { key: 'failing', level: 'bad', label: long, count: 3 },
           { key: 'archiving', level: 'bad', label: 'WAL archiving failing', count: 0 },
           { key: 'unread', level: 'unknown', label: 'Not read', count: 2 },
           { key: 'paused', level: 'off', label: 'Paused', count: 2 },
           { key: 'healthy', level: 'ok', label: 'Healthy', count: 12 },
+          { key: 'late', level: 'warn', label: `Backup${long}`, count: 1 },
         ]}
-        extra={[{ key: 'late', level: 'warn', label: `Backup${long}`, count: 1 }]}
         picked={picked}
         onPick={setPicked}
       />
@@ -1228,8 +1230,8 @@ function Scene(): ReactNode {
     case 'settings-extra-suggested':
       return <SettingsExtraScene />;
     // The head of an extra's page, with names longer than a phone is wide.
-    case 'state-head':
-      return <StateHeadScene />;
+    case 'list-head':
+      return <ListHeadScene />;
     default:
       return <p data-unknown-scene={scene}>No such scene: {scene === '' ? '(none given)' : scene}</p>;
   }
