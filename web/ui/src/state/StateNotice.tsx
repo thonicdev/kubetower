@@ -245,7 +245,8 @@ export function GoneNotice({ what, detail }: { what: string; detail?: string | u
 
 /**
  * The codes of a 403 that is an answer about the person: a right they do not
- * hold, or a cluster they may not write to.
+ * hold, a cluster they may not write to, or something this console's profile
+ * does not offer.
  *
  * A closed list, and never the status alone: a proxy's page, a request the
  * console took for another site's and a Secret that is not the one expected
@@ -260,6 +261,8 @@ export const REFUSED_CODES: ReadonlySet<string> = new Set([
   'exec_forbidden',
   'tunnel_forbidden',
   'read_only',
+  'not_available_in_this_profile',
+  'rbac_not_in_profile',
   'verb_denied',
   'pod_security',
   'admission_denied',

@@ -26,6 +26,9 @@ const NOT_SHARED: Readonly<Record<string, string>> = {
   foreign_code: "Postgres's own notice",
   refresh_denied: "Argo CD's Refresh button",
   ptrace_denied: "py-spy's own line",
+  origin_rejected: 'a failure: the request was taken for another site\'s',
+  plan_expired: 'a failure: what was confirmed has to be asked again',
+  plan_changed: 'a failure: what was confirmed has to be asked again',
 };
 
 // The walk to go.mod, as changelog.test.ts does.
@@ -49,11 +52,16 @@ function constants(files: readonly string[], shared: ReadonlyMap<string, string>
   return out;
 }
 
+/** The console's API writes its 403 through this one, whose code is its
+ *  caller's. */
+const HELPER = /^func refused\(w http\.ResponseWriter, code ProblemCode, .*\n.*\n}/m;
+
 /** The code each 403 of a file is written with: the first one named after the
- *  status. A status compared, not written, is none. */
+ *  status, or after the helper's name. A status compared, not written, is
+ *  none. */
 function refusals(file: string, codes: ReadonlyMap<string, string>): { at: string; code: string | undefined }[] {
-  const source = text(file);
-  return [...source.matchAll(/http\.StatusForbidden\b/g)].flatMap((match) => {
+  const source = text(file).replace(HELPER, (body) => body.replace(/[^\n]/g, ' '));
+  return [...source.matchAll(/http\.StatusForbidden\b|\brefused\(w,/g)].flatMap((match) => {
     const line = source.slice(source.lastIndexOf('\n', match.index) + 1, source.indexOf('\n', match.index));
     if (/[=!]= http\.StatusForbidden|^\s*case |^\s*\/\//.test(line)) return [];
     const name = /\b(?:Code|Problem)[A-Z]\w*/.exec(source.slice(match.index, match.index + 300))?.[0];
@@ -62,6 +70,7 @@ function refusals(file: string, codes: ReadonlyMap<string, string>): { at: strin
 }
 
 const shared = constants(goFiles('extension'), new Map());
+const own = constants(goFiles(join('internal', 'api')), shared);
 const extras = readdirSync(join(root, 'extras'), { withFileTypes: true }).flatMap((entry) => (entry.isDirectory() ? [join('extras', entry.name)] : []));
 const written = [
   ...goFiles('extension').flatMap((file) => refusals(file, shared)),
@@ -70,13 +79,14 @@ const written = [
     const codes = constants(files, shared);
     return files.flatMap((file) => refusals(file, codes));
   }),
-  // The console's gate in front of every extra.
-  ...refusals(join('internal', 'web', 'extraavail.go'), constants(goFiles(join('internal', 'api')), shared)),
+  // The console's own API, and its gate in front of every extra.
+  ...[...goFiles(join('internal', 'api')), ...goFiles(join('internal', 'web'))].flatMap((file) => refusals(file, own)),
 ];
 
 describe('the codes the server refuses with', () => {
   it('are read, each 403 with its code', () => {
-    expect(written.length).toBeGreaterThan(30);
+    expect(written.length).toBeGreaterThan(50);
+    expect(written.filter((one) => one.at.startsWith(join('internal', 'api'))).length).toBeGreaterThan(15);
     expect(written.filter((one) => one.code === undefined).map((one) => one.at)).toEqual([]);
   });
 
