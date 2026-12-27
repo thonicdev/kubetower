@@ -336,6 +336,18 @@ describe('the typed field’s box', () => {
     expect(numberField.type).toBe('number');
     expect(numberField.className).toBe(named);
   });
+
+  it('starts on the count the server suggests, and empty on the one in effect', () => {
+    const running = field(draw(podRestart({ confirmation: { kind: 'number', value: 3 } })));
+    expect(running.value).toBe('');
+    cleanup();
+
+    const stopped = field(draw(podRestart({ confirmation: { kind: 'number', value: 0, suggested: 3 } })));
+    expect(stopped.value).toBe('3');
+    // Emptied, it stays empty: the suggestion is a start and not a default.
+    fireEvent.change(stopped, { target: { value: '' } });
+    expect(stopped.value).toBe('');
+  });
 });
 /**
  * The outcome keeps everything that worked.

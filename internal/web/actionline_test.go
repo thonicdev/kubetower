@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -330,5 +331,27 @@ func TestTheLineIsTheSentenceTheServerSends(t *testing.T) {
 	}
 	if bulk.Headline != "" {
 		t.Errorf("a set carries a line about one object: %q", bulk.Headline)
+	}
+}
+
+// A stopped workload's Scale starts on the count it ran, and says so; one that
+// was scaled up again since suggests nothing, as any other does.
+func TestScaleStartsOnTheCountAStoppedWorkloadRan(t *testing.T) {
+	at := func(replicas int64) func(map[string]any) {
+		return func(object map[string]any) { object["spec"].(map[string]any)["replicas"] = replicas }
+	}
+	kept := annotated(actions.StoppedAnnotation, "3")
+	for _, c := range []struct {
+		running   int64
+		suggested *int64
+		label     string
+	}{
+		{0, int64Of(3), "It was stopped at 3 replicas. How many replicas?"},
+		{2, nil, "It is running 2 replicas. How many replicas?"},
+	} {
+		facts := previewLine(t, actions.Scale, "deployments", "prod", "api", fakeDeployment("prod", "api", at(c.running), kept))
+		if got := facts.Confirmation; got.Value == nil || *got.Value != c.running || !reflect.DeepEqual(got.Suggested, c.suggested) || got.Label != c.label {
+			t.Errorf("at %d: %+v, want it suggesting %v under %q", c.running, got, c.suggested, c.label)
+		}
 	}
 }

@@ -110,7 +110,8 @@ func lineFor(verb actions.Verb, kind, name string, recap actions.Recap) planLine
 		return line
 
 	case actions.Scale:
-		// The count in effect is already the gesture's label next to the input.
+		// The count in effect, or the one it was stopped at, is already the
+		// gesture's label next to the input.
 		return planLine{Text: fmt.Sprintf("Sets the replica count of %s %s.", kindName(kind, subject), name)}
 	}
 	return planLine{}

@@ -49,6 +49,18 @@
      volumes'. */
   --color-ka-over: #58a6ff;
 
+  /* The same blue as text. `text-accent` reads this one and every other
+     utility the color above, which a button wears under white: the button's is
+     3.3:1 to 4.0:1 as text on these surfaces, and this is 4.5:1 or more on each
+     and on the tint of a selected row (`ui/src/figures/contrast.test.ts`). */
+  --text-color-accent: #6ea0ff;
+
+  /* What a figure is drawn in. `deck` is the logo's blue: a thing with nothing
+     to say, so that a state is the only other color on a drawing. `busy` is a
+     change under way, neither calm nor wrong. */
+  --color-deck:    #3b7ae8;
+  --color-busy:    #b78af0;
+
   /* --- the nameplate palette (16 + 2 inks) ------------------------------
      The rail's tiles are colored squares, and the color is a KEY the server
      sends (`Cluster.colour`, the contract's `ClusterColour` enum) - never a CSS
@@ -88,7 +100,7 @@
   /* The cluster rail is the compact 56px strip, Tailwind's own `w-14`, so it
      needs no width token. */
 
-  /* --- the type scale (7 steps) ------------------------------------------
+  /* --- the type scale (9 steps) ------------------------------------------
      The load-bearing part of the file: it decides how large the whole console
      reads, and it moves the console together from one place rather than
      through hundreds of class edits.
@@ -135,6 +147,10 @@
   --text-xl--line-height:    1.5;
   --text-2xl:                21px;
   --text-2xl--line-height:   1.5;
+  --text-3xl:                30px;   /* a figure's one number */
+  --text-3xl--line-height:   1.1;
+  --text-4xl:                42px;   /* a page's */
+  --text-4xl--line-height:   1.05;
 
   /* --- the radius scale (7 steps) ----------------------------------------
      7px is the console's most common corner, and it is absent from Tailwind's

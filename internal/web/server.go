@@ -438,9 +438,6 @@ type Server struct {
 	visited *visits
 	// namespaces is the selector's list, held per cluster. See namespaces.go.
 	namespaces *namespaceCache
-	// appsHeld is what the Applications section read, held a few seconds
-	// per person (appscache.go). Nil reads every time.
-	appsHeld *appsCache
 	// menuAccess is the in-cluster menu's verdicts on which kinds the console
 	// may list (listable.go).
 	menuAccess *menuAccess
@@ -479,9 +476,6 @@ type Server struct {
 	// store's is taken by every page that asks whether an extra is on. Writes
 	// are rare, one person's act each; serializing them costs nothing.
 	extrasWrites sync.Mutex
-	// appLocks holds the applications a Stop or a Start is running on
-	// (appstop.go).
-	appLocks appLocks
 	// tunnels is what extension.Host.Forward opens with, or nil.
 	tunnels metrics.Tunneller
 	// execs counts the commands extensions run through extension.Host.Exec;
@@ -646,7 +640,6 @@ func New(opts Options) (*Server, error) {
 		bars:           bars,
 		visited:        newVisits(),
 		namespaces:     newNamespaceCache(),
-		appsHeld:       newAppsCache(nil),
 		menuAccess:     newMenuAccess(),
 		occupancy:      newOccupancyHold(),
 		views:          newViewMemory(),
