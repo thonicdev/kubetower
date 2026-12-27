@@ -148,6 +148,9 @@ type Drawn struct {
 	// Cut says more was answered than is drawn: series past MaxSeries,
 	// objects past MaxObjects, or namespaces the person may not list.
 	Cut bool `json:"cut"`
+	// Warnings are Prometheus's own on an answer it gave all the same, bounded
+	// as a preview's: the series may be partial, and none is not no data.
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // Draw sends the source of one view of an active extra to cluster and shapes
@@ -223,7 +226,7 @@ func (e *Engine) drawQuery(ctx context.Context, cluster string, extra Extra, q P
 	if err != nil {
 		return Drawn{}, err
 	}
-	out.Series, out.Start, out.End = got.series, got.start, got.end
+	out.Series, out.Start, out.End, out.Warnings = got.series, got.start, got.end, boundWarnings(got.warnings)
 	if len(out.Series) > MaxSeries {
 		out.Series, out.Cut = out.Series[:MaxSeries], true
 	}

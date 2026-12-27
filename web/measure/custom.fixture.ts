@@ -242,6 +242,13 @@ const VIEWS: Readonly<Record<string, CustomView>> = {
   },
 };
 
+/** Two of the narrowed scene's views, answered in part: one with series, one
+ *  with none. */
+const PARTIAL: Readonly<Record<string, Partial<CustomView>>> = {
+  cpu: { warnings: ['partial response: store-2.monitoring.example:10901 did not answer within 10s', 'the answer may miss samples'] },
+  load: { series: [], warnings: ['partial response: store-2.monitoring.example:10901 did not answer within 10s'] },
+};
+
 const json = (status: number, body: unknown): Promise<Response> =>
   Promise.resolve(
     new Response(status === 204 ? null : JSON.stringify(body), {
@@ -264,8 +271,8 @@ export function answerCustomExtras(
   // When the list was first read: one that fails later answers for the two
   // seconds the page takes to start, then no more.
   let listed: number | undefined;
-  // Narrowed: the proposal already installed, and its objects view narrowed
-  // to namespaces that hold none. Updates: both installed, each with a
+  // Narrowed: the proposal already installed, its objects view narrowed
+  // to namespaces that hold none, two others answered in part. Updates: both installed, each with a
   // proposal over it.
   let items: CustomExtra[] =
     how.narrowed === true
@@ -299,6 +306,7 @@ export function answerCustomExtras(
       const view = VIEWS[`${drawn[1] ?? ''}/${drawn[2] ?? ''}`];
       if (!active || view === undefined) return json(200, { state: 'absent', reason: { code: 'unclassified', message: 'no such view' } });
       if (how.narrowed === true && view.widget === 'objects') return json(200, { state: 'ok', data: { ...view, rows: [], cut: true } });
+      if (how.narrowed === true && view.id in PARTIAL) return json(200, { state: 'ok', data: { ...view, ...PARTIAL[view.id] } });
       return json(200, { state: 'ok', data: view });
     }
     if (!path.startsWith('/api/extras/custom')) return real(input, init);

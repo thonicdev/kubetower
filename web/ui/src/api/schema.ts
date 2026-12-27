@@ -3174,7 +3174,7 @@ export interface components {
         CustomEnabled: {
             enabled: boolean;
         };
-        /** @description One view drawn. `series` is a Prometheus view's, each point placed in the view from 0 to 1 (`x` across the window, `y` from `min` to `max`) so the browser draws without scaling; `columns` and `rows` an objects view's. `cut` says more was answered than is drawn. */
+        /** @description One view drawn. `series` is a Prometheus view's, each point placed in the view from 0 to 1 (`x` across the window, `y` from `min` to `max`) so the browser draws without scaling; `columns` and `rows` an objects view's. `cut` says more was answered than is drawn. `warnings`, at most 5 of one line of 300 characters each, are Prometheus's own: the answer may be partial, so an empty `series` beside one does not say there is no data. */
         CustomView: {
             id: string;
             title: string;
@@ -3188,6 +3188,7 @@ export interface components {
             columns: string[];
             rows: string[][];
             cut: boolean;
+            warnings?: string[];
         };
         CustomSeries: {
             labels: {
