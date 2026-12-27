@@ -10,6 +10,8 @@ export interface ListPart {
   level: Level;
   label: string;
   count: number;
+  /** This count alone is a floor: some were not read for it. */
+  floor?: boolean;
   /** It holds for every one of them: said once, with no number. */
   all?: boolean;
 }
@@ -19,6 +21,7 @@ export interface ListPart {
  * calm about them, the gravest first. Each part is a filter, and the total lets
  * go of it. What is fine is in the total and has no part of its own, except
  * while an address filters on it. A count over a list cut short is a floor.
+ * Within a page that has its name already, it is the same line with no title.
  */
 export function ListHead({
   title,
@@ -31,7 +34,7 @@ export function ListHead({
   one,
   calm,
 }: {
-  title: string;
+  title?: string;
   /** Null for a population that was not read. */
   total: number | null;
   parts?: readonly ListPart[];
@@ -53,7 +56,7 @@ export function ListHead({
 
   // A chip goes with what it counted, and would take the focus with it: the
   // one that took its place has it then, or the page's name where none is left.
-  const head = useRef<HTMLElement>(null);
+  const head = useRef<HTMLDivElement>(null);
   const held = useRef<{ key: string; at: number } | null>(null);
   useLayoutEffect(() => {
     const was = held.current;
@@ -65,15 +68,18 @@ export function ListHead({
     }
     held.current = null;
     const left = head.current?.querySelectorAll<HTMLElement>('[data-part]') ?? [];
-    (left[Math.min(was.at, left.length - 1)] ?? head.current?.querySelector('h1'))?.focus();
+    (left[Math.min(was.at, left.length - 1)] ?? head.current?.querySelector('h1') ?? head.current?.querySelector<HTMLElement>('[data-total]'))?.focus();
   });
 
+  const Head = title === undefined ? 'div' : 'header';
   const chip = 'flex min-h-7 max-w-full items-center gap-1.5 rounded-md px-1.5 text-left text-xs pointer-coarse:min-h-11';
   return (
-    <header ref={head} className="flex flex-wrap items-center gap-x-3 gap-y-1" data-list-head="">
-      <h1 tabIndex={-1} className={`min-w-0 text-xl font-medium wrap-anywhere ${focusRing}`}>
-        {title}
-      </h1>
+    <Head ref={head} className="flex flex-wrap items-center gap-x-3 gap-y-1" data-list-head="">
+      {title === undefined ? null : (
+        <h1 tabIndex={-1} className={`min-w-0 text-xl font-medium wrap-anywhere ${focusRing}`}>
+          {title}
+        </h1>
+      )}
       {total === null ? (
         <p className="flex items-center gap-1.5 text-xs text-muted" data-total="unread">
           <Mark level="unknown" size={12} />
@@ -111,7 +117,7 @@ export function ListHead({
                 <Mark level={p.level} size={11} label={SAID[p.level]} />
                 {p.all === true ? null : (
                   <span className="font-semibold tabular-nums">
-                    {ge}
+                    {p.floor === true ? '≥ ' : ge}
                     {p.count}
                   </span>
                 )}
@@ -121,6 +127,6 @@ export function ListHead({
           ))}
         </ChipLine>
       )}
-    </header>
+    </Head>
   );
 }

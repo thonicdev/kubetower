@@ -12,7 +12,7 @@ for (const width of [320, 390]) {
     });
   }
 
-  for (const scene of ['cluster', 'large', 'large-brokers', 'groups', 'groups-unread', 'topic-groups', 'group', 'group-members', 'acls', 'acls-cut', 'user-one', 'user-refused', 'topics-hidden', 'brokers-hidden']) {
+  for (const scene of ['cluster', 'map', 'unread', 'gone', 'large', 'large-brokers', 'groups', 'groups-unread', 'topic-groups', 'group', 'group-members', 'acls', 'acls-cut', 'user-one', 'user-refused', 'topics-hidden', 'brokers-hidden']) {
     test(`at ${String(width)} ${scene} draws nothing past the edge`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(`/?scene=extra-kafka-${scene}`);
@@ -31,9 +31,22 @@ for (const width of [320, 390]) {
 
 /** What is wrong is said on arrival, whatever its size and however many there are. */
 for (const width of [390, 820, 1280]) {
-  test(`at ${String(width)} a topic that is offline or under-replicated is named without a press`, async ({ page }) => {
+  test(`at ${String(width)} the topics that are not well are the first of the list, on the first screen`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/?scene=extra-kafka-small');
+    await page.goto('/?scene=console-extra-kafka-small&welcome=off');
+    const rows = page.locator('[data-topic]');
+    await rows.first().waitFor();
+    await expect(rows.first()).toContainText('gone-offline');
+    await expect(rows.nth(1)).toContainText('2 under-replicated');
+    const box = await rows.nth(1).boundingBox();
+    expect((box?.y ?? 1e9) + (box?.height ?? 0)).toBeLessThan(900);
+  });
+}
+
+for (const width of [390, 820, 1280]) {
+  test(`at ${String(width)} a topic that is offline or under-replicated is named above the map`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=extra-kafka-small-map');
     const named = page.locator('[data-small-area="tiny-under"]');
     await named.waitFor();
     expect(await page.locator('[data-area="tiny-under"]').evaluate((e) => e.getBoundingClientRect().height * e.getBoundingClientRect().width)).toBeLessThan(400);

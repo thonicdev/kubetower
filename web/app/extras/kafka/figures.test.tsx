@@ -29,14 +29,14 @@ describe("a broker's state", () => {
           <Brokers state={{ ...state, brokers: [b] }} old={false} href="/" />
         </MemoryRouter>,
       );
-      const { innerHTML, textContent } = container;
+      const [meter, textContent] = [container.querySelector('[data-meter]')?.getAttribute('data-meter'), container.textContent];
       cleanup();
-      return { innerHTML, textContent };
+      return { meter, textContent };
     };
     const unknown = draw(broker({ disk: null }));
     expect(unknown.textContent).toContain('—');
     expect(unknown.textContent).not.toContain('0%');
-    const picture = (html: string) => /<svg.*?<\/svg>/s.exec(html)?.[0].replace(/aria-label="[^"]*"/, '');
-    expect(picture(unknown.innerHTML)).not.toBe(picture(draw(broker({ disk: disk(0) })).innerHTML));
+    expect(unknown.meter).toBe('unknown');
+    expect(draw(broker({ disk: disk(0) }))).toEqual({ meter: '0', textContent: expect.stringContaining('0%') as string });
   });
 });

@@ -10,6 +10,7 @@ import { GroupPage } from './GroupPage';
 import { KafkaPage } from './KafkaPage';
 import { TopicPage } from './TopicPage';
 import { askedAs, groupHref, type Detail, type GroupDetail, type Groups, type Messages as Page, type Overview, type Rules, type State } from './data';
+import { topicLevel } from './figures';
 import { readAs } from './values';
 
 const BASE = '/x/demo/kafka/';
@@ -55,6 +56,8 @@ function draw(path: string, answers: Readonly<Record<string, unknown>> = kafkaAn
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const all = (selector: string) => [...document.querySelectorAll(selector)];
 const drawn = (selector: string) => waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
+/** The head of the topics: how many, then each filter. */
+const counts = () => all('[data-list-head] [data-total], [data-list-head] [data-part]').map((e) => [/(≥ )?\d+/.exec(e.textContent)?.[0].replace(' ', ''), ...(e.hasAttribute('data-part') ? [e.getAttribute('data-part')] : [])].join(' '));
 const topics = () => all('[data-topic]').map((e) => e.getAttribute('data-topic'));
 
 afterEach(() => {
@@ -211,28 +214,28 @@ describe('the Kafka clusters', () => {
 });
 
 describe('one Kafka cluster', () => {
-  it('lists its topics, the internal ones behind their tile', async () => {
+  it('lists its topics, the internal ones behind their filter', async () => {
     const asked = draw('/clusters/shop/events?as=list');
     await drawn('[data-topic]');
     expect(asked.map((a) => a.method)).toEqual(['GET', 'POST']);
     expect(topics()).toHaveLength(10);
     expect(topics()).not.toContain('__consumer_offsets');
-    fireEvent.click(document.querySelector('[data-filter="internal"] button') as Element);
+    fireEvent.click(document.querySelector('[data-part="internal"]') as Element);
     await waitFor(() => expect(topics()).toEqual(['__consumer_offsets']));
-    fireEvent.click(document.querySelector('[data-filter="under"] button') as Element);
+    fireEvent.click(document.querySelector('[data-part="under"]') as Element);
     await waitFor(() => expect(topics()).toEqual(['invoice.created', 'stock.level']));
   });
 
-  it('says under-replicated, on the tile and on the topic', async () => {
+  it('says under-replicated, on the filter and on the topic', async () => {
     draw('/clusters/shop/events?as=list');
     await drawn('[data-topic]');
-    expect(document.querySelector('[data-filter="under"]')?.textContent).toBe('2 Under-replicated');
-    expect(document.querySelector('[data-topic="stock.level"]')?.textContent).toContain('2 under-replicatedKafkaTopic not ready');
+    expect(document.querySelector('[data-part="under"]')?.textContent).toBe('2Under-replicated');
+    expect(document.querySelector('[data-topic="stock.level"]')?.textContent).toContain('2 under-replicated · KafkaTopic not ready');
     expect(document.body.textContent).not.toMatch(/out of sync/i);
   });
 
   it('draws them as a map where the surface is the size, and what has no size beside it', async () => {
-    draw('/clusters/shop/events');
+    draw('/clusters/shop/events?as=map');
     await drawn('[data-topic-map]');
     const state = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
     const own = state.topics.filter((t) => !t.internal);
@@ -250,7 +253,7 @@ describe('one Kafka cluster', () => {
     const like = s.topics.find((t) => !t.internal && t.under === 0 && t.offline === 0 && t.unread === undefined);
     if (like === undefined) throw new Error('the fixture holds no calm topic');
     const many = Array.from({ length: 200 }, (_, i) => ({ ...like, name: `t-${String(i)}`, bytes: 1000 - i, under: i === 199 ? 1 : 0 }));
-    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: many, totals: { unread: 0, topics: 200, internal: 0, under: 1, offline: 0 } } });
+    draw('/clusters/shop/events?as=map', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: many, totals: { unread: 0, topics: 200, internal: 0, under: 1, offline: 0 } } });
     await drawn('[data-more-topics]');
     expect(document.querySelector('[data-treemap]')?.getAttribute('data-treemap')).toBe('81');
     expect(document.querySelector('[data-more-topics]')?.textContent).toBe('+119');
@@ -263,7 +266,7 @@ describe('one Kafka cluster', () => {
     // One hundred under-replicated and large, one offline of a single byte.
     const many = [...Array.from({ length: 300 }, (_, i) => ({ ...like, name: `t-${String(i)}`, bytes: 1_000_000 - i, under: i < 100 ? 2 : 0 })), { ...like, name: 'tiny', bytes: 1, offline: 1 }];
     const answers: Record<string, unknown> = { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: many, totals: { unread: 0, topics: 301, internal: 0, under: 100, offline: 1 } } };
-    draw('/clusters/shop/events', answers);
+    draw('/clusters/shop/events?as=map', answers);
     await drawn('[data-small-area]');
     expect(document.querySelector('[data-small-area]')?.getAttribute('data-small-area')).toBe('tiny');
     expect(document.querySelector('[data-small-area="tiny"]')?.textContent).toBe('tiny1 offline');
@@ -279,7 +282,7 @@ describe('one Kafka cluster', () => {
     await waitFor(() => expect(topics().length).toBeGreaterThan(24));
   });
 
-  it('draws a few brokers whole, and many as a cell each with their cards behind a tab', async () => {
+  it('draws a few brokers as a line each, and many as a cell each with their lines behind a tab', async () => {
     draw('/clusters/shop/events');
     await drawn('[data-broker="1"] [data-pod]');
     expect(document.querySelector('[data-tab="brokers"]')).toBeNull();
@@ -295,10 +298,58 @@ describe('one Kafka cluster', () => {
     expect(document.querySelector('[data-broker="7"]')?.textContent).toContain('events-main-7');
   });
 
-  it('sorts them by size', async () => {
+  it('lists first what is wrong, the worst before, then by name or by size when asked', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const calm = s.topics.find((t) => !t.internal && topicLevel(t) === 'ok');
+    if (calm === undefined) throw new Error('the fixture holds no calm topic');
+    const list = [{ ...calm, name: 'a', bytes: 5 }, { ...calm, name: 'b', bytes: 9 }, { ...calm, name: 'c', bytes: 1, under: 1 }, { ...calm, name: 'd', bytes: 2, offline: 1 }];
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: list } });
+    await drawn('[data-topic]');
+    expect(topics()).toEqual(['d', 'c', 'a', 'b']);
+    const order = async (k: string, names: string[]) => {
+      fireEvent.click(document.querySelector('[data-sort]') as Element);
+      await waitFor(() => expect(document.querySelector('[data-sort]')?.getAttribute('data-sort')).toBe(k));
+      expect(topics()).toEqual(names);
+    };
+    await order('name', ['a', 'b', 'c', 'd']);
+    await order('size', ['b', 'a', 'd', 'c']);
+    await order('state', ['d', 'c', 'a', 'b']);
+  });
+
+  it('keeps the order an address asks for', async () => {
     draw('/clusters/shop/events?sort=size');
     await drawn('[data-topic]');
     expect(topics()[0]).toBe('order.confirmed');
+  });
+
+  it('counts at least as many where a topic was not read for it, and lists those that were not', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const one = s.topics.find((t) => t.under > 0);
+    if (one === undefined) throw new Error('the fixture holds no topic under-replicated');
+    const denied = { ...one, name: 'denied', under: 0, unread: { code: 'denied', message: 'no' } };
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one, denied], totals: { unread: 1, topics: 2, internal: 0, under: 1, offline: 0 } } });
+    await drawn('[data-topic]');
+    expect(counts()).toEqual(['2', '≥1 under', '1 unread']);
+    fireEvent.click(document.querySelector('[data-part="unread"]') as Element);
+    await waitFor(() => expect(topics()).toEqual(['denied']));
+  });
+
+  it('draws the state of its cluster, each broker once they answer, and every listener', async () => {
+    const d = kafkaAnswers('demo')[EVENTS] as Detail;
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const marked = () => all('header [data-tower] [data-plate]').map((e) => e.getAttribute('data-plate'));
+    draw('/clusters/shop/events', { [EVENTS]: { ...d, listener: null, cluster: { ...d.cluster, health: 'notReady', reason: 'No quorum.', brokers: 2 } } });
+    await drawn('header [data-health="notReady"] [data-mark="bad"]');
+    // No broker is blamed for it.
+    expect(marked()).toEqual(['ok', 'ok']);
+    cleanup();
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, brokers: s.brokers.map((b) => (b.id === 0 ? { ...b, registered: false } : b)) } });
+    await drawn('[data-broker="0"]');
+    // Drawn from the bottom up.
+    expect(marked()).toEqual(['warn', 'ok', 'bad']);
+    expect(all('[data-listener]').map((e) => e.textContent)).toEqual(['plain 9092', 'tls 9093 TLS tls', 'scram 9094 TLS scram-sha-512']);
+    expect(all('[data-listener][data-used]').map((e) => e.getAttribute('data-listener'))).toEqual(['plain']);
+    expect(document.querySelector('[data-broker="1"]')?.textContent).toContain('events-main-1');
   });
 
   it('lets go of the sort on the way back to the map', async () => {
@@ -316,7 +367,7 @@ describe('one Kafka cluster', () => {
     const one = s.topics.find((t) => !t.internal && (t.bytes ?? 0) > 0);
     if (one === undefined) throw new Error('the fixture holds no topic with a size');
     const bare = { ...one, under: 0, offline: 0, bytes: null, disk: null };
-    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one, { ...bare, name: 'quiet' }, { ...bare, name: 'gone', offline: 1 }] } });
+    draw('/clusters/shop/events?as=map', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one, { ...bare, name: 'quiet' }, { ...bare, name: 'gone', offline: 1 }] } });
     await drawn('[data-topic-flat]');
     expect(all('[data-topic-flat]').map((e) => e.textContent)).toEqual(['gone1 offline', 'quiet—']);
   });
@@ -328,7 +379,7 @@ describe('one Kafka cluster', () => {
     expect(document.querySelector('[data-topic="order.confirmed"]')?.textContent).toContain('—');
     await drawn('[data-broker="2"]');
     expect(document.querySelector('[data-broker="2"]')?.textContent).toContain('Not read');
-    expect(document.querySelector('[data-broker="1"]')?.textContent).toContain('Controller');
+    expect(document.querySelector('[data-broker="1"]')?.textContent).toContain('controller');
   });
 
   it('names a controller that is a node of its own, and none it was not told of', async () => {
@@ -338,7 +389,7 @@ describe('one Kafka cluster', () => {
     cleanup();
     draw('/clusters/shop/events?tab=brokers', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, controller: null } });
     await drawn('[data-broker="1"]');
-    expect(document.body.textContent).not.toContain('Controller');
+    expect(document.body.textContent).not.toMatch(/controller/i);
   });
 
   it('draws a stopped broker once, as not registered', async () => {
@@ -392,11 +443,11 @@ describe('a refresh that fails', () => {
 });
 
 describe('what was not read', () => {
-  it('leaves the tiles counting every topic, listed or not', async () => {
+  it('leaves the filters counting every topic, listed or not', async () => {
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
     draw('/clusters/shop/events?as=list', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, totals: { unread: 0, topics: 6000, internal: 4, under: 31, offline: 7 } } });
     await drawn('[data-topic]');
-    expect(all('[data-filter]').map((e) => e.textContent.replace(/Under-replicated|[a-z ]/gi, ''))).toEqual(['5996', '31', '7', '4']);
+    expect(counts()).toEqual(['5996', '7 offline', '31 under', '4 internal']);
     expect(document.querySelector('[data-notes]')?.textContent).toContain('11 of 6,000 topics');
   });
 
@@ -405,7 +456,7 @@ describe('what was not read', () => {
     const denied = { name: 'denied', internal: false, partitions: 0, replicas: 0, under: 0, offline: 0, bytes: null, disk: null, unread: { code: 'kafka_refused', message: 'The brokers did not describe this topic.' } };
     draw('/clusters/shop/events?as=list', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [denied], totals: { unread: 1, topics: 1, internal: 0, under: 0, offline: 0 } } });
     await drawn('[data-topic="denied"]');
-    expect(all('[data-filter]').map((e) => e.textContent.replace(/Under-replicated|[a-z ]/gi, ''))).toEqual(['1', '≥0', '≥0', '0']);
+    expect(counts()).toEqual(['1', '1 unread']);
     expect(document.querySelector('[data-topic="denied"]')?.textContent).toBe('deniedNot read——');
   });
 
@@ -414,7 +465,7 @@ describe('what was not read', () => {
     await drawn('[data-topic]');
     expect(document.querySelector('[data-notes]')?.textContent).toBe('An ACL may hide some topics');
     expect(document.querySelector('[data-tab="topics"]')?.textContent).toBe('Topics ≥ 2');
-    expect(all('[data-filter]').map((e) => e.textContent.replace(/Under-replicated|[a-z ]/gi, ''))).toEqual(['≥2', '≥0', '≥0', '≥0']);
+    expect(counts()).toEqual(['≥2']);
     await drawn('[data-broker="1"]');
     expect(document.querySelector('[data-broker="1"]')?.textContent).toMatch(/≥ 46 leaders≥ 137 replicas/);
     expect(document.querySelector('[data-notes]')?.textContent).toBe('An ACL may hide some topics');

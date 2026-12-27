@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Field, IsoScene, Mark, Pill, deckOf, type Level, type Stack } from '@kubetower/ui';
+import { Field, Mark, ink, type Level } from '@kubetower/ui';
 
 import type { Broker, State, Summary, Topic } from './data';
 import { DASH, bytes, count } from './parts';
@@ -34,20 +34,26 @@ export function brokerLevel(b: Broker): Level {
   return share === null || share <= 0.75 ? 'ok' : share > 0.9 ? 'bad' : 'warn';
 }
 
-/** Over this many brokers, one cell each, and their cards behind their tab. */
-export const TOWERS = 12;
+/** A plate for each broker. Until the brokers answer, how many there are is all
+ *  that is known of them, and none is blamed for the state of its cluster. */
+export function plates(s: Summary, brokers?: readonly Broker[]): Level[] {
+  if (brokers !== undefined && brokers.length > 0) return brokers.map(brokerLevel);
+  if (s.brokers === null) return ['unknown'];
+  return Array.from({ length: s.brokers }, () => (s.health === 'paused' ? 'off' : 'ok'));
+}
 
-/** A cluster's brokers: ten plates are a broker's whole disk, the lit ones what
- *  is taken. Many of them are one cell each. */
+/** Over this many brokers, one cell each, and their lines behind their tab. */
+export const FEW = 6;
+
+/** A cluster's brokers, a line each; many of them are one cell each. */
 export function Brokers({ state, old, href }: { state: State; old: boolean; href: string }): ReactNode {
-  const floor = state.hidden || state.totals.unread > 0 ? '≥ ' : '';
-  const many = state.brokers.length > TOWERS;
+  const many = state.brokers.length > FEW;
   return (
-    <section aria-label="Brokers" className="@container flex flex-col gap-3 rounded-2xl border border-line bg-panel p-4" data-brokers={state.brokers.length}>
+    <section aria-label="Brokers" className={`overflow-hidden rounded-lg border border-line bg-panel ${many ? 'flex flex-col gap-2 p-3' : ''}`} data-brokers={state.brokers.length}>
       {state.controller === null || state.brokers.some((b) => b.id === state.controller) ? null : (
-        <div className="flex" data-controller={state.controller}>
-          <Pill>Controller: node {state.controller}</Pill>
-        </div>
+        <p className={`text-xs text-muted ${many ? '' : 'border-b border-line/50 px-3 py-1.5'}`} data-controller={state.controller}>
+          Controller: node {state.controller}
+        </p>
       )}
       {many ? (
         <Field
@@ -64,11 +70,7 @@ export function Brokers({ state, old, href }: { state: State; old: boolean; href
           }))}
         />
       ) : (
-        <ul className="grid gap-x-4 gap-y-6 @lg:grid-cols-2 @3xl:grid-cols-3">
-          {state.brokers.map((b) => (
-            <Tower key={b.id} b={b} floor={floor} controller={state.controller === b.id} old={old} />
-          ))}
-        </ul>
+        <BrokerLines state={state} brokers={state.brokers} old={old} />
       )}
     </section>
   );
@@ -81,64 +83,54 @@ function percent(b: Broker): string {
 
 const said = (b: Broker) => (!b.registered ? 'Not registered' : b.unread !== undefined ? 'Not read' : `disk ${percent(b)}`);
 
-function Tower({ b, floor, controller, old }: { b: Broker; floor: string; controller: boolean; old: boolean }): ReactNode {
+export function BrokerLines({ state, brokers, old }: { state: State; brokers: readonly Broker[]; old: boolean }): ReactNode {
+  const floor = state.hidden || state.totals.unread > 0 ? '≥ ' : '';
+  return (
+    <ul className={`@container divide-y divide-line/50 ${old ? 'opacity-60 grayscale' : ''}`} aria-label="Every broker">
+      {brokers.map((b) => (
+        <Line key={b.id} b={b} floor={floor} controller={state.controller === b.id} />
+      ))}
+    </ul>
+  );
+}
+
+const LINE = 'grid grid-cols-[minmax(0,1fr)_calc(var(--spacing)*24)] items-center gap-x-2 gap-y-0.5 @2xl:gap-x-3 px-3 py-1.5 text-xs text-muted';
+const WIDE = '@2xl:grid-cols-[minmax(0,1fr)_calc(var(--spacing)*20)_calc(var(--spacing)*52)_calc(var(--spacing)*32)_calc(var(--spacing)*32)]';
+
+/** One broker: what is wrong with it, its pod, its rack, what it leads and
+ *  holds, and its disk. With less room its disk is beside its name. */
+function Line({ b, floor, controller }: { b: Broker; floor: string; controller: boolean }): ReactNode {
   const share = diskShare(b);
   const level = brokerLevel(b);
-  const stack: Stack = { key: String(b.id), gx: 0, gy: 0, level, plates: 10, filled: share === null ? null : share === 0 ? 0 : Math.max(1, Math.round(share * 10)), size: 1 };
-  return (
-    <li data-broker={b.id} data-level={level} className="flex min-w-0 items-end gap-4">
-      <span className="flex w-20 shrink-0 justify-center">
-        <IsoScene label={`Broker ${String(b.id)}: ${said(b)}`} stacks={[stack]} decks={[deckOf([stack], b.registered ? 'ok' : 'bad', 1.35)]} unit={28} old={old} />
-      </span>
-      <div className="flex min-w-0 flex-1 flex-col gap-1 pb-1">
-        <BrokerName b={b} controller={controller} />
-        <span className="flex items-center gap-2 text-3xl font-semibold tabular-nums">
-          {level === 'ok' || share === null ? null : <Mark level={level} size={20} />}
-          {percent(b)}
-        </span>
-        <BrokerFacts b={b} floor={floor} />
-      </div>
-    </li>
-  );
-}
-
-/** A broker's name, what is wrong with it, its role, its rack and its pod. */
-export function BrokerName({ b, controller }: { b: Broker; controller: boolean }): ReactNode {
-  return (
-    <>
-      <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
-        Broker {b.id}
-        {b.registered ? null : <Pill tone="bad">Not registered</Pill>}
-        {b.unread === undefined || !b.registered ? null : (
-          <Pill tone="warn" title={unreadHint(b.unread)}>
-            Not read
-          </Pill>
-        )}
-        {controller ? <Pill>Controller</Pill> : null}
-        {b.rack === undefined ? null : <Pill neutral="muted">{b.rack}</Pill>}
-      </span>
-      <span className="truncate text-xs text-muted" title={b.pod} data-pod="">
-        {b.pod ?? DASH}
-      </span>
-    </>
-  );
-}
-
-export function BrokerFacts({ b, floor }: { b: Broker; floor: string }): ReactNode {
   const part = taken(b);
   return (
-    <>
-      <span className="text-xs text-muted tabular-nums" title="The disk of its log directories">
-        {part === null ? `${b.disk === null ? '' : floor}${bytes(b.disk?.used ?? null)}` : `${bytes(part)} / ${bytes(b.disk?.total ?? null)}`}
-      </span>
-      <span className="flex flex-wrap gap-x-4 text-xs text-muted">
-        <span>
-          <span className="text-sm font-medium text-fg tabular-nums">{`${floor}${count(b.leaders)}`}</span> leaders
+    <li data-broker={b.id} data-level={level} className={`${LINE} ${WIDE}`}>
+      <span className="flex min-w-0 flex-wrap items-center gap-x-2">
+        {level === 'ok' ? null : <Mark level={level} size={12} />}
+        <span className="text-sm font-medium text-fg">Broker {b.id}</span>
+        {b.registered ? null : <span className="font-semibold text-fg">Not registered</span>}
+        {b.unread === undefined || !b.registered ? null : (
+          <span className="font-semibold text-fg" title={unreadHint(b.unread)}>
+            Not read
+          </span>
+        )}
+        {controller ? <span className="text-fg">controller</span> : null}
+        <span className="min-w-0 wrap-anywhere" data-pod="">
+          {b.pod ?? DASH}
         </span>
-        <span>
-          <span className="text-sm font-medium text-fg tabular-nums">{`${floor}${count(b.replicas)}`}</span> replicas
-        </span>
       </span>
-    </>
+      <span className={`min-w-0 wrap-anywhere @max-2xl:order-3 ${b.rack === undefined ? '@max-2xl:hidden' : ''}`}>{b.rack}</span>
+      <span className="flex flex-wrap gap-x-2 tabular-nums @max-2xl:order-1">
+        <span className="@2xl:w-24">{`${floor}${count(b.leaders)} leaders`}</span>
+        <span>{`${floor}${count(b.replicas)} replicas`}</span>
+      </span>
+      <span className="flex items-center gap-2" title="The disk of its log directories" data-meter={share === null ? 'unknown' : String(Math.round(share * 100))}>
+        <span className={`h-1.5 min-w-0 flex-1 overflow-hidden rounded-full ${share === null ? 'border border-dashed border-line' : 'bg-panel-2'}`} aria-hidden="true">
+          {share === null ? null : <span className="block h-full rounded-full" style={{ width: `${String(share * 100)}%`, background: ink(level) }} />}
+        </span>
+        <span className="w-9 text-right text-fg tabular-nums">{percent(b)}</span>
+      </span>
+      <span className="text-right text-2xs tabular-nums @max-2xl:order-2">{part === null ? `${b.disk === null ? '' : floor}${bytes(b.disk?.used ?? null)}` : `${bytes(part)} / ${bytes(b.disk?.total ?? null)}`}</span>
+    </li>
   );
 }
