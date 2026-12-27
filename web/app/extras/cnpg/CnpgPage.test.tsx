@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -140,6 +140,24 @@ describe('the Postgres (CNPG) page', () => {
     expect(line.closest('[data-state]')?.getAttribute('data-state')).toBe('refused');
     expect(line.getAttribute('title')).toContain('is forbidden');
     expect(screen.queryByText(/apiGroups: \[postgresql.cnpg.io\]/)).toBeNull();
+  });
+
+  it('counts two presses made at once, and Back still leaves for where one came from', async () => {
+    stub({ [OVERVIEW]: { body: overview([summary('sick', { health: 'degraded', ready: 2 }), summary('fine')]) } });
+    const router = mount('x/cnpg?show=healthy');
+    await screen.findByText('fine');
+    await act(() => router.navigate('/c/kind/x/cnpg'));
+    const chip = screen.getByRole('button', { name: /Degraded/ });
+    act(() => {
+      chip.click();
+      chip.click();
+    });
+    await waitFor(() => expect(chip.getAttribute('aria-pressed')).toBe('false'));
+    expect(router.state.location.search).toBe('');
+    // A filter replaces the address it is on: it is not a stop of its own.
+    await act(() => router.navigate(-1));
+    expect(router.state.location.search).toBe('?show=healthy');
+    expect(document.querySelector('[data-part="healthy"]')?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('filters the cards from a tile, and back', async () => {

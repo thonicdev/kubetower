@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { Icon } from '../components/Icon';
+import { useAsked } from '../components/useAsked';
 import { focusRing } from '../focus';
 import { Mark, SAID, fill, rank, type Level } from './level';
 
@@ -73,6 +74,8 @@ export function StateHead({
   const alone = drawn.some((p) => p.key === picked);
   const ge = floor ? '≥ ' : '';
 
+  const ask = useAsked(picked);
+
   // A chip goes with what it counted, and would take the focus with it: the
   // one that took its place has it then, or the page's name where none is left.
   const head = useRef<HTMLElement>(null);
@@ -142,7 +145,7 @@ export function StateHead({
                 onBlur={() => {
                   held.current = null;
                 }}
-                onClick={() => onPick(picked === p.key ? '' : p.key)}
+                onClick={() => onPick(ask((was) => (was === p.key ? '' : p.key)))}
                 className={`flex max-w-full items-center gap-2 rounded-full border px-3 text-left py-1 text-sm pointer-coarse:min-h-11 ${picked === p.key ? 'border-accent bg-panel-2' : 'border-line bg-panel hover:bg-panel-2'} ${focusRing}`}
               >
                 <Mark level={p.level} label={SAID[p.level]} />

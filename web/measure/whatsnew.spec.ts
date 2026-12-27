@@ -168,7 +168,7 @@ test('the picked release stays in view when the window gets narrower', async ({ 
   await open(page, 'console-whats-new-real-all', 1280);
   await expect(page.locator('[data-whats-new-done]')).toBeFocused();
   const picked = page.locator('[data-whats-new-pick][aria-selected="true"]');
-  await page.locator('[data-whats-new-pick]').nth(8).click();
+  await page.locator('[data-whats-new-pick]').nth(4).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await expect
     .poll(async () => {
@@ -176,6 +176,32 @@ test('the picked release stays in view when the window gets narrower', async ({ 
       return row !== null && pick !== null && pick.x >= row.x - 0.5 && pick.x + pick.width <= row.x + row.width + 0.5;
     })
     .toBe(true);
+});
+
+test('an extra reached with Tab is whole between the head and the buttons, on a small phone', async ({ page }) => {
+  await open(page, 'console-whats-new-real-next', 320);
+  await page.setViewportSize({ width: 320, height: 568 });
+  await expect(page.locator('[data-whats-new-done]')).toBeFocused();
+  const tiles = page.locator('[data-highlight-extra] a');
+  const count = await tiles.count();
+  expect(count).toBeGreaterThan(1);
+  await page.locator('[data-whats-new-pick][aria-selected="true"]').focus();
+  const reached = new Set<number>();
+  // Forward through every stop, then back: a tile comes from below, then from above.
+  for (const key of ['Tab', 'Shift+Tab']) {
+    for (let press = 0; press < count + 6; press++) {
+      await page.keyboard.press(key);
+      for (let i = 0; i < count; i++) {
+        if (!(await tiles.nth(i).evaluate((e) => e === document.activeElement))) continue;
+        reached.add(i);
+        const [head, tile, done] = [await page.locator('[data-whats-new-head]').boundingBox(), await tiles.nth(i).boundingBox(), await page.locator('[data-whats-new-done]').boundingBox()];
+        if (head === null || tile === null || done === null) throw new Error('not drawn');
+        expect(tile.y, `${key}: under the head`).toBeGreaterThanOrEqual(head.y + head.height - 0.5);
+        expect(tile.y + tile.height, `${key}: over the buttons`).toBeLessThanOrEqual(done.y + 0.5);
+      }
+    }
+  }
+  expect(reached.size).toBe(count);
 });
 
 test('an extra that is on opens on its page, and the dialog closes', async ({ page }) => {

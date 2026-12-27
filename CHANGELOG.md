@@ -91,6 +91,11 @@ its short title there.
 - **Redis viewer says when the other members of a deployment are an old
   answer.** When reading them again fails, they stay under the time they were
   read, and the page's Read again reads them too (#875).
+- **A failed Postgres backup's error is read whole on a phone.** It was cut,
+  with nothing there to show the rest (#895).
+- **Two quick presses on a filter both count.** In Kafka Explorer, Postgres and
+  Network Inspector the second was lost when it came before the first was
+  drawn (#895).
 
 ### Added
 
