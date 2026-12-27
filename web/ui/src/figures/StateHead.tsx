@@ -13,10 +13,23 @@ export interface Part {
 /** A label inside a sentence: "Not ready" is "not ready", "WAL archiving", "OutOfSync" and "I/O errors" stay as they are. */
 const inline = (label: string): string => label.replace(/^\p{Lu}(?=\p{Ll}+(?:[\s-]|$))/u, (first) => first.toLowerCase());
 
+/** What the large figure says first. A pause is wanted: it comes after what is fine, and never before a warning. */
+const LEADS: readonly Level[] = ['bad', 'warn', 'busy', 'unknown', 'ok', 'off'];
+
+/** What the large figure is about: every state as bad as the worst, or the
+ *  filter that cuts across them where it is worse than all of them - a failure
+ *  or a warning on a healthy population is not good news. One such filter and no
+ *  sum: the same one may be in several. */
+function leading(drawn: readonly Part[], extra: readonly Part[]): readonly Part[] {
+  const place = (p: Part) => LEADS.indexOf(p.level);
+  const best = Math.min(...drawn.map(place));
+  const across = drawn.length === 0 ? [] : extra.filter((p) => p.count > 0 && (p.level === 'bad' || p.level === 'warn') && place(p) < best).sort((a, b) => place(a) - place(b) || b.count - a.count);
+  return across.length > 0 ? across.slice(0, 1) : drawn.filter((p) => place(p) === best);
+}
+
 /**
  * The live head of a page: its name, the worst thing it has to say as one
- * large figure - all that is in the worst state, under each of its names - and
- * one bar for the whole population, cut by state. Each part is a filter; `extra` are filters that cut across the states. A count over a
+ * large figure (`leading`) and one bar for the whole population, cut by state. Each part is a filter; `extra` are filters that cut across the states. A count over a
  * list that was cut short is a floor (`≥`). A population with nobody in it is a
  * zero, and one that was not read is neither: it has no figure.
  */
@@ -52,10 +65,7 @@ export function StateHead({
   const chips = [...parts.filter(offered).sort((a, b) => rank(a.level) - rank(b.level)), ...extra.filter(offered), ...stray];
   const drawn = parts.filter((p) => p.count > 0).sort((a, b) => rank(a.level) - rank(b.level));
   const total = drawn.reduce((n, p) => n + p.count, 0);
-  // A failure that cuts across the states comes before a population that is not
-  // failing: a healthy cluster whose archive is broken is not good news.
-  const across = drawn[0] === undefined || drawn[0].level === 'bad' ? [] : extra.filter((p) => p.level === 'bad' && p.count > 0).sort((a, b) => b.count - a.count).slice(0, 1);
-  const lead = across.length > 0 ? across : drawn.filter((p) => p.level === drawn[0]?.level);
+  const lead = leading(drawn, extra);
   const level = lead[0]?.level;
   // A filter that cuts across the states says nothing of the bar: it dims no part.
   const alone = drawn.some((p) => p.key === picked);

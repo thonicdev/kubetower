@@ -220,6 +220,20 @@ describe('the Postgres (CNPG) page', () => {
     expect(cards[4]?.textContent).toContain('not backed up');
   });
 
+  it('leads with a late backup where nothing fails, and with the healthy ones where nothing is late', async () => {
+    const late = { ...summary('x').backup, state: 'late' as const, late: true, lastSuccess: '2026-11-08T10:00:00Z' };
+    stub({ [OVERVIEW]: { body: overview([summary('a', { backup: late }), summary('b'), summary('c')]) } });
+    mount();
+    await screen.findByText('a');
+    expect(document.querySelector('[data-verdict]')?.textContent).toBe('1backup > 1 day/ 3 clusters');
+    expect(document.querySelector('[data-verdict]')?.getAttribute('data-verdict')).toBe('warn');
+    cleanup();
+    stub({ [OVERVIEW]: { body: overview([summary('b'), summary('c', { backup: { ...late, state: 'none', late: false } })]) } });
+    mount();
+    await screen.findByText('b');
+    expect(document.querySelector('[data-verdict]')?.textContent).toBe('2healthy/ 2 clusters');
+  });
+
   it('leads with a broken archive where every cluster is healthy', async () => {
     stub({ [OVERVIEW]: { body: overview([summary('one', { archive: { state: 'failing', message: 'exit status 2' } }), summary('two')]) } });
     mount();

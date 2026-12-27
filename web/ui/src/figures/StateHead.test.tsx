@@ -26,6 +26,27 @@ describe('StateHead', () => {
     expect(container.querySelector('[data-verdict]')?.getAttribute('data-verdict')).toBe('bad');
   });
 
+  it('leads with a warning before what is fine or paused, and with what is fine before a pause', () => {
+    const [ready, paused, down]: readonly [Part, Part, Part] = [
+      { key: 'ready', level: 'ok', label: 'Ready', count: 40 },
+      { key: 'paused', level: 'off', label: 'Paused', count: 1 },
+      { key: 'down', level: 'bad', label: 'Not ready', count: 1 },
+    ];
+    const warned: Part = { key: 'warnings', level: 'warn', label: 'Warnings', count: 41 };
+    const broken: Part = { key: 'archive', level: 'bad', label: 'Archive failing', count: 2 };
+    const said = (parts: readonly Part[], extra: readonly Part[]) => {
+      const { container } = draw({ parts, extra });
+      return [verdict(container), container.querySelector('[data-verdict]')?.getAttribute('data-verdict')];
+    };
+    expect(said([ready, paused], [warned])).toEqual(['41warnings/ 41 clusters', 'warn']);
+    expect(said([ready, paused], [{ ...warned, count: 0 }])).toEqual(['40ready/ 41 clusters', 'ok']);
+    expect(said([paused], [])).toEqual(['1paused/ 1 clusters', 'off']);
+    expect(said([ready, paused, down], [warned])).toEqual(['1not ready/ 42 clusters', 'bad']);
+    expect(said([ready, paused], [warned, broken])).toEqual(['2archive failing/ 41 clusters', 'bad']);
+    // A filter that is neither says nothing of how it goes.
+    expect(said([ready], [{ key: 'none', level: 'off', label: 'Not backed up', count: 9 }])).toEqual(['40ready/ 40 clusters', 'ok']);
+  });
+
   it('cuts one bar by state, worst first, and leaves out what cuts across it', () => {
     const { container } = draw();
     expect([...container.querySelectorAll('[data-share-of]')].map((e) => e.getAttribute('data-share-of'))).toEqual(['degraded', 'switchover', 'healthy']);
@@ -52,8 +73,8 @@ describe('StateHead', () => {
 
   it('counts one in the singular, and never a floor of one', () => {
     const parts: readonly Part[] = [{ key: 'healthy', level: 'ok', label: 'Healthy', count: 1 }];
-    expect(verdict(draw({ parts, one: 'cluster' }).container)).toBe('1healthy/ 1 cluster');
-    expect(verdict(draw({ parts, one: 'cluster', floor: true }).container)).toBe('≥ 1healthy/ ≥ 1 clusters');
+    expect(verdict(draw({ parts, extra: [], one: 'cluster' }).container)).toBe('1healthy/ 1 cluster');
+    expect(verdict(draw({ parts, extra: [], one: 'cluster', floor: true }).container)).toBe('≥ 1healthy/ ≥ 1 clusters');
   });
 
   it('draws each part of the bar in its own state', () => {
