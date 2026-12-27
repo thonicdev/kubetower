@@ -25,6 +25,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/thonicdev/kubetower/internal/cluster/procstart"
 )
 
 // ownerFile is the name of the owner record inside a session directory.
@@ -50,8 +52,8 @@ var (
 func self() string {
 	selfOnce.Do(func() {
 		pid := os.Getpid()
-		_, start := processStart(pid)
-		selfOwner = fmt.Sprintf("%d %s %s", pid, orDash(start), orDash(pidNamespace()))
+		_, start := procstart.Of(pid)
+		selfOwner = fmt.Sprintf("%d %s %s", pid, orDash(start), orDash(procstart.Namespace()))
 	})
 	return selfOwner
 }
@@ -107,10 +109,10 @@ func ownerGone(dir string) (gone, known bool) {
 		namespace = fromDash(fields[2])
 	}
 	// Another PID namespace's PID is not ours to judge: kept.
-	if namespace != pidNamespace() {
+	if namespace != procstart.Namespace() {
 		return false, true
 	}
-	alive, start := processStart(pid)
+	alive, start := procstart.Of(pid)
 	if !alive {
 		return true, true
 	}
