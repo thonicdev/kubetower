@@ -210,6 +210,7 @@ describe('the custom extras section', () => {
     serve([extra('review', { proposedAt: at })]);
     await mounted();
     fireEvent.click(button(card(), 'data-extra-about'));
+    expect(card().className).toContain('border-accent');
     const date = document.querySelector('[data-custom-about] [data-custom-proposed]');
     expect(date?.textContent).toBe('2026-12-03');
     expect(date?.querySelector('[title]')?.getAttribute('title')).toBe(at);
@@ -221,6 +222,7 @@ describe('the custom extras section', () => {
     fireEvent.click(button(card(), 'data-extra-about'));
     expect(document.querySelector('[data-custom-about]')).not.toBeNull();
     expect(document.querySelector('[data-custom-proposed]')).toBeNull();
+    expect(card().className).not.toContain('border-accent');
   });
 
   it('shows what a proposal that updates an installed extra adds', async () => {
@@ -366,6 +368,9 @@ describe('the custom extras section', () => {
     const sent = serve([held], [extra('active', { version: '2.0.0', sha256: NEXT })]);
     await mounted();
     expect(card().querySelector('[data-custom-held]')?.textContent).toBe('2.0.0 held');
+    fireEvent.click(button(card(), 'data-extra-about'));
+    expect(document.querySelector('[data-custom-about-held]')?.textContent).toBe('2.0.0 held');
+    fireEvent.click(screen.getAllByRole('button', { name: 'Close' }).at(-1) as HTMLElement);
     fireEvent.click(button(card(), 'data-custom-update'));
     expect(document.querySelector('[data-custom-update-dialog] [data-custom-diff]')?.textContent).toContain('container_memory_working_set_bytes');
     fireEvent.click(button(document, 'data-custom-confirm-update'));
@@ -405,6 +410,19 @@ describe('the custom extras section', () => {
     fireEvent.click(button(card(), 'role="switch"'));
     await waitFor(() => expect(card().querySelector('[data-custom-state]')?.getAttribute('data-custom-state')).toBe('disabled'));
     expect(sent[0]).toEqual({ method: 'PUT', path: '/api/extras/custom/up-board/enabled', body: { enabled: false } });
+  });
+
+  it('asks once: a switch whose write is in flight answers no press', async () => {
+    serve([extra('active')]);
+    await mounted();
+    const asked = vi.fn(() => new Promise<Response>(() => undefined));
+    vi.stubGlobal('fetch', asked);
+    const toggle = button(card(), 'role="switch"');
+    fireEvent.click(toggle);
+    await waitFor(() => expect(toggle.getAttribute('aria-disabled')).toBe('true'));
+    fireEvent.click(toggle);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(asked).toHaveBeenCalledTimes(1);
   });
 
   it('removes an extra only once confirmed', async () => {

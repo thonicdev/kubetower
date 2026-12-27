@@ -23,6 +23,27 @@ async function open(page: Page, width: number, height: number): Promise<void> {
   await page.evaluate(() => document.fonts.ready);
 }
 
+/** The tiles with a part cut, over another, or past the edge. */
+async function faults(page: Page): Promise<string[]> {
+  return page.locator('[data-extra-tiles] > li').evaluateAll((all) =>
+    all.flatMap((tile) => {
+      const edge = tile.getBoundingClientRect();
+      const name = tile.querySelector('[data-extra-about]') as HTMLElement;
+      const parts = [...tile.querySelectorAll('button, a, [data-extra-badges] > *')]
+        .map((one) => one.getBoundingClientRect())
+        .filter((box) => box.width > 0);
+      const over = parts.some((a, i) =>
+        parts.slice(i + 1).some((b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5),
+      );
+      const past = parts.some((box) => box.right > edge.right + 0.5 || box.left < edge.left || box.top < edge.top - 0.5 || box.bottom > edge.bottom + 0.5);
+      // A state is whole, and a version too. A custom extra's long name may be cut, and so may the
+      // component an extra lacks, a text of any length: both are whole in About.
+      const cut = [...(tile.hasAttribute('data-extra') ? [name] : []), ...tile.querySelectorAll<HTMLElement>('[data-extra-badges] > :not([data-extra-absent-state]) [data-pill], [data-custom-version-shown]')].some((one) => one.scrollWidth > one.clientWidth);
+      return over || past || cut ? [`${name.textContent ?? ''}:${over ? ' over' : ''}${past ? ' past' : ''}${cut ? ' cut' : ''}`] : [];
+    }),
+  );
+}
+
 for (const [width, height, across, tall] of [
   [390, 844, 1, 44],
   [820, 1180, 2, 64],
@@ -44,24 +65,7 @@ for (const [width, height, across, tall] of [
 
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     // No name of the build's is cut, and nothing in a tile is over another thing or past its edge.
-    const wrong = await page.locator('[data-extra-tiles] > li').evaluateAll((all) =>
-      all.flatMap((tile) => {
-        const edge = tile.getBoundingClientRect();
-        const name = tile.querySelector('[data-extra-about]') as HTMLElement;
-        const parts = [...tile.querySelectorAll('button, a, [data-extra-badges] > *')]
-          .map((one) => one.getBoundingClientRect())
-          .filter((box) => box.width > 0);
-        const over = parts.some((a, i) =>
-          parts.slice(i + 1).some((b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5),
-        );
-        const past = parts.some((box) => box.right > edge.right + 0.5 || box.left < edge.left || box.top < edge.top - 0.5 || box.bottom > edge.bottom + 0.5);
-        // A state is whole, and a version too. A custom extra's long name may be cut, and so may the
-        // component an extra lacks, a text of any length: both are whole in About.
-        const cut = [...(tile.hasAttribute('data-extra') ? [name] : []), ...tile.querySelectorAll<HTMLElement>('[data-extra-badges] > :not([data-extra-absent-state]) [data-pill], [data-custom-version-shown]')].some((one) => one.scrollWidth > one.clientWidth);
-        return over || past || cut ? [`${name.textContent ?? ''}:${over ? ' over' : ''}${past ? ' past' : ''}${cut ? ' cut' : ''}`] : [];
-      }),
-    );
-    expect(wrong).toEqual([]);
+    expect(await faults(page)).toEqual([]);
     // What is under a name starts where the name does.
     const starts = await page.locator('[data-extra-tiles] > li').evaluateAll((all) =>
       all.flatMap((tile) => {
@@ -82,6 +86,53 @@ for (const [width, height, across, tall] of [
     }
   });
 }
+
+// The narrowest windows: a row grows there rather than cut what it says.
+for (const width of [320, 360]) {
+  test(`nothing is cut in the list at ${String(width)}`, async ({ page }) => {
+    await open(page, width, 800);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    expect(await faults(page)).toEqual([]);
+    const low = await page.locator('[data-extra-tiles] > li').evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
+    expect(Math.min(...low)).toBeGreaterThanOrEqual(43);
+    if (SHOTS !== undefined) {
+      await page.setViewportSize({ width, height: 1900 });
+      await page.screenshot({ path: `${SHOTS}/${String(width)}.png` });
+    }
+  });
+}
+
+test('on a phone the row opens About, beside its buttons and its badges', async ({ page }) => {
+  await open(page, 390, 1900);
+  // Where a press on the row lands: 3 px from its top and its bottom, from the emblem to the buttons.
+  const missed = await page.locator('[data-extra-tiles] > li').evaluateAll((all) =>
+    all.flatMap((row) => {
+      const box = row.getBoundingClientRect();
+      const name = row.querySelector('[data-extra-about]') as HTMLElement;
+      const right = Math.min(...[...row.querySelectorAll('button, a')].filter((one) => one !== name).map((one) => one.getBoundingClientRect()).filter((one) => one.width > 0).map((one) => one.left), box.right);
+      const badges = [...row.querySelectorAll('[data-extra-badges] > *')].map((one) => one.getBoundingClientRect());
+      const points = [box.left + 6, right - 6].flatMap((x) => [box.top + 3, box.bottom - 3].map((y) => [x, y] as const));
+      const free = points.filter(([x, y]) => !badges.some((one) => x >= one.left && x <= one.right && y >= one.top && y <= one.bottom));
+      return free.length > 0 && free.every(([x, y]) => name.contains(document.elementFromPoint(x, y))) ? [] : [name.textContent ?? ''];
+    }),
+  );
+  expect(missed).toEqual([]);
+  // What is drawn over the row keeps its own press, and a badge its tooltip.
+  const own = await page.locator('[data-extra-tiles] > li').evaluateAll((all) =>
+    all.flatMap((row) =>
+      [...row.querySelectorAll('button:not([data-extra-about]), a, [data-extra-badges] [title]')]
+        .filter((one) => one.getBoundingClientRect().width > 0)
+        .filter((one) => {
+          const box = one.getBoundingClientRect();
+          return !one.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2));
+        })
+        .map((one) => `${row.querySelector('[data-extra-about]')?.textContent ?? ''}: ${one.getAttribute('title') ?? ''}`),
+    ),
+  );
+  expect(own).toEqual([]);
+  await page.locator('[data-extra="dns"]').click({ position: { x: 150, y: 40 } });
+  await page.locator('[data-extra-preview="dns"]').waitFor();
+});
 
 test('every emblem fits the frame it is drawn in', async ({ page }) => {
   await open(page, 1280, 800);

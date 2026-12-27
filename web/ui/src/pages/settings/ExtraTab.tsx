@@ -348,7 +348,7 @@ function ExtensionCard({
             </span>
           ) : null}
           {reason === undefined || pinReason !== undefined ? null : (
-            <span id={reasonId} title={reason} className={`items-center gap-1 ${GIVES_WAY}`} data-extra-reason={item.locked ?? ''}>
+            <span id={reasonId} title={reason} className={`items-center gap-1 max-sm:grow max-sm:basis-16 ${GIVES_WAY}`} data-extra-reason={item.locked ?? ''}>
               <Icon name="lock" />
               <span className="truncate">{reason}</span>
             </span>

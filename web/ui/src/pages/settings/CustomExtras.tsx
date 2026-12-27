@@ -283,6 +283,7 @@ function CustomCard({
       of={extra.id}
       state={active ? 'on' : 'off'}
       name={extra.name}
+      anyLength
       onAbout={onAbout}
       accent={state === 'to review'}
       badges={
@@ -373,9 +374,11 @@ function AboutDialog({
             </span>
           ) : null}
           {extra.update === undefined ? null : (
-            <Pill tone="warn" title={`sha256 ${extra.update.sha256}`}>
-              {extra.update.version} held
-            </Pill>
+            <span data-custom-about-held="">
+              <Pill tone="warn" title={`sha256 ${extra.update.sha256}`}>
+                {extra.update.version} held
+              </Pill>
+            </span>
           )}
         </Identity>
         {extra.reasons === undefined || extra.reasons.length === 0 ? null : (

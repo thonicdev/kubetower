@@ -87,12 +87,24 @@ describe('the cards stay low', () => {
     const name = screen.getByRole('button', { name: 'KubeCron' });
     expect(name).toBe(about('kubecron'));
     expect(name.closest('h3')).not.toBeNull();
+    expect(name.getAttribute('aria-haspopup')).toBe('dialog');
     expect(name.title).toBe('Whether each CronJob runs when it should');
     expect(document.getElementById(name.getAttribute('aria-describedby') ?? '')?.textContent).toBe(name.title);
     // No summary, no description that leads nowhere.
     expect(about('c').hasAttribute('aria-describedby')).toBe(false);
     fireEvent.click(name);
     expect(modal().querySelector('[data-extra-preview-description]')?.textContent).toBe('Whether each CronJob runs when it should');
+    // Said once.
+    expect(modal().querySelector('[data-extra-preview-summary]')).toBeNull();
+  });
+
+  it('says On or Off beside another state where it draws no switch', () => {
+    const unavailable = { code: 'not_served', reason: 'kafka.strimzi.io is not served' } as NonNullable<ExtensionInfo['unavailable']>;
+    draw([row('a', 'Zeta', { enabled: true, writable: false, unavailable }), row('b', 'beta', { enabled: true, unavailable })]);
+    expect(tile('a').querySelector('[role="switch"]')).toBeNull();
+    expect(tile('a').querySelector('[data-extra-state]')?.textContent).toBe('On');
+    expect(tile('b').querySelector('[role="switch"]')).not.toBeNull();
+    expect(tile('b').querySelector('[data-extra-state]')).toBeNull();
   });
 
   it("says the summary in About too, over the extra's own words", () => {

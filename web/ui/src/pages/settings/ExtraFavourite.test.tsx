@@ -106,5 +106,9 @@ describe('Settings > Extra', () => {
     });
     expect(star('pending')).toBeNull();
     expect(document.querySelector('[data-extra="pending"]')).not.toBeNull();
+    // Nor in its About.
+    fireEvent.click(document.querySelector('[data-extra="pending"] [data-extra-about]') as Element);
+    expect(document.querySelector('[data-extra-preview="pending"]')).not.toBeNull();
+    expect(star('pending')).toBeNull();
   });
 });
