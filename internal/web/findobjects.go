@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/resources"
 	"github.com/thonicdev/kubetower/safego"
@@ -26,6 +27,9 @@ import (
 const (
 	findWait     = 10 * time.Second
 	findInFlight = 4
+	// findNowhereWait bounds the question asked once every kind was read: which
+	// kinds the person may list in no namespace (sayNowhere).
+	findNowhereWait = time.Second
 	// findShown is the most objects one answer names.
 	findShown = 50
 )
@@ -63,6 +67,9 @@ type foundKind struct {
 	matches []foundObject
 	failure *api.Failure
 	partial bool
+	// nowhere is set where nothing of the kind is theirs, so that whether they
+	// may list it in any namespace is still to be asked.
+	nowhere *access.Visible
 }
 
 // FindObjects answers the operation for the person behind ctx. wanted is
@@ -92,11 +99,7 @@ func (c apiClusters) FindObjects(ctx context.Context, name, wanted string) (api.
 				return err
 			}
 			if len(objects) == 0 && seen.Narrowed && !seen.Unreviewed {
-				// Nothing of it is theirs: whether they may list it anywhere is
-				// asked of every namespace, not of those that hold one.
-				if _, err := (apiReads{s: s}).listableIn(ctx, name, client.Context, seen, nil); err != nil {
-					return err
-				}
+				kinds[i].nowhere = &seen
 			}
 			for _, object := range objects {
 				if rank, ok := findRank(object.Name, wanted); ok {
@@ -119,12 +122,31 @@ func (c apiClusters) FindObjects(ctx context.Context, name, wanted string) (api.
 		})
 	}
 	wg.Wait()
+	s.sayNowhere(ctx, name, client.Context, kinds)
 
 	if !slices.ContainsFunc(kinds, func(k foundKind) bool { return k.failure == nil || k.partial }) {
 		// Nothing was read: the search failed, it did not find nothing.
 		return api.Found{}, kinds[0].failure
 	}
 	return foundOf(name, kinds), nil
+}
+
+// sayNowhere refuses the kinds of which nothing is the person's and which they
+// may list in no namespace. That is asked of every namespace, so only once every
+// kind was read, where it takes no review from one still searched, and within
+// findNowhereWait: a kind not settled by then is not said this time. What was
+// answered is held, so the next search goes further.
+func (s *Server) sayNowhere(ctx context.Context, name, reviewed string, kinds []foundKind) {
+	ctx, cancel := context.WithTimeout(ctx, findNowhereWait)
+	defer cancel()
+	for i, kind := range kinds {
+		if kind.nowhere == nil || ctx.Err() != nil {
+			continue
+		}
+		if _, err := (apiReads{s: s}).listableIn(ctx, name, reviewed, *kind.nowhere, nil); err != nil {
+			kinds[i] = foundKind{failure: stateOf(err, api.Scope{Cluster: name, Verb: "list", Resource: findKinds[i]})}
+		}
+	}
 }
 
 // foundOf is the answer: the best matches first, findShown of them, and each

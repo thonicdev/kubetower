@@ -34,6 +34,19 @@ type namesServer struct {
 	arrived func()
 }
 
+// read is how many resources were listed so far, other than the namespaces.
+func (f *namesServer) read() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	seen := map[string]bool{}
+	for _, one := range f.asked {
+		if one != "namespaces" {
+			seen[one] = true
+		}
+	}
+	return len(seen)
+}
+
 func (f *namesServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	resource := r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:]
 	f.mu.Lock()
@@ -228,7 +241,15 @@ func TestASearchSaysAKindThePersonMayListNowhere(t *testing.T) {
 		"pods":       {"vault/ledger-hidden"},
 		"services":   {"vault/ledger-hidden"},
 	}}
+	// Slow enough that a question asked beside the reads would come before the
+	// last of them.
+	objects.arrived = func() { time.Sleep(20 * time.Millisecond) }
+	var early atomic.Bool
 	c := findServer(t, true, objects, consoleAllowed(func(q accesstest.Question) (bool, error) {
+		if q.Attributes.Namespace == "pay" && q.Attributes.Resource == "pods" && objects.read() < len(findKinds)-2 {
+			// Every kind but the two cluster-scoped ones, which are refused.
+			early.Store(true)
+		}
 		return q.Attributes.Namespace == "pay" && q.Attributes.Resource != "pods", nil
 	}))
 	found, fail := c.FindObjects(asAlice(), "prod", "ledger")
@@ -237,6 +258,9 @@ func TestASearchSaysAKindThePersonMayListNowhere(t *testing.T) {
 	}
 	if len(found.Items) != 0 || found.More {
 		t.Errorf("found %+v, more %v; want nothing", found.Items, found.More)
+	}
+	if early.Load() {
+		t.Error("whether pods may be listed anywhere was asked while kinds were still being read")
 	}
 	states := map[string]api.State{}
 	for _, one := range found.NotRead {
@@ -250,6 +274,50 @@ func TestASearchSaysAKindThePersonMayListNowhere(t *testing.T) {
 	}
 	if _, ok := states["services"]; ok {
 		t.Errorf("not read: %+v; services may be listed in pay", found.NotRead)
+	}
+}
+
+// Asking where a person may list costs a review per namespace. It has a second,
+// whatever the namespaces and however slow the reviews.
+func TestASearchDoesNotWaitLongForWhatIsRefusedEverywhere(t *testing.T) {
+	var everywhere []string
+	for i := range 80 {
+		everywhere = append(everywhere, fmt.Sprintf("/ns-%02d", i))
+	}
+	c := findServer(t, true, &namesServer{objects: map[string][]string{"namespaces": everywhere}},
+		consoleAllowed(func(q accesstest.Question) (bool, error) {
+			if q.Attributes.Namespace != "" {
+				time.Sleep(100 * time.Millisecond)
+			}
+			return false, nil
+		}))
+	start := time.Now()
+	if _, fail := c.FindObjects(asAlice(), "prod", "ledger"); fail != nil {
+		t.Fatalf("%+v", fail)
+	}
+	if took := time.Since(start); took > 4*time.Second {
+		t.Errorf("the search took %s", took)
+	}
+}
+
+// Every kind short of a namespace is still a search that found things.
+func TestASearchWithNoKindReadWholeKeepsItsMatches(t *testing.T) {
+	objects := &namesServer{objects: map[string][]string{}}
+	for _, kind := range findKinds {
+		objects.objects[kind] = []string{"pay/ledger-mine", "shop/ledger-shop"}
+	}
+	found, fail := findServer(t, true, objects, consoleAllowed(func(q accesstest.Question) (bool, error) {
+		if q.Attributes.Namespace == "shop" {
+			return false, errors.New("the authorizer did not answer")
+		}
+		return q.Attributes.Namespace == "pay", nil
+	})).FindObjects(asAlice(), "prod", "ledger")
+	if fail != nil {
+		t.Fatalf("%+v, want the matches that were read", fail)
+	}
+	if len(found.NotRead) != len(findKinds) || len(found.Items) != len(findKinds)-2 {
+		t.Errorf("%d items and %d kinds not read whole; want %d and all %d",
+			len(found.Items), len(found.NotRead), len(findKinds)-2, len(findKinds))
 	}
 }
 
