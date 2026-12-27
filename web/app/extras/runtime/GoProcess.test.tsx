@@ -214,3 +214,12 @@ describe('the Go tab with and without pprof', () => {
     expect(asked.filter((a) => a === READ)).toHaveLength(1);
   });
 });
+
+describe('a read refused to the person', () => {
+  it('is drawn as a refusal', async () => {
+    stub({ [READ]: { status: 403, body: { code: 'exec_forbidden', message: 'You may not run commands in this pod.' } } });
+    mount(<GoProcessSection cluster="kind" namespace="shop" name="api-0" container="app" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Read' }));
+    expect((await screen.findByRole('alert')).getAttribute('data-refused')).toBe('exec_forbidden');
+  });
+});
