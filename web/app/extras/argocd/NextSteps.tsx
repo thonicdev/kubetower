@@ -114,11 +114,6 @@ export function Install({ engine = 'argocd' }: { engine?: EngineKey }): ReactNod
   );
 }
 
-/** Argo CD's install panel, under the name the first version exported. */
-export function InstallArgoCD(): ReactNode {
-  return <Install engine="argocd" />;
-}
-
 /**
  * The cluster names who it refused, `system:serviceaccount:<ns>:<name>` for a
  * ServiceAccount. The console's own account and a signed-in person are granted

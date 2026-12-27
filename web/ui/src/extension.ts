@@ -2,6 +2,7 @@ import type { ComponentType } from 'react';
 import type { RouteObject } from 'react-router';
 
 import type { IconName } from './components/Icon';
+import type { EmblemName } from './figures/Emblem';
 
 /**
  * The TypeScript half of the extension contract. Its Go half is
@@ -32,6 +33,9 @@ export interface Extension {
   /** **Optional.** Its glyph on its card in Settings > Extra and in its About
    *  window. Absent, the generic `extra` glyph is drawn. */
   icon?: IconName;
+  /** **Optional.** The drawing of what it is about, on its card in Settings >
+   *  Extra. Absent, a small board made from its key, the same every time. */
+  emblem?: EmblemName;
   /** Every key it was published under before, each held to the same pattern.
    *  A bookmark to `/c/{cluster}/x/<old>/…` is redirected to `x/<key>/…`, and
    *  a `?tab=x.<old>.<tab>` opens `x.<key>.<tab>`: the Go side's `Legacy()`

@@ -62,20 +62,7 @@ func StrictTransport(h http.Handler) http.Handler {
 	})
 }
 
-// SecurityHeaders wraps h so that every response this process makes carries the
-// headers above. internal/launch puts it on the outer router, above the session
-// guard, so no route registered later can be outside it. They apply uniformly:
-// `nosniff` is right on every response (CSV, SSE, plain text), and the others
-// are inert on machine-facing ones.
-//
-// extraInlineScriptSources are HTML documents served from outside the bundle,
-// so their inline scripts can be hashed: the login page, a string constant in
-// internal/auth, served before anything is trusted.
-func SecurityHeaders(h http.Handler, extraInlineScriptSources ...string) http.Handler {
-	return SecurityHeadersFor(nil, h, extraInlineScriptSources...)
-}
-
-// SecurityHeadersFor is SecurityHeaders for a console that serves bundle as its
+// SecurityHeadersFor wraps h with the headers of a console that serves bundle as its
 // front end, the value `(*Server).Bundle` answers; nil is the embedded bundle.
 // The policy must be hashed from the document it is served with, or it blocks
 // that document's inline script, so the bundle is a parameter both share. It is

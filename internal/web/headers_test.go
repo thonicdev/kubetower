@@ -20,7 +20,7 @@ import (
 
 func through(t *testing.T, host string) http.Header {
 	t.Helper()
-	h := SecurityHeaders(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	h := SecurityHeadersFor(nil, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte("ok"))
 	}), auth.LoginPageHTML())
 

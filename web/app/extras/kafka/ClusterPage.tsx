@@ -318,7 +318,7 @@ function TopicMap({ list, sized, marked, old, href, onList }: { list: readonly T
               <Link to={href(t.name)} title={about(t, marked)} className={`flex items-center gap-1.5 rounded-md border border-dashed border-line px-2 py-1 text-xs hover:bg-panel ${focusRing}`}>
                 {topicLevel(t) === 'ok' ? null : <Mark level={topicLevel(t)} size={11} />}
                 <span className="truncate">{t.name}</span>
-                <span className="shrink-0 text-muted tabular-nums">{t.unread !== undefined ? 'Not read' : t.bytes === null ? DASH : 'empty'}</span>
+                <span className="shrink-0 text-muted tabular-nums">{t.unread !== undefined ? 'Not read' : wrong(t).join(', ') || (t.bytes === null ? DASH : 'empty')}</span>
               </Link>
             </li>
           ))}

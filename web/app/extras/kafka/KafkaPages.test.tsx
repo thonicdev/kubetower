@@ -257,6 +257,26 @@ describe('one Kafka cluster', () => {
     expect(topics()[0]).toBe('order.confirmed');
   });
 
+  it('lets go of the sort on the way back to the map', async () => {
+    draw('/clusters/shop/events?as=list&sort=size');
+    await drawn('[data-topic]');
+    fireEvent.click(document.querySelector('[data-as="map"]') as Element);
+    await drawn('[data-topic-map]');
+    fireEvent.click(document.querySelector('[data-as="list"]') as Element);
+    await drawn('[data-topic]');
+    expect(topics()[0]).not.toBe('order.confirmed');
+  });
+
+  it('says what is wrong with a topic that has no size', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const [one] = s.topics;
+    if (one === undefined) throw new Error('the fixture holds no topic');
+    const bare = { ...one, under: 0, offline: 0, bytes: null, disk: null };
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one, { ...bare, name: 'quiet' }, { ...bare, name: 'gone', offline: 1 }] } });
+    await drawn('[data-topic-flat]');
+    expect(all('[data-topic-flat]').map((e) => e.textContent)).toEqual(['gone1 offline', 'quiet—']);
+  });
+
   it('names the broker that was not read, and leaves what it holds unknown', async () => {
     draw('/clusters/shop/events?as=list', kafkaUnreadAnswers('demo'));
     await drawn('[data-topic]');

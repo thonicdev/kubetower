@@ -129,10 +129,9 @@ func TestTheProfileSaysWhatItRegistered(t *testing.T) {
 // tests measure is the profile rather than a build assembled without one.
 type shellsPresent struct{ Terminals }
 
-func (shellsPresent) HasClaude() bool                { return true }
-func (shellsPresent) PTYSupported() bool             { return true }
-func (shellsPresent) DesktopTerminalSupported() bool { return false }
-func (shellsPresent) NodeShellImage() string         { return "alpine:3.24" }
+func (shellsPresent) HasClaude() bool        { return true }
+func (shellsPresent) PTYSupported() bool     { return true }
+func (shellsPresent) NodeShellImage() string { return "alpine:3.24" }
 func (shellsPresent) ReadOnlyFence() (string, string) {
 	return "intact", "measured at start-up: the overrides refused a mutating verb."
 }

@@ -63,7 +63,7 @@ export function StateHead({
   const stray: readonly Part[] = picked === '' || [...parts, ...extra].some((p) => p.key === picked) ? [] : [{ key: picked, level: 'unknown', label: picked, count: 0 }];
   // The part picked stays while it counts nothing: it is the way out of its filter.
   const offered = (p: Part) => p.count > 0 || p.key === picked;
-  // The gravest first, whether a state or what cuts across them: on a phone the line shows two.
+  // The gravest first, whether a state or what cuts across them.
   const chips = [...[...parts, ...extra].filter(offered).sort((a, b) => LEADS.indexOf(a.level) - LEADS.indexOf(b.level)), ...stray];
   const drawn = parts.filter((p) => p.count > 0).sort((a, b) => rank(a.level) - rank(b.level));
   const total = drawn.reduce((n, p) => n + p.count, 0);

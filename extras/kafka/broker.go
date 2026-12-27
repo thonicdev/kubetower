@@ -163,7 +163,15 @@ func (b broker) ask(ctx context.Context, req kmsg.Request) (kmsg.Response, error
 	_ = b.no.set(nil)
 	resp, err := b.kc.SeedBrokers()[0].Request(ctx, req)
 	if err != nil {
-		if why := b.no.get(); why != nil {
+		if ends, why := b.no.get(); why != nil {
+			// The client says the error before it closes the connection, and
+			// would send the next request on it.
+			if ends != nil {
+				select {
+				case <-ends:
+				case <-ctx.Done():
+				}
+			}
 			return nil, why
 		}
 		// While signing in, the client puts the broker's own words before the
@@ -239,7 +247,7 @@ func (l *link) dial(ctx context.Context, addr, pod string, no *refusal) (net.Con
 		return nil, err
 	}
 	if l.tls == nil {
-		return &guarded{Conn: conn, no: no}, nil
+		return guard(conn, no, false), nil
 	}
 	config := l.tls.Clone()
 	// The name every broker's certificate holds, whatever it advertises.
@@ -255,7 +263,7 @@ func (l *link) dial(ctx context.Context, addr, pod string, no *refusal) (net.Con
 		_ = conn.Close()
 		return nil, err
 	}
-	return &guarded{Conn: secured, no: no, signsIn: signsIn}, nil
+	return guard(secured, no, signsIn), nil
 }
 
 // tunnelError is a tunnel that did not open, as against a broker that did not

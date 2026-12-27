@@ -285,7 +285,7 @@ func TestNoCookieIsWrittenOnAProtocolUpgrade(t *testing.T) {
 
 	reached := false
 	guarded := a.Middleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true }))
-	req := httptest.NewRequest(http.MethodGet, "/kt-api/terminal", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/c/prod/ws/terminal", nil)
 	req.Header.Set("Connection", "Upgrade")
 	req.Header.Set("Upgrade", "websocket")
 	req.AddCookie(cookie)

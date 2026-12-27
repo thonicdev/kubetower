@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"html/template"
 	"strings"
 	"time"
 )
@@ -41,14 +40,10 @@ func WindowFor(label string) Window {
 	return Windows[1]
 }
 
-// Chart draws this series.
-func (h History) Chart() template.HTML { return HistorySparkline(h) }
-
 // --- which charts a panel can offer ------------------------------------------------
 
 // The charts a resource panel can draw, as keys that travel through a query
-// parameter. `network` is one key and two series, on one pair of axes; see
-// HistoryLines.
+// parameter. `network` is one key and two series, on one pair of axes.
 const (
 	ChartCPU     = "cpu"
 	ChartMemory  = "memory"
@@ -156,24 +151,6 @@ func optionDetail(a Availability) string {
 		return ""
 	default:
 		return "not established — this history was fetched without asking about this chart"
-	}
-}
-
-// Chart draws one chart by key, the same string the selector uses. An unknown
-// key draws a sentence, not a chart quietly showing CPU.
-func (o ObjectHistory) Chart(key string) template.HTML {
-	switch key {
-	case ChartCPU:
-		return o.CPU.Chart()
-	case ChartMemory:
-		return o.Memory.Chart()
-	case ChartNetwork:
-		return HistoryLines(o.NetIn, o.NetOut)
-	case ChartDisk:
-		return o.Disk.Chart()
-	default:
-		return noData(linesWidth, sparkHeight,
-			"there is no chart called "+key, "Unknown chart")
 	}
 }
 

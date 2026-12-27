@@ -13,8 +13,8 @@ import (
 // with a fake store, which is the right split: it knows nothing about hotbars or
 // column arrangements and must not learn. What that leaves untested is this
 // file — the translation from the contract's vocabulary into the store calls.
-// `SetRailBar` (which selects which of several hotbars is drawn) and
-// `SetRailPlace` must be store calls and not refusals, and a refusal would be
+// `SetRailBar` (which selects which of several hotbars is drawn) must be a
+// store call and not a refusal, and a refusal would be
 // invisible from `internal/api`: its fake returns nil for everything. So these
 // read the arrangement back afterwards rather than checking an error — the store
 // having been *told* is not the same as the rail having moved.
@@ -84,46 +84,6 @@ func TestSetRailAssignSendsATileToAHotbar(t *testing.T) {
 	}
 	if got := barOf(t, server, "docker-desktop"); got != 2 {
 		t.Errorf("docker-desktop is on hotbar %d, expected 2", got)
-	}
-}
-
-// TestSetRailPlaceDropsATileBesideAnother pins the other correction. The rail
-// has no groups; a drop lands beside a named tile, and which side it lands on is
-// the `edge` the body carries.
-//
-// The expectation is derived from the arrangement the fixture starts in rather
-// than written out. Which order four contexts arrive in is the kubeconfig
-// reader's business and not this test's, and a literal here would fail the day
-// somebody adds a context to `railServerOn` — failing in a file about placing
-// tiles, over something that has nothing to do with placing tiles.
-func TestSetRailPlaceDropsATileBesideAnother(t *testing.T) {
-	prefs, server := prefsUnder(t)
-
-	start := tilesOn(t, server, 1)
-	if len(start) < 3 {
-		t.Fatalf("the fixture's hotbar 1 holds %d tiles, too few to place one beside another", len(start))
-	}
-	anchor, dragged := start[0], start[2]
-
-	// Before the first tile is the front of the bar.
-	if err := prefs.SetRailPlace(dragged, anchor, false); err != nil {
-		t.Fatalf("SetRailPlace before: %v", err)
-	}
-	now := tilesOn(t, server, 1)
-	if now[0] != dragged || now[1] != anchor {
-		t.Errorf("after a drop before %q the bar starts %v, expected %q then %q",
-			anchor, now, dragged, anchor)
-	}
-
-	// And after it is one place further along, which is the assertion that would
-	// fail if `edge` were dropped on the way through.
-	if err := prefs.SetRailPlace(dragged, anchor, true); err != nil {
-		t.Fatalf("SetRailPlace after: %v", err)
-	}
-	now = tilesOn(t, server, 1)
-	if now[0] != anchor || now[1] != dragged {
-		t.Errorf("after a drop after %q the bar starts %v, expected %q then %q",
-			anchor, now, anchor, dragged)
 	}
 }
 

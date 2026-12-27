@@ -2,7 +2,6 @@ package actions
 
 import (
 	"context"
-	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -43,6 +42,20 @@ func TestAStoppedObjectOffersTheCountItRan(t *testing.T) {
 				t.Errorf("offered %v, want %d", recap.Stopped, c.want)
 			}
 		})
+	}
+}
+
+// A StatefulSet was stopped as a Deployment was, and is offered its count too.
+func TestAStoppedStatefulSetOffersTheCountItRan(t *testing.T) {
+	set := stoppedAt(deployment("prod", "ledger-db"), 0, "3")
+	set.SetKind("StatefulSet")
+	h := newHarness(t, nil, set)
+	recap, err := h.runner.Preview(context.Background(), Request{Target: target("statefulsets", "prod", "ledger-db"), Verb: Scale})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if recap.Stopped == nil || *recap.Stopped != 3 {
+		t.Errorf("offered %v, want 3", recap.Stopped)
 	}
 }
 
@@ -113,14 +126,17 @@ func TestThePlanSaysTheKeptValueGoes(t *testing.T) {
 		kind     string
 		verb     Verb
 		replicas *int64
-		says     bool
+		want     string
 	}{
-		"a scale, no count yet": {stoppedAt(deployment("prod", "api"), 0, "3"), "deployments", Scale, nil, true},
-		"a scale up":            {stoppedAt(deployment("prod", "api"), 0, "3"), "deployments", Scale, &three, true},
-		"a scale to zero":       {stoppedAt(deployment("prod", "api"), 2, "3"), "deployments", Scale, &zero, false},
-		"nothing kept":          {deployment("prod", "api"), "deployments", Scale, &three, false},
-		"a resume":              {kept.DeepCopy(), "cronjobs", Resume, nil, true},
-		"a suspend":             {kept.DeepCopy(), "cronjobs", Suspend, nil, false},
+		"a scale, no count yet": {stoppedAt(deployment("prod", "api"), 0, "3"), "deployments", Scale, nil,
+			"Above 0, also removes the annotation kubetower.dev/stopped-replicas."},
+		"a scale up": {stoppedAt(deployment("prod", "api"), 0, "3"), "deployments", Scale, &three,
+			"Also removes the annotation kubetower.dev/stopped-replicas."},
+		"a scale to zero": {stoppedAt(deployment("prod", "api"), 2, "3"), "deployments", Scale, &zero, ""},
+		"nothing kept":    {deployment("prod", "api"), "deployments", Scale, &three, ""},
+		"a resume": {kept.DeepCopy(), "cronjobs", Resume, nil,
+			"Also removes the annotation kubetower.dev/stopped-replicas."},
+		"a suspend": {kept.DeepCopy(), "cronjobs", Suspend, nil, ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			h := newHarness(t, nil, c.object)
@@ -130,8 +146,8 @@ func TestThePlanSaysTheKeptValueGoes(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got := strings.Contains(recap.Note, StoppedAnnotation); got != c.says {
-				t.Errorf("the note is %q; naming the annotation: %v, want %v", recap.Note, got, c.says)
+			if recap.Note != c.want {
+				t.Errorf("the note is %q, want %q", recap.Note, c.want)
 			}
 		})
 	}

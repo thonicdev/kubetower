@@ -471,7 +471,7 @@ export const kafkaWarnedAnswers = (cluster: string, n: number): Readonly<Record<
 
 /** Nine topics of some gibibytes, and two small ones: one offline, one under-replicated. */
 export const kafkaSmallAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
-  const topics = [...Array.from({ length: 9 }, (_, i) => topic(`${THINGS[i] ?? 'bus'}.v1`, 12, (9 - i) * GIB)), topic('tiny-offline', 1, 2048, { offline: 1 }), topic('tiny-under', 3, 4096, { under: 2 })];
+  const topics = [...Array.from({ length: 9 }, (_, i) => topic(`${THINGS[i] ?? 'bus'}.v1`, 12, (9 - i) * GIB)), topic('gone-offline', 1, 0, { offline: 1, bytes: null, disk: null }), topic('tiny-under', 3, 4096, { under: 2 })];
   return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/clusters/shop/events/brokers`]: { ...STATE, topics, totals: { unread: 0, topics: 11, internal: 0, under: 1, offline: 1 } } };
 };
 

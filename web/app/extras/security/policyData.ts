@@ -172,8 +172,6 @@ export function filterResources(rows: readonly PolicyResource[], tile: PolicyTil
   return rows.filter((r) => hit(r.counts, tile) && has(`${r.namespace ?? ''} ${r.kind} ${r.name}`, needle));
 }
 
-export const policyHref = (engine: string, name: string) => `?view=policies&policy=${encodeURIComponent(`${engine}/${name}`)}`;
-
 /** `engine/name` out of the address, split at the first slash only. */
 export function policyOf(params: URLSearchParams): { engine: string; name: string } | undefined {
   const raw = params.get('policy') ?? '';

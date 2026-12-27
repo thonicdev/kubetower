@@ -515,19 +515,6 @@ func TestAnEmptyWindowOverContainerSeriesIsSaidAsOne(t *testing.T) {
 	}
 }
 
-// The dashboard's zoom reads the same two lines and falls back the same way:
-// the pattern is the cluster's, not one caller's.
-func TestTheClusterZoomFallsBackToPodCgroupsToo(t *testing.T) {
-	prom := &cadvisorProm{t: t, series: dockerDesktop()}
-	out := ZoomClusterHistory(context.Background(), prom, "docker-desktop", WindowFor("6h"))
-	if got := valueOf(t, out.CPU); got != 750 {
-		t.Errorf("zoomed CPU = %vm, want 750m", got)
-	}
-	if out.Source != fromPodCgroups {
-		t.Errorf("zoom source = %q, want %q", out.Source, fromPodCgroups)
-	}
-}
-
 // --- one line drawn, the other not ---------------------------------------------
 
 // containerCPU is a cluster whose CPU has per-container series: one pod, its own

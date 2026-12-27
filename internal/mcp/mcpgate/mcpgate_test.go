@@ -93,7 +93,7 @@ func TestANormalSessionPassesUntouched(t *testing.T) {
 		}
 	}
 	upgrade := http.Header{"Upgrade": {"websocket"}, "Connection": {"Upgrade"}}
-	if rec := h.do(windowSession, http.MethodGet, "/kt-api/terminal", upgrade); rec.Code != http.StatusTeapot {
+	if rec := h.do(windowSession, http.MethodGet, "/api/c/prod/ws/terminal", upgrade); rec.Code != http.StatusTeapot {
 		t.Errorf("a window's upgrade answered %d", rec.Code)
 	}
 	if h.reached != 4 || h.records.Len() != 0 {
@@ -158,7 +158,7 @@ func TestAnMCPSessionCannotUpgrade(t *testing.T) {
 		{"Connection": {"keep-alive, Upgrade"}},
 		{"Upgrade": {"SPDY/3.1"}},
 	} {
-		for _, target := range []string{"/api/c/prod/channels/exec", "/kt-api/terminal", "/api/logs"} {
+		for _, target := range []string{"/api/c/prod/channels/exec", "/api/c/prod/ws/terminal", "/api/logs"} {
 			rec := h.do(mcpSession, http.MethodGet, target, header)
 			if rec.Code != http.StatusForbidden || codeOf(t, rec) != api.ProblemMCPReadOnly {
 				t.Errorf("an upgrade to %s with %v answered %d", target, header, rec.Code)

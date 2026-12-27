@@ -33,13 +33,15 @@ for (const width of [390, 820, 1280]) {
   test(`at ${String(width)} a topic that is offline or under-replicated is named without a press`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/?scene=extra-kafka-small');
-    const named = page.locator('[data-small-area="tiny-offline"]');
+    const named = page.locator('[data-small-area="tiny-under"]');
     await named.waitFor();
-    expect(await page.locator('[data-area="tiny-offline"]').evaluate((e) => e.getBoundingClientRect().height * e.getBoundingClientRect().width)).toBeLessThan(400);
+    expect(await page.locator('[data-area="tiny-under"]').evaluate((e) => e.getBoundingClientRect().height * e.getBoundingClientRect().width)).toBeLessThan(400);
     const box = await named.boundingBox();
     const map = await page.locator('[data-treemap]').boundingBox();
     expect((box?.y ?? 1e9) + (box?.height ?? 0)).toBeLessThanOrEqual(map?.y ?? 0);
-    await expect(named).toContainText('1 offline');
+    await expect(named).toContainText('2 under-replicated');
+    // The brokers give no size for an offline topic: it is under the map, the first there.
+    await expect(page.locator('[data-topic-flat]').first()).toHaveText('gone-offline1 offline');
     // Every area with something wrong has its name on it or above.
     const unnamed = await page.evaluate(() =>
       [...document.querySelectorAll('[data-area]:not([data-level="ok"])')].filter((e) => e.textContent === '' && document.querySelector(`[data-small-area="${String(e.getAttribute('data-area'))}"]`) === null).map((e) => e.getAttribute('data-area')),

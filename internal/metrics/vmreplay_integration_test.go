@@ -447,9 +447,6 @@ func recordOverview(ctx context.Context, t *testing.T, s setup, rec *recorder) {
 	if _, _, top, _ := overview.TopPods(ctx, gate, front, "", rec); !top.OK {
 		t.Fatalf("the top pods were not read from Prometheus: %s", top.Detail)
 	}
-	for _, w := range overview.ZoomWindows {
-		overview.ZoomClusterHistory(ctx, rec, s.Cluster, w)
-	}
 	for _, w := range overview.Windows {
 		overview.PodHistory(ctx, rec, s.Cluster, pod.Namespace, pod.Name, w)
 		overview.NodeHistory(ctx, rec, s.Cluster, pod.Spec.NodeName, w)

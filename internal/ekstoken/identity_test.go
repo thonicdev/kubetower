@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/sts"
 )
 
@@ -22,14 +23,23 @@ import (
 // stubIdentities answers GetCallerIdentity without an AWS account, and counts.
 type stubIdentities struct {
 	calls atomic.Int32
+	// asked is the key of the last call, the credentials put on it by its options.
+	asked atomic.Value
 	arn   string
 	acct  string
 	err   error
 }
 
-func (s *stubIdentities) GetCallerIdentity(context.Context, *sts.GetCallerIdentityInput,
-	...func(*sts.Options)) (*sts.GetCallerIdentityOutput, error) {
+func (s *stubIdentities) GetCallerIdentity(_ context.Context, _ *sts.GetCallerIdentityInput,
+	options ...func(*sts.Options)) (*sts.GetCallerIdentityOutput, error) {
 	s.calls.Add(1)
+	var o sts.Options
+	for _, set := range options {
+		set(&o)
+	}
+	if signer, ok := o.Credentials.(credentials.StaticCredentialsProvider); ok {
+		s.asked.Store(signer.Value.AccessKeyID)
+	}
 	if s.err != nil {
 		return nil, s.err
 	}
@@ -58,9 +68,7 @@ func provider(t *testing.T, ids *stubIdentities, source string) *Provider {
 	p := &Provider{
 		spec:       Spec{Cluster: "prod-eks-1", Region: "eu-west-3", Profile: "prod-devops"},
 		identities: ids,
-		credentials: aws.CredentialsProviderFunc(func(context.Context) (aws.Credentials, error) {
-			return aws.Credentials{Source: source}, nil
-		}),
+		signer:     aws.Credentials{AccessKeyID: fakeKeyID, Source: source},
 		// Pre-minted so RoundTrip does not reach a presign client. The token is
 		// deliberately a real-looking one: the test below greps the report for
 		// it.
@@ -221,8 +229,8 @@ func TestKnownIdentityNeverAsks(t *testing.T) {
 	if got := p.KnownIdentity(); !strings.Contains(got, ids.arn) {
 		t.Errorf("KnownIdentity() = %q after one was established, want it to carry %q", got, ids.arn)
 	}
-	// And a second read costs nothing: the answer does not change for the life
-	// of the process, and the health page reads it on every render.
+	// And a second read costs nothing: the answer stands for as long as the key
+	// signs, and the health page reads it on every render.
 	_ = p.KnownIdentity()
 	if n := ids.calls.Load(); n != 1 {
 		t.Errorf("STS was asked %d times, want 1", n)

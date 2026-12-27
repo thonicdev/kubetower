@@ -60,7 +60,7 @@ func TestAnAssistantSessionIsRefusedOnASecret(t *testing.T) {
 	for _, kind := range []string{"Secret", "secret", "secrets", "SECRET", "Secrets"} {
 		t.Run(kind, func(t *testing.T) {
 			frame := dialAssistant(t, url+
-				"/kt-api/assistant?cluster=lab&kind="+kind+"&namespace=argo&name=registry-pull")
+				"/assistant?cluster=lab&kind="+kind+"&namespace=argo&name=registry-pull")
 
 			if frame.Type != "state" || frame.State != stateForbidden {
 				t.Fatalf("the refusal arrived as %+v, expected a forbidden state frame", frame)
@@ -92,7 +92,7 @@ func TestAnAssistantSessionIsRefusedOnASecret(t *testing.T) {
 func TestAnAssistantSessionOnAPodIsNotRefusedAsASecret(t *testing.T) {
 	url := assistantServer(t, "lab")
 	frame := dialAssistant(t, url+
-		"/kt-api/assistant?cluster=lab&kind=Pod&namespace=argo&name=api-0")
+		"/assistant?cluster=lab&kind=Pod&namespace=argo&name=api-0")
 
 	if frame.Reason != nil && frame.Reason.Code == codeVerbDenied {
 		t.Fatalf("a Pod was refused by the Secret guard: %+v", frame.Reason)
@@ -111,7 +111,7 @@ func TestAnAssistantSessionOnAPodIsNotRefusedAsASecret(t *testing.T) {
 func TestAConfigMapIsNotTreatedAsASecret(t *testing.T) {
 	url := assistantServer(t, "lab")
 	frame := dialAssistant(t, url+
-		"/kt-api/assistant?cluster=lab&kind=ConfigMap&namespace=argo&name=app-config")
+		"/assistant?cluster=lab&kind=ConfigMap&namespace=argo&name=app-config")
 
 	if frame.Reason != nil && frame.Reason.Code == codeVerbDenied {
 		t.Fatalf("a ConfigMap was refused by the Secret guard: %+v", frame.Reason)
