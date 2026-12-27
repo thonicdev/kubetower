@@ -25,9 +25,17 @@ import (
 // restarted. The SSO portal is a local server (AWS_ENDPOINT_URL_SSO); the
 // token cache is the file the CLI writes.
 func TestALoginAfterAFailureIsUsedByTheSameProvider(t *testing.T) {
-	awsFiles(t, ssoSessionProfile, "")
+	t.Run("a plain profile", func(t *testing.T) { loginAfterAFailure(t, ssoSessionProfile, "", fakeKeyID) })
+	t.Run("--role-arn", func(t *testing.T) { loginAfterAFailure(t, ssoSessionProfile, deployRole, keyB) })
+	t.Run("source_profile", func(t *testing.T) { loginAfterAFailure(t, sourceProfile, "", keyB) })
+}
+
+func loginAfterAFailure(t *testing.T, profile, role, signs string) {
+	awsFiles(t, profile, "")
+	stsServer(t, new(atomic.Int32), func() int { return http.StatusOK })
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 
 	const accessToken = "fixture-access-token"
 	var asked atomic.Int32
@@ -45,7 +53,7 @@ func TestALoginAfterAFailureIsUsedByTheSameProvider(t *testing.T) {
 	defer portal.Close()
 	t.Setenv("AWS_ENDPOINT_URL_SSO", portal.URL)
 
-	provider, err := New(context.Background(), Spec{Cluster: "prod", Region: "eu-west-3", Profile: "prod-devops"})
+	provider, err := New(context.Background(), Spec{Cluster: "prod", Region: "eu-west-3", Profile: "prod-devops", RoleARN: role})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -84,7 +92,7 @@ func TestALoginAfterAFailureIsUsedByTheSameProvider(t *testing.T) {
 		t.Fatalf("token %.20q…, portal asked %d times", token, asked.Load())
 	}
 	url, err := DecodeForDiagnosis(token)
-	if err != nil || !strings.Contains(url, fakeKeyID) {
-		t.Fatalf("the token was not signed with the session's role credentials: %v", err)
+	if err != nil || !strings.Contains(url, signs) {
+		t.Fatalf("the token was not signed with the credentials the login gives: %v", err)
 	}
 }

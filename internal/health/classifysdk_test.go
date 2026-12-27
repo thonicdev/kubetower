@@ -37,6 +37,11 @@ func TestTheSSOArmMatchesWhatTheAWSSDKActuallySays(t *testing.T) {
 		`signing a token for "prod-eks": operation error STS: PresignGetCallerIdentity, ` +
 		`get identity: get credentials: failed to refresh cached credentials, `
 
+	// Since the console asks for the credentials before it signs, less is wrapped
+	// around the SDK's words.
+	const now = `Get "https://ABC123.gr7.eu-west-3.eks.amazonaws.com/version?timeout=32s": ` +
+		`signing a token for "prod-eks": `
+
 	cases := []struct {
 		name string
 		// where the string comes from, quoted in the failure so a reader is sent
@@ -76,6 +81,28 @@ func TestTheSSOArmMatchesWhatTheAWSSDKActuallySays(t *testing.T) {
 			"token file, invalid character 'x' looking for beginning of value",
 		because: "logging in again rewrites the file, and no other row on this page can " +
 			"say so",
+	}, {
+		name: "no session at all, as credentials@v1.22 says it",
+		source: "credentials@v1.22.3 ssocreds/sso_credentials_provider.go, the sentence naming the " +
+			"command, before what it wraps",
+		message: now + "the SSO session has expired or is invalid, run `aws sso login`: the SSO session " +
+			"has expired or is invalid: failed to read cached SSO token file, open " +
+			"/root/.aws/sso/cache/9f2.json: no such file or directory",
+		because: "there is no session to renew, in newer words",
+	}, {
+		name:   "a lapsed session under a role, as credentials@v1.22 says it",
+		source: "the same, inside the AssumeRole call that needed it",
+		message: now + "operation error STS: AssumeRole, get identity: get credentials: the SSO session has " +
+			"expired or is invalid, run `aws sso login`: cached SSO token is expired, or not present, " +
+			"and cannot be refreshed",
+		because: "the role is not at fault, the session under it is",
+	}, {
+		name:   "the portal refuses a session that has not expired",
+		source: "credentials@v1.22.3 ssocreds/sso_credentials_provider.go, on UnauthorizedException",
+		message: now + "AWS IAM Identity Center rejected the cached SSO token. Sign in again, for example " +
+			"with `aws sso login`.: operation error SSO: GetRoleCredentials, https response error " +
+			"StatusCode: 401, UnauthorizedException: Session token not found or invalid",
+		because: "the session was ended elsewhere, and signing in again replaces it",
 	}}
 
 	for _, c := range cases {
@@ -101,6 +128,21 @@ func TestTheSSOArmMatchesWhatTheAWSSDKActuallySays(t *testing.T) {
 					"on the one state where it belongs")
 			}
 		})
+	}
+}
+
+// Credentials that ended without a new one are neither unclassified nor, under a
+// role, a missing IAM grant.
+func TestExpiredCredentialsAreToBeRenewedOnTheHost(t *testing.T) {
+	const expired = "the AWS credentials have expired and could not be renewed"
+	for _, message := range []string{
+		`signing a token for "prod": ` + expired,
+		`signing a token for "prod": operation error STS: AssumeRole, get identity: get credentials: ` + expired,
+	} {
+		state, detail, _ := classify(errors.New(`Get "https://example.eks.amazonaws.com/version?timeout=32s": ` + message))
+		if state != StateSSO || !strings.Contains(detail, "renew them on the host") {
+			t.Errorf("%s\n  reads as %q, %q", message, state, detail)
+		}
 	}
 }
 
