@@ -419,10 +419,27 @@ for (const [width, high] of [
       expect(last, label).toEqual([]);
       // And no cell is drawn over the next one.
       const over = await table.locator('tbody td').evaluateAll((all) =>
-        all.flatMap((cell) => [...cell.querySelectorAll('*')].filter((el) => el.clientWidth > 1 && el.getBoundingClientRect().right > cell.getBoundingClientRect().right + 1).map((el) => el.textContent)),
+        all.flatMap((cell) => {
+          // The text and not the boxes: a word runs out of a box that is itself in its place.
+          const out: string[] = [];
+          const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            let right = range.getBoundingClientRect().right;
+            for (let box = node.parentElement; box !== null && cell.contains(box); box = box.parentElement) {
+              if (getComputedStyle(box).overflowX !== 'visible') right = Math.min(right, box.getBoundingClientRect().right);
+            }
+            if (right > cell.getBoundingClientRect().right + 1) out.push(node.textContent ?? '');
+          }
+          return out;
+        }),
       );
       expect(over, label).toEqual([]);
     }
+    // A reason is cut only where there is no room for it.
+    const reason = page.locator('span[title="OOMKilled"]').first();
+    expect(await reason.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   });
 }
 

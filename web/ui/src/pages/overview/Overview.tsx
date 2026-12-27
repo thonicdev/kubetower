@@ -904,7 +904,7 @@ function Restarting({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): 
  */
 function RestartRow({ row }: { row: RestartEntry }): ReactNode {
   return (
-    <tr className={`${LINE_ROW} max-md:grid-cols-[auto_minmax(4.5rem,1fr)_minmax(0,auto)_auto]`} data-init={row.init ? 'true' : 'false'}>
+    <tr className={`${LINE_ROW} ${row.init ? 'max-md:grid-cols-[auto_minmax(--spacing(18),auto)_minmax(0,auto)_max-content]' : 'max-md:grid-cols-[auto_minmax(0,auto)_minmax(0,auto)_max-content]'}`} data-init={row.init ? 'true' : 'false'}>
       {/*
         The same pattern as the trouble and warning tables: a 52-character pod
         name - `kube-prometheus-stack-prometheus-node-exporter-x2k9p` - can make
@@ -937,7 +937,7 @@ function RestartRow({ row }: { row: RestartEntry }): ReactNode {
           {row.restarts}
         </span>
       </td>
-      <td className={`${LINE_CELL} max-md:col-start-3 max-md:row-start-2 ${bodyCell(false, TABLE_PAD)}`}>
+      <td className={`${LINE_CELL} max-md:col-start-3 max-md:row-start-2 max-md:text-right ${bodyCell(false, TABLE_PAD)}`}>
         <span className="block truncate" title={row.reason}>
           {row.reason ?? '—'}
         </span>

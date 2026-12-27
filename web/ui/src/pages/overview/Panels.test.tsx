@@ -1406,7 +1406,7 @@ describe('a failed panel, an empty one and a whole one read differently', () => 
   });
 });
 
-// The attention lists show 100 rows a page.
+// The attention lists show 10 rows a page.
 describe('the attention lists page at 10', () => {
   function withRestarting(count: number): { data: Record<string, unknown> } {
     const fixture = structuredClone(brokenCluster) as { data: Record<string, unknown> };
@@ -1483,6 +1483,39 @@ describe('the attention lists page at 10', () => {
     mountApp('/c/prod');
     await waitFor(() => {
       expect(title()).toBe('Restarting≥ 25');
+    });
+  });
+
+  const beside = (title: string) => [...page().querySelectorAll('h2')].find((one) => one.textContent === title)?.parentElement?.textContent;
+
+  it('says how many are not in the state they should be in', async () => {
+    const fixture = structuredClone(brokenCluster) as unknown as { data: { trouble: { items: unknown[] } } };
+    const [first] = fixture.data.trouble.items;
+    fixture.data.trouble.items = Array.from({ length: 12 }, () => first);
+    stubFetch(withOverview({ body: fixture }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(beside('Not in the state it should be in')).toBe('Not in the state it should be in12');
+    });
+  });
+
+  it('gives a floor where a read behind the list failed', async () => {
+    const fixture = withRestarting(25);
+    fixture.data.notShown = [{ panel: 'Pods', reason: 'the pod list timed out', affects: ['restarting'] }];
+    stubFetch(withOverview({ body: fixture }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(beside('Restarting')).toContain('Restarting≥ 25');
+    });
+  });
+
+  it('counts what the server found, not the rows it sent', async () => {
+    const fixture = withRestarting(400);
+    fixture.data.restartingTotal = 450;
+    stubFetch(withOverview({ body: fixture }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(beside('Restarting')).toBe('Restarting450');
     });
   });
 });

@@ -629,7 +629,11 @@ export const OVERVIEW_LONG_ANSWERS: Readonly<Record<string, unknown>> = {
     ...OVERVIEW,
     data: {
       ...OVERVIEW.data,
-      restarting: { state: 'ok', items: (OVERVIEW.data.restarting?.state === 'ok' ? OVERVIEW.data.restarting.items : []).map((one) => ({ ...one, reason: 'CreateContainerConfigError', restarts: one.restarts * 100 })) },
+      restarting: { state: 'ok', items: (OVERVIEW.data.restarting?.items ?? []).flatMap((one, index) => {
+        const long = { ...one, reason: 'CreateContainerConfigError', restarts: one.restarts * 100 };
+        // And one whose container is short: its reason has the room to be whole.
+        return index === 0 ? [long, { ...one, container: 'app', reason: 'OOMKilled' }] : [long];
+      }) },
     },
   },
 };
