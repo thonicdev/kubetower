@@ -24,6 +24,12 @@ dialog draws it first, as a New extra line.
   Credentials that are still good go on signing while new ones are asked for.
   Expired credentials never sign, those of an instance role that the SDK
   extends past their end included (#817).
+- **Kafka Explorer draws each cluster, its brokers and its topics.** What needs
+  a look comes first and larger, a paused cluster is counted apart from a failed
+  one, a broker is a stack as full as its disk, and the topics are a map where
+  the surface is the size, or the list. `?show=notReady` no longer lists the
+  paused clusters nor those whose state is unknown: `Paused` and `No status`
+  are filters of their own (#873).
 
 ### Removed
 

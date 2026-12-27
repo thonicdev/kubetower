@@ -172,7 +172,7 @@ function RuleRow({ r, marked }: { r: Rule; marked: boolean }): ReactNode {
             Not declared
           </Pill>
         ) : null}
-        {r.allow ? <Pill tone="ok">Allowed</Pill> : <Pill tone="bad">Denied</Pill>}
+        {r.allow ? <Pill>Allowed</Pill> : <Pill tone="bad">Denied</Pill>}
       </span>
     </li>
   );
