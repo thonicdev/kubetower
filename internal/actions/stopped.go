@@ -6,7 +6,7 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-// StoppedAnnotation is what a console from 0.8.0 to 0.10.1 left on an object
+// StoppedAnnotation is what a console from 0.8.0 to 0.10.2 left on an object
 // when it stopped its application: a Deployment's or a StatefulSet's
 // spec.replicas ("3"), a CronJob's spec.suspend ("false"). Nothing writes it
 // any more. It is read so that a workload stopped then can be put back to its

@@ -139,6 +139,21 @@ func TestNoSpellingOfANameCollidesWithAnotherPerson(t *testing.T) {
 	}
 }
 
+// Two people with one name and different groups are reviewed apart: a group
+// granting more must never lend its answer to the other.
+func TestTheKeyNamesTheGroupsAsWellAsThePerson(t *testing.T) {
+	ops := subjectKey(Person, "ann", []string{"ops"})
+	for who, other := range map[string]string{
+		"ann in dev":      subjectKey(Person, "ann", []string{"dev"}),
+		"ann in no group": subjectKey(Person, "ann", nil),
+		"bob in ops":      subjectKey(Person, "bob", []string{"ops"}),
+	} {
+		if other == ops {
+			t.Errorf("%s shares the key of ann in ops", who)
+		}
+	}
+}
+
 // A status that says both allowed and denied is a denial, and a denial whose
 // only explanation is an evaluation error carries it.
 func TestADeniedStatusIsADenialWhateverElseItSays(t *testing.T) {

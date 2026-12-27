@@ -42,7 +42,7 @@ import type { ComponentType } from 'react';
  * them to keep an extra's `/x/…` page out of the object chunk.
  */
 export const HELM = 'helm';
-/** The Applications page's address until 0.10.1. The page is gone: a saved
+/** The Applications page's address until 0.10.2. The page is gone: a saved
  *  address under it opens the cluster's overview (`routes.tsx`). */
 export const APPS = 'apps';
 export const EXTENSION = 'x';

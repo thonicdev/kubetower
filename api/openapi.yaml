@@ -5552,7 +5552,7 @@ components:
           description: >-
             `mcp` for an act made for a session of `kubetower mcp` (its records
             carry `"mcp":true`), `console` for one made from the console's pages.
-        act: { type: string, maxLength: 64, description: 'write, exec, portforward, reveal, extension, mcp, or app in a file from 0.8.0 to 0.10.1.' }
+        act: { type: string, maxLength: 64, description: 'write, exec, portforward, reveal, extension, mcp, or app in a file from 0.8.0 to 0.10.2.' }
         who: { type: string, maxLength: 2048 }
         via: { type: string, maxLength: 64 }
         onBehalfOf: { type: string, maxLength: 2048 }
@@ -5573,7 +5573,7 @@ components:
           maxLength: 512
           description: >-
             The `id` of the act this one is part of: set only in a
-            file from 0.8.0 to 0.10.1, on each write of an application's Stop or Start
+            file from 0.8.0 to 0.10.2, on each write of an application's Stop or Start
             (act `app`).
         dryRun: { type: boolean }
         force: { type: boolean }

@@ -149,7 +149,7 @@ type Record struct {
 	// act.
 	Tool string `json:"tool,omitempty"`
 	// Operation is the ID of the act this one is part of. Nothing writes it
-	// any more: a console from 0.8.0 to 0.10.1 did, on each write of an
+	// any more: a console from 0.8.0 to 0.10.2 did, on each write of an
 	// application's Stop or Start (act `app`), and its files are still read.
 	Operation string `json:"operation,omitempty"`
 	// Image, Target and Container are a debug container's, on the records of a

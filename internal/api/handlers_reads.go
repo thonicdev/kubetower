@@ -225,10 +225,6 @@ func (a *API) listHelmReleases(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, helmList(reading, f))
 }
 
-// maxListNamespaces bounds the repeatable `namespace` parameter, as
-// api/openapi.yaml's Namespace parameter does.
-const maxListNamespaces = 256
-
 func (a *API) getHelmRelease(w http.ResponseWriter, r *http.Request) {
 	name, ok := a.cluster(w, r)
 	if !ok {
