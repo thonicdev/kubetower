@@ -176,12 +176,13 @@ export interface ExtensionHome {
   read: (cluster: string) => Promise<ExtensionHomeFigure>;
 }
 
-/** "1 degraded", with how bad that is. `figure` is a floor (`≥ 1`) where the read was cut short. */
+/** "1 degraded", with how bad that is. `figure` is a floor (`≥ 1`) where the read was cut short, and absent
+ *  where what was read may not be counted for this person: "Partly read" is then all that is said. */
 export interface ExtensionHomeFigure {
   /** `ok` is for what was read whole and is well: never for nothing found, nor for a read cut short. */
   level: Level;
-  figure: string;
-  label: string;
+  figure?: string;
+  label?: string;
   /** Something the figure rests on was refused, failed or was cut short: it is said beside it. */
   partial?: boolean;
   /** The only namespace it speaks of, where the person may read no other: it is said beside it. */

@@ -4,6 +4,7 @@ import { getHome, type Home } from './data';
 
 /** What Postgres says on the extras' home: the worst its Clusters say of themselves, and how many say it. */
 export function figureOf(h: Home): ExtensionHomeFigure {
+  if (h.uncounted === true) return { level: 'unknown', partial: true };
   const said: readonly (readonly [ExtensionHomeFigure['level'], number, string])[] = [
     ['bad', h.degraded, 'degraded'],
     ['bad', h.archiveFailing, 'archive failing'],

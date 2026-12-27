@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -20,12 +21,17 @@ import (
 	"github.com/thonicdev/kubetower/internal/cluster"
 )
 
-// onceServer serves four pods of each of three namespaces, in the order of
-// their names, honors a limit, and records every list of pods.
+// onceServer serves four pods of each of three namespaces, or as many as rows
+// says, in the order of their names, honors a limit, and records every list of
+// pods.
 type onceServer struct {
+	rows  map[string]int
 	mu    sync.Mutex
 	lists []string
 }
+
+// everywhere is the group that may list in every namespace.
+const everywhere = "everywhere"
 
 var onceNamespaces = []string{"alpha", "bravo", "charlie"}
 
@@ -49,7 +55,11 @@ func (o *onceServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case r.URL.Path == "/api/v1/pods", inOne:
 		items, next := []any{}, ""
 		for _, name := range onceNamespaces {
-			for i := range 4 {
+			many := 4
+			if n, ok := o.rows[name]; ok {
+				many = n
+			}
+			for i := range many {
 				if !inOne || name == ns {
 					items = append(items, map[string]any{"metadata": map[string]any{"name": fmt.Sprintf("%s-%d", name, i), "namespace": name}})
 				}
@@ -98,6 +108,9 @@ users:
 			return true, nil
 		}
 		for _, group := range q.Groups {
+			if group == everywhere {
+				return true, nil
+			}
 			if q.Attributes.Namespace != "" && slices.Contains(strings.Split(group, "+"), q.Attributes.Namespace) {
 				return true, nil
 			}
@@ -152,19 +165,46 @@ func TestHostListOnceSaysAFloorWithinOneNamespace(t *testing.T) {
 	}
 }
 
-// Several namespaces: one request across the cluster, and only their rows are
-// kept and counted.
+// Several namespaces, and one request that holds the whole cluster: only their
+// rows are kept and counted.
 func TestHostListOnceAcrossSeveralNamespacesCountsOnlyTheirRows(t *testing.T) {
 	o := &onceServer{}
-	page, err := o.host(t).List(asPerson(person("ac@example.com", "alpha+charlie")), "prod", onceQuery(7))
+	page, err := o.host(t).List(asPerson(person("ac@example.com", "alpha+charlie")), "prod", onceQuery(12))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(page.Items) != 4 || page.Complete || page.Within != "" || page.Note == "" {
-		t.Errorf("%d rows, complete %v, within %q: want alpha's four of the seven read", len(page.Items), page.Complete, page.Within)
+	if len(page.Items) != 8 || page.Complete || page.Uncounted || page.Within != "" || page.Note == "" {
+		t.Errorf("%d rows, complete %v, within %q: want the eight of alpha and charlie", len(page.Items), page.Complete, page.Within)
 	}
 	if len(o.lists) != 1 || o.lists[0] != "/api/v1/pods" {
 		t.Errorf("lists %q", o.lists)
+	}
+}
+
+// Two people who may each list in two namespaces, over more rows than the read
+// holds: neither is given a row, so nothing they are told moves with what the
+// other has. Who may list everywhere keeps their floor.
+func TestHostListOnceCutShortTellsNobodyWhatOthersHave(t *testing.T) {
+	said := map[string]extension.Page{}
+	for _, hidden := range []int{301, 400, 5000} {
+		o := &onceServer{rows: map[string]int{"alpha": 200, "bravo": hidden, "charlie": 200}}
+		h := o.host(t)
+		for _, namespaces := range []string{"alpha+charlie", "bravo+charlie", "alpha+charlie"} {
+			page, err := h.List(asPerson(person(namespaces+"@example.com", namespaces)), "prod", onceQuery(500))
+			if err != nil {
+				t.Fatalf("%s: %v", namespaces, err)
+			}
+			if len(page.Items) != 0 || !page.Uncounted || page.Complete || page.Note == "" {
+				t.Errorf("%s, %d rows in bravo: %d rows, uncounted %v", namespaces, hidden, len(page.Items), page.Uncounted)
+			}
+			if first, ok := said[namespaces]; ok && !reflect.DeepEqual(first, page) {
+				t.Errorf("%s is told %+v with %d rows in bravo, and %+v with fewer", namespaces, page, hidden, first)
+			}
+			said[namespaces] = page
+		}
+		if page, err := h.List(asPerson(person("all@example.com", everywhere)), "prod", onceQuery(500)); err != nil || len(page.Items) != 500 || page.Uncounted || page.Complete {
+			t.Errorf("who may list everywhere: %d rows, %+v, %v", len(page.Items), page.Note, err)
+		}
 	}
 }
 

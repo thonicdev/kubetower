@@ -101,10 +101,11 @@ export function loadPage(key: PageKey): Promise<ComponentType> {
  * of the queries). The shapes are the ones `routes.tsx` declares, and the two
  * have to be read together when one changes.
  *
- * `/c/:cluster/x` is the extras' home. `/c/:cluster/x/…` is an extra's page and never one of these: its chunk is the
- * extra's own, mounted through `extension.routes`, and warming the object page
- * for it would be a download nobody asked for. `menuMemory.ts` reserves the
- * same segment for the same reason.
+ * `/c/:cluster/x` is the extras' home. `/c/:cluster/x/…` is an extra's page and
+ * never one of these: its chunk is the extra's own, mounted through
+ * `extension.routes`, and warming the object page for it would be a download
+ * nobody asked for. `menuMemory.ts` reserves the same segment for the same
+ * reason.
  */
 export function pageFor(pathname: string): PageKey | undefined {
   const segments = pathname.split('/').filter((segment) => segment !== '');

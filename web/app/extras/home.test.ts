@@ -51,6 +51,13 @@ describe("an extra's figure on the home", () => {
     expect(events({ warnings: 0, complete: false, namespace: 'shop' })).toEqual({ level: 'unknown', figure: '≥ 0', label: 'warnings, 1 h', partial: true, within: 'shop' });
   });
 
+  it('is no figure at all where the rows of others could be told from it', () => {
+    const none = { level: 'unknown', partial: true };
+    expect(kafka(kafkas({ complete: false, uncounted: true }))).toEqual(none);
+    expect(postgres(postgreses({ complete: false, uncounted: true }))).toEqual(none);
+    expect(events({ warnings: 0, complete: false, uncounted: true })).toEqual(none);
+  });
+
   it('calls nothing a failure, nor fine, where there is nothing yet', () => {
     expect(events({ warnings: 0, complete: true })).toEqual({ level: 'off', figure: '0', label: 'warnings, 1 h' });
     expect(kafka(kafkas({}))).toEqual({ level: 'off', figure: '0', label: 'clusters' });

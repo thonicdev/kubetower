@@ -28,6 +28,9 @@ type Home struct {
 	// Complete is false where Clusters were left out: the figures are then
 	// the least there is.
 	Complete bool `json:"complete"`
+	// Uncounted is that no figure here says anything: the person may list in
+	// some namespaces only, and the read was cut short (extension.Page).
+	Uncounted bool `json:"uncounted,omitempty"`
 	// Namespace is the only one counted, where the person may list no other.
 	Namespace string `json:"namespace,omitempty"`
 	Note      string `json:"note,omitempty"`
@@ -50,7 +53,7 @@ func (x CNPG) home(h extension.Host) http.Handler {
 			writeProblem(w, http.StatusBadGateway, CodeListFailed, "CloudNativePG's Clusters could not be listed.", err)
 			return
 		}
-		out := Home{Clusters: len(page.Items), Complete: page.Complete, Note: page.Note, Namespace: page.Within}
+		out := Home{Clusters: len(page.Items), Complete: page.Complete, Uncounted: page.Uncounted, Note: page.Note, Namespace: page.Within}
 		now := x.clock().UTC()
 		for i := range page.Items {
 			out.add(&page.Items[i], summarise(&page.Items[i], nil, 0, 0, now))

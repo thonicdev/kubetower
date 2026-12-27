@@ -1864,7 +1864,7 @@ function extraInConsole(name: string): (typeof CONSOLES)[string] | undefined {
   };
 }
 
-/** `?scene=console-extras-home[-calm|-partial|-refused|-namespace|-nothing]`: the extras of the console on one cluster, three of them with a figure; `-calm` fails two of the three reads, `-refused` one, with the Events refused. */
+/** `?scene=console-extras-home[-calm|-partial|-refused|-several|-namespace|-nothing]`: the extras of the console on one cluster, three of them with a figure; `-calm` fails two of the three reads, `-refused` one, with the Events refused; `-several` is someone who may list in several namespaces, two reads cut short. */
 function extrasHome(name: string): (typeof CONSOLES)[string] | undefined {
   if (!name.startsWith('console-extras-home')) return undefined;
   const lit = ['argocd', 'certmanager', 'dns', 'kubecron', 'netinspect', 'redis', 'storage'];
@@ -1884,6 +1884,8 @@ function extrasHome(name: string): (typeof CONSOLES)[string] | undefined {
       ? [{ warnings: 1834, complete: false }, { ...calm, clusters: 500, healthy: 499, degraded: 1, complete: false }, { ...none, ready: 2, complete: false }]
       : name.endsWith('-refused')
         ? [refused, calm, failed]
+        : name.endsWith('-several')
+          ? [{ warnings: 0, complete: false, uncounted: true }, { ...calm, complete: false }, { ...none, complete: false, uncounted: true }]
         : name.endsWith('-namespace')
           ? [{ warnings: 12, complete: true, namespace: 'shop' }, { ...calm, namespace: 'shop' }, refused]
         : name.endsWith('-nothing')

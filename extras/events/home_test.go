@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/thonicdev/kubetower/extension"
 )
 
 func warnedHost(t *testing.T) *fakeHost {
@@ -75,5 +77,23 @@ func TestTheHomeCountsForEachPersonWhatTheyMayRead(t *testing.T) {
 		if want := map[string]int{"alice": 7, "bob": 2}[who]; got.Warnings != want || got.Complete {
 			t.Errorf("%s: %+v, want a floor of %d", who, got, want)
 		}
+	}
+}
+
+// uncountedHost answers every list read once as one whose rows may not be counted.
+type uncountedHost struct{ extension.Host }
+
+func (u uncountedHost) List(r *http.Request, cluster string, q extension.ListQuery) (extension.Page, error) {
+	if q.Once {
+		return extension.Page{Uncounted: true, Note: "Not counted."}, nil
+	}
+	return u.Host.List(r, cluster, q)
+}
+
+func TestTheHomeSaysWhatMayNotBeCounted(t *testing.T) {
+	h := warnedHost(t)
+	got := decode[Home](t, serve(t, newExt(), uncountedHost{h}, "/home", ""))
+	if !got.Uncounted || got.Complete || got.Note == "" {
+		t.Errorf("got %+v, want it said uncounted", got)
 	}
 }

@@ -238,6 +238,8 @@ export interface Home {
   warnings: number;
   /** False where Events were left out: the figure is the least there is. */
   complete: boolean;
+  /** No figure here says anything: the person may list in some namespaces only, and the read was cut short. */
+  uncounted?: boolean;
   /** The only namespace counted, where the person may list no other. */
   namespace?: string;
 }

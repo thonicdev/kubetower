@@ -17,6 +17,9 @@ type Home struct {
 	// Complete is false where Events were left out: Warnings is then the
 	// least there is.
 	Complete bool `json:"complete"`
+	// Uncounted is that no figure here says anything: the person may list in
+	// some namespaces only, and the read was cut short (extension.Page).
+	Uncounted bool `json:"uncounted,omitempty"`
 	// Namespace is the only one counted, where the person may list no other.
 	Namespace string `json:"namespace,omitempty"`
 	Note      string `json:"note,omitempty"`
@@ -32,7 +35,7 @@ func (e *Events) home(h extension.Host) http.Handler {
 			writeReadFailure(w, cluster, err)
 			return
 		}
-		out := Home{Window: DefaultWindow, Complete: page.Complete, Note: page.Note, Namespace: page.Within}
+		out := Home{Window: DefaultWindow, Complete: page.Complete, Uncounted: page.Uncounted, Note: page.Note, Namespace: page.Within}
 		since := e.now().Add(-windows[DefaultWindow])
 		for i := range page.Items {
 			if ev := readEvent(&page.Items[i]); ev.typ == "Warning" && !ev.last.Before(since) {

@@ -18,6 +18,9 @@ type Home struct {
 	// Complete is false where clusters were left out: the figures are then
 	// the least there is.
 	Complete bool `json:"complete"`
+	// Uncounted is that no figure here says anything: the person may list in
+	// some namespaces only, and the read was cut short (extension.Page).
+	Uncounted bool `json:"uncounted,omitempty"`
 	// Namespace is the only one counted, where the person may list no other.
 	Namespace string `json:"namespace,omitempty"`
 	Note      string `json:"note,omitempty"`
@@ -40,7 +43,7 @@ func readHome(r *http.Request, h extension.Host, cluster string) (Home, *problem
 	if err != nil {
 		return Home{}, listProblem(err)
 	}
-	out := Home{Complete: page.Complete, Note: page.Note, Namespace: page.Within}
+	out := Home{Complete: page.Complete, Uncounted: page.Uncounted, Note: page.Note, Namespace: page.Within}
 	for i := range page.Items {
 		s := summarise(&page.Items[i], nil, false)
 		switch s.Health {

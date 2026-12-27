@@ -1,5 +1,5 @@
-import { useQueries, useQueryClient } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { useExtensions, useNav, type ExtensionInfo, type Ref } from '../../api';
@@ -68,25 +68,20 @@ export function ExtrasHome(): ReactNode {
 function Board({ cluster, items }: { cluster: string; items: readonly Ref[] }): ReactNode {
   const { extensions } = useShell();
   const client = useQueryClient();
-  const listed = withoutContextual([{ key: 'extra', label: 'Extra', items: [...items], deferred: false }], extensions)[0]?.items ?? [];
-  const on = shownExtras(listed, extensions);
-  const asked = on.filter((one) => one.own?.home !== undefined);
-  // One at a time: each waits for those before it, whatever they answered.
-  const settled = asked.map((one) => {
-    const state = client.getQueryState(keyOf(one.key, cluster));
-    return state !== undefined && state.status !== 'pending' && state.fetchStatus === 'idle';
-  });
-  const answers = useQueries({
-    queries: asked.map((one, i) => ({
-      queryKey: keyOf(one.key, cluster),
-      queryFn: () => (one.own?.home as NonNullable<Extension['home']>).read(cluster),
-      enabled: settled.slice(0, i).every(Boolean),
-      retry: false,
-      staleTime: HOME_STALE_MS,
-      refetchOnWindowFocus: false,
-      refetchOnReconnect: false,
-    })),
-  });
+  const on = useMemo(() => {
+    const listed = withoutContextual([{ key: 'extra', label: 'Extra', items: [...items], deferred: false }], extensions)[0]?.items ?? [];
+    return shownExtras(listed, extensions);
+  }, [items, extensions]);
+  const asked = useMemo(() => on.filter((one) => one.own?.home !== undefined), [on]);
+  // Watched here and read below: a query left to start by itself starts with the others.
+  const answers = useQueries({ queries: asked.map((one) => ({ ...figureQuery(one, cluster), enabled: false })) });
+  useEffect(() => {
+    let here = true;
+    void readEach(client, asked, cluster, () => here);
+    return () => {
+      here = false;
+    };
+  }, [client, asked, cluster]);
   const reading = answers.some((a) => a.isFetching);
   const ready = answers.every((a) => a.data !== undefined || a.isError);
   const tiles = on.map((one) => ({ one, answer: answers[asked.indexOf(one)] }));
@@ -99,9 +94,6 @@ function Board({ cluster, items }: { cluster: string; items: readonly Ref[] }): 
   const ordered = ready ? [...tiles].sort((a, b) => place(a) - place(b)) : tiles;
   // Never "fine": what offers no figure was not asked.
   const levels = tiles.flatMap((t) => levelOf(t) ?? []).filter((level) => level !== 'ok' && level !== 'off');
-  const again = async () => {
-    for (const one of asked) await client.refetchQueries({ queryKey: keyOf(one.key, cluster), exact: true });
-  };
   return (
     <>
       <header className="flex flex-wrap items-center gap-3">
@@ -111,7 +103,7 @@ function Board({ cluster, items }: { cluster: string; items: readonly Ref[] }): 
         </h1>
         <span className="text-sm text-muted tabular-nums">{on.length} on</span>
         {asked.length === 0 ? null : (
-          <button type="button" className={`ml-auto ${btnSecondary}`} disabled={reading} onClick={() => void again()}>
+          <button type="button" className={`ml-auto ${btnSecondary}`} disabled={reading} onClick={() => void readEach(client, asked, cluster, () => true, true)}>
             {reading ? 'Reading…' : 'Read again'}
           </button>
         )}
@@ -130,7 +122,25 @@ function Board({ cluster, items }: { cluster: string; items: readonly Ref[] }): 
   );
 }
 
-const keyOf = (key: string, cluster: string) => ['extension-home', key, cluster] as const;
+const figureQuery = (one: Shown, cluster: string) => ({
+  queryKey: ['extension-home', one.key, cluster] as const,
+  queryFn: () => (one.own?.home as NonNullable<Extension['home']>).read(cluster),
+  retry: false,
+});
+
+/** Reads the figures one after the other, whatever each answers. One read or
+ *  refused in the last five minutes is left as it is, unless `anew`. */
+async function readEach(client: QueryClient, asked: readonly Shown[], cluster: string, wanted: () => boolean, anew = false): Promise<void> {
+  for (const one of asked) {
+    if (!wanted()) return;
+    const query = figureQuery(one, cluster);
+    const state = client.getQueryState(query.queryKey);
+    const last = Math.max(state?.dataUpdatedAt ?? 0, state?.errorUpdatedAt ?? 0);
+    if (!anew && state?.fetchStatus !== 'fetching' && Date.now() - last < HOME_STALE_MS) continue;
+    // Its tile says a failure.
+    await client.fetchQuery({ ...query, staleTime: 0 }).catch(() => undefined);
+  }
+}
 
 interface Answer {
   data: ExtensionHomeFigure | undefined;
@@ -162,7 +172,12 @@ function Tile({ one, answer }: { one: Shown; answer: Answer | undefined }): Reac
         <>
           <span className="text-sm wrap-anywhere text-muted">{one.label}</span>
           <span className="mt-auto flex flex-wrap items-baseline gap-x-2" data-figure={data === undefined ? (failed ? 'failed' : 'reading') : 'read'}>
-            {data !== undefined && level !== undefined ? (
+            {data !== undefined && data.figure === undefined ? (
+              <span className="flex items-center gap-2 text-sm text-muted">
+                <Mark level="unknown" size={16} />
+                Partly read
+              </span>
+            ) : data !== undefined && level !== undefined ? (
               <>
                 <span className="flex items-center gap-2 text-2xl font-semibold tabular-nums">
                   {/* The mark of what is off is a pause: the label says "paused" where it is one. */}
@@ -180,10 +195,10 @@ function Tile({ one, answer }: { one: Shown; answer: Answer | undefined }): Reac
               <span className="text-2xl font-semibold text-muted">…</span>
             )}
           </span>
-          {data !== undefined && (data.partial === true || data.within !== undefined || failed) ? (
+          {data !== undefined && ((data.partial === true && data.figure !== undefined) || data.within !== undefined || failed) ? (
             <span className="flex flex-wrap gap-1">
               {data.within === undefined ? null : <Pill neutral="muted">{data.within}</Pill>}
-              {data.partial === true ? <Pill neutral="muted">Partly read</Pill> : null}
+              {data.partial === true && data.figure !== undefined ? <Pill neutral="muted">Partly read</Pill> : null}
               {failed ? <Pill tone="warn">Old: read at {when(answer.dataUpdatedAt)}</Pill> : null}
             </span>
           ) : null}

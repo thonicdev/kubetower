@@ -60,3 +60,21 @@ func TestTheHomeRefusedIsNotAnEmptyOne(t *testing.T) {
 		t.Errorf("%d %s", rec.Code, rec.Body)
 	}
 }
+
+// uncountedHost answers every list read once as one whose rows may not be counted.
+type uncountedHost struct{ extension.Host }
+
+func (u uncountedHost) List(r *http.Request, cluster string, q extension.ListQuery) (extension.Page, error) {
+	if q.Once {
+		return extension.Page{Uncounted: true, Note: "Not counted."}, nil
+	}
+	return u.Host.List(r, cluster, q)
+}
+
+func TestTheHomeSaysWhatMayNotBeCounted(t *testing.T) {
+	h := newHost()
+	got := decode[Home](t, serve(t, uncountedHost{h}, homePath))
+	if !got.Uncounted || got.Complete || got.Note == "" {
+		t.Errorf("got %+v, want it said uncounted", got)
+	}
+}

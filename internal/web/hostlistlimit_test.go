@@ -114,19 +114,20 @@ func TestHostListWithALimitKeepsTheRowsANarrowedPersonMaySee(t *testing.T) {
 	}
 }
 
-// A list held to one request costs that person the same one, for their rows
-// among the ones it holds, and says that others may be missing.
+// A list held to one request costs that person the same one. Cut short, it
+// gives none of their rows, whether any was read or not; whole, it gives theirs
+// and says that others are left out.
 func TestHostListOnceCostsANarrowedPersonOneRequest(t *testing.T) {
 	once := podsQuery
 	once.Once = true
-	for limit, want := range map[int64]int{1: 0, 2: 1} {
+	for limit, want := range map[int64]int{1: 0, 2: 0, 3: 2} {
 		l := &limitServer{}
 		once.Limit = limit
 		page, err := l.host(t).List(asPerson(shopViewer()), "prod", once)
 		if err != nil {
 			t.Fatalf("limit %d: List: %v", limit, err)
 		}
-		if len(page.Items) != want || page.Complete || page.Note == "" {
+		if len(page.Items) != want || page.Uncounted != (limit < 3) || page.Complete || page.Note == "" {
 			t.Errorf("limit %d: page %+v, want %d of shop's pods, not complete", limit, page, want)
 		}
 		for _, item := range page.Items {

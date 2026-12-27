@@ -4,6 +4,7 @@ import { getHome, type Home } from './data';
 
 /** What Kafka Explorer says on the extras' home: the worst state its clusters are in, and how many are. */
 export function figureOf(h: Home): ExtensionHomeFigure {
+  if (h.uncounted === true) return { level: 'unknown', partial: true };
   const said: readonly (readonly [ExtensionHomeFigure['level'], number, string])[] = [
     ['bad', h.notReady, 'not ready'],
     ['warn', h.warned, 'with warnings'],

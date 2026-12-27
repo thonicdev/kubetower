@@ -1,4 +1,5 @@
-import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -6,13 +7,14 @@ import { ApiError } from '../../api';
 import type { Extension, ExtensionHomeFigure } from '../../extension';
 import { ShellProvider } from '../../shell/ShellContext';
 import { renderWithClient, stubFetch } from '../../testing/harness';
-import { ExtrasHome } from './ExtrasHome';
+import { ExtrasHome, HOME_STALE_MS } from './ExtrasHome';
 
 /** The extras' home: a figure only where one was read, the worst first, one read at a time. */
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 type Read = (cluster: string) => Promise<ExtensionHomeFigure>;
@@ -65,6 +67,47 @@ describe("the extras' home", () => {
     expect(first).toHaveBeenCalledTimes(1);
   });
 
+  it.each([['answered', false], ['failed', true]])('reads one extra at a time on coming back, those that %s', async (_, fails) => {
+    let now = 0;
+    let most = 0;
+    const read = vi.fn<Read>(async () => {
+      most = Math.max(most, ++now);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      now--;
+      if (fails) throw new Error('timed out');
+      return { level: 'ok', figure: '3', label: 'healthy' };
+    });
+    const extensions = [extra('events', 'Event Intelligence', read), extra('kafka', 'Kafka Explorer', read), extra('cnpg', 'Postgres (CNPG)', read)];
+    stubFetch({
+      '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [{ key: 'extra', label: 'Extra', deferred: false, items: extensions.map((one) => ({ text: one.nav.label, href: `/c/prod/x/${one.key}` })) }] } } },
+      '/api/c/prod/extensions': { body: { state: 'ok', items: [] } },
+    });
+    const client = new QueryClient();
+    const visit = async (reads: number) => {
+      const router = createMemoryRouter([{ path: '/c/:cluster/x', element: <ExtrasHome /> }], { initialEntries: ['/c/prod/x'] });
+      const page = render(
+        <QueryClientProvider client={client}>
+          <ShellProvider extensions={extensions}>
+            <RouterProvider router={router} />
+          </ShellProvider>
+        </QueryClientProvider>,
+      );
+      await waitFor(() => expect(document.querySelectorAll('[data-figure]')).toHaveLength(3));
+      await waitFor(() => expect([read.mock.calls.length, now]).toEqual([reads, 0]));
+      await waitFor(() => expect(document.querySelector('[data-figure="reading"]')).toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(read).toHaveBeenCalledTimes(reads);
+      page.unmount();
+    };
+    await visit(3);
+    // Within the five minutes nothing is read, a failure included.
+    await visit(3);
+    const real = Date.now.bind(Date);
+    vi.spyOn(Date, 'now').mockImplementation(() => real() + HOME_STALE_MS + 1000);
+    await visit(6);
+    expect(most).toBe(1);
+  });
+
   it('says a read that failed, never as a zero, and still reads the next', async () => {
     mount([extra('events', 'Event Intelligence', () => Promise.reject(new Error('You may not list events.'))), extra('cnpg', 'Postgres (CNPG)', () => Promise.resolve({ level: 'ok', figure: '3', label: 'healthy' }))]);
     await waitFor(() => expect(tile('events').textContent).toBe('Event IntelligenceNot read'));
@@ -102,6 +145,12 @@ describe("the extras' home", () => {
     await waitFor(() => expect(tile('cnpg').textContent).toBe('Postgres (CNPG)≥ 3healthyPartly read'));
     expect(tile('cnpg').dataset['level']).toBe('unknown');
     expect(title().querySelector('svg')).not.toBeNull();
+  });
+
+  it('says only that it was partly read where nothing may be counted', async () => {
+    mount([extra('events', 'Event Intelligence', () => Promise.resolve({ level: 'unknown', partial: true }))]);
+    await waitFor(() => expect(tile('events').textContent).toBe('Event IntelligencePartly read'));
+    expect(tile('events').dataset['level']).toBe('unknown');
   });
 
   it('names the only namespace a figure speaks of', async () => {
