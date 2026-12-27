@@ -19,6 +19,11 @@ dialog draws it first, as a New extra line.
   StatefulSet that an application's Stop left at zero is offered its own count
   again, from the annotation `kubetower.dev/stopped-replicas`. Scaling it up, or
   resuming a CronJob, removes that annotation (#865).
+- **The AWS SDK's credentials modules are up to date.** After an
+  `aws sso login`, the next refresh of an EKS cluster uses the new session.
+  Those still good go on signing while new ones are asked for. Expired
+  credentials never sign, those of an instance role that the SDK extends past
+  their end included (#817).
 
 ### Removed
 
@@ -35,8 +40,20 @@ dialog draws it first, as a New extra line.
 
 - **Links are easier to read.** Their blue was too dark for text on the
   console's surfaces, from 3.3:1 to 4.0:1; it is now over 4.5:1 on each (#866).
+- **An EKS cluster that refuses the console names the account that signed.**
+  After a renewal of the credentials, the account shown could be the one
+  before (#817).
+- **A page no longer waits for another one's AWS credentials.** While AWS did
+  not answer, each request waited for those before it, past its own deadline
+  (#817).
 - **Old AWS homes are cleaned up after a crash.** A console that was killed no
   longer stops the clean-up when another program gets its process ID (#874).
+
+### Added
+
+- **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
+  while the extra is on, an outline while it is off; a custom extra gets one
+  made from its name (#872).
 
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
