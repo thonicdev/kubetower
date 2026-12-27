@@ -212,6 +212,11 @@ export function shownTypes(causes: readonly Cause[], filters: Pick<Filters, 'typ
   return filters.type !== '' || normal ? [...causes] : causes.filter((c) => c.type !== 'Normal');
 }
 
+/** The Normal causes' Events, as the toggle says them. */
+export function normalSaid(causes: readonly Cause[]): string {
+  return counted({ count: normalCount(causes), estimated: causes.some((c) => c.type === 'Normal' && c.estimated === true) });
+}
+
 /** The Events of the Normal causes, for the toggle's figure. */
 export function normalCount(causes: readonly Cause[]): number {
   return causes.reduce((n, c) => (c.type === 'Normal' ? n + c.count : n), 0);
@@ -309,8 +314,8 @@ export function partOf(times: Times, axis: Axis): Part {
 
 /**
  * The causes over a part of the time: each object with its share of its Events,
- * spread as the timeline spreads them, and none without a share. A share is
- * rarely a whole number.
+ * spread as the timeline spreads them, and none without a share. A count that
+ * is a share is `estimated`, a whole number or not.
  */
 export function within(causes: readonly Cause[], axis: Axis, part: Part): readonly Cause[] {
   if (isWhole(part)) return causes;
@@ -320,14 +325,16 @@ export function within(causes: readonly Cause[], axis: Axis, part: Part): readon
       const first = Date.parse(g.firstSeen);
       spread(bins, first, Math.max(first, Date.parse(g.lastSeen)), g.count, axis);
       const share = bins.slice(part[0], part[1]).reduce((a, b) => a + b, 0);
-      const whole = Math.round(share);
-      return share <= 0 ? [] : [{ ...g, count: whole > 0 && Math.abs(share - whole) < 1e-6 ? whole : share }];
+      if (share <= 0) return [];
+      // All of its Events are in the part: its count is the one that was read.
+      return Math.abs(share - g.count) < 1e-6 ? [g] : [{ ...g, count: share, estimated: true }];
     });
     if (groups.length === 0) return [];
     return [{
       ...cause,
       groups,
       count: groups.reduce((n, g) => n + g.count, 0),
+      estimated: groups.some((g) => g.estimated === true),
       objects: new Set(groups.map((g) => `${g.kind}/${g.namespace}/${g.name}`)).size,
       kinds: [...new Set(groups.map((g) => g.kind))].sort(),
     }];
@@ -367,6 +374,8 @@ export interface Lane {
   reason: string;
   type: string;
   count: number;
+  /** Its count is a share over a part of the time. */
+  estimated: boolean;
   /** The objects it stands for. */
   objects: number;
   bins: number[];
@@ -394,12 +403,13 @@ export function lanesOf(causes: readonly Cause[], axis: Axis): Lane[] {
       const key = `${g.namespace}/${workload}/${c.reason}/${c.type}`;
       let lane = lanes.get(key);
       if (lane === undefined) {
-        lane = { key, workload, namespace: g.namespace, reason: c.reason, type: c.type, count: 0, objects: 0, bins: Array.from({ length: BINS }, () => 0), sinces: new Set(), causes: new Set(), first: Infinity, last: -Infinity };
+        lane = { key, workload, namespace: g.namespace, reason: c.reason, type: c.type, count: 0, estimated: false, objects: 0, bins: Array.from({ length: BINS }, () => 0), sinces: new Set(), causes: new Set(), first: Infinity, last: -Infinity };
         lanes.set(key, lane);
       }
       const first = Date.parse(g.firstSeen);
       const last = Math.max(first, Date.parse(g.lastSeen));
       lane.count += g.count;
+      lane.estimated ||= g.estimated === true;
       lane.objects += 1;
       lane.first = Math.min(lane.first, first);
       lane.last = Math.max(lane.last, last);
@@ -516,9 +526,11 @@ export interface Correlation {
   /** Every change it stands for: one, or a node group's. */
   changes: string[];
   /** Each reason, with its Events and its objects. */
-  reasons: { reason: string; count: number; objects: number }[];
+  reasons: { reason: string; count: number; estimated: boolean; objects: number }[];
   objects: number;
   count: number;
+  /** Its count is a share over a part of the time. */
+  estimated: boolean;
 }
 
 /**
@@ -529,7 +541,7 @@ export function correlations(causes: readonly Cause[], changes: readonly Change[
   const groupOf = new Map<string, NodeGroup>();
   for (const g of groups) for (const c of g.changes) groupOf.set(c.id, g);
   const byId = new Map(changes.map((c) => [c.id, c]));
-  const out = new Map<string, { c: Correlation; reasons: Map<string, { count: number; objects: Set<string> }>; objects: Set<string> }>();
+  const out = new Map<string, { c: Correlation; reasons: Map<string, { count: number; estimated: boolean; objects: Set<string> }>; objects: Set<string> }>();
   for (const cause of causes) {
     if (cause.type !== 'Warning') continue;
     for (const g of cause.groups) {
@@ -540,7 +552,7 @@ export function correlations(causes: readonly Cause[], changes: readonly Change[
       let entry = out.get(id);
       if (entry === undefined) {
         entry = {
-          c: { id, label: ng === undefined ? changeLabel(change) : nodeGroupLabel(ng), kind: change.kind, changes: ng?.changes.map((x) => x.id) ?? [change.id], reasons: [], objects: 0, count: 0 },
+          c: { id, label: ng === undefined ? changeLabel(change) : nodeGroupLabel(ng), kind: change.kind, changes: ng?.changes.map((x) => x.id) ?? [change.id], reasons: [], objects: 0, count: 0, estimated: false },
           reasons: new Map(),
           objects: new Set(),
         };
@@ -548,13 +560,15 @@ export function correlations(causes: readonly Cause[], changes: readonly Change[
       }
       const object = `${g.kind}/${g.namespace}/${g.name}`;
       entry.c.count += g.count;
+      entry.c.estimated ||= g.estimated === true;
       entry.objects.add(object);
       let r = entry.reasons.get(cause.reason);
       if (r === undefined) {
-        r = { count: 0, objects: new Set() };
+        r = { count: 0, estimated: false, objects: new Set() };
         entry.reasons.set(cause.reason, r);
       }
       r.count += g.count;
+      r.estimated ||= g.estimated === true;
       r.objects.add(object);
     }
   }
@@ -562,7 +576,7 @@ export function correlations(causes: readonly Cause[], changes: readonly Change[
     .map(({ c, reasons, objects }) => ({
       ...c,
       objects: objects.size,
-      reasons: [...reasons].map(([reason, r]) => ({ reason, count: r.count, objects: r.objects.size })).sort((a, b) => b.count - a.count || (a.reason < b.reason ? -1 : 1)),
+      reasons: [...reasons].map(([reason, r]) => ({ reason, count: r.count, estimated: r.estimated, objects: r.objects.size })).sort((a, b) => b.count - a.count || (a.reason < b.reason ? -1 : 1)),
     }))
     .sort((a, b) => b.count - a.count || (a.id < b.id ? -1 : 1));
 }
@@ -622,6 +636,11 @@ export function causeLit(focus: Focus, cause: Cause): boolean {
 /** "1 650", "2 012": thousands apart with a space. */
 export function figure(n: number): string {
   return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+}
+
+/** A count of Events, or `≈` and at least one where it is a share over a part of the time: there is no part of an Event. */
+export function counted({ count, estimated = false }: { count: number; estimated?: boolean | undefined }): string {
+  return estimated ? `≈ ${figure(Math.max(1, count))}` : figure(count);
 }
 
 /** Where a time falls on the axis, 0 to 100. */

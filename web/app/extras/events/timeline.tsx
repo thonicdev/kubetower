@@ -1,4 +1,4 @@
-import { useMemo, useState, type CSSProperties, type ReactNode } from 'react';
+import { useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { Icon, Mark, TimeBrush, btnSecondary, focusRing, useAsked, type IconName, type Level, type Span } from '@kubetower/ui';
 
 import { ago, type Answer, type Cause, type Change, type ChangeKind, type Tiles as TilesData, type Window } from './data';
@@ -14,6 +14,7 @@ import {
   changeShort,
   changeTitle,
   correlations,
+  counted,
   figure,
   groupNodes,
   heldOf,
@@ -208,10 +209,11 @@ function afterwards(c: Correlation, causes: readonly Cause[], changes: readonly 
  * Events first: the change as a mark, the wait as dashes, the Warnings as a
  * bar as thick as they are many. A line lights its rows and its markers, as a
  * change's marker does. Over a part of the time the changes with Warnings in
- * it come first, the others say none, and the panel keeps the height it has
- * over the whole: the chart under it stays where the finger is.
+ * it come first, the others say none, and the panel is never lower than over
+ * the whole. It grows where a line needs more room, once the finger is up
+ * (`panel`): the chart under it stays where it is pressed.
  */
-export function Correlations({ answer, causes, seen = causes, axis, highlight, compact = false }: { answer: Answer; causes: readonly Cause[]; /** Those causes over the part of time looked at. */ seen?: readonly Cause[]; axis: Axis; highlight: Highlight; compact?: boolean }): ReactNode {
+export function Correlations({ answer, causes, seen = causes, axis, highlight, panel, compact = false }: { answer: Answer; causes: readonly Cause[]; /** Those causes over the part of time looked at. */ seen?: readonly Cause[]; axis: Axis; highlight: Highlight; panel?: RefObject<HTMLElement | null>; compact?: boolean }): ReactNode {
   const [more, setMore] = useState(false);
   const whole = useMemo(() => correlations(causes, answer.changes, groupNodes(answer.changes).groups), [causes, answer.changes]);
   const list = useMemo(() => {
@@ -239,7 +241,7 @@ export function Correlations({ answer, causes, seen = causes, axis, highlight, c
           data-correlation={ghost ? undefined : c.id}
           data-lit={lit || on}
           aria-pressed={on}
-          title={`${c.label} → ${c.reasons.map((r) => `${r.reason} × ${approx(r.count)} · ${objectsWord({ objects: r.objects, kinds: [] })}`).join('\n')}`}
+          title={`${c.label} → ${c.reasons.map((r) => `${r.reason} × ${counted(r)} · ${objectsWord({ objects: r.objects, kinds: [] })}`).join('\n')}`}
           onMouseEnter={() => highlight.hover(to)}
           onMouseLeave={() => highlight.hover(null)}
           onClick={() => highlight.pin(to)}
@@ -256,13 +258,13 @@ export function Correlations({ answer, causes, seen = causes, axis, highlight, c
                 <span key={r.reason} className="flex max-w-full items-center gap-1.5">
                   <Mark level="warn" size={12} />
                   <span className="min-w-0 truncate">{r.reason}</span>
-                  <span className="font-semibold tabular-nums">{approx(r.count)}</span>
+                  <span data-reason-count="" className="shrink-0 whitespace-nowrap font-semibold tabular-nums">{counted(r)}</span>
                   <span className="shrink-0 text-muted">{objectsWord({ objects: r.objects, kinds: [] })}</span>
                 </span>
               ))}
             </span>
           </span>
-          <span data-correlation-count={ghost ? undefined : ''} className="self-start text-xl font-semibold tabular-nums">{approx(c.count)}</span>
+          <span data-correlation-count={ghost ? undefined : ''} className="self-start text-xl font-semibold tabular-nums">{counted(c)}</span>
           <span aria-hidden="true" data-after={ghost ? undefined : `${String(Math.round(xAt))}-${String(Math.round(xFrom))}-${String(Math.round(xTo))}`} className="relative col-span-2 block h-5">
             <span className="absolute inset-x-0 top-1/2 h-px bg-line" />
             {c.count === 0 ? null : <span className="absolute top-1/2 -translate-y-1/2 border-t-2 border-dashed border-muted" style={{ left: `${String(xAt)}%`, width: `${String(Math.max(0, xFrom - xAt))}%` }} />}
@@ -277,14 +279,14 @@ export function Correlations({ answer, causes, seen = causes, axis, highlight, c
     );
   };
   return (
-    <section aria-label="Correlations" data-correlations="" className="@container overflow-hidden rounded-2xl border border-line bg-panel">
+    <section ref={panel} aria-label="Correlations" data-correlations="" className="@container overflow-hidden rounded-2xl border border-line bg-panel">
       {seen === causes ? (
         <ul className="divide-y divide-line">{shown.map((c) => row(c))}</ul>
       ) : (
-        <div className="relative">
-          {/* The whole's lines, unseen, hold the height. */}
-          <ul aria-hidden="true" className="invisible divide-y divide-line">{(more ? whole : whole.slice(0, first)).map((c) => row(c, true))}</ul>
-          <ul className="absolute inset-0 divide-y divide-line overflow-y-auto">{shown.map((c) => row(c))}</ul>
+        <div className="grid">
+          {/* The whole's lines, unseen, hold the height: only longer ones than theirs make it grow. */}
+          <ul aria-hidden="true" className="invisible col-start-1 row-start-1 min-w-0 divide-y divide-line">{(more ? whole : whole.slice(0, first)).map((c) => row(c, true))}</ul>
+          <ul data-part="" className="col-start-1 row-start-1 min-w-0 divide-y divide-line">{shown.map((c) => row(c))}</ul>
         </div>
       )}
       {list.length > first && !more ? (
@@ -336,6 +338,8 @@ export interface Clock {
   axis: Axis;
   span: Span;
   onSpan: (next: Span) => void;
+  /** A press on the chart began or ended. */
+  onHold?: (on: boolean) => void;
 }
 
 /** The part of time looked at, forgotten once what it was taken over changes. */
@@ -371,13 +375,13 @@ export function Timeline({
   /** A namespace the page is filtered to, its tiles, null while they are read, and what they were read from. */
   scope?: { namespace: string; tiles: TilesData | null | undefined; sources: Pick<Answer['sources'], 'events'> } | undefined;
   /** The Normal toggle, where the Type filter has not chosen. */
-  normal?: { on: boolean; count: number; any?: boolean; onToggle: () => void } | undefined;
+  normal?: { on: boolean; count: string; any: boolean; onToggle: () => void } | undefined;
   /** An object's tab: no part of time to choose. */
   compact?: boolean;
   /** Over an answer whose refresh failed. */
   old?: boolean;
 }): ReactNode {
-  const { axis, span, onSpan } = clock;
+  const { axis, span, onSpan, onHold } = clock;
   const changes = useMemo(() => shownChanges(answer), [answer]);
   const nodes = useMemo(() => groupNodes(changes), [changes]);
   const lanes = useMemo(() => lanesOf(causes, axis), [causes, axis]);
@@ -414,11 +418,11 @@ export function Timeline({
   // Nothing to place on the axis - no cause drawn, no node, no change - so no
   // row and no axis: only the toggle and the figures under it, when there are any.
   const nothing = all.length === 0 && nodes.groups.length === 0 && nodes.others.length === 0;
-  if (nothing && (normal === undefined || !(normal.any ?? normal.count > 0)) && held === undefined) return null;
+  if (nothing && (normal === undefined || !normal.any) && held === undefined) return null;
   const kinds = [...new Set(changes.map((c) => c.kind))];
   return (
     <section aria-label="Timeline" data-timeline="" data-axis-start={axis.start} className={`@container flex flex-col overflow-hidden rounded-2xl border border-line bg-panel px-4 py-3 ${old ? 'opacity-60 grayscale' : ''}`}>
-      {nothing || compact || all.length === 0 ? null : <TimeBrush bins={totals} span={span} onSpan={onSpan} say={(bin) => binSpan(Math.min(BINS - 1, bin), axis)} label="Time" ticks={[]} />}
+      {nothing || compact || all.length === 0 ? null : <TimeBrush bins={totals} span={span} onSpan={onSpan} onHold={onHold} say={(bin) => binSpan(Math.min(BINS - 1, bin), axis)} label="Time" ticks={[]} />}
       {nothing ? null : (
         <div data-axis="" className="relative h-5 text-2xs text-muted tabular-nums">
           {ticks(axis).map((t, i, list) => (
@@ -596,7 +600,7 @@ function Workload({
   const dim = focus !== null && !lit;
   const lanes = w.lanes.flatMap((l) => {
     const now = part.get(l.key);
-    return now === undefined ? [] : [{ ...l, count: now.count, objects: now.objects }];
+    return now === undefined ? [] : [{ ...l, count: now.count, estimated: now.estimated, objects: now.objects }];
   });
   return (
     <div className="relative flex flex-col gap-1.5 border-t border-line py-2">
@@ -613,7 +617,7 @@ function Workload({
         data-workload={w.key}
         data-lit={lit}
         data-dim={dim}
-        title={`${w.namespace === '' ? w.name : `${w.namespace}/${w.name}`} · ${lanes.map((l) => `${l.reason} × ${approx(l.count)}`).join(' · ')}`}
+        title={`${w.namespace === '' ? w.name : `${w.namespace}/${w.name}`} · ${lanes.map((l) => `${l.reason} × ${counted(l)}`).join(' · ')}`}
         className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1.5 ${dim ? 'opacity-35' : ''}`}
       >
         <button type="button" aria-expanded={open} onClick={onToggle} className={`flex min-w-0 flex-col items-start gap-x-3 gap-y-0.5 text-left text-xs @2xl:flex-row @2xl:items-center ${focusRing}`}>
@@ -628,11 +632,11 @@ function Workload({
                 {w.namespace}
               </span>
             )}
-            {open ? null : <span className="min-w-0 truncate bg-panel text-muted tabular-nums">{lanes.map((l) => `${l.reason} ${approx(l.count)}`).join(' · ')}</span>}
+            {open ? null : <span className="min-w-0 truncate bg-panel text-muted tabular-nums">{lanes.map((l) => `${l.reason} ${counted(l)}`).join(' · ')}</span>}
           </span>
         </button>
         <Strip bins={w.bins} max={max} warning={w.type === 'Warning'} axis={axis} span={span} plates />
-        <span className="col-start-2 row-start-1 bg-panel pl-1 text-base font-semibold tabular-nums">{approx(lanes.reduce((n, l) => n + l.count, 0))}</span>
+        <span className="col-start-2 row-start-1 bg-panel pl-1 text-base font-semibold tabular-nums">{counted({ count: lanes.reduce((n, l) => n + l.count, 0), estimated: lanes.some((l) => l.estimated) })}</span>
       </div>
       {open
         ? lanes.map((l) => {
@@ -644,7 +648,7 @@ function Workload({
                 data-since={[...l.sinces][0]}
                 data-lit={laneOn}
                 data-dim={focus !== null && !laneOn}
-                title={`${l.reason} × ${approx(l.count)} · ${objectsWord({ objects: l.objects, kinds: [] })}`}
+                title={`${l.reason} × ${counted(l)} · ${objectsWord({ objects: l.objects, kinds: [] })}`}
                 className={`relative grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 gap-y-0.5 text-xs ${focus !== null && !laneOn ? 'opacity-35' : ''}`}
               >
                 <span data-lane-name="" className="flex min-w-0 items-center gap-1.5 justify-self-start bg-panel pr-2 pl-4.5">
@@ -653,7 +657,7 @@ function Workload({
                   <span className="shrink-0 text-muted">· {l.objects}</span>
                 </span>
                 <Strip bins={l.bins} max={laneMax} warning={l.type === 'Warning'} axis={axis} span={span} plates={false} />
-                <span className="col-start-2 row-start-1 bg-panel pl-1 text-muted tabular-nums">{approx(l.count)}</span>
+                <span className="col-start-2 row-start-1 bg-panel pl-1 text-muted tabular-nums">{counted(l)}</span>
               </div>
             );
           })

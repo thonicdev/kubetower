@@ -3,7 +3,7 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Failure, OldAnswer, Pending as Waiting, type ExtensionTabProps } from '@kubetower/ui';
 
 import { DEFAULT_WINDOW, objectQuery, type Window } from './data';
-import { BINS, NO_FILTERS, axisOf, narrow, normalCount, shownTypes } from './model';
+import { BINS, NO_FILTERS, axisOf, narrow, normalCount, normalSaid, shownTypes } from './model';
 import { Causes, Sources, WindowPicker, useHighlight } from './parts';
 import { Correlations, Timeline, shownChanges } from './timeline';
 
@@ -44,7 +44,7 @@ export default function ActivityView({ cluster, kind, namespace, name }: Extensi
           <OldAnswer query={query} />
           <Sources answer={answer} />
           <Correlations answer={answer} causes={causes} axis={axis} highlight={highlight} compact />
-          <Timeline answer={answer} causes={causes} highlight={highlight} clock={{ axis, span: [0, BINS], onSpan: () => {} }} old={query.isError} normal={{ on: normal, count: normalCount(narrowed), onToggle: () => setNormal(!normal) }} compact />
+          <Timeline answer={answer} causes={causes} highlight={highlight} clock={{ axis, span: [0, BINS], onSpan: () => {} }} old={query.isError} normal={{ on: normal, count: normalSaid(narrowed), any: normalCount(narrowed) > 0, onToggle: () => setNormal(!normal) }} compact />
           <Causes cluster={cluster} answer={answer} causes={causes} highlight={highlight} hidden={normal ? 0 : normalCount(narrowed)} />
         </>
       )}

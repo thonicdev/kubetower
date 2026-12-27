@@ -1,10 +1,10 @@
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import { Failure, isRefused, OldAnswer, Pending as Waiting, useDeclarePageFacts } from '@kubetower/ui';
 
 import { DEFAULT_WINDOW, WINDOWS, namespaceQuery, pageQuery, type Answer, type Tiles as TilesData, type Window } from './data';
-import { TILE_KEYS, axisOf, narrow, normalCount, shownTypes, unreadTiles, within, type Filters, type TileKey } from './model';
+import { TILE_KEYS, axisOf, narrow, normalCount, normalSaid, shownTypes, unreadTiles, within, type Filters, type TileKey } from './model';
 import { Causes, Controls, Sources, useHighlight } from './parts';
 import { Correlations, EventsHead, Timeline, shownChanges, useSpan } from './timeline';
 
@@ -40,21 +40,26 @@ function Board({
   const [span, onSpan] = useSpan(JSON.stringify([window, filters, normal]), axis);
   const [from, to] = span;
   const seen = useMemo(() => within(causes, axis, [from, to]), [causes, axis, from, to]);
-  const normals = useMemo(() => normalCount(within(narrowed, axis, [from, to])), [narrowed, axis, from, to]);
+  const normals = useMemo(() => normalSaid(within(narrowed, axis, [from, to])), [narrowed, axis, from, to]);
   const highlight = useHighlight();
+  // The changes stand above the chart: while it is pressed they keep their height, or it would leave the finger.
+  const panel = useRef<HTMLElement>(null);
+  const onHold = (on: boolean) => {
+    if (panel.current !== null) panel.current.style.height = on ? `${String(panel.current.offsetHeight)}px` : '';
+  };
   return (
     <div data-events="" className="flex flex-col gap-4">
       <EventsHead tiles={tilesOf ?? undefined} sources={sources} filters={filters} onTile={(tile) => onFilters({ ...filters, tile })} window={window} onWindow={onWindow} reading={query.isFetching} onRead={() => void query.refetch()} />
       <OldAnswer query={query} />
       <Controls answer={answer} filters={filters} onFilters={onFilters} />
       <Sources answer={answer} />
-      <Correlations answer={answer} causes={causes} seen={seen} axis={axis} highlight={highlight} />
+      <Correlations answer={answer} causes={causes} seen={seen} axis={axis} highlight={highlight} panel={panel} />
       <Timeline
         answer={answer}
         causes={causes}
         seen={seen}
         highlight={highlight}
-        clock={{ axis, span, onSpan }}
+        clock={{ axis, span, onSpan, onHold }}
         old={query.isError}
         normal={filters.type === '' ? { on: normal, count: normals, any: normalCount(narrowed) > 0, onToggle: () => setNormal(!normal) } : undefined}
         scope={filters.namespace === '' ? undefined : { namespace: filters.namespace, tiles: tilesOf, sources }}

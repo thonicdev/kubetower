@@ -11,6 +11,7 @@ export function TimeBrush({
   bins,
   span,
   onSpan,
+  onHold,
   say,
   label,
   ticks,
@@ -20,6 +21,8 @@ export function TimeBrush({
   bins: readonly number[];
   span: Span;
   onSpan: (next: Span) => void;
+  /** A press began, before it moves anything, or ended. */
+  onHold?: ((on: boolean) => void) | undefined;
   /** A bin's time, for the handle's value and the columns' hover. */
   say: (bin: number) => string;
   label: string;
@@ -40,12 +43,17 @@ export function TimeBrush({
   };
   const down = (e: PointerEvent<HTMLDivElement>) => {
     const bin = binAt(e);
+    onHold?.(true);
     held.current = Math.abs(bin - from) <= Math.abs(bin - to) ? 0 : 1;
     e.currentTarget.setPointerCapture(e.pointerId);
     put(held.current, bin);
   };
   const move = (e: PointerEvent<HTMLDivElement>) => {
     if (held.current !== null) put(held.current, binAt(e));
+  };
+  const up = () => {
+    held.current = null;
+    onHold?.(false);
   };
   const key = (which: 0 | 1) => (e: KeyboardEvent) => {
     const at = which === 0 ? from : to;
@@ -57,7 +65,7 @@ export function TimeBrush({
   const pct = (bin: number) => `${String((bin / n) * 100)}%`;
   return (
     <div className="flex min-w-0 flex-col gap-1" data-brush={`${String(from)}-${String(to)}`}>
-      <div ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={() => (held.current = null)} onPointerCancel={() => (held.current = null)} className={`relative touch-pan-y cursor-ew-resize select-none ${tall ? 'h-32' : 'h-20'}`}>
+      <div ref={box} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up} className={`relative touch-pan-y cursor-ew-resize select-none ${tall ? 'h-32' : 'h-20'}`}>
         <div className="absolute inset-0 flex items-end gap-0.5 border-b border-line">
           {bins.map((v, i) => (
             <span

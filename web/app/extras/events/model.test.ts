@@ -16,6 +16,7 @@ import {
   changeShort,
   changeTitle,
   correlations,
+  counted,
   figure,
   groupNodes,
   heldOf,
@@ -222,8 +223,8 @@ describe('correlations', () => {
     const changes = [...nodes, rollout];
     const list = correlations([backoff, unhealthy, scheduled], changes, groupNodes(changes).groups);
     expect(list.map((c) => ({ label: c.label, reasons: c.reasons, objects: c.objects, changes: c.changes.length }))).toEqual([
-      { label: '3 nodes added', reasons: [{ reason: 'BackOff', count: 160, objects: 2 }, { reason: 'Unhealthy', count: 12, objects: 1 }], objects: 2, changes: 3 },
-      { label: 'rollout api rev. 7', reasons: [{ reason: 'BackOff', count: 7, objects: 1 }], objects: 1, changes: 1 },
+      { label: '3 nodes added', reasons: [{ reason: 'BackOff', count: 160, estimated: false, objects: 2 }, { reason: 'Unhealthy', count: 12, estimated: false, objects: 1 }], objects: 2, changes: 3 },
+      { label: 'rollout api rev. 7', reasons: [{ reason: 'BackOff', count: 7, estimated: false, objects: 1 }], objects: 1, changes: 1 },
     ]);
   });
 
@@ -297,6 +298,13 @@ describe('changeTitle', () => {
   });
 });
 
+describe('a count', () => {
+  it('is said as it was read, or as about a whole number, one at least', () => {
+    expect([counted({ count: 11 }), counted({ count: 1650, estimated: false })]).toEqual(['11', '1 650']);
+    expect([0.05, 0.6, 1.4, 20, 1650.2].map((count) => counted({ count, estimated: true }))).toEqual(['≈ 1', '≈ 1', '≈ 1', '≈ 20', '≈ 1 650']);
+  });
+});
+
 describe('a part of the time', () => {
   const axis = (start: number): Axis => ({ start, end: start + BINS * 60_000 });
 
@@ -322,6 +330,9 @@ describe('a part of the time', () => {
     expect(within([c], axis(0), [0, BINS])[0]).toBe(c);
     const [part] = within([c], axis(0), [0, 10]);
     expect([part?.count, part?.objects, part?.groups.map((x) => [x.name, x.count])]).toEqual([23, 2, [['x', 20], ['z', 3]]]);
+    // Half of x falls on a whole number and is still a share; all of z is there.
+    expect([part?.estimated, part?.groups.map((x) => x.estimated === true)]).toEqual([true, [true, false]]);
+    expect(within([c], axis(0), [0, 21])[0]?.estimated).toBe(false);
     expect(within([c], axis(0), [36, 40])).toEqual([]);
   });
 });

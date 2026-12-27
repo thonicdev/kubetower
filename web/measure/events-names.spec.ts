@@ -521,28 +521,65 @@ for (const width of [800, 1024, 1440]) {
   });
 }
 
-/* The changes stand above the chart: one that left the page, or a count that
+/* The changes stand above the chart: one that left the page, or a line that
    wrapped, moved the chart from under the finger that was choosing on it. */
-for (const width of [320, 390, 820, 1280]) {
-  test(`the chart stays where it is while a part of the time is chosen, at ${String(width)}px`, async ({ page }) => {
+for (const scene of ['extra-events', 'extra-events-nodes']) {
+  for (const width of [320, 390, 820, 1280]) {
+    test(`the chart stays under the finger in ${scene}, at ${String(width)}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1400 });
+      await page.goto(`/?scene=${scene}`);
+      await page.waitForSelector('[data-correlation]');
+      const top = () => page.locator('[data-brush]').evaluate((el) => Math.trunc(el.getBoundingClientRect().top));
+      const drag = async (name: string, to: number) => {
+        const before = await top();
+        const handle = await page.getByRole('slider', { name }).boundingBox();
+        const strip = await page.locator('[data-brush] > div').first().boundingBox();
+        if (handle === null || strip === null) throw new Error('no chart');
+        const y = handle.y + handle.height / 2;
+        const from = handle.x + handle.width / 2;
+        const tops = new Set<number>();
+        await page.mouse.move(from, y);
+        await page.mouse.down();
+        for (let i = 1; i <= 20; i++) {
+          await page.mouse.move(from + ((strip.x + strip.width * to - from) * i) / 20, y);
+          tops.add(await top());
+        }
+        expect([...tops], name).toEqual([before]);
+        await page.mouse.up();
+      };
+      await drag('Time: to', 0.4);
+      await drag('Time: from', 0.3);
+      await drag('Time: to', 0.9);
+      // Let go, the panel has its own height again.
+      expect(await page.locator('[data-correlations]').evaluate((el) => el.style.height)).toBe('');
+    });
+  }
+}
+
+/* Let go, the panel of the changes grows for the lines a part of the time brings
+   first: held to its height, it cut the last of them. */
+for (const width of [320, 390]) {
+  test(`no change is cut while a part of the time is chosen, at ${String(width)}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/?scene=extra-events');
+    await page.goto('/?scene=extra-events-nodes');
     await page.waitForSelector('[data-correlation]');
-    const top = () => page.locator('[data-brush]').evaluate((el) => Math.trunc(el.getBoundingClientRect().top + window.scrollY));
-    const before = await top();
-    const tops = new Set<number>();
-    const to = page.getByRole('slider', { name: 'Time: to' });
-    for (let i = 0; i < 39; i++) {
-      await to.press('ArrowLeft');
-      tops.add(await top());
+    const cut = () =>
+      page.locator('[data-correlations]').evaluate((panel) => {
+        const more = panel.querySelector('[data-correlations-more]');
+        const end = (more ?? panel).getBoundingClientRect()[more === null ? 'bottom' : 'top'];
+        return [...panel.querySelectorAll('[data-correlation]')].map((line) => Math.trunc(line.getBoundingClientRect().bottom - end)).filter((past) => past > 0);
+      });
+    for (const [name, key] of [['Time: to', 'ArrowLeft'], ['Time: from', 'ArrowRight']] as const) {
+      const handle = page.getByRole('slider', { name });
+      for (let i = 0; i < 39; i++) {
+        await handle.press(key);
+        expect(await page.locator('[data-part] [data-correlation]').count()).toBeGreaterThan(0);
+        expect(await cut(), `step ${String(i)} of ${name}`).toEqual([]);
+        // A count stays on one line with its sign.
+        const lines = await page.locator('[data-part] [data-reason-count]').evaluateAll((all) => all.map((el) => el.getClientRects().length > 1 || el.getBoundingClientRect().height > 1.9 * parseFloat(getComputedStyle(el).fontSize)));
+        expect(lines, `counts at step ${String(i)} of ${name}`).not.toContain(true);
+      }
+      await handle.press(key === 'ArrowLeft' ? 'End' : 'Home');
     }
-    expect(await page.locator('[data-brush]').getAttribute('data-brush')).toBe('0-1');
-    await to.press('End');
-    const from = page.getByRole('slider', { name: 'Time: from' });
-    for (let i = 0; i < 39; i++) {
-      await from.press('ArrowRight');
-      tops.add(await top());
-    }
-    expect([...tops]).toEqual([before]);
   });
 }
