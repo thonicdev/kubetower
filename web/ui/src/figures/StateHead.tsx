@@ -73,6 +73,17 @@ export function StateHead({
   const alone = drawn.some((p) => p.key === picked);
   const ge = floor ? '≥ ' : '';
 
+  // The filter last asked for. The address draws it a moment later, and a
+  // second press made before then undoes the first rather than repeat it.
+  const asked = useRef(picked);
+  useLayoutEffect(() => {
+    asked.current = picked;
+  }, [picked]);
+  const press = (key: string): void => {
+    asked.current = asked.current === key ? '' : key;
+    onPick(asked.current);
+  };
+
   // A chip goes with what it counted, and would take the focus with it: the
   // one that took its place has it then, or the page's name where none is left.
   const head = useRef<HTMLElement>(null);
@@ -142,7 +153,7 @@ export function StateHead({
                 onBlur={() => {
                   held.current = null;
                 }}
-                onClick={() => onPick(picked === p.key ? '' : p.key)}
+                onClick={() => press(p.key)}
                 className={`flex max-w-full items-center gap-2 rounded-full border px-3 text-left py-1 text-sm pointer-coarse:min-h-11 ${picked === p.key ? 'border-accent bg-panel-2' : 'border-line bg-panel hover:bg-panel-2'} ${focusRing}`}
               >
                 <Mark level={p.level} label={SAID[p.level]} />

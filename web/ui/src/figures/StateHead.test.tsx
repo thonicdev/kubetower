@@ -26,6 +26,22 @@ describe('StateHead', () => {
     expect(container.querySelector('[data-verdict]')?.getAttribute('data-verdict')).toBe('bad');
   });
 
+  it('undoes the first press with a second made before the filter is drawn', () => {
+    const { onPick } = draw();
+    const chip = screen.getByRole('button', { name: /Degraded/ });
+    fireEvent.click(chip);
+    fireEvent.click(chip);
+    fireEvent.click(chip);
+    expect(onPick.mock.calls).toEqual([['degraded'], [''], ['degraded']]);
+  });
+
+  it('starts again from the filter the address gives', () => {
+    const { onPick, rerender } = draw({ picked: 'degraded' });
+    rerender(<StateHead title="Postgres" noun="clusters" parts={PARTS} extra={[LATE]} picked="" onPick={onPick} />);
+    fireEvent.click(screen.getByRole('button', { name: /Degraded/ }));
+    expect(onPick.mock.calls).toEqual([['degraded']]);
+  });
+
   it('leads with a warning before what is fine or paused, and with what is fine before a pause', () => {
     const [ready, paused, down]: readonly [Part, Part, Part] = [
       { key: 'ready', level: 'ok', label: 'Ready', count: 40 },
