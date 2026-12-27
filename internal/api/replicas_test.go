@@ -35,7 +35,6 @@ var addressesSeveralReplicasRemove = []struct {
 	{http.MethodPost, "/api/preferences/rail/bar"},
 	{http.MethodPost, "/api/preferences/rail/assign"},
 	{http.MethodPost, "/api/preferences/rail/move"},
-	{http.MethodPost, "/api/preferences/rail/place"},
 	{http.MethodPost, "/api/preferences/rail/hide"},
 	{http.MethodPost, "/api/preferences/rail/reveal"},
 	{http.MethodPost, "/api/preferences/rail/nameplate"},

@@ -136,7 +136,6 @@ func (s usageSource) everyNamespace(target string) bool {
 // named: workloads first, as what an operator changes; cluster-scoped lists
 // after, as the most likely to be refused to a namespace-scoped identity.
 var (
-	configOrSecret = []string{resConfigMaps, resSecrets}
 	// A workload template names a ConfigMap, a Secret, and the ServiceAccount
 	// it runs as.
 	podSpecNames = []string{resConfigMaps, resSecrets, resServiceAccounts}

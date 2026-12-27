@@ -116,8 +116,7 @@ func TestTheWindowsTerminalCarriesTheShellsOutput(t *testing.T) {
 // It matters more than it looks: `KUBECONFIG` is how a session is pointed at one
 // cluster and nothing else, and a shell that came up without it uses the
 // operator's default — which for a console whose whole job is "you are looking
-// at this cluster" is the worst available failure. localterm.go argues the same
-// thing about `wt.exe`.
+// at this cluster" is the worst available failure.
 func TestTheWindowsTerminalCarriesTheSessionsEnvironment(t *testing.T) {
 	shell := resolveDefaultShell()
 	if shellFamilyOf(shell) != familyPowerShell {

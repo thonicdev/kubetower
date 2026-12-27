@@ -46,28 +46,16 @@ func validName(s string) bool {
 	return s != "" && len(s) <= 253 && nameRE.MatchString(s)
 }
 
-// ExecHandler serves a shell inside a pod over a WebSocket.
+// FramedExecHandler serves a shell inside a pod over api/websocket.md's frame
+// vocabulary.
 //
 // Parameters: cluster, namespace, pod, optionally container, and command
 // repeated once per argument.
-func (t *Terminal) ExecHandler() http.Handler {
-	return t.execHandler(wireRaw)
-}
-
-// FramedExecHandler serves the same pod shell over api/websocket.md's frame
-// vocabulary. See FramedShellHandler for why there are two wires and one
-// session.
 func (t *Terminal) FramedExecHandler() http.Handler {
-	return t.execHandler(wireFramed)
+	return http.HandlerFunc(t.serveExec)
 }
 
-func (t *Terminal) execHandler(speaks wire) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.serveExec(w, r, speaks)
-	})
-}
-
-func (t *Terminal) serveExec(w http.ResponseWriter, r *http.Request, speaks wire) {
+func (t *Terminal) serveExec(w http.ResponseWriter, r *http.Request) {
 	name, ok := t.clusters.Resolve(clusterParam(r))
 	if !ok {
 		http.Error(w, "unknown cluster", http.StatusNotFound)
@@ -117,7 +105,7 @@ func (t *Terminal) serveExec(w http.ResponseWriter, r *http.Request, speaks wire
 		t.logf("exec upgrade failed: %v", err)
 		return
 	}
-	stream := t.openStream(conn, speaks)
+	stream := t.openStream(conn)
 	defer stream.close()
 
 	// Whether this person may open it, asked before anything else is spent:

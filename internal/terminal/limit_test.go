@@ -1,6 +1,8 @@
 package terminal
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -149,10 +151,10 @@ func TestExecRefusesPastTheCeilingOverTheSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	srv := httptest.NewServer(term.ExecHandler())
+	srv := httptest.NewServer(term.FramedExecHandler())
 	t.Cleanup(srv.Close)
 	target := "ws" + strings.TrimPrefix(srv.URL, "http") +
-		"/kt-api/exec?cluster=somewhere&namespace=default&pod=api"
+		"/exec?cluster=somewhere&namespace=default&pod=api"
 
 	// Hold the only slot, standing in for a shell somebody else left open.
 	if err := term.sessions.take(); err != nil {
@@ -196,7 +198,11 @@ func dialAndRead(t *testing.T, target string) string {
 	for {
 		_, data, err := conn.ReadMessage()
 		if len(data) > 0 {
-			b.Write(data)
+			var frame serverFrame
+			if jsonErr := json.Unmarshal(data, &frame); jsonErr != nil {
+				t.Fatalf("a frame is not JSON: %v (%s)", jsonErr, data)
+			}
+			b.WriteString(shown(frame))
 		}
 		if err != nil {
 			return b.String()
@@ -207,6 +213,15 @@ func dialAndRead(t *testing.T, target string) string {
 			_ = conn.SetReadDeadline(time.Now().Add(300 * time.Millisecond))
 		}
 	}
+}
+
+// shown is what a frame puts in the pane: its output, or its reason's sentence.
+func shown(frame serverFrame) string {
+	if frame.Reason != nil {
+		return frame.Reason.Message
+	}
+	text, _ := base64.StdEncoding.DecodeString(frame.Data)
+	return string(text)
 }
 
 func waitFor(t *testing.T, ok func() bool, complaint string) {

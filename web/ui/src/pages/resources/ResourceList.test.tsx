@@ -2126,7 +2126,7 @@ describe('the checkboxes', () => {
 
 describe('arranging the columns', () => {
   /**
-   * The last hop: `setColumnSize` and `setColumnPlace` in `endpoints.ts` must
+   * The last hop: `setColumnSize` and `setColumnBeside` in `endpoints.ts` must
    * have a caller. A capability present at every layer but the last is worse
    * than an absent one, because everything in the tree reports success. So these
    * assert that a gesture reaches the wire, and what it carries.

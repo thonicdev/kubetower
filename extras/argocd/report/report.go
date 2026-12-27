@@ -43,12 +43,6 @@ const (
 
 // The bounds. Each is a number the page prints when it bites.
 const (
-	// listPage is a page size and objectCeiling a total bound for paging a
-	// list. Nothing in this package reads them: the caller's Host.List pages,
-	// and its note reaches the page as Kind.Note.
-	listPage      = 300
-	objectCeiling = 5000
-
 	// offenderLimit is how many Application rows the table draws.
 	offenderLimit = 20
 	// conditionLimit is how many conditions are drawn on one row.

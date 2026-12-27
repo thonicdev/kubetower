@@ -34,8 +34,6 @@ const (
 	// MaxCell is how many characters of one value are read; Postgres cuts
 	// them, so a long value never crosses whole.
 	MaxCell = 512
-	// MaxHexBytes is how many of a binary value's bytes are read.
-	MaxHexBytes = 16
 	// MaxAnswer bounds a page of rows as JSON: a page stops before the row
 	// that would cross it.
 	MaxAnswer = 4 << 20

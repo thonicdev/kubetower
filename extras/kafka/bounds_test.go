@@ -14,6 +14,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -382,7 +383,8 @@ func TestAnAnswerPastItsLimitIsNotRead(t *testing.T) {
 		18: 64 << 10, 32: 256 << 10, 35: 4 << 20, 55: 64 << 10, 69: 1 << 20} {
 		for over := range int64(2) {
 			near, far := net.Pipe()
-			g := &guarded{Conn: near, no: &refusal{}, asked: []int16{key}}
+			g := guard(near, &refusal{}, false)
+			g.asked = []int16{key}
 			go func() {
 				_, _ = far.Write(binary.BigEndian.AppendUint32(nil, uint32(limit+over)))
 				if over == 1 {
@@ -390,8 +392,9 @@ func TestAnAnswerPastItsLimitIsNotRead(t *testing.T) {
 				}
 			}()
 			_, err := io.ReadFull(g, make([]byte, 4))
-			if (err != nil) != (over == 1) || errors.Is(g.no.get(), errTooLarge) != (over == 1) {
-				t.Errorf("request %d, %d bytes: %v, %v", key, limit+over, err, g.no.get())
+			ends, why := g.no.get()
+			if (err != nil) != (over == 1) || errors.Is(why, errTooLarge) != (over == 1) || (ends != nil) != (over == 1) {
+				t.Errorf("request %d, %d bytes: %v, %v, its connection ends: %t", key, limit+over, err, why, ends != nil)
 			}
 			_, _ = near.Close(), far.Close()
 		}
@@ -418,7 +421,8 @@ func TestAnAnswerPastItsLimitIsNotRead(t *testing.T) {
 func TestAnAnswerIsReadByItself(t *testing.T) {
 	near, far := net.Pipe()
 	defer func() { _, _ = near.Close(), far.Close() }()
-	g := &guarded{Conn: near, no: &refusal{}, asked: []int16{35}}
+	g := guard(near, &refusal{}, false)
+	g.asked = []int16{35}
 	go func() { _, _ = far.Write(append([]byte{0, 0, 0, 24}, make([]byte, 24+4)...)) }()
 	body := make([]byte, 2048)
 	if n, err := io.ReadFull(g, body[:4]); n != 4 || err != nil {
@@ -429,6 +433,9 @@ func TestAnAnswerIsReadByItself(t *testing.T) {
 	}
 	if _, err := io.ReadFull(g, body[:4]); err == nil {
 		t.Error("an answer to nothing was read")
+	}
+	if ends, _ := g.no.get(); ends == nil {
+		t.Error("an answer to nothing does not end its connection")
 	}
 }
 
@@ -572,6 +579,62 @@ func TestARefusedAnswerIsNotSaidOfTheNext(t *testing.T) {
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// slowToClose is a connection that takes a while to close, or until the test
+// ends.
+type slowToClose struct {
+	net.Conn
+	until  <-chan time.Time
+	closed *atomic.Bool
+}
+
+func (s slowToClose) Close() error {
+	<-s.until
+	s.closed.Store(true)
+	return s.Conn.Close()
+}
+
+// The client says that an answer was refused before it closes the connection:
+// what is asked next waits for it, or would be lost with it.
+func TestWhatFollowsARefusedAnswerWaitsForItsConnectionToClose(t *testing.T) {
+	groups := kmsg.NewPtrDescribeGroupsResponse()
+	one := kmsg.NewDescribeGroupsResponseGroup()
+	one.ProtocolType = strings.Repeat("x", 30<<10)
+	for range answerLimit[15]/(30<<10) + 1 {
+		groups.Groups = append(groups.Groups, one)
+	}
+	at := rawBroker(t, map[int16]kmsg.Response{15: groups})
+	ask := func(ctx context.Context, until <-chan time.Time) (closed bool, err error) {
+		var gone atomic.Bool
+		no := &refusal{}
+		kc, err := kgo.NewClient(kgo.SeedBrokers(at), kgo.RequestRetries(0), kgo.DisableClientMetrics(),
+			kgo.Dialer(func(ctx context.Context, _, addr string) (net.Conn, error) {
+				var d net.Dialer
+				conn, err := d.DialContext(ctx, "tcp", addr)
+				if err != nil {
+					return nil, err
+				}
+				return guard(slowToClose{conn, until, &gone}, no, false), nil
+			}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(kc.Close)
+		_, err = broker{kc: kc, no: no}.ask(ctx, kmsg.NewPtrDescribeGroupsRequest())
+		return gone.Load(), err
+	}
+	if closed, err := ask(t.Context(), time.After(100*time.Millisecond)); !closed || !errors.Is(err, errTooLarge) {
+		t.Errorf("closed: %t, %v: the next request could go out on the connection", closed, err)
+	}
+	// Never past the request's own deadline.
+	never := make(chan time.Time)
+	t.Cleanup(func() { close(never) })
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	if closed, err := ask(ctx, never); closed || !errors.Is(err, errTooLarge) {
+		t.Errorf("closed: %t, %v, want the refusal at the deadline", closed, err)
 	}
 }
 

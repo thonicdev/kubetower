@@ -25,10 +25,6 @@ import (
 	"github.com/thonicdev/kubetower/textutil"
 )
 
-// serviceLimit bounds the probe: an installation has a handful of Services,
-// and hundreds under this label means the label means something else.
-const serviceLimit = 20
-
 // The two label selectors, in the order they are tried: what the Argo CD Helm
 // chart and the upstream `install.yaml` put on their objects.
 const (

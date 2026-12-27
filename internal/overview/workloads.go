@@ -770,7 +770,7 @@ func restarting(pods []corev1.Pod, limit int, now time.Time) ([]Restarting, int)
 
 // lastTermination reads the reason and the instant of a container's previous
 // termination in one read, so the adjacent cells cannot disagree about whether
-// there was one. The stamp is UTC, as zoomStamp's.
+// there was one. The stamp is UTC, so it does not depend on whose clock drew it.
 //
 // A restart count with no termination state is ordinary: the kubelet keeps only
 // the latest, and a reboot or its garbage collector removes it. It draws an em
@@ -801,7 +801,7 @@ func lastTermination(c corev1.ContainerStatus, now time.Time) lastExit {
 	// ShortDuration clamps a clock disagreement to zero rather than
 	// printing an exit in the future.
 	out.ago = resources.ShortDuration(now.Sub(t.FinishedAt.Time))
-	out.title = zoomStamp(t.FinishedAt.Time)
+	out.title = t.FinishedAt.UTC().Format("Jan 2 15:04:05 MST")
 	return out
 }
 

@@ -63,7 +63,6 @@ export type Preferences = Schemas['Preferences'];
 export type KindPreferences = Schemas['KindPreferences'];
 export type RailTileWrite = Schemas['RailTileWrite'];
 export type RailMoveWrite = Schemas['RailMoveWrite'];
-export type RailPlaceWrite = Schemas['RailPlaceWrite'];
 export type RailNameplateWrite = Schemas['RailNameplateWrite'];
 export type RailBarWrite = Schemas['RailBarWrite'];
 
