@@ -95,6 +95,11 @@ its short title there.
   KubeCron, Pod Debugging, Security Center, Runtime Inspector and Event
   Intelligence showed it in red as "The request failed (403)". They say
   "Refused", with why; a real failure stays red (#899).
+- **A failed Postgres backup's error is read whole on a phone.** It was cut,
+  with nothing there to show the rest (#895).
+- **Two quick presses on a filter both count.** In Kafka Explorer, Postgres and
+  Network Inspector the second was lost when it came before the first was
+  drawn (#895).
 
 ### Added
 

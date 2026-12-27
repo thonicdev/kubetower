@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { formatClock } from '@kubetower/ui';
@@ -169,6 +169,31 @@ describe('the Network Inspector page', () => {
 
     fireEvent.click(screen.getByRole('button', { name: /Default-deny namespaces/ }));
     await waitFor(() => expect(document.querySelectorAll('[data-namespace]')).toHaveLength(1));
+  });
+
+  it('loses no press on a tile made before the last is drawn, and Back undoes them one by one', async () => {
+    const fetch = vi.fn(() => Promise.resolve(new Response(JSON.stringify(overview()), { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    vi.stubGlobal('fetch', fetch);
+    const router = mount();
+    const tile = (name: RegExp) => screen.getByRole('button', { name });
+    await screen.findByRole('button', { name: /Isolated in/ });
+    const press = (...names: RegExp[]) => act(() => names.forEach((name) => tile(name).click()));
+    const pressed = () => document.querySelectorAll('[data-tile][aria-pressed="true"]').length;
+
+    press(/Isolated in/, /Isolated in/);
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(pressed()).toBe(0);
+    await act(() => router.navigate(-1));
+    expect(router.state.location.search).toBe('?show=in');
+    expect(tile(/Isolated in/).getAttribute('aria-pressed')).toBe('true');
+    await act(() => router.navigate(-1));
+    expect(router.state.location.search).toBe('');
+
+    // Two different tiles: the second keeps the first.
+    press(/Isolated out/, /Default-deny/);
+    await waitFor(() => expect(router.state.location.search).toBe('?show=out&list=deny'));
+    press(/Default-deny/, /Default-deny/, /Default-deny/);
+    await waitFor(() => expect(router.state.location.search).toBe('?show=out'));
   });
 
   it('moves from one namespace to another without going back through All namespaces', async () => {
