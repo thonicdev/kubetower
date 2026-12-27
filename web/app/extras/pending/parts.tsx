@@ -263,7 +263,7 @@ export function Matrix({ columns, fits, total, limit = 30, nominated }: { column
           role="table"
           aria-label="Node fit"
           className="grid justify-start gap-0.5 text-2xs"
-          style={{ gridTemplateColumns: `minmax(6.5rem, 12rem) repeat(${String(columns.length)}, minmax(min-content, 3.5rem))` }}
+          style={{ gridTemplateColumns: `minmax(5.75rem, 12rem) repeat(${String(columns.length)}, minmax(min-content, 3.5rem))` }}
         >
           <div role="row" className="contents">
             <span role="columnheader" className="sticky left-0 self-end bg-panel px-1 text-muted">

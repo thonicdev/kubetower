@@ -198,7 +198,7 @@ function Head({ detail }: { detail: Detail }): ReactNode {
             {detail.containers.map((c) => (
               <tr key={c.container} className={ROW} data-container={c.container}>
                 <td className={bodyCell(true)}>{c.container}</td>
-                <td className={`${bodyCell(true)} max-w-44 truncate text-xs lg:max-w-96`} title={c.image}>
+                <td className={`${bodyCell(true)} max-w-36 truncate text-xs lg:max-w-96`} title={c.image}>
                   {c.image}
                 </td>
                 <td className={`${bodyCell(true)} text-xs`}>
@@ -354,7 +354,7 @@ function CveRow({ c }: { c: Cve }): ReactNode {
         <SevChip severity={c.severity} />
       </td>
       <td className={`${bodyCell(true)} text-right text-xs tabular-nums`}>{c.score === undefined ? '—' : c.score.toFixed(1)}</td>
-      <td className={`${bodyCell(true)} max-w-40 truncate text-xs lg:max-w-56`} title={c.pkg}>
+      <td className={`${bodyCell(true)} max-w-32 truncate text-xs lg:max-w-56`} title={c.pkg}>
         {c.pkg}
       </td>
       <td className={`${bodyCell(true)} max-w-28 font-mono text-xs break-words whitespace-normal lg:max-w-40 lg:truncate text-muted`} title={c.installed}>

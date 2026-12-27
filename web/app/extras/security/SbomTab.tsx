@@ -160,10 +160,10 @@ function Images({ sbom, signature }: { sbom: Sbom; signature: Signature | null |
             {sbom.images.map((i) => (
               <tr key={i.container} className={ROW} data-sbom-image={i.container}>
                 <td className={bodyCell(true)}>{i.container}</td>
-                <td className={`${bodyCell(true)} max-w-60 truncate text-xs lg:max-w-96`} title={i.image}>
+                <td className={`${bodyCell(true)} max-w-44 truncate text-xs lg:max-w-96`} title={i.image}>
                   {i.image}
                 </td>
-                <td className={`${bodyCell(true)} max-w-40 truncate font-mono text-xs lg:max-w-64 text-muted`} title={i.digest}>
+                <td className={`${bodyCell(true)} max-w-28 truncate font-mono text-xs lg:max-w-64 text-muted`} title={i.digest}>
                   {i.digest === undefined || i.digest === '' ? '—' : i.digest}
                 </td>
                 {i.absent === true ? (

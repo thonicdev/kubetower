@@ -187,10 +187,10 @@ function Row({ context, cluster }: { context: KubeconfigContext; cluster: Cluste
       <td className={`${bodyCell()} hidden sm:table-cell`} title={context.file}>
         {fileName(context.file)}
       </td>
-      <td className={`${bodyCell()} hidden max-w-36 truncate font-mono sm:table-cell lg:max-w-72`} title={context.cluster}>
+      <td className={`${bodyCell()} hidden max-w-28 truncate font-mono sm:table-cell lg:max-w-72`} title={context.cluster}>
         {context.cluster ?? '—'}
       </td>
-      <td className={`${bodyCell()} hidden max-w-36 truncate font-mono sm:table-cell lg:max-w-72`} title={context.server}>
+      <td className={`${bodyCell()} hidden max-w-28 truncate font-mono sm:table-cell lg:max-w-72`} title={context.server}>
         {context.server ?? '—'}
       </td>
       <td className={bodyCell()}>
