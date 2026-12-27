@@ -137,13 +137,13 @@ for (const width of [1440, 1024, 390]) {
     const versions = dotted.filter((lane) => lane.title.startsWith('v1beta1.'));
     expect(versions.length, 'the two API services are not both drawn').toBe(2);
     expect(new Set(versions.map((lane) => `${lane.start}${lane.next}`)).size, 'two API services of one version keep the same start').toBe(2);
-    // The `v1alpha1` pair's second labels do not fit a 390px lane: each is cut
-    // at its end, yet drawn far enough that the two still differ there.
+    // The `v1alpha1` pair's second labels are the longest: the name has a line
+    // of its own on a phone, so neither is cut there, and the two differ.
     const narrow = dotted.filter((lane) => lane.title.startsWith('v1alpha1.'));
     expect(narrow.length, 'the two v1alpha1 API services are not both drawn').toBe(2);
     for (const lane of narrow) {
       expect(lane.nextDrawn, `${lane.title}: the label after its version gives way before the rest`).toBeGreaterThanOrEqual(14);
-      expect(lane.nextCut, `${lane.title}: the label after its version is ${width <= 390 ? 'not cut on a narrow lane' : 'cut on a wide one'}`).toBe(width <= 390);
+      expect(lane.nextCut, `${lane.title}: the label after its version is cut`).toBe(false);
       expect(lane.nextClipped, `${lane.title}: the label after its version spills instead of being cut`).toBe(true);
     }
     expect(new Set(narrow.map((lane) => lane.next.slice(0, 2))).size, 'two API services cut on a narrow lane read the same').toBe(2);
@@ -478,4 +478,103 @@ for (const width of [320, 360, 390]) {
       }
     });
   }
+}
+
+/**
+ * The timeline in the whole console, its rail and menu open beside it: a long
+ * workload name leaves its namespace room, and stays in its own column. Every
+ * namespace draws its whole text, or at least 96px of it; no name and no
+ * namespace passes its plate, and no two of one plate are drawn over each other.
+ */
+for (const width of [800, 1024, 1440]) {
+  test(`a long workload name leaves its namespace room, at ${String(width)}px in the console`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-events-long');
+    await page.waitForSelector('[data-workload-namespace]');
+    const plates = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('[data-workload]')].flatMap((plate) => {
+        const namespace = plate.querySelector<HTMLElement>('[data-workload-namespace]');
+        const name = plate.querySelector<HTMLElement>('[data-cut-name]');
+        if (namespace === null || name === null) return [];
+        const [outer, a, b] = [plate, name, namespace].map((each) => each.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
+        return [
+          {
+            title: name.getAttribute('title') ?? '',
+            width: b.width,
+            wanted: Math.min(96, namespace.scrollWidth),
+            inside: a.right <= outer.right + 0.5 && b.right <= outer.right + 0.5,
+            apart: a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5,
+          },
+        ];
+      }),
+    );
+    expect(plates.length).toBeGreaterThan(0);
+    for (const plate of plates) {
+      expect(plate.width, `${plate.title}: its namespace has no room`).toBeGreaterThanOrEqual(plate.wanted - 0.5);
+      expect([plate.inside, plate.apart], `${plate.title}: a name passes its plate, or lies over its namespace`).toEqual([true, true]);
+    }
+  });
+}
+
+/* The changes stand above the chart: one that left the page, or a line that
+   wrapped, moved the chart from under the finger that was choosing on it. */
+for (const scene of ['extra-events', 'extra-events-nodes']) {
+  for (const width of [320, 390, 820, 1280]) {
+    test(`the chart stays under the finger in ${scene}, at ${String(width)}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 1400 });
+      await page.goto(`/?scene=${scene}`);
+      await page.waitForSelector('[data-correlation]');
+      const top = () => page.locator('[data-brush]').evaluate((el) => Math.trunc(el.getBoundingClientRect().top));
+      const drag = async (name: string, to: number) => {
+        const before = await top();
+        const handle = await page.getByRole('slider', { name }).boundingBox();
+        const strip = await page.locator('[data-brush] > div').first().boundingBox();
+        if (handle === null || strip === null) throw new Error('no chart');
+        const y = handle.y + handle.height / 2;
+        const from = handle.x + handle.width / 2;
+        const tops = new Set<number>();
+        await page.mouse.move(from, y);
+        await page.mouse.down();
+        for (let i = 1; i <= 20; i++) {
+          await page.mouse.move(from + ((strip.x + strip.width * to - from) * i) / 20, y);
+          tops.add(await top());
+        }
+        expect([...tops], name).toEqual([before]);
+        await page.mouse.up();
+      };
+      await drag('Time: to', 0.4);
+      await drag('Time: from', 0.3);
+      await drag('Time: to', 0.9);
+      // Let go, the panel has its own height again.
+      expect(await page.locator('[data-correlations]').evaluate((el) => el.style.height)).toBe('');
+    });
+  }
+}
+
+/* Let go, the panel of the changes grows for the lines a part of the time brings
+   first: held to its height, it cut the last of them. */
+for (const width of [320, 390]) {
+  test(`no change is cut while a part of the time is chosen, at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=extra-events-nodes');
+    await page.waitForSelector('[data-correlation]');
+    const cut = () =>
+      page.locator('[data-correlations]').evaluate((panel) => {
+        const more = panel.querySelector('[data-correlations-more]');
+        const end = (more ?? panel).getBoundingClientRect()[more === null ? 'bottom' : 'top'];
+        return [...panel.querySelectorAll('[data-correlation]')].map((line) => Math.trunc(line.getBoundingClientRect().bottom - end)).filter((past) => past > 0);
+      });
+    for (const [name, key] of [['Time: to', 'ArrowLeft'], ['Time: from', 'ArrowRight']] as const) {
+      const handle = page.getByRole('slider', { name });
+      for (let i = 0; i < 39; i++) {
+        await handle.press(key);
+        expect(await page.locator('[data-part] [data-correlation]').count()).toBeGreaterThan(0);
+        expect(await cut(), `step ${String(i)} of ${name}`).toEqual([]);
+        // A count stays on one line with its sign.
+        const lines = await page.locator('[data-part] [data-reason-count]').evaluateAll((all) => all.map((el) => el.getClientRects().length > 1 || el.getBoundingClientRect().height > 1.9 * parseFloat(getComputedStyle(el).fontSize)));
+        expect(lines, `counts at step ${String(i)} of ${name}`).not.toContain(true);
+      }
+      await handle.press(key === 'ArrowLeft' ? 'End' : 'Home');
+    }
+  });
 }

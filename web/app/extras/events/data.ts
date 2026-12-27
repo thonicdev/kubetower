@@ -54,6 +54,8 @@ export interface ObjectGroup {
   node?: string;
   message: string;
   since?: string;
+  /** Over a part of the time, set here and never by the server: `count` is a share, not a count. */
+  estimated?: boolean;
 }
 
 export interface Cause {
@@ -67,6 +69,8 @@ export interface Cause {
   lastSeen: string;
   examples: string[];
   since?: string;
+  /** One of its groups' counts is. */
+  estimated?: boolean;
   groups: ObjectGroup[];
 }
 

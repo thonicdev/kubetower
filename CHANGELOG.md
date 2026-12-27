@@ -49,6 +49,11 @@ its short title there.
   filters, and backups you may not list are `not read`, never late or absent. The
   replication lag no longer runs past its card on a phone (#885).
   <!-- redone: cnpg -->
+- **Event Intelligence draws what broke after what changed.** The warnings lead,
+  then one row for each change with the warnings that followed it, on one clock.
+  A part of the window can be picked under the chart, and the rows follow. Each
+  kind of change has a shape. A figure read from only some namespaces says `≥`,
+  and one that was not read is never zero (#906). <!-- redone: events -->
 - **On a phone, an extra's filters are one line that scrolls.** Postgres (CNPG)
   and Kafka Explorer (#885).
 
@@ -114,6 +119,9 @@ its short title there.
 - **Two quick presses on a filter both count.** In Kafka Explorer, Postgres and
   Network Inspector the second was lost when it came before the first was
   drawn (#895).
+- **A phone's list ends at its last row.** The text its gauges hold for screen
+  readers ran past the row, and left a few empty pixels under the last one
+  (#904).
 
 ### Added
 
@@ -130,9 +138,6 @@ its short title there.
 - **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
   while the extra is on, an outline while it is off; a custom extra gets one
   made from its name (#872).
-- **A phone's list ends at its last row.** The text its gauges hold for screen
-  readers ran past the row, and left a few empty pixels under the last one
-  (#904).
 
 ## 0.10.2 — Clearer AWS errors
 
