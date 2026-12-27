@@ -106,6 +106,10 @@ func (h *fakeHost) RefreshApplication(*http.Request, string, string, string) err
 	return errors.New("RefreshApplication is not used here")
 }
 
+func (h *fakeHost) SetResources(*http.Request, string, extension.ResourceChange) (extension.ResourceOutcome, error) {
+	return extension.ResourceOutcome{}, errors.New("SetResources is not used here")
+}
+
 func (h *fakeHost) ConfirmToken(*http.Request) string             { return "" }
 func (h *fakeHost) Setting(_ *http.Request, _, key string) string { return h.settings[key] }
 func (h *fakeHost) MayReadLogs(_ *http.Request, _, namespace string) error {

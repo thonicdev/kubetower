@@ -68,7 +68,7 @@ function Body({ cluster, tab }: { cluster: string; tab: WorkloadTabData }): Reac
             ) : (
               <ul className="flex flex-col gap-3.5">
                 {findings.map((row, i) => (
-                  <Finding key={`${row.container}/${row.resource}/${row.action}/${i}`} row={row} command={false} />
+                  <Finding key={`${row.container}/${row.resource}/${row.action}/${i}`} row={row} />
                 ))}
               </ul>
             )}

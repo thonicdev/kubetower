@@ -304,6 +304,10 @@ func (h *clusterHost) RefreshApplication(*http.Request, string, string, string) 
 	return errors.New("RefreshApplication is not used here")
 }
 
+func (h *clusterHost) SetResources(*http.Request, string, extension.ResourceChange) (extension.ResourceOutcome, error) {
+	return extension.ResourceOutcome{}, errors.New("SetResources is not used here")
+}
+
 func (h *clusterHost) ConfirmToken(*http.Request) string { return "" }
 
 var _ extension.Host = (*clusterHost)(nil)

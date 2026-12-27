@@ -1,0 +1,185 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { ApplySuggestion } from './ApplySuggestion';
+import type { Applied, Row } from './data';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
+
+const row: Row = {
+  workload: 'api',
+  workloadKind: 'Deployment',
+  namespace: 'shop',
+  pod: 'api-1',
+  podCount: 3,
+  container: 'app',
+  resource: 'Memory',
+  kind: 'overkill',
+  action: 'Reduce request',
+  message: '',
+  current: '2.00 GiB',
+  suggested: '768 MiB',
+  appliesToBoth: false,
+  warnings: [],
+  kubectl: 'kubectl set resources deployment/api -c app --requests=memory=768Mi -n shop',
+  scope: 'Deployment api · shop',
+  confidence: 'high',
+  insufficientData: false,
+};
+const seen: Applied = {
+  changes: [{ field: 'request', from: '2.00 GiB', to: '768 MiB' }],
+  restart: 'rolling',
+  pods: 3,
+  managedBy: '',
+  managerName: '',
+  pin: { uid: 'u', value: '4' },
+  applied: false,
+};
+const BASE = '/x/kind/kubeadjust/workload/deployments/shop/api/resources';
+
+const json = (status: number, body: unknown): Response => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+
+function stub(...replies: (() => Response | Promise<Response>)[]): { url: string; method: string; body: unknown }[] {
+  const asked: { url: string; method: string; body: unknown }[] = [];
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      asked.push({ url: typeof input === 'string' ? input : input.toString(), method: init?.method ?? 'GET', body: JSON.parse(String(init?.body)) });
+      return Promise.resolve(replies[asked.length - 1]?.() ?? json(599, {}));
+    }),
+  );
+  return asked;
+}
+
+function mount(over: Partial<Row> = {}, readOnly: boolean | undefined = false): { invalidated: ReturnType<typeof vi.fn> } {
+  const client = new QueryClient();
+  const invalidated = vi.fn(() => Promise.resolve());
+  client.invalidateQueries = invalidated as never;
+  render(
+    <QueryClientProvider client={client}>
+      <MemoryRouter>
+        <ApplySuggestion cluster="kind" row={{ ...row, ...over }} readOnly={readOnly} />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { invalidated };
+}
+
+const open = (): void => {
+  fireEvent.click(screen.getByRole('button', { name: /^Apply to api/ }));
+};
+const dialog = (): HTMLElement => screen.getByRole('dialog');
+
+describe('Apply a suggestion', () => {
+  it('asks for the dry run alone, and draws what it answered before anything is applied', async () => {
+    const asked = stub(() => json(200, { ...seen, managedBy: 'Argo CD application', managerName: 'shop-app' }));
+    mount();
+    expect(asked).toHaveLength(0);
+    open();
+    await screen.findByText('Accepted');
+    // The browser names the suggestion and sends no value of its own.
+    expect(asked).toEqual([{ url: `${BASE}/preview`, method: 'POST', body: { command: row.kubectl } }]);
+    const text = dialog().textContent;
+    for (const said of ['Memory request', '2.00 GiB → 768 MiB', '3 pods, rolling', 'Argo CD application shop-app', row.kubectl]) expect(text).toContain(said);
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(asked).toHaveLength(1);
+  });
+
+  it('applies on the object previewed once confirmed, then reads the page again', async () => {
+    const asked = stub(
+      () => json(200, seen),
+      () => json(200, { ...seen, applied: true }),
+    );
+    const { invalidated } = mount();
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply, restart 3 pods' }));
+    await screen.findByRole('heading', { name: 'Applied' });
+    expect(asked[1]).toEqual({ url: `${BASE}?confirm=confirm`, method: 'POST', body: { command: row.kubectl, pin: seen.pin } });
+    expect(within(dialog()).getByRole('link', { name: 'Open Deployment' }).getAttribute('href')).toBe('/c/kind/deployments/shop/api');
+    expect(invalidated).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog()).getAllByRole('button', { name: 'Close' })[0] as HTMLElement);
+    expect(invalidated).toHaveBeenCalledWith({ queryKey: ['kubeadjust', 'kind'] });
+  });
+
+  it("says the cluster's refusal of the dry run, and offers no way to apply", async () => {
+    stub(() => json(422, { code: 'apply_refused', message: 'minimum memory usage per Container is 1Gi' }));
+    mount();
+    open();
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toContain('minimum memory usage per Container is 1Gi');
+    expect(screen.getByRole('heading', { name: 'Refused by the cluster' })).toBeTruthy();
+    expect(within(dialog()).queryByRole('button', { name: /^Apply|Check again/ })).toBeNull();
+  });
+
+  it('offers another check, never another write, once the workload changed', async () => {
+    const asked = stub(
+      () => json(200, seen),
+      () => json(409, { code: 'apply_changed', message: 'The workload changed in the meantime.' }),
+      () => json(200, seen),
+    );
+    mount();
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply, restart 3 pods' }));
+    await screen.findByRole('heading', { name: 'Changed since' });
+    expect(within(dialog()).queryByRole('button', { name: /^Apply/ })).toBeNull();
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Check again' }));
+    await screen.findByText('Accepted');
+    expect(asked.map((a) => a.url)).toEqual([`${BASE}/preview`, `${BASE}?confirm=confirm`, `${BASE}/preview`]);
+  });
+
+  it('says on the row that the person may not edit it, once the cluster said so', async () => {
+    stub(() => json(403, { code: 'apply_denied', message: 'The cluster does not allow you to change this workload.' }));
+    mount();
+    open();
+    await screen.findByRole('heading', { name: 'Not allowed to edit' });
+    fireEvent.click(within(dialog()).getAllByRole('button', { name: 'Close' })[0] as HTMLElement);
+    expect(document.querySelector('[data-apply-denied]')?.textContent).toBe('Not allowed to edit');
+    expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy command' })).toBeTruthy();
+  });
+
+  it('draws no answer that arrives after its dialog was closed', async () => {
+    let answer: (r: Response) => void = () => {};
+    stub(() => new Promise<Response>((done) => (answer = done)));
+    mount();
+    open();
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Cancel' }));
+    answer(json(200, seen));
+    await new Promise((done) => setTimeout(done, 20));
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it.each([
+    [{ restart: 'recreate', pods: 2 }, '2 pods, all stopped at once', 'Apply, restart 2 pods'],
+    [{ restart: 'on-delete', pods: 0 }, 'Each pod once it is deleted', 'Apply'],
+    [{ restart: 'next-run', pods: 0 }, 'No pod, from the next run on', 'Apply'],
+    [{ restart: 'paused', pods: 0 }, 'Once the rollout is resumed', 'Apply'],
+    [{ restart: 'none', pods: 0 }, 'No pod, new ones only', 'Apply'],
+    [{ restart: 'rolling', pods: 0 }, 'No pod', 'Apply'],
+  ] as const)('says how it restarts: %o', async (over, words, button) => {
+    stub(() => json(200, { ...seen, ...over }));
+    mount();
+    open();
+    expect(await screen.findByRole('button', { name: button })).toBeTruthy();
+    expect(dialog().textContent).toContain(words);
+  });
+
+  it('offers no Apply on a read-only cluster nor before it is known, and none for a Job', async () => {
+    mount({}, true);
+    expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Copy command' })).toBeTruthy();
+    cleanup();
+    mount({}, undefined);
+    expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull();
+    cleanup();
+    mount({ workloadKind: 'Job', kubectl: '' });
+    await waitFor(() => expect(screen.getByText('No command for a Job')).toBeTruthy());
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});

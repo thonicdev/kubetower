@@ -194,6 +194,7 @@ A level that refuses it is answered `pod_security`, and nothing is added.
 | Live CPU and memory (metrics-server) | for the person | to the namespaces where they may `list pods` |
 | Disk (kubelet summary) | for the person | `list nodes`, then each node's pods narrowed |
 | Seven-day window (Prometheus) | the console's connection, fixed queries | the containers asked are first narrowed to the namespaces where the person may `list pods`, and the answer is narrowed again |
+| A suggestion applied: one container's request and limit | for the person | `get` and `patch` on that workload, asked before it is read; the write is recorded |
 
 A node's totals count only the pods the person may list: the tiles' counts and
 the node findings resting on a total are withheld, and the page says so.

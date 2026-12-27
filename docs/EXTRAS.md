@@ -102,9 +102,16 @@ Every list an extra makes goes through `Host.List`, reviewed for the person and 
 
 ## KubeAdjust
 
-**KubeAdjust never changes the cluster.** A recommendation restarts every pod
-of its workload when it is applied, so the page draws it as a command to review,
-copy and run by hand; there is no Apply. It reads through the same doors the
+**KubeAdjust changes the cluster only when you apply a suggestion.** Each
+suggestion of a namespace has **Apply…** beside its command to copy. It first
+makes a dry run and shows what the container asks for now, which pods restart
+and how, and whether Argo CD, Helm or another object may put the old value
+back; then the button applies it. The value is the server's, worked out again
+as you apply it, and never one the browser sends. A workload that changed since
+the dry run is refused, and so is one a LimitRange, a quota or an admission
+webhook would not take, in the cluster's own words. It needs `get` and `patch`
+on that workload, it is recorded like every other write, and a read-only
+cluster offers no Apply. It reads through the same doors the
 console's own lists use, so it shows what the person signed in may list. It
 opens on a headline - what is at risk, what the over-sized requests would give
 back, how much of what is requested is used - and its three views are the

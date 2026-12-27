@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { CopyButton, Pill, Windowed, focusRing, btnSecondary, TABLE, HEAD_ROW, ROW, headCell, bodyCell } from '@kubetower/ui';
+import { CopyButton, Pill, Windowed, focusRing, useClusterReadOnly, btnSecondary, TABLE, HEAD_ROW, ROW, headCell, bodyCell } from '@kubetower/ui';
 
 import {
   shownSuggestions,
@@ -14,6 +14,7 @@ import {
   type Volume,
   type WorkloadCard,
 } from './data';
+import { ApplySuggestion } from './ApplySuggestion';
 import { reasonLabel } from './reasons';
 import { BAND_FILL, BAND_TEXT, Bar, KIND_EDGE, KIND_TONE, PodTrack, ResourceBar, bandText } from './parts';
 
@@ -421,7 +422,7 @@ function NodeCardView({ card }: { card: NodeCard }): ReactNode {
 
 /** `asked` is the filter in the address, already checked: the page applies it
  *  to the answer it holds, so a chip reads nothing from the cluster. */
-export function NamespaceView({ page, asked, onCategory }: { page: Page; asked: Category; onCategory: (cat: Category) => void }): ReactNode {
+export function NamespaceView({ cluster, page, asked, onCategory }: { cluster: string; page: Page; asked: Category; onCategory: (cat: Category) => void }): ReactNode {
   const cards = page.cards ?? [];
   return (
     <div className="flex flex-col items-start gap-4 xl:flex-row" data-body="namespace">
@@ -433,7 +434,7 @@ export function NamespaceView({ page, asked, onCategory }: { page: Page; asked: 
           <section className="rounded-lg border border-line bg-panel p-4 text-sm text-muted">No running workload in this namespace reported any usage.</section>
         ) : null}
       </div>
-      <Suggestions page={page} asked={asked} onCategory={onCategory} />
+      <Suggestions cluster={cluster} page={page} asked={asked} onCategory={onCategory} />
     </div>
   );
 }
@@ -614,15 +615,15 @@ function VolumeView({ volume: v }: { volume: Volume }): ReactNode {
 
 /**
  * The findings, beside the numbers they are about. Three filters, counted over
- * everything; the suggestions grouped by severity; and every command in one
- * block to review and copy - one block and not a button per row, because what
- * an operator wants before running any of this is the whole change in front of
- * them, and each line restarts every pod of its workload.
+ * everything; the suggestions grouped by severity, each applied on its own
+ * after its preview (`ApplySuggestion`); and every command in one block to
+ * review and copy.
  */
-function Suggestions({ page, asked, onCategory }: { page: Page; asked: Category; onCategory: (cat: Category) => void }): ReactNode {
+function Suggestions({ cluster, page, asked, onCategory }: { cluster: string; page: Page; asked: Category; onCategory: (cat: Category) => void }): ReactNode {
   // Every suggestion, before the filter, as the counts are.
   const total = page.counts.reduce((n, c) => n + (c.count ?? 0), 0);
   const block = useRef<HTMLPreElement | null>(null);
+  const readOnly = useClusterReadOnly(cluster);
   const { groups, commands } = shownSuggestions(page, asked);
   const text = commands.join('\n');
   return (
@@ -630,6 +631,11 @@ function Suggestions({ page, asked, onCategory }: { page: Page; asked: Category;
       <section className="flex flex-col rounded-lg border border-line bg-panel">
         <div className="flex items-center gap-2 border-b border-line px-3.5 py-2.5">
           <h2 className="flex-1 text-base font-semibold">Suggestions</h2>
+          {readOnly === true ? (
+            <span data-read-only="" className="text-xs text-muted">
+              Read-only cluster
+            </span>
+          ) : null}
           <span className="text-xs tabular-nums text-muted">{total}</span>
         </div>
         <div className="flex flex-wrap gap-1.5 px-3.5 pt-2.5" data-categories="">
@@ -663,7 +669,7 @@ function Suggestions({ page, asked, onCategory }: { page: Page; asked: Category;
                 </div>
                 <ul className="flex flex-col gap-3.5 px-3.5 pt-2">
                   {g.rows.map((row, i) => (
-                    <Finding key={`${row.workload}/${row.container}/${row.resource}/${row.action}/${i}`} row={row} />
+                    <Finding key={`${row.workload}/${row.container}/${row.resource}/${row.action}/${i}`} row={row} apply={{ cluster, readOnly }} />
                   ))}
                 </ul>
               </div>
@@ -681,7 +687,7 @@ function Suggestions({ page, asked, onCategory }: { page: Page; asked: Category;
                 </pre>
                 <div className="mt-2 flex items-center gap-2">
                   <CopyButton value={text} label="Copy all" selectRef={block} />
-                  <span data-restarts="" className="text-2xs text-warn" title="Each of these restarts every pod of its workload. KubeTower does not run them.">
+                  <span data-restarts="" className="text-2xs text-warn" title="Each of these restarts every pod of its workload. ">
                     Restarts pods
                   </span>
                 </div>
@@ -740,9 +746,9 @@ function suggestedOf(row: Row): string {
   return row.suggested === '' ? 'no value' : row.suggested;
 }
 
-/** `command` false leaves the kubectl out, for a list that gathers a
- *  workload's commands under its own "How to fix". */
-export function Finding({ row, command = true }: { row: Row; command?: boolean }): ReactNode {
+/** `apply` offers the suggestion's two ways out under it. Left out by a list
+ *  that gathers a workload's commands under its own "How to fix". */
+export function Finding({ row, apply }: { row: Row; apply?: { cluster: string; readOnly: boolean | undefined } }): ReactNode {
   return (
     <li data-finding={row.kind} className={`border-l-2 pl-2.5 ${KIND_EDGE[row.kind] ?? 'border-l-line'}`}>
       <div className="flex flex-wrap items-baseline gap-2">
@@ -765,11 +771,7 @@ export function Finding({ row, command = true }: { row: Row; command?: boolean }
           {w}
         </div>
       ))}
-      {!command || row.kubectl === '' ? null : (
-        <code className="mt-1.5 block rounded-md border border-line bg-panel-2 px-1.5 py-1 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere]">
-          {row.kubectl}
-        </code>
-      )}
+      {apply === undefined ? null : <ApplySuggestion row={row} cluster={apply.cluster} readOnly={apply.readOnly} />}
     </li>
   );
 }

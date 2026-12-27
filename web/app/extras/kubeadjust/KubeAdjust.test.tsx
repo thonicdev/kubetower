@@ -653,7 +653,7 @@ describe('KubeAdjust', () => {
     expect(within(side).queryByText(/KubeTower does not run them/)).toBeNull();
     const note = side.querySelector('[data-restarts]');
     expect(note?.textContent?.trim()).toBe('Restarts pods');
-    expect(note?.getAttribute('title')).toMatch(/KubeTower does not run them/);
+    expect(note?.getAttribute('title')).toBe('Each of these restarts every pod of its workload.');
   });
 
   it('says on the card what else sizes the workload, and an older OOM kill apart from a recent one', async () => {
@@ -921,8 +921,8 @@ describe('KubeAdjust', () => {
     expect(signals.get(ROUTE)?.aborted).toBe(true);
   });
 
-  it('offers nothing that writes: no form, no apply, only reads and a copy', async () => {
-    stub({
+  it('writes nothing on its own: no form, only reads until a suggestion is applied and confirmed', async () => {
+    const { fetch } = stub({
       [`${ROUTE}?ns=shop`]: page({
         namespace: 'shop',
         namespaceCards: null,
@@ -937,8 +937,9 @@ describe('KubeAdjust', () => {
     expect(document.querySelector('form')).toBeNull();
     const names = screen.getAllByRole('button').map((b) => b.textContent ?? '');
     for (const name of names) {
-      expect(name).not.toMatch(/apply|delete|patch|scale|restart|set resources/i);
+      expect(name).not.toMatch(/delete|patch|scale|restart|set resources/i);
     }
+    expect(fetch.mock.calls.every(([, init]) => ((init as RequestInit | undefined)?.method ?? 'GET') === 'GET')).toBe(true);
   });
 
   it('says the console turned the page off, rather than failing to read', async () => {
