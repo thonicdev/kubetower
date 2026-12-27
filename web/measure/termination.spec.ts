@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { px, show } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* 15 — a termination message stays in the panel                             */
@@ -33,7 +34,6 @@ for (const width of [1024, 1280]) {
 
     const read = (): Promise<{
       panel: { scroll: number; client: number };
-      page: { scroll: number; client: number };
       cards: { loud: number; silent: number };
       messages: { of: string; first: number; height: number; line: number; open: boolean; text: string; body: { height: number; scroll: number; client: number; scrollHeight: number; whiteSpace: string } }[];
     }> =>
@@ -51,7 +51,6 @@ for (const width of [1024, 1280]) {
         };
         return {
           panel: { scroll: panel.scrollWidth, client: panel.clientWidth },
-          page: { scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth },
           cards: { loud: card('grafana-sc-datasources'), silent: card('grafana-sc-silent') },
           messages: [...document.querySelectorAll<HTMLDetailsElement>('details[data-folded-message]')].map((details) => {
             const summary = details.querySelector('summary');
@@ -90,7 +89,7 @@ for (const width of [1024, 1280]) {
     const state = closed.messages[2];
     expect(cost, `the fifteen-line message adds ${px(cost)} to its card closed`).toBeLessThanOrEqual((state?.height ?? 0) + 8.5);
     expect(closed.panel.scroll, `closed: the panel is ${px(closed.panel.scroll)} in ${px(closed.panel.client)}`).toBeLessThanOrEqual(closed.panel.client);
-    expect(closed.page.scroll, `closed: the page is ${px(closed.page.scroll)} in ${px(closed.page.client)}`).toBeLessThanOrEqual(closed.page.client);
+    expect(await sideways(page), 'closed: the page scrolls sideways').toBeLessThanOrEqual(0);
 
     // The two last terminations by a click; the current one from the keyboard.
     for (const summary of await page.locator('[data-message-of="last"] > summary').all()) await summary.click();
@@ -115,7 +114,7 @@ for (const width of [1024, 1280]) {
     expect(trivy, 'no ESC byte is drawn').not.toContain('\x1b');
     expect(trivy, 'no orphaned color code is drawn').not.toMatch(/\[\d+m/);
     expect(opened.panel.scroll, `opened: the panel is ${px(opened.panel.scroll)} in ${px(opened.panel.client)}`).toBeLessThanOrEqual(opened.panel.client);
-    expect(opened.page.scroll, `opened: the page is ${px(opened.page.scroll)} in ${px(opened.page.client)}`).toBeLessThanOrEqual(opened.page.client);
+    expect(await sideways(page), 'opened: the page scrolls sideways').toBeLessThanOrEqual(0);
   });
 }
 

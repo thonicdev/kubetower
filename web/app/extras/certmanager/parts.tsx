@@ -175,7 +175,7 @@ export function DaysBar({ c }: { c: Pick<Certificate, 'daysLeft' | 'band'> }): R
   return (
     <div className="flex min-w-0 items-center gap-2" data-days={c.daysLeft === null ? 'none' : String(c.daysLeft)}>
       <div
-        className={`relative hidden h-1.5 w-24 shrink-0 overflow-hidden rounded-full sm:block ${
+        className={`relative hidden h-1.5 w-24 shrink-0 overflow-hidden rounded-full sm:block @max-3xl:w-12 ${
           c.daysLeft === null ? 'border border-dashed border-line' : 'bg-panel-2'
         }`}
         aria-hidden="true"

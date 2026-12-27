@@ -454,7 +454,7 @@ describe('the Security Center page', () => {
     expect(new URLSearchParams(config.slice(config.indexOf('?'))).getAll('w')).toHaveLength(PAGE_ROWS);
   });
 
-  it('drops the namespace, the image and the scan age by the table\'s own width, the workload title keeping them', async () => {
+  it('drops the namespace, the image, the scan age, the signature and the components by the table\'s own width, the workload title keeping them', async () => {
     stub({ [PAGE]: { body: overview(FIVE) } });
     mount();
     await screen.findByText('checkout');
@@ -463,6 +463,8 @@ describe('the Security Center page', () => {
     expect(head('Namespace').className).toContain('hidden @5xl:table-cell');
     expect(head('Scan').className).toContain('hidden @5xl:table-cell');
     expect(head('Image').className).toContain('hidden @7xl:table-cell');
+    expect(head('Signature').className).toContain('hidden @wide:table-cell');
+    expect(head('Components').className).toContain('hidden @wide:table-cell');
     expect(head('Workload').className).not.toContain('hidden');
     const link = document.querySelector('[data-workload-row="shop/Deployment/checkout"] a');
     expect(link?.getAttribute('title')).toBe('shop/Deployment/checkout\nnginx:1.21.6\nregistry.example.com/checkout:1.0');

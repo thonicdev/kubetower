@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { px } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* 11 — a long cluster name never wraps, and pushes nothing sideways         */
@@ -63,8 +64,6 @@ for (const width of [1280, 500]) {
               visible: box.width > 0,
             };
           }),
-          scrollWidth: document.documentElement.scrollWidth,
-          clientWidth: document.documentElement.clientWidth,
         }),
       );
 
@@ -89,10 +88,7 @@ for (const width of [1280, 500]) {
         ).toBeLessThanOrEqual(name.parentRight + 0.5);
         expect(name.title, `${label}: the whole name is not on the tooltip a hover shows`).toContain(name.text);
       }
-      expect(
-        reading.scrollWidth - reading.clientWidth,
-        `${what} scrolls sideways at ${String(width)}px: ${String(reading.scrollWidth)} against ${String(reading.clientWidth)}`,
-      ).toBeLessThanOrEqual(0);
+      expect(await sideways(page), `${what} scrolls sideways at ${String(width)}px`).toBeLessThanOrEqual(0);
     });
   }
 }
@@ -138,8 +134,6 @@ for (const [width, inline] of [
         rowsRight: Math.max(...rows.map((row) => row.getBoundingClientRect().right)),
         grids: rows.filter((row) => visible(row.querySelector('[role="radiogroup"]'))).length,
         buttons: rows.filter((row) => visible(row.querySelector('[data-colour-button]'))).length,
-        documentScrollWidth: document.documentElement.scrollWidth,
-        documentClientWidth: document.documentElement.clientWidth,
       };
     });
 
@@ -152,10 +146,7 @@ for (const [width, inline] of [
       reading.rowsRight,
       `a row reaches ${px(reading.rowsRight)}, past the dialog's ${px(reading.right)}`,
     ).toBeLessThanOrEqual(reading.right + 0.5);
-    expect(
-      reading.documentScrollWidth - reading.documentClientWidth,
-      `the page scrolls sideways under Arrange: ${String(reading.documentScrollWidth)} against ${String(reading.documentClientWidth)}`,
-    ).toBeLessThanOrEqual(0);
+    expect(await sideways(page), 'the page scrolls sideways under Arrange').toBeLessThanOrEqual(0);
     expect(reading.grids, `rows drawing the sixteen inline at ${String(width)}px`).toBe(inline ? 8 : 0);
     expect(reading.buttons, `rows drawing one color button at ${String(width)}px`).toBe(inline ? 0 : 8);
   });

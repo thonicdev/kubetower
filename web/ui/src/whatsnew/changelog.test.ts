@@ -242,6 +242,10 @@ describe('the changelog', () => {
       { title: "The Runtime Inspector's Python tab reads stacks and draws a flame graph", kind: 'added' },
       { title: 'Hubble UI and Whisker open in the browser from the desktop application', kind: 'fixed' },
     ]);
+    // 0.10.2: the one of its two Fixed entries that is marked.
+    expect(RELEASES.find((one) => one.version === '0.10.2')?.highlights).toEqual([
+      { title: 'The errors of an AWS profile are short', kind: 'fixed' },
+    ]);
     // 0.10.1: its one Fixed entry, marked.
     expect(RELEASES.find((one) => one.version === '0.10.1')?.highlights).toEqual([
       { title: "Kafka Explorer's names are read on a tablet or a small window", kind: 'fixed' },

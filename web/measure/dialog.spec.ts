@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { VIEWPORTS, answerTheCluster, px } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* 5 — a confirmation dialog does not overflow at 420px                      */
@@ -25,8 +26,6 @@ for (const scene of ['dialog', 'dialog-plain']) {
           scrollHeight: box.scrollHeight,
           clientHeight: box.clientHeight,
           width: box.getBoundingClientRect().width,
-          documentScrollWidth: document.documentElement.scrollWidth,
-          documentClientWidth: document.documentElement.clientWidth,
         };
       });
 
@@ -39,10 +38,7 @@ for (const scene of ['dialog', 'dialog-plain']) {
         reading.scrollHeight - reading.clientHeight,
         `${where}: the box overflows itself vertically — scrollHeight ${String(reading.scrollHeight)} against clientHeight ${String(reading.clientHeight)}`,
       ).toBeLessThanOrEqual(0);
-      expect(
-        reading.documentScrollWidth - reading.documentClientWidth,
-        `${where}: the document scrolls sideways — ${String(reading.documentScrollWidth)} against ${String(reading.documentClientWidth)}`,
-      ).toBeLessThanOrEqual(0);
+      expect(await sideways(page), `${where}: the page scrolls sideways`).toBeLessThanOrEqual(0);
 
       // The veil is `fixed inset-0 … p-4`, so the box's room is the viewport less
       // 16px each side. At 420 that is 388.

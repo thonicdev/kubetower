@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* Custom extras (#496)                                                       */
@@ -14,13 +15,6 @@ import { expect, test, type Page } from '@playwright/test';
 test.use({ colorScheme: 'dark' });
 
 const SHOTS = process.env['CUSTOM_EXTRAS_SHOTS'];
-
-async function sideways(page: Page): Promise<number> {
-  return page.evaluate(() => {
-    const doc = document.scrollingElement as HTMLElement;
-    return doc.scrollWidth - doc.clientWidth;
-  });
-}
 
 async function shot(page: Page, name: string): Promise<void> {
   if (SHOTS !== undefined) await page.screenshot({ path: `${SHOTS}/${name}.png`, fullPage: true });

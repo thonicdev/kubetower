@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { px, verticalScrollers } from './layoutkit';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* 23 — the drawer is widened from its inner edge                            */
@@ -21,7 +22,8 @@ import { px, verticalScrollers } from './layoutkit';
 const DRAWER_FLOOR = 444;
 
 async function drawerAndList(page: Page): Promise<{ drawer: number; edge: number; list: number; sideways: number }> {
-  return page.evaluate(() => {
+  const wide = await sideways(page);
+  const read = await page.evaluate(() => {
     const drawer = document.getElementById('drawer');
     const list = drawer?.previousElementSibling;
     if (drawer === null || !(list instanceof HTMLElement)) throw new Error('no drawer or list');
@@ -30,9 +32,9 @@ async function drawerAndList(page: Page): Promise<{ drawer: number; edge: number
       drawer: box.width,
       edge: box.left,
       list: list.getBoundingClientRect().width,
-      sideways: document.documentElement.scrollWidth - document.documentElement.clientWidth,
     };
   });
+  return { sideways: wide, ...read };
 }
 
 /** Drag the handle by `dx`, in steps, as a hand would. */

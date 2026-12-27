@@ -157,7 +157,7 @@ export function SettingsPage(): ReactNode {
 
       <UpdateBanner />
 
-      <nav aria-label="Settings sections" className="flex gap-1 border-b border-line">
+      <nav aria-label="Settings sections" className="flex flex-wrap gap-1 border-b border-line">
         {drawn.map((each) => (
           <NavLink
             key={each.key}

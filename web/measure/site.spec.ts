@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import { drawnWrong } from './shot-alert.mjs';
 import { SITE_LOG } from './site.fixture';
 import { SITE_SHOTS } from './site-shots.mjs';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* The website's scenes (#452)                                                */
@@ -48,11 +49,7 @@ for (const shot of SITE_SHOTS.filter((one) => one.layout === true)) {
       if (shot.act !== undefined) await shot.act(page);
 
       const misses = await settledMisses(page);
-      const sideways = await page.evaluate(() => {
-        const doc = document.scrollingElement as HTMLElement;
-        return doc.scrollWidth - doc.clientWidth;
-      });
-      expect(sideways, 'the document scrolls sideways by this many pixels').toBeLessThanOrEqual(0);
+      expect(await sideways(page), 'the page scrolls sideways by this many pixels').toBeLessThanOrEqual(0);
       expect(await page.evaluate(drawnWrong, shot.alert ?? null)).toBeUndefined();
       expect(misses, 'routes the fixture does not answer').toEqual([]);
       expect(broken, 'page errors and failed requests').toEqual([]);

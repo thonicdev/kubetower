@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* The Network Inspector's enlarged pod view (#16)                            */
@@ -21,7 +22,6 @@ for (const width of [1440, 1024, 390, 300]) {
     await page.waitForSelector('[data-pod-enlarged] [data-pod-flows]');
 
     const reading = await page.evaluate(() => {
-      const doc = document.scrollingElement as HTMLElement;
       const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
       const svg = document.querySelector<SVGSVGElement>('[data-pod-enlarged] [data-large-graph]');
       if (dialog === null || svg === null) throw new Error('no dialog or no graph');
@@ -29,14 +29,13 @@ for (const width of [1440, 1024, 390, 300]) {
       const smallest = Math.min(...[...svg.querySelectorAll('text')].map((t) => parseFloat(t.getAttribute('font-size') ?? '10') * scale));
       const table = document.querySelector<HTMLElement>('[data-pod-enlarged] [data-pod-flows]');
       return {
-        doc: doc.scrollWidth - doc.clientWidth,
         dialog: dialog.scrollWidth - dialog.clientWidth,
         table: table === null ? 0 : table.getBoundingClientRect().right - dialog.getBoundingClientRect().right,
         smallest,
       };
     });
 
-    expect(reading.doc, `${String(width)}px: the page scrolls sideways by ${String(reading.doc)}px`).toBeLessThanOrEqual(0);
+    expect(await sideways(page), `${String(width)}px: the page scrolls sideways`).toBeLessThanOrEqual(0);
     expect(reading.dialog, `${String(width)}px: the dialog scrolls sideways by ${String(reading.dialog)}px`).toBeLessThanOrEqual(0);
     expect(reading.table, `${String(width)}px: the flows table ends ${String(reading.table)}px past the dialog`).toBeLessThanOrEqual(0.5);
     expect(reading.smallest, `${String(width)}px: a graph text is drawn at ${reading.smallest.toFixed(1)}px`).toBeGreaterThanOrEqual(9);

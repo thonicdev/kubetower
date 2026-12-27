@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
 /* Settings › General's kubeconfig list (#450)                                */
@@ -23,11 +24,10 @@ async function open(page: Page, scene: string, width: number): Promise<void> {
 }
 
 async function measure(page: Page): Promise<{ sideways: number; frame: number; content: number; row: number; head: number; search: boolean; more: boolean }> {
-  return page.evaluate(() => {
-    const doc = document.scrollingElement as HTMLElement;
+  const wide = await sideways(page);
+  const read = await page.evaluate(() => {
     const frame = document.querySelector<HTMLElement>('[data-kubeconfig-list]') as HTMLElement;
     return {
-      sideways: doc.scrollWidth - doc.clientWidth,
       frame: frame.clientHeight,
       content: frame.scrollHeight,
       row: (frame.querySelector('tbody tr') as HTMLElement).getBoundingClientRect().height,
@@ -36,6 +36,7 @@ async function measure(page: Page): Promise<{ sideways: number; frame: number; c
       more: document.querySelector('[data-kubeconfig-more]') !== null,
     };
   });
+  return { sideways: wide, ...read };
 }
 
 for (const width of [1280, 390]) {

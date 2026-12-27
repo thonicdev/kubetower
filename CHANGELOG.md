@@ -87,9 +87,17 @@ its short title there.
 - **An EKS cluster that refuses the console names the account that signed.**
   After a renewal of the credentials, the account shown could be the one
   before (#817).
+- **Network Inspector's page is no wider than a phone's screen.** Its lists
+  scroll in their own frame, and the page stays in place (#902).
+- **The sections of the settings all fit on a phone.** The last one was past the
+  edge and made the page move sideways. They take a second line (#902).
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
+- **The tables of five extras fit on a tablet.** In KubeAdjust, Runtime
+  Inspector, Cert Manager, Storage Inspector and Security Center, the columns
+  a page is opened for are on the screen from 768 px. The others leave first and
+  come back on a wider one (#868).
 - **A custom extra's view says when Prometheus answered it in part.** It wears
   `Partial`, which opens Prometheus's warnings, and a partial answer with no
   series is no longer `No data` (#898).
@@ -121,6 +129,17 @@ its short title there.
 - **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
   while the extra is on, an outline while it is off; a custom extra gets one
   made from its name (#872).
+
+## 0.10.2 — Clearer AWS errors
+
+### Fixed
+
+- **The errors of an AWS profile are short.** When a profile's
+  `credential_process` gives no usable credentials, the console says so in one
+  sentence.
+  <!-- highlight -->
+- **An empty answer of the AWS sign-in portal is an error like the others.** The
+  cluster's page says that the portal answered without credentials.
 
 ## 0.10.1 — Kafka Explorer's names on a tablet
 

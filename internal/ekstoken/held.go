@@ -119,7 +119,7 @@ func (h *held) ask(ctx context.Context) {
 		if creds, err = provider.Retrieve(ctx); err == nil && creds.Expired() {
 			err = errExpired
 		}
-		return err
+		return profileError(err)
 	}, func(err error) {
 		h.answered(asking, creds, err)
 		limit.Stop()

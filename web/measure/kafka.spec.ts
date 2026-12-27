@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sideways } from './sideways';
 
 /* The consumer groups and the ACLs of Kafka Explorer stay in the narrowest phones. */
 for (const width of [320, 390]) {
@@ -7,7 +8,7 @@ for (const width of [320, 390]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(`/?scene=extra-kafka-${scene}`);
       await page.locator('[data-kafka-card]').first().waitFor();
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      expect(await sideways(page)).toBe(0);
     });
   }
 
@@ -58,7 +59,7 @@ for (const width of [390, 820, 1280]) {
       const [large, counted] = [await page.getByText('Kafka 3.7 is no longer supported.').count(), await page.locator('[data-warned]').evaluateAll((all) => all.filter((e) => e.getBoundingClientRect().width > 40 && /^\d+ warnings?$/.test(e.textContent)).length)];
       expect(large).toBe(6);
       expect(large + counted).toBe(await cards.count());
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+      expect(await sideways(page)).toBe(0);
     });
   }
 }

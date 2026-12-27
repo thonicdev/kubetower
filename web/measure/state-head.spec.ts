@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { sideways } from './sideways';
 
 /**
  * `?scene=state-head`: the head of an extra's page with names of one word,
@@ -13,12 +14,13 @@ for (const width of [320, 390, 820, 1280]) {
     await page.goto('/?scene=state-head');
     const head = page.locator('[data-state-head]');
     await head.waitFor();
-    const wide = await page.evaluate(() => {
+    const within = await page.evaluate(() => {
       const root = document.scrollingElement as HTMLElement;
-      const within = [...document.querySelectorAll('[data-state-head] *')].filter((e) => e.closest('[data-filters] > li') === null && e.getBoundingClientRect().right > root.clientWidth);
-      return { page: root.scrollWidth - root.clientWidth, within: within.length };
+      const past = [...document.querySelectorAll('[data-state-head] *')].filter((e) => e.closest('[data-filters] > li') === null && e.getBoundingClientRect().right > root.clientWidth);
+      return past.length;
     });
-    expect(wide).toEqual({ page: 0, within: 0 });
+    expect(within).toBe(0);
+    expect(await sideways(page)).toBe(0);
   });
 }
 
