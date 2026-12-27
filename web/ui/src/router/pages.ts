@@ -63,6 +63,7 @@ export type PageKey =
   | 'resourceList'
   | 'object'
   | 'noExtension'
+  | 'extrasHome'
   | 'customExtra';
 
 /**
@@ -79,6 +80,7 @@ const PAGES: Readonly<Record<PageKey, () => Promise<ComponentType>>> = {
   resourceList: async () => (await import('../pages/resources/ResourceList')).ResourceList,
   object: async () => (await import('../pages/object/ObjectPage')).ObjectPage,
   noExtension: async () => (await import('../pages/extension/NoExtensionPage')).NoExtensionPage,
+  extrasHome: async () => (await import('../pages/extension/ExtrasHome')).ExtrasHome,
   customExtra: async () => (await import('../pages/custom/CustomExtraPage')).CustomExtraPage,
 };
 
@@ -99,10 +101,11 @@ export function loadPage(key: PageKey): Promise<ComponentType> {
  * of the queries). The shapes are the ones `routes.tsx` declares, and the two
  * have to be read together when one changes.
  *
- * `/c/:cluster/x/…` is an extra's page and never one of these: its chunk is the
- * extra's own, mounted through `extension.routes`, and warming the object page
- * for it would be a download nobody asked for. `menuMemory.ts` reserves the
- * same segment for the same reason.
+ * `/c/:cluster/x` is the extras' home. `/c/:cluster/x/…` is an extra's page and
+ * never one of these: its chunk is the extra's own, mounted through
+ * `extension.routes`, and warming the object page for it would be a download
+ * nobody asked for. `menuMemory.ts` reserves the same segment for the same
+ * reason.
  */
 export function pageFor(pathname: string): PageKey | undefined {
   const segments = pathname.split('/').filter((segment) => segment !== '');
@@ -113,6 +116,7 @@ export function pageFor(pathname: string): PageKey | undefined {
   if (head !== 'c' || segments.length < 2) return undefined;
 
   if (segments.length === 2) return 'overview';
+  if (third === EXTENSION && segments.length === 3) return 'extrasHome';
   if (third === EXTENSION) return segments[3] === CUSTOM && segments.length === 5 ? 'customExtra' : undefined;
   if (third === HELM) {
     if (segments.length === 3) return 'helmList';

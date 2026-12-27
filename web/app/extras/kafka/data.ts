@@ -404,6 +404,23 @@ const REFRESH = { refetchInterval: 30_000, refetchIntervalInBackground: false } 
 /** What opens tunnels is read once, and again when asked. */
 const ONCE = { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false, retry: false } as const;
 
+/** The extras' home's figures: how many clusters are in each state, from one request. */
+export interface Home {
+  notReady: number;
+  unknown: number;
+  paused: number;
+  ready: number;
+  warned: number;
+  /** False where clusters were left out: the figures are the least there is. */
+  complete: boolean;
+  /** No figure here says anything: the person may list in some namespaces only, and the read was cut short. */
+  uncounted?: boolean;
+  /** The only namespace counted, where the person may list no other. */
+  namespace?: string;
+}
+
+export const getHome = (cluster: string) => read<Home>(`${base(cluster)}home`, undefined, (b) => typeof b.ready === 'number' && typeof b.complete === 'boolean', 'its figures');
+
 export function overviewQuery(cluster: string) {
   return queryOptions({
     queryKey: [KEY, 'overview', cluster] as const,

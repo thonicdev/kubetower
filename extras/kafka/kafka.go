@@ -145,6 +145,7 @@ func (Kafka) Legacy() []string { return nil }
 func (x Kafka) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
 		{Method: http.MethodGet, Pattern: "/{$}", Handler: x.overview(h)},
+		{Method: http.MethodGet, Pattern: "/home", Handler: x.home(h)},
 		{Method: http.MethodGet, Pattern: "/clusters/{namespace}/{name}", Handler: x.cluster(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/brokers", Handler: x.brokers(h)},
 		{Method: http.MethodPost, Pattern: "/clusters/{namespace}/{name}/topic", Handler: x.topic(h)},

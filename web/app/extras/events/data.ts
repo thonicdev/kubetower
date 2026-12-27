@@ -233,6 +233,19 @@ export function getPage(cluster: string, window: string, signal?: AbortSignal, n
   return read<Answer>(pagePath(cluster, window, namespace), signal, isAnswer, 'Event Intelligence answered without its tiles, its causes and its changes');
 }
 
+/** The extras' home's figure: the last hour's Warnings, from one request. */
+export interface Home {
+  warnings: number;
+  /** False where Events were left out: the figure is the least there is. */
+  complete: boolean;
+  /** No figure here says anything: the person may list in some namespaces only, and the read was cut short. */
+  uncounted?: boolean;
+  /** The only namespace counted, where the person may list no other. */
+  namespace?: string;
+}
+
+export const getHome = (cluster: string) => read<Home>(`${base(cluster)}home`, undefined, (b) => typeof b.warnings === 'number' && typeof b.complete === 'boolean', 'Event Intelligence answered without its figure');
+
 export function getObject(cluster: string, kind: string, namespace: string, name: string, window: string, signal?: AbortSignal): Promise<Answer> {
   return read<Answer>(objectPathOf(cluster, kind, namespace, name, window), signal, isAnswer, 'Event Intelligence answered this object without its causes and its changes');
 }

@@ -127,6 +127,18 @@ type ListQuery struct {
 	// limit never hides a row they may see behind one they may not.
 	// Zero reads the whole list.
 	Limit int64
+	// Once, with a Limit, holds the read to one request for Limit rows,
+	// whoever asks. Without it, a person who may list the kind only in some
+	// namespaces costs the whole list, read to be narrowed. With it, a person
+	// who may list it in one namespace is read that namespace (Page.Within).
+	// One who may in several is given their rows only where those Limit rows
+	// are the whole list: past it no row is given (Page.Uncounted).
+	// It is for a figure that must cost one list on a cluster of any size. On
+	// one of more than a hundred namespaces the one a person may list is not
+	// looked for, so they are answered as one who may in several, and refused
+	// where the rows read lie in more than a hundred.
+	// Once without a Limit, or with Each or Columns, is refused.
+	Once bool
 	// Columns, when true, reads the list as the API server's table: the
 	// kind's printer columns and each object's metadata, never its body
 	// (`as=Table`, `includeObject=Metadata`). The answer is in Page.Columns
@@ -174,6 +186,15 @@ type Page struct {
 	// timeout, a partial answer from an aggregated API server. An incomplete
 	// list must not be drawn as a complete one.
 	Complete bool
+	// Within, for a read made Once, is the one namespace the person may list
+	// the kind in, when that namespace alone was read: Complete then speaks of
+	// it, and the page must say whose rows these are. Empty otherwise.
+	Within string
+	// Uncounted, for a read made Once by a person who may not list the kind in
+	// every namespace, is that Limit cut it short: Items is empty and says
+	// nothing, not even a floor. How many of the rows read were theirs would
+	// tell how many the others have. Draw no number from this page.
+	Uncounted bool
 	// Note is why Complete is false, in a sentence the page can print. Empty
 	// when Complete is true.
 	Note string
