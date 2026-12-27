@@ -269,8 +269,8 @@ describe('one Kafka cluster', () => {
 
   it('says what is wrong with a topic that has no size', async () => {
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
-    const [one] = s.topics;
-    if (one === undefined) throw new Error('the fixture holds no topic');
+    const one = s.topics.find((t) => !t.internal && (t.bytes ?? 0) > 0);
+    if (one === undefined) throw new Error('the fixture holds no topic with a size');
     const bare = { ...one, under: 0, offline: 0, bytes: null, disk: null };
     draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one, { ...bare, name: 'quiet' }, { ...bare, name: 'gone', offline: 1 }] } });
     await drawn('[data-topic-flat]');
