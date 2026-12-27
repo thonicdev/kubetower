@@ -148,6 +148,9 @@ test('a secret shows its keys, and the masked one is held back until asked', asy
   // takes away: after the click "the first row with a Show button" names the
   // next masked key, still held back.
   const keys = panel.locator('li');
+  // The keys are a read of their own, after the section and its heading:
+  // counted before the first one is drawn, they are none.
+  await expect(keys.or(panel.locator('[data-state]')).first()).toBeVisible({ timeout: 30_000 });
   let masked = -1;
   for (let at = 0; at < (await keys.count()); at += 1) {
     if ((await keys.nth(at).getByRole('button', { name: 'Show' }).count()) > 0) {
@@ -340,8 +343,13 @@ test('a relation leads to its own list, with the object open in the drawer', asy
   const rows = page.locator('tbody tr');
   let link = null;
   for (let at = 0; at < Math.min(await rows.count(), 20); at += 1) {
-    await rows.nth(at).click();
-    await expect(drawer).toBeVisible();
+    const row = rows.nth(at);
+    const id = (await row.getAttribute('data-rowid')) ?? '';
+    await row.click();
+    // This pod's own answer, which brings the Manifest tab with the relations:
+    // looked for before it, a relation is missing from every pod.
+    await expect(drawer.getByRole('heading', { level: 2 })).toHaveText(id.split('/').pop() ?? '');
+    await expect(drawer.getByRole('tab', { name: 'Manifest' })).toBeVisible({ timeout: 30_000 });
     // `*=` and not `^=`: the rendered href carries the router's basename, so a
     // relation reads `/c/…` and a match anchored at `/c/` finds nothing.
     // Not a selector's link (`data-selects`), which opens a filtered list and no
