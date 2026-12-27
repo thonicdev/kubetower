@@ -48,7 +48,7 @@ dialog draws it first, as a New extra line.
   (#817).
 - **Redis viewer says when the other members of a deployment are an old
   answer.** When reading them again fails, they stay under the time they were
-  read, and Refresh reads them again too (#875).
+  read, and the page's Read again reads them too (#875).
 
 ### Added
 
