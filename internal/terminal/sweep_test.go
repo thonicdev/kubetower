@@ -15,7 +15,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/cluster"
 
-	"github.com/thonicdev/kubetower/internal/procstart"
+	"github.com/thonicdev/kubetower/internal/cluster/procstart"
 )
 
 // TestAStartSweepsOnlyWhatAProcessThatIsGoneLeft: a start removes a term- or

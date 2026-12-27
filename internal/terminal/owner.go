@@ -26,7 +26,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/thonicdev/kubetower/internal/procstart"
+	"github.com/thonicdev/kubetower/internal/cluster/procstart"
 )
 
 // ownerFile is the name of the owner record inside a session directory.

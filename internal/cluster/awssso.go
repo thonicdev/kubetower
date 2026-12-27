@@ -15,7 +15,7 @@ import (
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 
 	"github.com/thonicdev/kubetower/internal/cluster/execenv"
-	"github.com/thonicdev/kubetower/internal/procstart"
+	"github.com/thonicdev/kubetower/internal/cluster/procstart"
 )
 
 // What decides whether a private AWS home needs the SSO token cache, and the

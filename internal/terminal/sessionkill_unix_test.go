@@ -14,7 +14,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/thonicdev/kubetower/internal/procstart"
+	"github.com/thonicdev/kubetower/internal/cluster/procstart"
 )
 
 // TestABackgroundJobDoesNotOutliveItsShell: a shell with job control puts
