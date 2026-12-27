@@ -21,9 +21,9 @@ dialog draws it first, as a New extra line.
   resuming a CronJob, removes that annotation (#865).
 - **The AWS SDK's credentials modules are up to date.** After an
   `aws sso login`, the next refresh of an EKS cluster uses the new session.
-  Those still good go on signing while new ones are asked for. Expired
-  credentials never sign, those of an instance role that the SDK extends past
-  their end included (#817).
+  Credentials that are still good go on signing while new ones are asked for.
+  Expired credentials never sign, those of an instance role that the SDK
+  extends past their end included (#817).
 
 ### Removed
 
@@ -54,6 +54,9 @@ dialog draws it first, as a New extra line.
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
+- **Kafka Explorer no longer loses groups with many members.** When their
+  answer was too large and they were asked for in halves, all those of the
+  broker could be shown as not read, as if it did not answer (#887).
 
 ### Added
 

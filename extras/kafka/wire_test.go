@@ -247,7 +247,7 @@ func TestNothingAsksABrokerRoundTheGuard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	made, asked, guards := 0, 0, 0
+	made, asked, guards, loose := 0, 0, 0, 0
 	for _, name := range names {
 		if strings.HasSuffix(name, "_test.go") {
 			continue
@@ -259,15 +259,16 @@ func TestNothingAsksABrokerRoundTheGuard(t *testing.T) {
 		text := string(raw)
 		made += strings.Count(text, "kgo.NewClient(")
 		asked += strings.Count(text, "kc.SeedBrokers()")
-		guards += strings.Count(text, "&guarded{")
+		guards += strings.Count(text, "return guard(")
+		loose += strings.Count(text, "&guarded{")
 		for _, call := range regexp.MustCompile(`\bkc\.\w+`).FindAllString(text, -1) {
 			if !slices.Contains([]string{"kc.SeedBrokers", "kc.Close", "kc.OptValue"}, call) {
 				t.Errorf("%s calls %s", name, call)
 			}
 		}
 	}
-	if made != 1 || asked != 1 || guards != 2 {
-		t.Errorf("%d clients made, %d asked, %d guarded connections; want 1, 1 and 2", made, asked, guards)
+	if made != 1 || asked != 1 || guards != 2 || loose != 1 {
+		t.Errorf("%d clients made, %d asked, %d guarded connections, %d made by hand; want 1, 1, 2 and 1", made, asked, guards, loose)
 	}
 }
 
