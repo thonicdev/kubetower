@@ -23,8 +23,8 @@ dialog draws it first, as a New extra line.
   a look comes first and larger, a paused cluster is counted apart from a failed
   one, a broker is a stack as full as its disk, and the topics are a map where
   the surface is the size, or the list. `?show=notReady` no longer lists the
-  paused clusters nor those whose state is unknown: `Paused` and `Unknown` are
-  filters of their own (#873).
+  paused clusters nor those whose state is unknown: `Paused` and `No status`
+  are filters of their own (#873).
 
 ### Removed
 

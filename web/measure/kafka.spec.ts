@@ -27,3 +27,36 @@ for (const width of [320, 390]) {
     });
   }
 }
+
+/** What is wrong is said on arrival, whatever its size and however many there are. */
+for (const width of [390, 820, 1280]) {
+  test(`at ${String(width)} a topic that is offline or under-replicated is named without a press`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=extra-kafka-small');
+    const named = page.locator('[data-small-area="tiny-offline"]');
+    await named.waitFor();
+    expect(await page.locator('[data-area="tiny-offline"]').evaluate((e) => e.getBoundingClientRect().height * e.getBoundingClientRect().width)).toBeLessThan(400);
+    const box = await named.boundingBox();
+    const map = await page.locator('[data-treemap]').boundingBox();
+    expect((box?.y ?? 1e9) + (box?.height ?? 0)).toBeLessThanOrEqual(map?.y ?? 0);
+    await expect(named).toContainText('1 offline');
+    // Every area with something wrong has its name on it or above.
+    const unnamed = await page.evaluate(() =>
+      [...document.querySelectorAll('[data-area]:not([data-level="ok"])')].filter((e) => e.textContent === '' && document.querySelector(`[data-small-area="${String(e.getAttribute('data-area'))}"]`) === null).map((e) => e.getAttribute('data-area')),
+    );
+    expect(unnamed).toEqual([]);
+  });
+
+  for (const scene of ['warned', 'warned-many']) {
+    test(`at ${String(width)} every cluster with a warning says so, ${scene}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=extra-kafka-${scene}`);
+      const cards = page.locator('[data-kafka-card]');
+      await cards.first().waitFor();
+      const [large, counted] = [await page.getByText('Kafka 3.7 is no longer supported.').count(), await page.locator('[data-warned]').evaluateAll((all) => all.filter((e) => e.getBoundingClientRect().width > 40 && /^\d+ warnings?$/.test(e.textContent)).length)];
+      expect(large).toBe(6);
+      expect(large + counted).toBe(await cards.count());
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBe(0);
+    });
+  }
+}

@@ -32,7 +32,7 @@ import {
 import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_MANY_ZONES_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
 import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS, EVENTS_REASONS_ANSWERS } from './events.fixture';
 import { EVENTS_NODES_ANSWERS } from './events-nodes.fixture';
-import { kafkaLargeAnswers, kafkaManyAnswers, kafkaPartialAnswers, kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicsHiddenAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
+import { kafkaLargeAnswers, kafkaManyAnswers, kafkaPartialAnswers, kafkaSmallAnswers, kafkaWarnedAnswers, kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicsHiddenAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
 import { jvmClassHistogram } from './jvm-histogram.fixture';
 import { jvmMemoryHistory } from './jvm-history.fixture';
 import { jvmThreadDump } from './jvm-threads.fixture';
@@ -1961,6 +1961,9 @@ export const EXTRA_SCENES = {
   'extra-kafka': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER) },
   'extra-kafka-one': { key: 'kafka', answers: kafkaManyAnswers(EXTRA_CLUSTER, 1) },
   'extra-kafka-many': { key: 'kafka', answers: kafkaManyAnswers(EXTRA_CLUSTER, 300) },
+  'extra-kafka-warned': { key: 'kafka', answers: kafkaWarnedAnswers(EXTRA_CLUSTER, 9) },
+  'extra-kafka-warned-many': { key: 'kafka', answers: kafkaWarnedAnswers(EXTRA_CLUSTER, 40) },
+  'extra-kafka-small': { key: 'kafka', answers: kafkaSmallAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-partial': { key: 'kafka', answers: kafkaPartialAnswers(EXTRA_CLUSTER) },
   'extra-kafka-cluster': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-large': { key: 'kafka', answers: kafkaLargeAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },

@@ -461,6 +461,20 @@ export const kafkaManyAnswers = (cluster: string, n: number): Readonly<Record<st
   return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/`]: { ...OVERVIEW, clusters } };
 };
 
+/** `n` ready clusters and a paused one, each with a warning. */
+export const kafkaWarnedAnswers = (cluster: string, n: number): Readonly<Record<string, unknown>> => {
+  const [, paused, , calm] = OVERVIEW.clusters;
+  const warnings = ['Kafka 3.7 is no longer supported.'];
+  const clusters = [...Array.from({ length: n }, (_, i): Summary => ({ ...(calm ?? EVENTS), namespace: TEAMS[i % 10] ?? 'shop', name: `${THINGS[i % 10] ?? 'bus'}-${String(i + 1)}`, warnings })), { ...(paused ?? EVENTS), warnings }];
+  return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/`]: { ...OVERVIEW, clusters } };
+};
+
+/** Nine topics of some gibibytes, and two small ones: one offline, one under-replicated. */
+export const kafkaSmallAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
+  const topics = [...Array.from({ length: 9 }, (_, i) => topic(`${THINGS[i] ?? 'bus'}.v1`, 12, (9 - i) * GIB)), topic('tiny-offline', 1, 2048, { offline: 1 }), topic('tiny-under', 3, 4096, { under: 2 })];
+  return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/clusters/shop/events/brokers`]: { ...STATE, topics, totals: { unread: 0, topics: 11, internal: 0, under: 1, offline: 1 } } };
+};
+
 /** The list cut short, and one cluster nothing was read of. */
 export const kafkaPartialAnswers = (cluster: string): Readonly<Record<string, unknown>> => ({
   ...kafkaAnswers(cluster),

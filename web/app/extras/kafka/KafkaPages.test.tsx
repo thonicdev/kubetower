@@ -21,6 +21,8 @@ interface Asked {
   body: string | undefined;
 }
 
+let client: QueryClient;
+
 /** Draws the page at `path`, its routes answered from `answers`; a Response is
  *  answered as it is. */
 function draw(path: string, answers: Readonly<Record<string, unknown>> = kafkaAnswers('demo')): Asked[] {
@@ -41,8 +43,9 @@ function draw(path: string, answers: Readonly<Record<string, unknown>> = kafkaAn
     ],
     { initialEntries: [`/c/demo/x/kafka${path}`] },
   );
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
-    <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+    <QueryClientProvider client={client}>
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
@@ -120,6 +123,40 @@ describe('the Kafka clusters', () => {
     expect(all('[data-kafka-card]').length).toBeLessThan(300);
   });
 
+  it('lists the warnings of the first six, and counts those of every other one', async () => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const calm = o.clusters.find((c) => c.health === 'ready' && c.warnings.length === 0);
+    if (calm === undefined) throw new Error('the fixture holds no calm cluster');
+    const some = (n: number) => [...Array.from({ length: n }, (_, i) => ({ ...calm, name: `warned-${String(i)}`, warnings: ['Old version.', 'One listener is open.'] })), { ...calm, name: 'asleep', health: 'paused' as const, warnings: ['Old version.'] }];
+    const unsaid = () => all('[data-kafka-card]').filter((e) => !/\d warnings?|Old version\./.test(e.textContent ?? '')).map((e) => e.getAttribute('data-kafka-card'));
+    // Nine in cards.
+    draw('', { [BASE]: { ...o, clusters: some(9) } });
+    await drawn('[data-kafka-card]');
+    expect(all('[data-kafka-card]')).toHaveLength(10);
+    expect(all('[data-kafka-card]').filter((e) => e.textContent?.includes('Old version.One listener is open.'))).toHaveLength(6);
+    expect(unsaid()).toEqual([]);
+    expect(document.querySelector('[data-kafka-card$="/asleep"] [data-warned]')?.textContent).toBe('1 warning');
+    cleanup();
+    // Thirty in lines, and one that has none says none.
+    draw('', { [BASE]: { ...o, clusters: [...some(30), { ...calm, name: 'calm' }] } });
+    await drawn('[data-field]');
+    expect(unsaid()).toEqual([expect.stringMatching(/\/calm$/)]);
+    expect(document.querySelector('[data-field-group$="/asleep"]')?.getAttribute('aria-label')).toContain('1 warning');
+  });
+
+  it('says why one is not ready, and grays an old answer', async () => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const failed = o.clusters.find((c) => c.health === 'notReady');
+    const answers: Record<string, unknown> = { [BASE]: { ...o, clusters: [{ ...failed, reason: 'Pod events-0 is unschedulable.' }] } };
+    draw('', answers);
+    await drawn('[data-kafka-card]');
+    expect(document.querySelector('[data-kafka-card]')?.textContent).toContain('Pod events-0 is unschedulable.');
+    expect(document.querySelector('[data-kafka-card] .grayscale')).toBeNull();
+    answers[BASE] = json({ code: 'unreachable', message: 'no answer' }, 502);
+    await act(() => client.refetchQueries());
+    await waitFor(() => expect(document.querySelector('[data-kafka-card] .grayscale')).not.toBeNull());
+  });
+
   it('none at all is an empty page, not a refusal', async () => {
     draw('', { [BASE]: { complete: true, clusters: [], pools: { state: 'read', complete: true } } });
     await drawn('[data-empty]');
@@ -172,6 +209,29 @@ describe('one Kafka cluster', () => {
     await drawn('[data-more-topics]');
     expect(document.querySelector('[data-treemap]')?.getAttribute('data-treemap')).toBe('81');
     expect(document.querySelector('[data-more-topics]')?.textContent).toBe('+119');
+  });
+
+  it('names every topic that is offline or under-replicated, however small, the worst first', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const like = s.topics.find((t) => !t.internal && t.under === 0 && t.offline === 0 && t.unread === undefined);
+    if (like === undefined) throw new Error('the fixture holds no calm topic');
+    // One hundred under-replicated and large, one offline of a single byte.
+    const many = [...Array.from({ length: 300 }, (_, i) => ({ ...like, name: `t-${String(i)}`, bytes: 1_000_000 - i, under: i < 100 ? 2 : 0 })), { ...like, name: 'tiny', bytes: 1, offline: 1 }];
+    const answers: Record<string, unknown> = { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: many, totals: { unread: 0, topics: 301, internal: 0, under: 100, offline: 1 } } };
+    draw('/clusters/shop/events', answers);
+    await drawn('[data-small-area]');
+    expect(document.querySelector('[data-small-area]')?.getAttribute('data-small-area')).toBe('tiny');
+    expect(document.querySelector('[data-small-area="tiny"]')?.textContent).toBe('tiny1 offline');
+    expect(document.querySelector('[data-small-area="tiny"] a')?.getAttribute('href')).toContain('/topics/tiny');
+    // What is not named is a number that leads to the list.
+    expect(all('[data-small-area]')).toHaveLength(24);
+    expect(document.querySelector('[data-treemap]')?.className).not.toContain('grayscale');
+    expect(document.querySelector('[data-sort]')).toBeNull();
+    answers[`${EVENTS}/brokers`] = json({ code: 'unreachable', message: 'no answer' }, 502);
+    await act(() => client.refetchQueries());
+    await waitFor(() => expect(document.querySelector('[data-treemap]')?.className).toContain('grayscale'));
+    fireEvent.click(document.querySelector('[data-more-small]') as Element);
+    await waitFor(() => expect(topics().length).toBeGreaterThan(24));
   });
 
   it('draws a few brokers whole, and many as a cell each with their cards behind a tab', async () => {
