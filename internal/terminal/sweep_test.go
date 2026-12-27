@@ -14,6 +14,8 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/cluster"
+
+	"github.com/thonicdev/kubetower/internal/cluster/procstart"
 )
 
 // TestAStartSweepsOnlyWhatAProcessThatIsGoneLeft: a start removes a term- or
@@ -30,7 +32,7 @@ func TestAStartSweepsOnlyWhatAProcessThatIsGoneLeft(t *testing.T) {
 		t.Fatal(err)
 	}
 	ancient := time.Now().Add(-ownerlessTTL - 24*time.Hour)
-	reused := fmt.Sprintf("%d 0 %s", os.Getpid(), orDash(pidNamespace()))
+	reused := fmt.Sprintf("%d 0 %s", os.Getpid(), orDash(procstart.Namespace()))
 	cases := []struct {
 		name  string
 		owner string // "" writes no owner record
