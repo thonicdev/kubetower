@@ -13,6 +13,17 @@ dialog draws it first, as a New extra line.
 
 ## Unreleased
 
+## 0.10.2 — Clearer AWS errors
+
+### Fixed
+
+- **The errors of an AWS profile are short.** When a profile's
+  `credential_process` gives no usable credentials, the console says so in one
+  sentence.
+  <!-- highlight -->
+- **An empty answer of the AWS sign-in portal is an error like the others.** The
+  cluster's page says that the portal answered without credentials.
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed
