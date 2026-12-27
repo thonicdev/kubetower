@@ -27,7 +27,7 @@ export function matches(s: Summary, f: Filter): boolean {
     case 'archive':
       return s.archive.state === 'failing';
     case 'backupFailed':
-      return s.backup.state === 'failing' || s.backup.state === 'never';
+      return s.backup.state === 'failing';
     case 'backup':
       return s.backup.late;
     case 'certs':
@@ -203,7 +203,7 @@ function Card({ s, to, now, old }: One): ReactNode {
 function wrong(s: Summary, now: number): string[] {
   return [
     ...(s.archive.state === 'failing' ? ['archive failing'] : []),
-    ...(s.backup.state === 'failing' || s.backup.state === 'never' || s.backup.late ? [backupSays(s, now)] : []),
+    ...(s.backup.state === 'failing' || s.backup.late ? [backupSays(s, now)] : []),
     ...(s.certs.earliest !== undefined && (s.certs.state === 'warn' || s.certs.state === 'bad') ? [`certs ${until(s.certs.earliest, now)}`] : []),
   ];
 }

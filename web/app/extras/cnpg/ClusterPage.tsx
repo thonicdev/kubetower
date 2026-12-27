@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { BackArrow, CopyButton, Mark, OldAnswer, Pending, Pill, trail, useDeclarePageFacts } from '@kubetower/ui';
 
-import { PAGE_PATH, clusterQuery, lagQuery, type Command, type Detail, type Disk, type Member, type Summary } from './data';
+import { PAGE_PATH, backupsRead, clusterQuery, lagQuery, type Command, type Detail, type Disk, type Member, type Summary } from './data';
 import {
   ArchivePill,
   BackupPill,
@@ -147,7 +147,7 @@ export function ClusterView({
             <ArchivePill s={s} />
             {s.backup.scheduled > 0 ? <Pill neutral="muted">{`${String(s.backup.scheduled)} scheduled`}</Pill> : null}
           </div>
-          <BackupDays backups={d.backups} now={now} old={old} />
+          <BackupDays backups={d.backups} now={now} old={old} read={backupsRead(d.sources)} />
           {d.scheduled.length > 0 ? (
             <ul className="flex flex-col gap-0.5 text-xs">
               {d.scheduled.map((sc) => (

@@ -96,8 +96,14 @@ export function BackupPill({ s, now }: { s: Summary; now: number }): ReactNode {
       );
     case 'never':
       return (
-        <Pill tone="bad" title="Backups are configured or asked for, and none has completed.">
+        <Pill tone="warn" title="Backups are configured or asked for, and none has completed.">
           no backup yet
+        </Pill>
+      );
+    case 'unread':
+      return (
+        <Pill neutral="muted" title="The backups were not all read.">
+          backups not read
         </Pill>
       );
     case 'failing':

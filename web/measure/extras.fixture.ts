@@ -1036,7 +1036,11 @@ const CNPG_PARTIAL: CnpgOverview = {
   ...CNPG_OVERVIEW,
   complete: false,
   note: 'Clusters were read in 3 of 5 namespaces.',
-  clusters: PG_CLUSTERS.slice(1, 5).map((c, i) => (i === 3 ? { ...c, instances: c.instances.map((each) => ({ ...each, state: 'unknown' as const })), archive: { state: 'pending' as const } } : c)),
+  clusters: PG_CLUSTERS.slice(1, 5).map((c, i) => (i === 3 ? { ...c, instances: c.instances.map((each) => ({ ...each, state: 'unknown' as const })), archive: { state: 'pending' as const } } : c)).map((c, i) => {
+    // What the server says of a plugin's backups, and of none configured, where it may not list them.
+    const found = { scheduled: c.backup.scheduled, recent: [], total: 0 };
+    return i === 0 ? c : { ...c, backup: i === 1 ? { ...found, state: 'none' as const, expected: false, late: false } : { ...found, state: 'never' as const, expected: true, late: true } };
+  }),
   sources: [{ kind: 'backups.postgresql.cnpg.io', state: 'refused', complete: false, note: 'You may not list Backups.' }],
 };
 

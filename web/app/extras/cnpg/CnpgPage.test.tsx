@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { REFRESH_MS, clusterQuery, overviewQuery, type Overview, type Summary } from './data';
+import { REFRESH_MS, clusterQuery, overviewQuery, type Overview, type Source, type Summary } from './data';
 import { cnpg } from './index';
 import { roleCells } from './extension';
 
@@ -234,6 +234,58 @@ describe('the Postgres (CNPG) page', () => {
     expect(document.querySelector('[data-verdict]')?.textContent).toBe('2healthy/ 2 clusters');
   });
 
+  // What the server answers of a cluster no Backup of which it found.
+  const found = { expected: true, scheduled: 1, recent: [], total: 0 };
+  const never = { ...found, state: 'never' as const, late: true };
+  const none = { ...found, state: 'none' as const, expected: false, late: false, scheduled: 0 };
+  const source = (over: Partial<Source>): Source => ({ kind: 'backups.postgresql.cnpg.io', state: 'read', complete: true, ...over });
+
+  it.each([
+    ['refused', [source({ state: 'refused', complete: false })]],
+    ['failed', [source({ state: 'failed', complete: false })]],
+    ['cut short', [source({ complete: false })]],
+    ['read, their schedules refused', [source({}), source({ kind: 'scheduledbackups.postgresql.cnpg.io', state: 'refused', complete: false })]],
+  ])('says backups are not read, neither failed nor absent, where they were %s', async (_, sources) => {
+    stub({ [OVERVIEW]: { body: overview([summary('a', { backup: never }), summary('b', { backup: none }), summary('c')], { sources }) } });
+    mount();
+    await screen.findByText('a');
+    expect(document.querySelector('[data-verdict]')?.textContent).toBe('3healthy/ 3 clusters');
+    expect([...document.querySelectorAll('[data-part]')].map((e) => e.getAttribute('data-part'))).toEqual(['healthy']);
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-cluster-card]')];
+    expect(cards.map((c) => c.dataset['level'])).toEqual(['ok', 'ok', 'ok']);
+    expect(cards.map((c) => c.textContent.includes('backups not read'))).toEqual([true, true, false]);
+    expect(cards.map((c) => /no backup yet|not backed up|failed/.test(c.textContent))).toEqual([false, false, false]);
+  });
+
+  it('keeps a failure and a late success the operator reports, where the backups were refused', async () => {
+    const backup = summary('x').backup;
+    stub({
+      [OVERVIEW]: {
+        body: overview([summary('a', { backup: { ...backup, state: 'failing' } }), summary('b', { backup: { ...backup, state: 'late', late: true } })], { sources: [source({ state: 'refused', complete: false })] }),
+      },
+    });
+    mount();
+    await screen.findByText('a');
+    expect([...document.querySelectorAll('[data-part]')].map((e) => e.getAttribute('data-part'))).toEqual(['backupFailed', 'backup', 'healthy']);
+  });
+
+  it('does not call a first backup still awaited a failed one', async () => {
+    stub({ [OVERVIEW]: { body: overview([summary('new', { backup: never }), summary('b')], { sources: [source({})] }) } });
+    mount();
+    await screen.findByText('new');
+    expect(document.querySelector('[data-part="backupFailed"]')).toBeNull();
+    const card = document.querySelector<HTMLElement>('[data-cluster-card="db/new"]');
+    expect(card?.dataset['level']).toBe('warn');
+    expect(card?.textContent).toContain('no backup yet');
+  });
+
+  it('says none is backed up where the cluster serves no Backup', async () => {
+    stub({ [OVERVIEW]: { body: overview([summary('a', { backup: none })], { sources: [source({ state: 'absent', complete: false })] }) } });
+    mount();
+    await screen.findByText('a');
+    expect(document.querySelector('[data-part="none"]')?.textContent).toBe('1Not backed up');
+  });
+
   it('leads with a broken archive where every cluster is healthy', async () => {
     stub({ [OVERVIEW]: { body: overview([summary('one', { archive: { state: 'failing', message: 'exit status 2' } }), summary('two')]) } });
     mount();
@@ -308,6 +360,22 @@ describe('the Postgres (CNPG) page', () => {
 });
 
 describe('a cluster page', () => {
+  it('leaves the days of the backups unread where they were refused', async () => {
+    const body = { now: NOW, summary: summary('pg', { backup: { state: 'never', expected: true, late: true, scheduled: 0, recent: [], total: 0 } }), members: [], conditions: [], events: [], backups: [], scheduled: [], poolers: [], declared: [], commands: [] };
+    const page = '/x/kind/cnpg/clusters/db/pg';
+    stub({ [page]: { body: { ...body, sources: [{ kind: 'backups.postgresql.cnpg.io', state: 'refused', complete: false }] } } });
+    mount('x/cnpg/clusters/db/pg');
+    await waitFor(() => expect(document.querySelector('[data-backup-days]')).not.toBeNull());
+    const said = screen.getByLabelText('Backups').textContent;
+    expect(said).toContain('backups not read');
+    expect(said).toContain('Not read');
+    expect(said).not.toMatch(/no backup/i);
+    cleanup();
+    stub({ [page]: { body: { ...body, sources: [{ kind: 'backups.postgresql.cnpg.io', state: 'read', complete: true }] } } });
+    mount('x/cnpg/clusters/db/pg');
+    await waitFor(() => expect(screen.getByLabelText('Backups').textContent).toContain('No backup in 30 d'));
+  });
+
   it('draws the topology, the members, the timeline and the events', async () => {
     const s = summary('pg');
     stub({

@@ -10,7 +10,7 @@ import { ago, instanceWords, seconds } from './parts';
 const HEALTH_LEVEL: Readonly<Record<Summary['health'], Level>> = { healthy: 'ok', switchover: 'busy', progressing: 'busy', degraded: 'bad', failing: 'bad' };
 const INSTANCE_LEVEL: Readonly<Record<Instance['state'], Level>> = { healthy: 'ok', replicating: 'busy', failed: 'bad', unknown: 'unknown' };
 const ARCHIVE_LEVEL: Readonly<Record<Summary['archive']['state'], Level>> = { ok: 'ok', failing: 'bad', pending: 'unknown', none: 'off' };
-const BACKUP_LEVEL: Readonly<Record<Summary['backup']['state'], Level>> = { ok: 'ok', late: 'warn', failing: 'bad', never: 'bad', none: 'off' };
+const BACKUP_LEVEL: Readonly<Record<Summary['backup']['state'], Level>> = { ok: 'ok', late: 'warn', failing: 'bad', never: 'warn', none: 'off', unread: 'unknown' };
 const CERT_LEVEL: Readonly<Record<Summary['certs']['state'], Level>> = { ok: 'ok', warn: 'warn', bad: 'bad', unknown: 'unknown' };
 
 export const healthLevel = (s: Summary): Level => HEALTH_LEVEL[s.health];
@@ -141,8 +141,9 @@ const PLATE: Readonly<Record<Level, string>> = { ok: 'bg-deck', bad: 'bg-bad', w
 const timeOf = (m: BackupMark): number => Date.parse(m.stoppedAt ?? m.startedAt ?? m.createdAt ?? '');
 
 /** Thirty times 24 h, the last at the right: a plate for each backup taken in
- *  them, and an outline where none was. */
-export function BackupDays({ backups, now, days = 30, old = false }: { backups: readonly BackupMark[]; now: number; days?: number; old?: boolean }): ReactNode {
+ *  them, and an outline where none was. Where they were not `read` whole, an
+ *  outline says nothing. */
+export function BackupDays({ backups, now, days = 30, old = false, read = true }: { backups: readonly BackupMark[]; now: number; days?: number; old?: boolean; read?: boolean }): ReactNode {
   const slots = Array.from({ length: days }, (): BackupMark[] => []);
   for (const b of backups) {
     // Up to an hour ahead is a clock that differs, not another day.
@@ -153,11 +154,11 @@ export function BackupDays({ backups, now, days = 30, old = false }: { backups: 
   const older = backups.length - drawn;
   return (
     <figure className={`flex flex-col gap-1.5 ${old ? 'opacity-60 grayscale' : ''}`} data-backup-days={drawn}>
-      <ol className="flex h-16 items-end gap-0.5 sm:gap-1" aria-label={`${String(drawn)} backups in the last ${String(days)} days${older > 0 ? `, ${String(older)} older` : ''}`}>
+      <ol className="flex h-16 items-end gap-0.5 sm:gap-1" aria-label={`${String(drawn)} backups in the last ${String(days)} days${older > 0 ? `, ${String(older)} older` : ''}${read ? '' : ', not all read'}`}>
         {slots.map((list, i) => {
           const ago24 = days - 1 - i;
           const when = ago24 === 0 ? 'Last 24 h' : `${String(ago24)} d ago`;
-          const said = list.length === 0 ? 'no backup' : list.map((b) => `${b.name}: ${b.phase}${b.error === undefined ? '' : ` - ${b.error}`}`).join('\n');
+          const said = list.length === 0 ? (read ? 'no backup' : 'not read') : list.map((b) => `${b.name}: ${b.phase}${b.error === undefined ? '' : ` - ${b.error}`}`).join('\n');
           const mark = worst(list.map((b) => phaseLevel(b.phase)));
           return (
             <li key={when} title={`${when}\n${said}`} className="flex min-w-0 flex-1 flex-col items-center gap-1">
@@ -178,7 +179,7 @@ export function BackupDays({ backups, now, days = 30, old = false }: { backups: 
       </ol>
       <figcaption className="flex justify-between text-2xs text-muted">
         <span>−{days} d</span>
-        {drawn === 0 ? <span>{`No backup in ${String(days)} d`}</span> : null}
+        {drawn > 0 && read ? null : <span>{read ? `No backup in ${String(days)} d` : drawn > 0 ? 'Not all read' : 'Not read'}</span>}
         <span>now</span>
       </figcaption>
     </figure>
@@ -192,6 +193,8 @@ export function backupSays(s: Summary, now: number): string {
       return 'not backed up';
     case 'never':
       return 'no backup yet';
+    case 'unread':
+      return 'backups not read';
     case 'failing':
       return 'backup failed';
     default:
