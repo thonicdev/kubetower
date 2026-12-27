@@ -116,6 +116,55 @@ describe('the Kafka clusters', () => {
     expect(document.querySelector('[data-kafka-card$="/zero"] [data-facts]')?.textContent).toContain('0 brokers');
   });
 
+  it.each([
+    ['notReady', ['shop/failed']],
+    ['warnings', ['shop/warned']],
+    ['unknown', ['shop/unsaid']],
+    ['paused', ['shop/asleep']],
+    ['ready', ['shop/warned', 'shop/calm']],
+    ['nonsense', ['shop/failed', 'shop/warned', 'shop/unsaid', 'shop/asleep', 'shop/calm']],
+  ])('an address that shows %s draws those and no other', async (show, names) => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const [one] = o.clusters;
+    if (one === undefined) throw new Error('the fixture holds no cluster');
+    const as = (name: string, health: Overview['clusters'][number]['health'], warnings: string[] = []) => ({ ...one, namespace: 'shop', name, health, warnings });
+    draw(`?show=${show}`, { [BASE]: { ...o, clusters: [as('calm', 'ready'), as('warned', 'ready', ['Old version.']), as('asleep', 'paused'), as('unsaid', 'unknown'), as('failed', 'notReady')] } });
+    await drawn('[data-kafka-card]');
+    expect(all('[data-kafka-card]').map((e) => e.getAttribute('data-kafka-card'))).toEqual(names);
+  });
+
+  it('counts at least as many where the list was cut short, and exactly where it was not', async () => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const total = () => document.querySelector('[data-total]')?.textContent;
+    draw('', { [BASE]: { ...o, complete: false, note: 'Two namespaces were not read.' } });
+    await drawn('[data-kafka-card]');
+    expect(total()).toBe('≥ 4clusters');
+    expect(document.querySelector('[data-part="notReady"]')?.textContent).toContain('≥ 1');
+    expect(document.querySelector('[data-notes]')?.textContent).toContain('Two namespaces were not read.');
+    cleanup();
+    draw('', { [BASE]: { ...o, complete: true } });
+    await drawn('[data-kafka-card]');
+    expect(total()).toBe('4clusters');
+  });
+
+  it('calls them all ready only where none has a warning', async () => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const calm = o.clusters.find((c) => c.health === 'ready' && c.warnings.length === 0);
+    if (calm === undefined) throw new Error('the fixture holds no calm cluster');
+    draw('', { [BASE]: { ...o, clusters: [calm, { ...calm, name: 'warned', warnings: ['Old version.'] }] } });
+    await drawn('[data-kafka-card]');
+    expect(document.querySelector('[data-total]')?.textContent).toBe('2clusters');
+  });
+
+  it('draws the plates of a paused cluster as off', async () => {
+    const o = kafkaAnswers('demo')[BASE] as Overview;
+    const [one] = o.clusters;
+    if (one === undefined) throw new Error('the fixture holds no cluster');
+    draw('', { [BASE]: { ...o, clusters: [{ ...one, health: 'paused' as const, brokers: 2 }] } });
+    await drawn('[data-kafka-card]');
+    expect(all('[data-kafka-card] [data-plate]').map((e) => e.getAttribute('data-plate'))).toEqual(['off', 'off']);
+  });
+
   it('draws three hundred by the hundred', async () => {
     const o = kafkaAnswers('demo')[BASE] as Overview;
     const calm = o.clusters.find((c) => c.health === 'ready' && c.warnings.length === 0);
@@ -146,6 +195,7 @@ describe('the Kafka clusters', () => {
     draw('', answers);
     await drawn('[data-kafka-card]');
     expect(document.querySelector('[data-kafka-card]')?.textContent).toContain('Pod events-0 is unschedulable.');
+    expect(document.querySelector('[data-kafka-card] a')?.getAttribute('title')).toContain('Not ready: Pod events-0 is unschedulable.');
     expect(document.querySelector('[data-kafka-card] .grayscale')).toBeNull();
     answers[BASE] = json({ code: 'unreachable', message: 'no answer' }, 502);
     await act(() => client.refetchQueries());
