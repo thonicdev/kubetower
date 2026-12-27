@@ -9,7 +9,10 @@ release's highlights: every entry under `### Added`, and an entry under
 `### Fixed` that ends with `<!-- highlight -->`, by its bold lead, at most five
 per release. Keep the bold lead one short sentence: it is all the dialog draws.
 An entry that introduces an extra carries `<!-- extra: <key> -->`, and the
-dialog draws it first, as a New extra line.
+dialog draws it first, with its emblem. An entry under `### Changed` that draws
+an extra anew carries `<!-- redone: <key> -->`: it is drawn the same way, and no
+other Changed entry is drawn. What follows the version in a release's heading is
+its short title there.
 
 ## Unreleased
 
@@ -20,6 +23,9 @@ dialog draws it first, as a New extra line.
   phase opens the list of exactly its pods, where the list can hold just those.
   What is wrong is written in full, and on a phone each row takes several lines
   rather than running off the panel (#870).
+- **What's new puts a release's extras first, each with its emblem.** A press
+  opens the extra, or its switch while it is off. What is new and what is fixed
+  have a shape each, and the other releases are one press away (#882).
 - **Scale offers the count a stopped workload ran before.** A Deployment or a
   StatefulSet that an application's Stop left at zero is offered its own count
   again, from the annotation `kubetower.dev/stopped-replicas`. Scaling it up, or
@@ -34,7 +40,7 @@ dialog draws it first, as a New extra line.
   one, a broker is a stack as full as its disk, and the topics are a map where
   the surface is the size, or the list. `?show=notReady` no longer lists the
   paused clusters nor those whose state is unknown: `Paused` and `No status`
-  are filters of their own (#873).
+  are filters of their own (#873). <!-- redone: kafka -->
 - **Postgres (CNPG) draws each cluster, its disks and its backups.** A cluster
   is its primary, its replicas and its WAL archive, what needs a look first and
   larger. A degraded cluster is a failure, and one whose WAL archive fails leads
@@ -42,6 +48,7 @@ dialog draws it first, as a New extra line.
   red from 90 %. `Backup failed`, `Cert expired` and `Not backed up` are new
   filters, and backups you may not list are `not read`, never late or absent. The
   replication lag no longer runs past its card on a phone (#885).
+  <!-- redone: cnpg -->
 - **On a phone, an extra's filters are one line that scrolls.** Postgres (CNPG)
   and Kafka Explorer (#885).
 

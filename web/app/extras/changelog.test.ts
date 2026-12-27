@@ -17,8 +17,9 @@ describe("the changelog's extra markers", () => {
   let root = resolve(process.cwd());
   while (!existsSync(join(root, 'go.mod')) && dirname(root) !== root) root = dirname(root);
   const text = readFileSync(join(root, 'CHANGELOG.md'), 'utf8');
-  const marked = [...text.matchAll(/<!--\s*extra:\s*([^\s>]+?)\s*-->/g)].map((match) => match[1] ?? '');
-  const read = parseChangelog(text).flatMap((release) => release.highlights.flatMap((highlight) => highlight.extra ?? []));
+  const marked = [...text.matchAll(/<!--\s*(?:extra|redone):\s*([^\s>]+?)\s*-->/g)].map((match) => match[1] ?? '');
+  // What is not released yet is read as a release: a marker is refused before it ships.
+  const read = parseChangelog(text.replace(/^## Unreleased$/m, '## 99.0.0')).flatMap((release) => release.highlights.flatMap((highlight) => highlight.extra ?? []));
 
   it('marks at least the one 0.2.1 introduced', () => {
     expect(read).toContain('storage');
