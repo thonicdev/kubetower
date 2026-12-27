@@ -345,7 +345,7 @@ function ExtensionCard({
               {summary}
             </p>
           )}
-          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1" data-extra-badges="">
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1 *:flex" data-extra-badges="">
             <StateBadge on={item.enabled} unusable={item.unavailable !== undefined} />
             <UnavailableBadge item={item} cluster={cluster} />
             {item.pinned ? (

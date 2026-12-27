@@ -81,11 +81,11 @@ const slab = (w: number, h: number, r = 0.25) => `M${-w / 2 + r} ${-h} H${w / 2 
 
 const DRAWN = {
   // A certificate, its seal and ribbons.
-  certificate: ({ stand, line, spot }) => (
+  certificate: ({ stand, line }) => (
     <>
       {stand(-0.1, 0.2, 0, slab(4.4, 3.5), 0.3, <>{line('M-1.6 -2.75 H0.9', 0.3)}{line('M-1.6 -2 H0.3')}{line('M-1.6 -1.4 H0')}{line('M-1.6 -0.8 H-0.4')}</>)}
       {stand(1.15, 0.75, 0, 'M-0.55 -1.2 L-0.75 0.25 L0 -0.2 L0.75 0.25 L0.55 -1.2 Z', 0.12, undefined, RIGHT)}
-      {stand(1.15, 0.95, 0, disc(0, -1.45, 0.95), 0.2, <>{line('M-0.42 -1.45 L-0.1 -1.1 L0.46 -1.82', 0.26, DARK)}{spot('')}</>, PALE)}
+      {stand(1.15, 0.95, 0, disc(0, -1.45, 0.95), 0.2, line('M-0.42 -1.45 L-0.1 -1.1 L0.46 -1.82', 0.26, DARK), PALE)}
     </>
   ),
   // A Git branch, brought to a cluster.

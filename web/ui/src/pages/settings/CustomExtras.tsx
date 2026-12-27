@@ -276,8 +276,10 @@ function CustomCard({
           <h3 className="truncate text-sm font-medium text-fg" title={extra.name}>
             {extra.name}
           </h3>
-          <p className="truncate font-mono text-xs text-muted" title={`${extra.id} ${extra.version}`}>
-            {extra.id} · {extra.version}
+          {/* The version stays whole: the id gives way before it. */}
+          <p className="flex min-w-0 font-mono text-xs whitespace-pre text-muted" title={`${extra.id} ${extra.version}`}>
+            <span className="truncate">{extra.id}</span>
+            <span className="max-w-3/4 shrink-0 truncate" data-custom-version-shown=""> · {extra.version}</span>
           </p>
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1" data-custom-badges="">
             <StatePill extra={extra} />

@@ -34,8 +34,7 @@ export interface Extension {
    *  window. Absent, the generic `extra` glyph is drawn. */
   icon?: IconName;
   /** **Optional.** The drawing of what it is about, on its card in Settings >
-   *  Extra and in What's new. Absent, a small board made from its key, the same
-   *  every time. */
+   *  Extra. Absent, a small board made from its key, the same every time. */
   emblem?: EmblemName;
   /** Every key it was published under before, each held to the same pattern.
    *  A bookmark to `/c/{cluster}/x/<old>/…` is redirected to `x/<key>/…`, and

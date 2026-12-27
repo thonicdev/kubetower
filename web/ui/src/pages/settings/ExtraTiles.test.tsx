@@ -405,6 +405,8 @@ describe("an extra's tool badges", () => {
   it('draws them on the card and in its window', () => {
     mount(withBadges(['Cilium', 'Calico']));
     expect([...tile('kubecron').querySelectorAll('[data-extra-tool]')].map((one) => one.textContent)).toEqual(['Cilium', 'Calico']);
+    // A pill cut on a narrow card says itself whole on hover.
+    expect([...tile('kubecron').querySelectorAll('[data-extra-tool] [data-pill]')].map((one) => one.getAttribute('title'))).toEqual(['Cilium', 'Calico']);
     fireEvent.click(edit('kubecron'));
     expect(modal().querySelector('[data-extra-about-badges]')?.textContent).toBe('CiliumCalico');
   });

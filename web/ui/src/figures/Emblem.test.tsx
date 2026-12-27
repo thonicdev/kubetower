@@ -22,6 +22,16 @@ describe('Emblem', () => {
     for (const name of DRAWINGS) expect(svg({ name, of: 'x', state: 'off' }), name).not.toContain('var(--color-plate-ink-light)');
   });
 
+  it('grays the one that is on and cannot open, and no other', () => {
+    expect(svg({ name: 'shield', of: 'x', state: 'unusable' })).toContain('grayscale');
+    expect(svg({ name: 'shield', of: 'x' })).not.toContain('grayscale');
+    expect(svg({ name: 'shield', of: 'x', state: 'off' })).not.toContain('grayscale');
+  });
+
+  it('draws no empty path', () => {
+    for (const name of DRAWINGS) expect(svg({ name, of: 'x' }), name).not.toContain(' d=""');
+  });
+
   it('makes one for an extra that names none: the same for a key, another for the next', () => {
     const keys = ['api-latency', 'dns-errors', 'queue-depth', 'cert-dates', 'team-board', 'team-boards'];
     expect(svg({ of: 'api-latency' })).toBe(svg({ of: 'api-latency' }));
