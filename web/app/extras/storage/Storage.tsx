@@ -265,8 +265,10 @@ const ROOM = 'hidden @wide:table-cell';
 const MOUNTED = 'hidden @4xl:table-cell';
 
 /** The first column takes what the others leave, and its names break there: some
- *  charts' claims have names of 70 characters, which pushed the last columns out. */
-const FIRST = 'sm:min-w-28 sm:whitespace-normal sm:wrap-anywhere';
+ *  charts' claims have names of 70 characters, which pushed the last columns out.
+ *  Its heading asks for no width, so that the font does not decide what fits. */
+const FIRST = 'sm:min-w-16 sm:whitespace-normal sm:wrap-anywhere';
+const FIRST_HEAD = 'sm:max-w-0 sm:truncate';
 
 /** A name in another column takes its own width up to a cap, then breaks. */
 const NAME = 'block w-max max-w-36 whitespace-normal wrap-anywhere @7xl:max-w-80';
@@ -282,7 +284,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
         <table className={`${TABLE} w-full`} data-rows={String(drawn.length)}>
           <thead className="bg-panel">
             <tr className={HEAD_ROW}>
-              <th className={headCell()}>Claim</th>
+              <th className={`${headCell()} ${FIRST_HEAD}`}>Claim</th>
               <th className={headCell()}>Status</th>
               <th className={headCell()}>Used</th>
               <th className={headCell()}>Size</th>
@@ -377,7 +379,7 @@ export function Volumes({ cluster, data, rows }: { cluster: string; data: Overvi
         <table className={`${TABLE} w-full`} data-rows={String(drawn.length)}>
           <thead className="bg-panel">
             <tr className={HEAD_ROW}>
-              <th className={headCell()}>Volume</th>
+              <th className={`${headCell()} ${FIRST_HEAD}`}>Volume</th>
               <th className={headCell()}>Status</th>
               <th className={headCell()}>Size</th>
               <th className={headCell()}>Reclaim</th>
@@ -435,7 +437,7 @@ export function Classes({ cluster, data, rows }: { cluster: string; data: Overvi
       <table className={`${TABLE} w-full`} data-rows={String(rows.length)}>
         <thead className="bg-panel">
           <tr className={HEAD_ROW}>
-            <th className={headCell()}>Class</th>
+            <th className={`${headCell()} ${FIRST_HEAD}`}>Class</th>
             <th className={headCell()}>Provisioner</th>
             <th className={headCell()}>Reclaim</th>
             <th className={headCell()}>Binding</th>

@@ -252,7 +252,7 @@ export function Certificates({ cluster, data, show, focus }: { cluster: string; 
         <table className={`${TABLE} w-full`} data-rows={String(drawn.length)}>
           <thead className="bg-panel">
             <tr className={HEAD_ROW}>
-              <th className={headCell()}>Certificate</th>
+              <th className={`${headCell()} sm:max-w-0 sm:truncate`}>Certificate</th>
               <th className={headCell()}>Expires</th>
               <th className={headCell()}>Ready</th>
               <th className={headCell()}>Issuer</th>
@@ -292,9 +292,10 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
   return (
     <tr data-cert={`${c.namespace}/${c.name}`} data-band={c.band} className={ROW}>
       {/* The namespace goes under a name that may break, so that the columns beside
-          it are on the screen; where the DNS names have no room of their own,
-          they are on hover and on the certificate's page. */}
-      <td className={`${bodyCell()} min-w-28 max-sm:min-w-32 @max-3xs:min-w-20 whitespace-normal wrap-anywhere`}>
+          it are on the screen, and its heading asks for no width; where the DNS
+          names have no room of their own, they are on hover and on the
+          certificate's page. */}
+      <td className={`${bodyCell()} min-w-16 max-sm:min-w-32 @max-3xs:min-w-20 whitespace-normal wrap-anywhere`}>
         <span className="block @wide:w-max @wide:max-w-56 @7xl:max-w-96">
           <Link data-name="" to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} title={names === '' ? undefined : names} className={`text-fg hover:underline ${focusRing}`}>
             {c.name}
