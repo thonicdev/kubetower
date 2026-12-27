@@ -77,6 +77,9 @@ dialog draws it first, as a New extra line.
 - **Kafka Explorer no longer loses groups with many members.** When their
   answer was too large and they were asked for in halves, all those of the
   broker could be shown as not read, as if it did not answer (#887).
+- **Redis viewer says when the other members of a deployment are an old
+  answer.** When reading them again fails, they stay under the time they were
+  read, and the page's Read again reads them too (#875).
 
 ### Added
 
