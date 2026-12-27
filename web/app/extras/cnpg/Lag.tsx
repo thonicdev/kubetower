@@ -1,6 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { HEAD_ROW, OldAnswer, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, headCell } from '@kubetower/ui';
+import { OldAnswer, Pending, Pill, btnSecondary } from '@kubetower/ui';
 
 import { CnpgProblem, type Lag, type ReplicaLag } from './data';
 import { seconds } from './parts';
@@ -41,62 +41,43 @@ export function LagBar({ lag, started, onRead }: { lag: UseQueryResult<Lag>; sta
           <Pending what="the lag" />
         ) : null
       ) : lag.data.replicas.length === 0 ? null : (
-        <table className={`${TABLE} w-fit tabular-nums`} data-lag-table="">
-          <thead>
-            <tr className={HEAD_ROW}>
-              <th className={headCell()}>Standby</th>
-              <th className={headCell()}>State</th>
-              <th className={`${headCell()} text-right`} title="Primary flushed WAL until the standby wrote it">
-                Write
-              </th>
-              <th className={`${headCell()} text-right`} title="Until the standby flushed it to disk">
-                Flush
-              </th>
-              <th className={`${headCell()} text-right`} title="Until the standby replayed it">
-                Replay
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {lag.data.replicas.map((r) => (
-              <Row key={r.name} r={r} />
-            ))}
-          </tbody>
-        </table>
+        <ul className="flex flex-col divide-y divide-line" aria-label="Replication lag" data-lag-table="">
+          {lag.data.replicas.map((r) => (
+            <Row key={r.name} r={r} />
+          ))}
+        </ul>
       )}
     </div>
   );
 }
 
-function Figure({ v }: { v: number | undefined }): ReactNode {
-  return v === undefined ? (
-    <span className="text-muted" title="Not measured: Postgres reported no lag, nothing was replayed lately">
-      —
+function Figure({ label, hint, v }: { label: string; hint: string; v: number | undefined }): ReactNode {
+  return (
+    <span className="flex items-baseline gap-1" title={v === undefined ? 'Not measured: Postgres reported no lag, nothing was replayed lately' : hint}>
+      <span className={v === undefined ? 'text-muted' : 'text-sm font-semibold'}>{v === undefined ? '—' : seconds(v)}</span>
+      <span className="text-2xs text-muted">{label}</span>
     </span>
-  ) : (
-    <span>{seconds(v)}</span>
   );
 }
 
+/** One standby: the figures go under its name where the card is narrow. */
 function Row({ r }: { r: ReplicaLag }): ReactNode {
   return (
-    <tr className={ROW} data-lag-replica={r.name}>
-      <td className={`${bodyCell()} font-medium`}>{r.name}</td>
-      <td className={bodyCell()}>
-        <Pill tone={r.state === 'streaming' ? 'ok' : 'warn'} title={r.sync === '' ? undefined : r.sync}>
+    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5 text-sm" data-lag-replica={r.name}>
+      <span className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
+        <span className="max-w-full truncate font-medium" title={r.name}>
+          {r.name}
+        </span>
+        <Pill tone={r.state === 'streaming' ? undefined : 'warn'} title={r.sync === '' ? undefined : r.sync}>
           {r.sync === '' || r.sync === 'async' ? r.state : `${r.state} · ${r.sync}`}
         </Pill>
-      </td>
-      <td className={`${bodyCell()} text-right`}>
-        <Figure v={r.write} />
-      </td>
-      <td className={`${bodyCell()} text-right`}>
-        <Figure v={r.flush} />
-      </td>
-      <td className={`${bodyCell()} text-right`}>
-        <Figure v={r.replay} />
-      </td>
-    </tr>
+      </span>
+      <span className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
+        <Figure label="write" hint="Primary flushed WAL until the standby wrote it" v={r.write} />
+        <Figure label="flush" hint="Until the standby flushed it to disk" v={r.flush} />
+        <Figure label="replay" hint="Until the standby replayed it" v={r.replay} />
+      </span>
+    </li>
   );
 }
 

@@ -44,7 +44,8 @@ export interface BackupMark {
 }
 
 export interface BackupState {
-  state: 'none' | 'never' | 'failing' | 'late' | 'ok';
+  /** `unread` is this page's own: see `heard`. */
+  state: 'none' | 'never' | 'failing' | 'late' | 'ok' | 'unread';
   expected: boolean;
   late: boolean;
   lastSuccess?: string;
@@ -311,12 +312,27 @@ async function read<T>(path: string, signal: AbortSignal | undefined, check: (bo
   return body;
 }
 
+const BACKUP_KINDS: ReadonlySet<string> = new Set(['backups.postgresql.cnpg.io', 'scheduledbackups.postgresql.cnpg.io']);
+
+/** Whether the backups and their schedules were read whole. A kind the cluster
+ *  does not serve has none: that is an answer. */
+export const backupsRead = (sources: readonly Source[]): boolean =>
+  !sources.some((s) => BACKUP_KINDS.has(s.kind) && (s.state === 'refused' || s.state === 'failed' || (s.state === 'read' && !s.complete)));
+
+/** A cluster as the page may speak of it. "No backup yet" and "not backed up"
+ *  come from finding none, which says nothing where they were not read. A
+ *  failure, or a success the operator reports, stays. */
+function heard(s: Summary, sources: readonly Source[]): Summary {
+  if (backupsRead(sources) || (s.backup.state !== 'never' && s.backup.state !== 'none')) return s;
+  return { ...s, backup: { ...s.backup, state: 'unread', late: false } };
+}
+
 export function getOverview(cluster: string, signal?: AbortSignal): Promise<Overview> {
-  return read<Overview>(overviewPath(cluster), signal, (b) => Array.isArray(b.clusters) && typeof b.counts === 'object', 'its overview');
+  return read<Overview>(overviewPath(cluster), signal, (b) => Array.isArray(b.clusters) && typeof b.counts === 'object', 'its overview').then((o) => ({ ...o, clusters: o.clusters.map((s) => heard(s, o.sources)) }));
 }
 
 export function getCluster(cluster: string, namespace: string, name: string, signal?: AbortSignal): Promise<Detail> {
-  return read<Detail>(clusterPath(cluster, namespace, name), signal, (b) => Array.isArray(b.members) && typeof b.summary === 'object' && Array.isArray(b.commands), 'a cluster');
+  return read<Detail>(clusterPath(cluster, namespace, name), signal, (b) => Array.isArray(b.members) && typeof b.summary === 'object' && Array.isArray(b.commands), 'a cluster').then((d) => ({ ...d, summary: heard(d.summary, d.sources) }));
 }
 
 export function getPodRoles(cluster: string, signal?: AbortSignal): Promise<PodRoles> {

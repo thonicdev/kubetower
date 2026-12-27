@@ -8564,6 +8564,8 @@ components:
       description: >-
         One band of the workload phase bar. **Data and not a drawing**: markup
         composed on the server is the one thing this contract refuses everywhere.
+        `ref` opens the list holding exactly these pods, and is absent where the
+        list cannot be narrowed to them.
       required: [phase, count]
       properties:
         phase: { type: string }

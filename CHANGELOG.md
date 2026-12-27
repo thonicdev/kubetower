@@ -18,6 +18,11 @@ its short title there.
 
 ### Changed
 
+- **The overview starts with what is broken.** The workloads and pods in trouble
+  come first, then the workloads and the capacity. In the bar of pod phases, a
+  phase opens the list of exactly its pods, where the list can hold just those.
+  What is wrong is written in full, and on a phone each row takes several lines
+  rather than running off the panel (#870).
 - **What's new puts a release's extras first, each with its emblem.** A press
   opens the extra, or its switch while it is off. What is new and what is fixed
   have a shape each, and the other releases are one press away (#882).
@@ -36,6 +41,16 @@ its short title there.
   the surface is the size, or the list. `?show=notReady` no longer lists the
   paused clusters nor those whose state is unknown: `Paused` and `No status`
   are filters of their own (#873). <!-- redone: kafka -->
+- **Postgres (CNPG) draws each cluster, its disks and its backups.** A cluster
+  is its primary, its replicas and its WAL archive, what needs a look first and
+  larger. A degraded cluster is a failure, and one whose WAL archive fails leads
+  the page. An instance is a stack as full as its data disk, amber from 80 % and
+  red from 90 %. `Backup failed`, `Cert expired` and `Not backed up` are new
+  filters, and backups you may not list are `not read`, never late or absent. The
+  replication lag no longer runs past its card on a phone (#885).
+  <!-- redone: cnpg -->
+- **On a phone, an extra's filters are one line that scrolls.** Postgres (CNPG)
+  and Kafka Explorer (#885).
 
 ### Removed
 

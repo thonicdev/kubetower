@@ -70,8 +70,8 @@ describe('a read that fails under an answer already drawn', () => {
     ['the storage', storage.routes, 'x/storage', EXTRA_SCENES['extra-storage'].answers, '[data-claim]', true],
     ['the certificates', certmanager.routes, 'x/certmanager', EXTRA_SCENES['extra-certmanager'].answers, '[data-cert]', true],
     ['one CronJob', kubecron.routes, 'x/kubecron/shop/nightly-export', { [`/x/${EXTRA_CLUSTER}/kubecron/cronjobs/shop/nightly-export`]: HISTORY }, '[data-square]', true],
-    ['the Postgres clusters', cnpg.routes, 'x/cnpg', CNPG_ANSWERS, '[data-instance]', false],
-    ['one Postgres cluster', cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, '[data-instance]', false],
+    ['the Postgres clusters', cnpg.routes, 'x/cnpg', CNPG_ANSWERS, '[data-stack]', false],
+    ['one Postgres cluster', cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, '[data-stack]', false],
     ['DNS', dns.routes, 'x/dns', EXTRA_SCENES['extra-dns'].answers, '[data-tile="qps"]', false],
   ] as const)('is said on %s, above it, until one succeeds', async (_, routes, at, answers, kept, button) => {
     const { reads, again } = draw(routes, at, answers);
@@ -89,6 +89,19 @@ describe('a read that fails under an answer already drawn', () => {
     await again(button);
     await waitFor(() => expect(mark()).toBeNull());
     expect(document.querySelector(kept)).not.toBeNull();
+  });
+
+  it('grays the Postgres clusters of an old answer, and draws them in color again', async () => {
+    const { reads, again } = draw(cnpg.routes, 'x/cnpg', CNPG_ANSWERS);
+    await drawn('[data-iso]');
+    expect(document.querySelector('[data-iso][data-old]')).toBeNull();
+    reads.fail = true;
+    await again(false);
+    await drawn('[data-stale]');
+    expect(document.querySelectorAll('[data-iso]:not([data-old])')).toHaveLength(0);
+    reads.fail = false;
+    await again(false);
+    await waitFor(() => expect(document.querySelector('[data-iso][data-old]')).toBeNull());
   });
 
   const DAY_RUN = { id: 'r1', namespace: 'shop', cronJob: 'sitemap-generator', pod: 'sitemap-generator-1', trigger: 'scheduled', startedAt: `${TODAY}T00:00:00Z`, status: 'succeeded', retryCount: 0, logSizeBytes: 40, durationMs: 5000, exitCode: 0 };

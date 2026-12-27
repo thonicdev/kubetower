@@ -164,7 +164,7 @@ export function IsoScene({
             {s.top}
           </text>
         )}
-        {s.level === 'ok' || s.filled === null ? null : <MarkShape level={s.level} x={x} y={topY - a / 2 - Math.max(5, unit * 0.28) - 2} r={Math.max(5, unit * 0.28)} />}
+        {s.level === 'ok' || s.level === 'unknown' ? null : <MarkShape level={s.level} x={x} y={topY - a / 2 - Math.max(5, unit * 0.28) - 2} r={Math.max(5, unit * 0.28)} />}
       </g>
     );
   };
@@ -176,7 +176,7 @@ export function IsoScene({
     const [ax, ay, bx, by] = [px(from.gx, from.gy), py(from.gx, from.gy), px(to.gx, to.gy), py(to.gx, to.gy)];
     const broken = l.level === 'bad';
     // A stack that carries its own mark says it: the line is only cut.
-    const said = to.level !== 'ok';
+    const said = to.level !== 'ok' && to.level !== 'unknown';
     const m = [(ax + bx) / 2, (ay + by) / 2] as const;
     return (
       <g key={l.key} data-wire={l.key} data-level={l.level}>

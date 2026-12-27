@@ -46,7 +46,7 @@ import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
-import { BARS_ONE_ANSWERS, BARS_THREE_ANSWERS, DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
+import { BARS_ONE_ANSWERS, BARS_THREE_ANSWERS, DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CALM_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
   drawerAnswers,
   drawerDeleteAnswers,
@@ -1630,6 +1630,7 @@ const CONSOLES: Readonly<
   'overview-no-prometheus': { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_NO_PROMETHEUS_ANSWERS },
   // A Prometheus with no usable cAdvisor series and an empty leaderboard, as
   // an in-cluster console can answer.
+  'overview-calm': { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_CALM_ANSWERS },
   'overview-quiet': { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_QUIET_ANSWERS },
   // The in-cluster console on the same cluster.
   'in-cluster': { at: `/c/${OVERVIEW_CLUSTER}`, answers: IN_CLUSTER_ANSWERS },
