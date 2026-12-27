@@ -258,6 +258,9 @@ function More({ shown, total, onMore }: { shown: number; total: number; onMore: 
 
 const PHASE_TONE: Readonly<Record<string, string>> = { Bound: 'ok', Pending: 'warn', Lost: 'bad', Released: 'warn', Available: 'warn', Failed: 'bad' };
 
+/** A claim's class and age leave first: the claim's own page has them. */
+const ROOM = 'hidden @min-[56rem]:table-cell';
+
 export function Claims({ cluster, data, rows }: { cluster: string; data: Overview; rows: readonly Claim[] }): ReactNode {
   const [limit, setLimit] = useState(PAGE_ROWS);
   if (data.counts.claims === 0) return <Empty what="No claim" />;
@@ -265,7 +268,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
   const drawn = rows.slice(0, limit);
   return (
     <section aria-label="Claims" className="flex flex-col gap-2">
-      <div className="overflow-x-auto rounded-lg border border-line">
+      <div className="@container overflow-x-auto rounded-lg border border-line">
         <table className={`${TABLE} w-full`} data-rows={String(drawn.length)}>
           <thead className="bg-panel">
             <tr className={HEAD_ROW}>
@@ -273,10 +276,10 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
               <th className={headCell()}>Status</th>
               <th className={headCell()}>Used</th>
               <th className={headCell()}>Size</th>
-              <th className={headCell()}>Class</th>
+              <th className={`${headCell()} ${ROOM}`}>Class</th>
               <th className={headCell()}>Mounted by</th>
               <th className={headCell()}>Last snapshot</th>
-              <th className={headCell()}>Age</th>
+              <th className={`${headCell()} ${ROOM}`}>Age</th>
             </tr>
           </thead>
           <tbody>
@@ -302,7 +305,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
                   {bytes(c.capacityBytes || c.requestedBytes)}
                   <span className="block text-2xs text-muted">{c.accessModes.join(' ')}</span>
                 </td>
-                <td className={bodyCell()}>
+                <td className={`${bodyCell()} ${ROOM}`}>
                   {c.class ?? '—'}
                   {c.reclaim === undefined ? null : (
                     <span className={`block text-2xs ${c.reclaim === 'Retain' ? 'text-warn' : 'text-muted'}`}>{c.reclaim}</span>
@@ -311,7 +314,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
                 <td className={bodyCell()}>
                   {c.workload !== undefined ? (
                     <span title={c.pods.join(', ')}>
-                      {c.workload.name} <span className="text-2xs text-muted">{c.workload.kind}</span>
+                      {c.workload.name} <span className="block text-2xs text-muted @min-[56rem]:inline">{c.workload.kind}</span>
                     </span>
                   ) : c.pods.length > 0 ? (
                     <span>{c.pods[0]}</span>
@@ -335,7 +338,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
                     </span>
                   )}
                 </td>
-                <td className={`${bodyCell()} tabular-nums text-muted`}>{age(c.created, data.now)}</td>
+                <td className={`${bodyCell()} ${ROOM} tabular-nums text-muted`}>{age(c.created, data.now)}</td>
               </tr>
             ))}
           </tbody>

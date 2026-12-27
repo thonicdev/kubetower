@@ -69,6 +69,10 @@ dialog draws it first, as a New extra line.
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
+- **The tables of five extras fit on a tablet.** In KubeAdjust, Runtime
+  Inspector, Cert Manager, Storage Inspector and Security Center, the columns
+  a page is opened for are on the screen from 768 px. The others leave first and
+  come back on a wider one (#868).
 - **Kafka Explorer no longer loses groups with many members.** When their
   answer was too large and they were asked for in halves, all those of the
   broker could be shown as not read, as if it did not answer (#887).

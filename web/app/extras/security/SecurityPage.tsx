@@ -444,8 +444,8 @@ function WorkloadTable({ rows, cluster, read }: { rows: readonly Workload[]; clu
               <th className={`${headCell()} w-16`}>Config</th>
               <th className={`${headCell()} w-16`}>Secrets</th>
               <th className={`${headCell()} w-20`}>Exposed</th>
-              <th className={`${headCell()} w-20`}>Signature</th>
-              <th className={`${headCell()} w-24 text-right`}>Components</th>
+              <th className={`${headCell()} ${ROOM} w-20`}>Signature</th>
+              <th className={`${headCell()} ${ROOM} w-24 text-right`}>Components</th>
               <th className={`${headCell()} ${WIDE} w-16 text-right`}>Scan</th>
             </tr>
           </thead>
@@ -469,9 +469,11 @@ function WorkloadTable({ rows, cluster, read }: { rows: readonly Workload[]; clu
   );
 }
 
-/** Columns shown only where the table is at least 64rem, or 80rem, wide. */
+/** Columns shown only where the table is at least 60rem, 64rem or 82rem wide.
+ *  The signature and the components are on the workload's page too. */
+const ROOM = 'hidden @min-[60rem]:table-cell';
 const WIDE = 'hidden @5xl:table-cell';
-const WIDER = 'hidden @7xl:table-cell';
+const WIDER = 'hidden @min-[82rem]:table-cell';
 
 const WorkloadRow = memo(function WorkloadRow({
   w,
@@ -497,7 +499,7 @@ const WorkloadRow = memo(function WorkloadRow({
   return (
     <tr data-workload-row={`${w.namespace}/${w.kind}/${w.name}`} className={`${ROW} cursor-pointer hover:bg-panel-2`} onClick={() => void navigate(href)}>
       <td className={`${bodyCell(true)} ${WIDE} text-muted`}>{w.namespace}</td>
-      <td className={`${bodyCell(true)} max-w-72 truncate`}>
+      <td className={`${bodyCell(true)} max-w-48 truncate @2xl:max-w-56 @4xl:max-w-72`}>
         <Link
           to={href}
           title={[`${w.namespace}/${w.kind}/${w.name}`, ...w.images].join('\n')}
@@ -545,10 +547,10 @@ const WorkloadRow = memo(function WorkloadRow({
           </span>
         ) : null}
       </td>
-      <td className={`${bodyCell(true)} text-xs`}>
+      <td className={`${bodyCell(true)} ${ROOM} text-xs`}>
         <SignatureCell signature={w.signature} />
       </td>
-      <td className={`${bodyCell(true)} text-right text-xs tabular-nums`}>
+      <td className={`${bodyCell(true)} ${ROOM} text-right text-xs tabular-nums`}>
         <ComponentsCell components={w.components} />
       </td>
       <td className={`${bodyCell(true)} ${WIDE} text-right text-xs tabular-nums text-muted`} title={w.scanned}>

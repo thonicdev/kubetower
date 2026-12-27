@@ -101,6 +101,9 @@ function KindChip({ source, count, pressed, onPress }: { source: Source; count: 
   );
 }
 
+/** The image, which the object's title has too, and the scan's age leave first. */
+const ROOM = 'hidden @min-[60rem]:table-cell';
+
 function FindingTable({ rows, read }: { rows: readonly FindingRow[]; read: string }): ReactNode {
   const [at, setAt] = useState(0);
   const { rows: shown, page, pages } = useMemo(() => pageOf(rows, at), [rows, at]);
@@ -109,31 +112,31 @@ function FindingTable({ rows, read }: { rows: readonly FindingRow[]; read: strin
   if (rows.length === 0) return <p className="text-xs text-muted" data-none="">None</p>;
   return (
     <>
-      <div className="min-w-0 overflow-x-auto">
+      <div className="@container min-w-0 overflow-x-auto">
         <table className={`${TABLE} w-full`} data-findings="">
           <thead>
             <tr className={HEAD_ROW}>
               <th className={`${headCell()} w-28`}>Report</th>
               <th className={headCell()}>Object</th>
-              {images ? <th className={headCell()}>Image</th> : null}
+              {images ? <th className={`${headCell()} ${ROOM}`}>Image</th> : null}
               <th className={`${headCell()} w-40`}>Severity</th>
               <th className={`${headCell()} w-40 text-right`} title="Critical · High · Medium · Low">
                 C · H · M · L
               </th>
-              <th className={`${headCell()} w-16 text-right`}>Scan</th>
+              <th className={`${headCell()} ${ROOM} w-16 text-right`}>Scan</th>
             </tr>
           </thead>
           <tbody>
             {shown.map((r, i) => (
               <tr key={`${r.source}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} className={ROW} data-finding={`${r.source}/${r.kind}/${r.name}`}>
                 <td className={`${bodyCell(true)} text-xs text-muted`}>{sourceLabel(r.source)}</td>
-                <td className={`${bodyCell(true)} max-w-96 truncate`} title={[r.kind, r.namespace, r.name].filter((x) => x !== undefined && x !== '').join('/')}>
+                <td className={`${bodyCell(true)} max-w-72 truncate @min-[60rem]:max-w-96`} title={[[r.kind, r.namespace, r.name].filter((x) => x !== undefined && x !== '').join('/'), r.image].filter((x) => x !== undefined && x !== '').join('\n')}>
                   {r.kind === '' ? null : <span className="text-muted">{r.kind}/</span>}
                   {r.namespace === undefined || r.namespace === '' ? null : <span className="text-muted">{r.namespace}/</span>}
                   {r.name}
                 </td>
                 {images ? (
-                  <td className={`${bodyCell(true)} max-w-72 truncate text-xs`} title={r.image}>
+                  <td className={`${bodyCell(true)} ${ROOM} max-w-72 truncate text-xs`} title={r.image}>
                     {r.image ?? ''}
                   </td>
                 ) : null}
@@ -149,7 +152,7 @@ function FindingTable({ rows, read }: { rows: readonly FindingRow[]; read: strin
                 <td className={`${bodyCell(true)} text-right text-xs`}>
                   <SevCounts counts={r.counts} />
                 </td>
-                <td className={`${bodyCell(true)} text-right text-xs text-muted tabular-nums`} title={r.scanned}>
+                <td className={`${bodyCell(true)} ${ROOM} text-right text-xs text-muted tabular-nums`} title={r.scanned}>
                   {r.scanned === undefined ? '—' : ago(r.scanned, read)}
                 </td>
               </tr>

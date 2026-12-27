@@ -57,3 +57,34 @@ for (const width of [768, 800, 1000, 1024, 1280]) {
     expect(drawn.filter((d) => d.tall || d.past)).toEqual([]);
   });
 }
+
+/* Five extras' tables on a tablet: nothing past the edge, and what each page
+ * is opened for among the columns left; at 1280 px, the others are back. */
+const TABLES = [
+  { scene: 'kubeadjust', kept: ['Requests vs use', 'CPU idle', 'Memory idle', 'Findings'], wide: ['CPU requested', 'Memory requested'] },
+  { scene: 'runtime', kept: ['Memory: heap, room outside it, limit', 'Risk'], wide: ['Why Java'] },
+  { scene: 'certmanager', kept: ['Expires', 'Ready', 'Issuer'], wide: ['Names'] },
+  { scene: 'storage', kept: ['Status', 'Used', 'Size', 'Last snapshot'], wide: ['Class', 'Age'] },
+  { scene: 'storage-orphans', kept: ['Status', 'Size'], wide: [] },
+  { scene: 'security', kept: ['Severity', 'C · H · M · L', 'Config', 'Secrets', 'Exposed'], wide: ['Signature', 'Components'] },
+];
+for (const { scene, kept, wide } of TABLES) {
+  for (const width of [768, 820, 1000, 1024, 1280]) {
+    test(`at ${String(width)}, no table of ${scene} is wider than its page`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-${scene}`);
+      await expect(page.locator('table tbody tr').first()).toBeVisible();
+      const tables = await page.locator('table').evaluateAll((all) =>
+        all.map((t) => {
+          const box = t.parentElement as Element;
+          return {
+            past: Math.max(0, box.scrollWidth - box.clientWidth),
+            columns: [...t.querySelectorAll('thead th')].filter((h) => h.getBoundingClientRect().width > 0).map((h) => h.textContent),
+          };
+        }),
+      );
+      expect(tables.map((t) => t.past)).toEqual(tables.map(() => 0));
+      expect(tables[0]?.columns).toEqual(expect.arrayContaining(width < 1280 ? kept : [...kept, ...wide]));
+    });
+  }
+}

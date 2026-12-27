@@ -256,7 +256,7 @@ export function Certificates({ cluster, data, show, focus }: { cluster: string; 
               <th className={headCell()}>Expires</th>
               <th className={headCell()}>Ready</th>
               <th className={headCell()}>Issuer</th>
-              <th className={headCell()}>Names</th>
+              <th className={`${headCell()} ${ROOM} w-full`}>Names</th>
             </tr>
           </thead>
           <tbody>
@@ -281,17 +281,21 @@ export function Certificates({ cluster, data, show, focus }: { cluster: string; 
   );
 }
 
+/** The names take what the table has left, where that is some of it. */
+const ROOM = 'hidden @min-[62rem]:table-cell';
+
 function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
   const names = c.dnsNames.join(', ') + (c.moreNames > 0 ? ` +${String(c.moreNames)}` : '');
   return (
     <tr data-cert={`${c.namespace}/${c.name}`} data-band={c.band} className={ROW}>
       {/* On a phone the namespace goes under a name that may break, so that the
-          expiry beside it is on the screen. */}
+          expiry beside it is on the screen; where the names have no room of
+          their own, they are on hover. */}
       <td className={`${bodyCell()} max-sm:min-w-32 @max-3xs:min-w-20 max-sm:whitespace-normal max-sm:wrap-anywhere`}>
-        <Link to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} className={`text-fg hover:underline ${focusRing}`}>
+        <Link to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} title={names === '' ? undefined : names} className={`text-fg hover:underline ${focusRing}`}>
           {c.name}
         </Link>
-        <span className="text-muted max-sm:block sm:ml-1.5">{c.namespace}</span>
+        <span className="block text-muted @min-[62rem]:ml-1.5 @min-[62rem]:inline">{c.namespace}</span>
       </td>
       <td className={`${bodyCell()} @max-3xs:min-w-28`} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
         <DaysBar c={c} />
@@ -312,7 +316,7 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
         {c.issuerKind === 'ClusterIssuer' ? 'cluster/' : ''}
         {c.issuerName}
       </td>
-      <td className={`${bodyCell()} text-muted`} title={names}>
+      <td className={`${bodyCell()} ${ROOM} max-w-0 truncate text-muted`} title={names}>
         {names}
       </td>
     </tr>

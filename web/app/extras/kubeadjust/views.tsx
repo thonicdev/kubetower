@@ -47,6 +47,10 @@ function bandWord(card: NamespaceCard): string {
   }
 }
 
+/** What a namespace asks for leaves first: the ratio and what is idle say what
+ *  to do with it, and its own page has the figure. */
+const ROOM = 'hidden @min-[60rem]:table-cell';
+
 /**
  * The overview: what to act on first, across the cluster, then the namespaces
  * as one table ranked by how far their requests are from their use, with what
@@ -63,17 +67,17 @@ export function OverviewView({ cluster, page }: { cluster: string; page: Page })
         {cards.length === 0 ? (
           <p className="rounded-lg border border-line bg-panel p-4 text-sm text-muted">No namespace in this cluster reported any usage.</p>
         ) : (
-          <div className="overflow-x-auto rounded-lg border border-line bg-panel">
+          <div className="@container overflow-x-auto rounded-lg border border-line bg-panel">
             <table className={`${TABLE} w-full tabular-nums`}>
               <thead>
                 <tr className={HEAD_ROW}>
                   <th className={headCell()}>Namespace</th>
                   <th className={headCell()} title="How far the requests are from the use, the furthest first">Requests vs use</th>
                   <th className={`${headCell()} text-right`} title="CPU requested ÷ CPU used, over the containers that reported usage">CPU ratio</th>
-                  <th className={`${headCell()} text-right`}>CPU requested</th>
+                  <th className={`${headCell()} ${ROOM} text-right`}>CPU requested</th>
                   <th className={`${headCell()} text-right`} title="Requested and not used, over the containers that reported usage">CPU idle</th>
                   <th className={`${headCell()} text-right`} title="Memory requested ÷ memory used, over the containers that reported usage">Memory ratio</th>
-                  <th className={`${headCell()} text-right`}>Memory requested</th>
+                  <th className={`${headCell()} ${ROOM} text-right`}>Memory requested</th>
                   <th className={`${headCell()} text-right`} title="Requested and not used, over the containers that reported usage">Memory idle</th>
                   <th className={`${headCell()} text-right`}>Findings</th>
                 </tr>
@@ -105,12 +109,12 @@ export function OverviewView({ cluster, page }: { cluster: string; page: Page })
                       {bandWord(card)}
                     </td>
                     <td className={`${bodyCell()} text-right`}>{card.cpuRatio}</td>
-                    <td className={`${bodyCell()} text-right`}>{card.cpuRequest}</td>
+                    <td className={`${bodyCell()} ${ROOM} text-right`}>{card.cpuRequest}</td>
                     <td data-col="cpu-idle" className={`${bodyCell()} text-right text-muted`}>
                       {card.cpuIdle === '' ? '—' : card.cpuIdle}
                     </td>
                     <td className={`${bodyCell()} text-right`}>{card.memRatio}</td>
-                    <td className={`${bodyCell()} text-right`}>{card.memRequest}</td>
+                    <td className={`${bodyCell()} ${ROOM} text-right`}>{card.memRequest}</td>
                     <td data-col="mem-idle" className={`${bodyCell()} text-right text-muted`}>
                       {card.memIdle === '' ? '—' : card.memIdle}
                     </td>
