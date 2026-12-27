@@ -62,6 +62,22 @@ describe('Settings > Extra', () => {
     expect(JSON.parse(localStorage.getItem('kubetower.kinds') ?? '{}')).toMatchObject({ favourites: { prod: ['extra:storage'] } });
   });
 
+  it('has the same star in About, for a phone, whose rows draw none', async () => {
+    draw();
+    await waitFor(() => {
+      expect(star('pending').disabled).toBe(false);
+    });
+    expect(star('pending').className).toContain('max-sm:hidden');
+    fireEvent.click(document.querySelector('[data-extra="pending"] [data-extra-about]') as Element);
+    const inAbout = document.querySelector<HTMLButtonElement>('[role="dialog"] [data-extra-favourite="pending"]') as HTMLButtonElement;
+    expect(inAbout.className).toContain('sm:hidden');
+    fireEvent.click(inAbout);
+    await waitFor(() => {
+      expect(inAbout.getAttribute('aria-pressed')).toBe('true');
+    });
+    expect(star('pending').getAttribute('aria-pressed')).toBe('true');
+  });
+
   it('reads the favourites back', async () => {
     localStorage.setItem('kubetower.kinds', JSON.stringify({ showUnused: false, favourites: { prod: ['extra:argocd'], staging: ['extra:storage'] } }));
     draw();

@@ -171,18 +171,16 @@ describe('the custom extras section', () => {
   });
 
   it.each([
-    ['active', 'active', ['data-custom-disable', 'data-custom-remove', 'data-custom-open']],
-    ['disabled', 'disabled', ['data-custom-enable', 'data-custom-remove']],
+    ['active', 'active', ['role="switch"', 'data-custom-remove', 'data-custom-open']],
+    ['disabled', 'disabled', ['role="switch"', 'data-custom-remove']],
     ['review', 'to review', ['data-custom-review', 'data-custom-remove']],
     ['modified', 'modified', ['data-custom-remove']],
   ] as const)('a card %s says %s and offers only its own buttons', async (state, shown, offered) => {
     serve([extra(state)]);
     await mounted();
     expect(card().querySelector('[data-custom-state]')?.getAttribute('data-custom-state')).toBe(shown);
-    expect(card().querySelector('[data-custom-hash]')?.textContent).toBe(SUM.slice(0, 12));
-    expect(card().querySelector('[data-custom-origin]')?.textContent).toBe('Claude');
-    expect(card().textContent).toContain('up-board · 1.0.0');
-    const all = ['data-custom-review', 'data-custom-update', 'data-custom-disable', 'data-custom-enable', 'data-custom-remove', 'data-custom-open'];
+    expect(card().textContent).toContain('1.0.0');
+    const all = ['data-custom-review', 'data-custom-update', 'role="switch"', 'data-custom-remove', 'data-custom-open'];
     for (const attr of all) {
       expect(card().querySelector(`[${attr}]`) !== null, attr).toBe((offered as readonly string[]).includes(attr));
     }
@@ -211,7 +209,8 @@ describe('the custom extras section', () => {
     const at = new Date(2026, 11, 3, 9, 30).toISOString();
     serve([extra('review', { proposedAt: at })]);
     await mounted();
-    const date = card().querySelector('[data-custom-proposed]');
+    fireEvent.click(button(card(), 'data-extra-about'));
+    const date = document.querySelector('[data-custom-about] [data-custom-proposed]');
     expect(date?.textContent).toBe('2026-12-03');
     expect(date?.querySelector('[title]')?.getAttribute('title')).toBe(at);
 
@@ -219,7 +218,9 @@ describe('the custom extras section', () => {
     vi.unstubAllGlobals();
     serve([extra('active', { proposedAt: at })]);
     await mounted();
-    expect(card().querySelector('[data-custom-proposed]')).toBeNull();
+    fireEvent.click(button(card(), 'data-extra-about'));
+    expect(document.querySelector('[data-custom-about]')).not.toBeNull();
+    expect(document.querySelector('[data-custom-proposed]')).toBeNull();
   });
 
   it('shows what a proposal that updates an installed extra adds', async () => {
@@ -236,7 +237,8 @@ describe('the custom extras section', () => {
       }),
     ]);
     await mounted();
-    expect(card().querySelector('[data-custom-updates]')?.textContent).toContain('1.0.0');
+    expect(card().querySelector('[data-custom-version-shown]')?.textContent).toBe('→ 1.1.0');
+    expect(card().querySelector('[title="up-board 1.0.0 → 1.1.0"]')).not.toBeNull();
     fireEvent.click(button(card(), 'data-custom-review'));
     const rows = [...document.querySelectorAll('[data-custom-diff-row]')].map((row) => row.getAttribute('data-custom-diff-row'));
     expect(rows).toEqual(['added', 'removed']);
@@ -371,10 +373,36 @@ describe('the custom extras section', () => {
     expect(sent[0]?.body).toEqual({ version: '2.0.0', sha256: NEXT });
   });
 
+  it('says in About where it came from, its hash and what is wrong with it', async () => {
+    serve([extra('modified', { reasons: ['manifest.json: sha256 is not the one pinned'] })]);
+    await mounted();
+    fireEvent.click(button(card(), 'data-extra-about'));
+    const about = document.querySelector<HTMLElement>('[data-custom-about="up-board"]');
+    expect(about?.textContent).toContain('up-board · 1.0.0');
+    expect(about?.querySelector('[data-custom-origin]')?.textContent).toBe('Claude');
+    expect(about?.querySelector(`[title="sha256 ${SUM}"]`)?.textContent).toBe(SUM.slice(0, 12));
+    expect(about?.querySelector('[data-custom-reasons]')?.textContent).toBe('manifest.json: sha256 is not the one pinned');
+    expect(about?.querySelector('[data-custom-queries]')).not.toBeNull();
+    // Not running: no page to open.
+    expect(about?.querySelector('[data-custom-about-open]')).toBeNull();
+  });
+
+  it('opens its page from About, and removes it from there once confirmed', async () => {
+    const sent = serve([extra('active')], []);
+    await mounted();
+    fireEvent.click(button(card(), 'data-extra-about'));
+    expect(document.querySelector('[data-custom-about-open]')?.getAttribute('href')).toBe('/c/prod/x/custom/up-board');
+    fireEvent.click(button(document, 'data-custom-about-remove'));
+    expect(document.querySelector('[data-custom-about]')).toBeNull();
+    expect(sent).toHaveLength(0);
+    fireEvent.click(button(document, 'data-custom-confirm-remove'));
+    await waitFor(() => expect(sent).toHaveLength(1));
+  });
+
   it('turns an extra off and on', async () => {
     const sent = serve([extra('active')], [extra('disabled')]);
     await mounted();
-    fireEvent.click(button(card(), 'data-custom-disable'));
+    fireEvent.click(button(card(), 'role="switch"'));
     await waitFor(() => expect(card().querySelector('[data-custom-state]')?.getAttribute('data-custom-state')).toBe('disabled'));
     expect(sent[0]).toEqual({ method: 'PUT', path: '/api/extras/custom/up-board/enabled', body: { enabled: false } });
   });
@@ -415,7 +443,7 @@ describe('the custom extras section', () => {
   it('draws a refused write in one line', async () => {
     serve([extra('active')], undefined, { status: 400, detail: 'the manifest is not valid' });
     await mounted();
-    fireEvent.click(button(card(), 'data-custom-disable'));
+    fireEvent.click(button(card(), 'role="switch"'));
     await waitFor(() => expect(document.querySelector('[data-extra-failure]')).not.toBeNull());
   });
 });

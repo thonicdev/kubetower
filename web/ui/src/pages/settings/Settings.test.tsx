@@ -1956,12 +1956,12 @@ describe("Extra: a card opens the extra's About window, which only informs", () 
     expect(dialog().querySelector('[data-extra-preview-icon] svg use')?.getAttribute('href')).toBe('#i-extra');
   });
 
-  it('has Close as its only button, and nothing in it switches the extra', async () => {
+  it('has Close as its only button beside the star of a phone, and nothing in it switches the extra', async () => {
     const { sent } = console();
     mountApp('/settings/extra', shipped);
     for (const key of ['alfa', 'delta', 'bravo', 'charlie']) {
       await open(key);
-      const buttons = [...dialog().querySelectorAll('button')].map((one) => one.textContent);
+      const buttons = [...dialog().querySelectorAll('button:not([data-extra-favourite])')].map((one) => one.textContent);
       expect(buttons).toEqual(['Close']);
       expect(dialog().querySelector('[role="switch"], input, select')).toBeNull();
       fireEvent.click(button('Close') as Element);
@@ -2011,7 +2011,7 @@ describe("Extra: a card opens the extra's About window, which only informs", () 
     expect(sent).toEqual([{ path: '/api/c/prod/extensions/delta', body: { enabled: true } }]);
   });
 
-  it('draws Edit and About side by side on every card', async () => {
+  it('draws Edit, and the name that opens About, on every card', async () => {
     console();
     mountApp('/settings/extra', shipped);
     await waitFor(() => {
@@ -2020,13 +2020,9 @@ describe("Extra: a card opens the extra's About window, which only informs", () 
     for (const key of ['alfa', 'bravo', 'charlie', 'delta']) {
       const edit = tile(key).querySelector('[data-extra-edit]');
       const about = tile(key).querySelector('[data-extra-about]');
-      expect(edit?.textContent).toBe('Edit');
-      expect(about?.textContent).toBe('About');
-      expect(edit?.parentElement).toBe(about?.parentElement);
+      expect(edit?.getAttribute('aria-label')).toBe(`Edit ${about?.textContent ?? ''}`);
+      expect(about?.tagName).toBe('BUTTON');
     }
-    // The card draws its extra's own glyph.
-    expect(tile('alfa').querySelector('[data-extra-icon]')?.getAttribute('data-extra-icon')).toBe('sliders');
-    expect(tile('delta').querySelector('[data-extra-icon]')?.getAttribute('data-extra-icon')).toBe('extra');
   });
 
   it("says what the server's row says where the build carries no words for the extra", async () => {

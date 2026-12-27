@@ -6,13 +6,15 @@ import { Dialog } from '../../components/Dialog';
 import { Pill } from '../../components/Pill';
 import type { Extension } from '../../extension';
 import { KeyLayer } from '../../keyboard/layers';
+import { FavouriteStar } from './ExtraTile';
 import { AboutBadges, badgesOf, ExtraGlyph, StateBadge, UnavailableBadge } from './extraParts';
 
 /**
  * About one extra, opened from its card in Settings → Extra: what it does,
  * what it reads and what that needs, what must already run in the cluster,
- * and pictures of its pages. **Close is its only button**: the extra is
- * switched from its card or from Edit, never from here.
+ * and pictures of its pages. **Close is its only button**, with
+ * the star on a phone, whose row has no room for it: the extra is switched from
+ * its card or from Edit, never from here.
  *
  * Its state for the cluster is drawn as the card draws it, from the row the
  * listing holds now. Where the build carries no words for the extra, the
@@ -22,17 +24,22 @@ export function ExtraPreview({
   cluster,
   item,
   own,
+  favourite,
+  onFavourite,
   onClose,
 }: {
   cluster: string;
   item: ExtensionInfo;
   /** What the build carries for it: its glyph, its words, its tool badges. */
   own: Extension | undefined;
+  /** Marked as a favorite of the cluster; undefined where it cannot be one. */
+  favourite?: boolean | undefined;
+  onFavourite?: (() => void) | undefined;
   onClose: () => void;
 }): ReactNode {
   const about = own?.about;
-  const description =
-    about?.description ?? (item.summary === undefined || item.summary === '' ? undefined : item.summary);
+  const summary = item.summary === undefined || item.summary === '' ? undefined : item.summary;
+  const description = about?.description ?? summary;
   const requires = about?.requires ?? (item.needs === undefined || item.needs === '' ? undefined : [item.needs]);
 
   return (
@@ -55,8 +62,14 @@ export function ExtraPreview({
             </Pill>
           ) : null}
           <AboutBadges names={badgesOf(own)} />
+          {favourite === undefined ? null : <FavouriteStar of={item.key} name={item.label} on={favourite} onToggle={onFavourite} className="ml-auto sm:hidden" />}
         </div>
 
+        {summary === undefined || summary === description ? null : (
+          <p className="text-sm font-medium text-fg" data-extra-preview-summary="">
+            {summary}
+          </p>
+        )}
         {description === undefined ? null : (
           <p className="text-sm text-fg" data-extra-preview-description="">
             {description}

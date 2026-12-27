@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -55,19 +55,17 @@ const edit = (key: string): HTMLElement => tile(key).querySelector('[data-extra-
 const about = (key: string): HTMLElement => tile(key).querySelector('[data-extra-about]') as HTMLElement;
 const modal = (): HTMLElement => document.querySelector('[role="dialog"]') as HTMLElement;
 
-describe('the cards never grow', () => {
-  it('draws the glyph, the name, the state badge, the switch, Edit and About, and nothing else', () => {
+describe('the cards stay low', () => {
+  it('draws the emblem, the name, the state, the star, Edit and the switch, and nothing else', () => {
     draw();
     const cron = tile('kubecron');
     expect(cron.textContent).toContain('KubeCron');
-    expect(cron.querySelector('[data-extra-icon]')?.getAttribute('data-extra-icon')).toBe('extra');
     expect(cron.querySelector('[data-extra-state]')?.textContent).toBe('On');
     expect(tile('a').querySelector('[data-extra-state]')?.textContent).toBe('Off');
     expect(cron.querySelector('[role="switch"]')?.getAttribute('aria-checked')).toBe('true');
-    expect(edit('kubecron').textContent).toBe('Edit');
+    expect(edit('kubecron').getAttribute('aria-label')).toBe('Edit KubeCron');
     expect(edit('kubecron').querySelector('svg')).not.toBeNull();
-    expect(about('kubecron').textContent).toBe('About');
-    expect(about('kubecron').parentElement).toBe(edit('kubecron').parentElement);
+    expect([...cron.querySelectorAll('button')]).toEqual([about('kubecron'), cron.querySelector('[data-extra-favourite]'), edit('kubecron'), cron.querySelector('[role="switch"]')]);
     expect(cron.querySelector('[data-extra-setting]')).toBeNull();
     expect(cron.querySelector('[aria-expanded]')).toBeNull();
   });
@@ -84,15 +82,44 @@ describe('the cards never grow', () => {
     expect(modal().querySelector('[data-extra-about]')).toBeNull();
   });
 
-  it('opens About from the card, with Close as its only button', () => {
+  it('opens About from the name, a button of its own described by the summary', () => {
+    draw([row('kubecron', 'KubeCron', { summary: 'Whether each CronJob runs when it should' }), row('c', 'Alpha')]);
+    const name = screen.getByRole('button', { name: 'KubeCron' });
+    expect(name).toBe(about('kubecron'));
+    expect(name.closest('h3')).not.toBeNull();
+    expect(name.title).toBe('Whether each CronJob runs when it should');
+    expect(document.getElementById(name.getAttribute('aria-describedby') ?? '')?.textContent).toBe(name.title);
+    // No summary, no description that leads nowhere.
+    expect(about('c').hasAttribute('aria-describedby')).toBe(false);
+    fireEvent.click(name);
+    expect(modal().querySelector('[data-extra-preview-description]')?.textContent).toBe('Whether each CronJob runs when it should');
+  });
+
+  it("says the summary in About too, over the extra's own words", () => {
+    const own = { key: 'c', nav: { label: 'Alpha', path: 'x/c' }, routes: [], about: { description: 'Longer words.', reads: [], permissions: [], requires: [] } } as Extension;
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter>
+          <ShellProvider extensions={[own]}>
+            <ExtraTab cluster="prod" clusters={[]} items={[row('c', 'Alpha', { summary: 'Short words' })]} />
+          </ShellProvider>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(about('c'));
+    expect(modal().querySelector('[data-extra-preview-summary]')?.textContent).toBe('Short words');
+    expect(modal().querySelector('[data-extra-preview-description]')?.textContent).toBe('Longer words.');
+  });
+
+  it('opens About from the card, with Close as its only button beside the star of a phone', () => {
     draw();
     fireEvent.click(about('c'));
     expect(modal().querySelector('h2')?.textContent).toBe('Alpha');
     expect(modal().querySelector('[data-extra-preview="c"]')).not.toBeNull();
-    expect([...modal().querySelectorAll('button')].map((one) => one.textContent)).toEqual(['Close']);
+    expect([...modal().querySelectorAll('button:not([data-extra-favourite])')].map((one) => one.textContent)).toEqual(['Close']);
   });
 
-  it("draws the extra's own glyph where it names one", () => {
+  it("draws the extra's own glyph in About where it names one", () => {
     render(
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter>
@@ -102,8 +129,11 @@ describe('the cards never grow', () => {
         </MemoryRouter>
       </QueryClientProvider>,
     );
-    expect(tile('kubecron').querySelector('[data-extra-icon] use')?.getAttribute('href')).toBe('#i-clock');
-    expect(tile('a').querySelector('[data-extra-icon] use')?.getAttribute('href')).toBe('#i-extra');
+    fireEvent.click(about('kubecron'));
+    expect(modal().querySelector('[data-extra-icon] use')?.getAttribute('href')).toBe('#i-clock');
+    fireEvent.click(modal().querySelector('[data-extra-preview-close]') as HTMLElement);
+    fireEvent.click(about('a'));
+    expect(modal().querySelector('[data-extra-icon] use')?.getAttribute('href')).toBe('#i-extra');
   });
 
   it("draws the extra's own emblem where it says one, and the one made from its key where it does not", () => {
@@ -402,18 +432,19 @@ describe("an extra's tool badges", () => {
       </QueryClientProvider>,
     );
 
-  it('draws them on the card and in its window', () => {
+  it('draws them in About and in its window, not on the card', () => {
     mount(withBadges(['Cilium', 'Calico']));
-    expect([...tile('kubecron').querySelectorAll('[data-extra-tool]')].map((one) => one.textContent)).toEqual(['Cilium', 'Calico']);
-    // A pill cut on a narrow card says itself whole on hover.
-    expect([...tile('kubecron').querySelectorAll('[data-extra-tool] [data-pill]')].map((one) => one.getAttribute('title'))).toEqual(['Cilium', 'Calico']);
+    expect(tile('kubecron').textContent).not.toContain('Cilium');
+    fireEvent.click(about('kubecron'));
+    expect(modal().querySelector('[data-extra-about-badges]')?.textContent).toBe('CiliumCalico');
+    fireEvent.click(modal().querySelector('[data-extra-preview-close]') as HTMLElement);
     fireEvent.click(edit('kubecron'));
     expect(modal().querySelector('[data-extra-about-badges]')?.textContent).toBe('CiliumCalico');
   });
 
   it('draws nothing without them', () => {
     mount(withBadges());
-    expect(document.querySelector('[data-extra-about-badges], [data-extra-tool]')).toBeNull();
+    expect(document.querySelector('[data-extra-about-badges]')).toBeNull();
     fireEvent.click(edit('kubecron'));
     expect(document.querySelector('[data-extra-about-badges]')).toBeNull();
   });
