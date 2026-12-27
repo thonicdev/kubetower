@@ -1517,6 +1517,23 @@ const CONSOLES: Readonly<
       [`/api/c/${OVERVIEW_CLUSTER}/extensions`]: { state: 'ok', items: SETTINGS_EXTRA_ITEMS },
     },
   },
+  // The whole list, the 14 extras and a custom one in each state (#939).
+  'settings-extra-list': {
+    at: `/settings/extra?cluster=${OVERVIEW_CLUSTER}`,
+    extensions: extras,
+    answers: {
+      ...OVERVIEW_ANSWERS,
+      '/api/settings': monitoringAnswers('prometheus')['/api/settings'],
+      [`/api/c/${OVERVIEW_CLUSTER}/extensions`]: { state: 'ok', items: SETTINGS_EXTRA_ITEMS },
+      [`/api/c/${OVERVIEW_CLUSTER}/extensions/suggestions`]: {
+        state: 'ok',
+        items: [
+          { key: 'redis', label: 'Redis viewer', evidence: '2 Redis or Valkey Services in 1 namespace' },
+          { key: 'security', label: 'Security Center', evidence: 'trivy-operator absent', absent: true },
+        ],
+      },
+    },
+  },
   // Two updates to review over installed custom extras, one adding a view
   // and one dropping a view (#535).
   'custom-extras-updates': {
@@ -1905,6 +1922,7 @@ if (scene === 'custom-extras') answerCustomExtras(OVERVIEW_CLUSTER);
 if (scene === 'custom-extras-failed') answerCustomExtras(OVERVIEW_CLUSTER, { failList: true });
 if (scene === 'custom-extras-failed-later') answerCustomExtras(OVERVIEW_CLUSTER, { failList: 'later' });
 if (scene === 'custom-extras-narrowed') answerCustomExtras(OVERVIEW_CLUSTER, { narrowed: true });
+if (scene === 'settings-extra-list') answerCustomExtras(OVERVIEW_CLUSTER, { states: true });
 if (scene === 'custom-extras-updates') answerCustomExtras(OVERVIEW_CLUSTER, { updates: true });
 if (consoleScene?.extra !== undefined) answerExtra(consoleScene.extra);
 if (scene === 'menu-favourites') answerKindsKept();
