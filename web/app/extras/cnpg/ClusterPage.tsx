@@ -1,15 +1,15 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
-import { BackArrow, CopyButton, Mark, OldAnswer, Pending, Pill, trail, useDeclarePageFacts } from '@kubetower/ui';
+import { BackArrow, CopyButton, Mark, OldAnswer, Pending, Pill, Tower, ink, trail, useDeclarePageFacts } from '@kubetower/ui';
 
-import { PAGE_PATH, backupsRead, clusterQuery, lagQuery, type Command, type Detail, type Disk, type Member, type Summary } from './data';
+import { PAGE_PATH, backupsRead, clusterQuery, lagQuery, type Command, type Detail, type Disk, type Lag, type Member, type Summary } from './data';
 import {
   ArchivePill,
   BackupPill,
   Bar,
   CertPill,
-  HealthPill,
+  HEALTH_LABEL,
   ago,
   bytes,
   instanceWords,
@@ -17,12 +17,12 @@ import {
   until,
 } from './parts';
 import { Database } from './Database';
-import { BackupDays, ClusterScene, diskLevel, diskShare, healthLevel, memberLevel, phaseLevel, promoting, shortName, strayed } from './figures';
-import { LagBar } from './Lag';
+import { BackupDays, diskLevel, diskShare, healthLevel, memberLevel, phaseLevel, plates, promoting, shortName, strayed } from './figures';
+import { LagButton, LagFigures, LagState } from './Lag';
 import { Problem } from './states';
 
 /**
- * One CloudNativePG cluster: its topology, its instances and their disks,
+ * One CloudNativePG cluster: its instances, a line each, and their disks,
  * its backups on a timeline, its certificates, its promotions, and what
  * names it. From `GET /x/{cluster}/cnpg/clusters/{namespace}/{name}`.
  */
@@ -31,7 +31,7 @@ export function ClusterPage(): ReactNode {
   useDeclarePageFacts(trail({ label: 'Postgres (CNPG)', to: `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}` }, { label: namespace }, { label: name }));
   const query = useQuery(clusterQuery(cluster, namespace, name));
   return (
-    <div className="flex flex-col gap-5 p-4" data-cnpg-cluster="" aria-busy={query.isFetching}>
+    <div className="flex flex-col gap-3 p-4" data-cnpg-cluster="" aria-busy={query.isFetching}>
       <OldAnswer query={query} />
       {query.data !== undefined ? (
         <ClusterView detail={query.data} cluster={cluster} back={<Back cluster={cluster} />} old={query.isError} />
@@ -63,7 +63,7 @@ function Back({ cluster }: { cluster: string }): ReactNode {
   );
 }
 
-const SECTION = 'flex min-w-0 flex-col gap-3 rounded-2xl border border-line bg-panel p-4';
+const SECTION = 'flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel p-3';
 const HEADING = 'text-sm font-medium';
 
 export function ClusterView({
@@ -90,56 +90,56 @@ export function ClusterView({
   const lag = useQuery({ ...lagQuery(cluster, s.namespace, s.name), enabled: lagOn });
   return (
     <>
-      <header className="flex items-start gap-3">
+      <header className="flex items-start gap-2.5">
         {back}
-        <div className="flex min-w-0 flex-col gap-1.5">
-          <h1 className={`flex min-w-0 items-center gap-3 font-semibold ${compact ? 'text-lg' : 'text-2xl sm:text-3xl'}`}>
-            <Mark level={healthLevel(s)} size={compact ? 16 : 22} />
-            <span className="min-w-0 wrap-anywhere">{s.name}</span>
-          </h1>
-          <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
-            <HealthPill s={s} />
-            <Pill neutral="muted" title={`${String(s.ready)} of ${String(s.expected)} instances ready`}>
-              {`${String(s.ready)}/${String(s.expected)} ready`}
-            </Pill>
-            {version === undefined ? null : <Pill neutral="muted">PostgreSQL {version}</Pill>}
-            <span>{s.namespace}</span>
-            <span>· {s.phase}</span>
-            {d.writeService === undefined ? null : <span>· write {d.writeService}</span>}
-            {d.readService === undefined ? null : <span>· read {d.readService}</span>}
-          </div>
+        <Tower plates={plates(s, d.members)} old={old} />
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 self-center text-xs text-muted">
+          <h1 className={`min-w-0 font-medium wrap-anywhere text-fg ${compact ? 'text-base' : 'text-xl'}`}>{s.name}</h1>
+          <span className="wrap-anywhere">{s.namespace}</span>
+          <span className={s.health === 'healthy' ? undefined : 'font-semibold text-fg'} title={s.phase} data-health={s.health}>
+            {s.health === 'healthy' ? null : (
+              <span className="mr-1.5 inline-block align-middle">
+                <Mark level={healthLevel(s)} size={12} />
+              </span>
+            )}
+            {HEALTH_LABEL[s.health]}
+          </span>
+          {s.health === 'healthy' ? null : <span className="wrap-anywhere">{s.phase}</span>}
+          <span className="text-fg tabular-nums" title={`${String(s.ready)} of ${String(s.expected)} instances ready`}>{`${String(s.ready)}/${String(s.expected)} ready`}</span>
+          {version === undefined ? null : <span>PostgreSQL {version}</span>}
+          {d.writeService === undefined ? null : <span className="wrap-anywhere">write {d.writeService}</span>}
+          {d.readService === undefined ? null : <span className="wrap-anywhere">read {d.readService}</span>}
         </div>
       </header>
       {s.phaseReason !== undefined && s.phaseReason !== '' ? <p className="text-sm">{s.phaseReason}</p> : null}
 
-      <section className={`${SECTION} @container`} aria-label="Topology">
-        <h2 className={`${HEADING} flex flex-wrap items-center gap-2`}>
-          Primary and replicas
-          {(s.nodesUsed ?? 0) === 1 && s.expected > 1 ? (
-            <Pill tone="warn" title="Every instance runs on one node: losing it loses them all.">
-              one node
-            </Pill>
-          ) : null}
-        </h2>
-        <div className="grid min-w-0 items-center gap-x-6 gap-y-3 @3xl:grid-cols-2">
-          <div className="flex min-w-0 justify-center" data-topology={compact ? 'small' : 'large'}>
-            <ClusterScene s={s} unit={compact ? 20 : 32} old={old} members={d.members} lag={lag.data} highlight={highlight} />
-          </div>
-          <Members members={d.members} s={s} note={d.diskNote} highlight={highlight} />
+      <section className="@container overflow-hidden rounded-lg border border-line bg-panel" aria-label="Instances" data-lag={!lagOn ? undefined : lag.isError ? 'failed' : lag.data !== undefined ? 'read' : 'reading'}>
+        <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line px-3 py-1">
+          <h2 className={`${HEADING} flex items-center gap-3`}>
+            Instances
+            {(s.nodesUsed ?? 0) === 1 && s.expected > 1 ? (
+              <span className="flex items-center gap-1.5 text-xs" title="Every instance runs on one node: losing it loses them all.">
+                <Mark level="warn" size={11} />
+                one node
+              </span>
+            ) : null}
+          </h2>
+          {compact || s.expected < 2 ? null : (
+            <LagButton
+              lag={lag}
+              started={lagOn}
+              onRead={() => {
+                if (lagOn) void lag.refetch();
+                else setLagOn(true);
+              }}
+            />
+          )}
         </div>
-        {compact || s.expected < 2 ? null : (
-          <LagBar
-            lag={lag}
-            started={lagOn}
-            onRead={() => {
-              if (lagOn) void lag.refetch();
-              else setLagOn(true);
-            }}
-          />
-        )}
+        {lagOn ? <LagState lag={lag} /> : null}
+        <Members members={d.members} s={s} note={d.diskNote} highlight={highlight} lag={lag.data} />
       </section>
 
-      <div className={compact ? 'flex flex-col gap-4' : 'grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]'}>
+      <div className={compact ? 'flex flex-col gap-3' : 'grid grid-cols-1 gap-3 xl:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]'}>
         <section className={SECTION} aria-label="Backups">
           <h2 className={HEADING}>Backups</h2>
           <div className="flex flex-wrap gap-1">
@@ -189,7 +189,7 @@ export function ClusterView({
 
       {compact ? null : <Database cluster={cluster} namespace={s.namespace} name={s.name} databases={d.databases} sources={d.sources} />}
 
-      <div className={compact ? 'flex flex-col gap-4' : 'grid grid-cols-1 gap-4 xl:grid-cols-2'}>
+      <div className={compact ? 'flex flex-col gap-3' : 'grid grid-cols-1 gap-3 xl:grid-cols-2'}>
         <section className={SECTION} aria-label="Promotions">
           <h2 className={HEADING}>Switchovers and failovers</h2>
           <div className="flex flex-wrap gap-1 text-xs" data-promotions="">
@@ -273,69 +273,104 @@ export function ClusterView({
   );
 }
 
-function Members({ members, s, note, highlight }: { members: readonly Member[]; s: Summary; note?: string | undefined; highlight?: string | undefined }): ReactNode {
+/** A line for each instance: what it is and does, its node, its disks, and its
+ *  lag once read. A standby the primary streams to and the operator did not name
+ *  has a line too. */
+function Members({ members, s, note, highlight, lag }: { members: readonly Member[]; s: Summary; note?: string | undefined; highlight?: string | undefined; lag?: Lag | undefined }): ReactNode {
+  const others = (lag?.replicas ?? []).filter((r) => !members.some((m) => m.name === r.name));
   return (
-    <div className="flex min-w-0 flex-col gap-1">
-      <ul className="flex flex-col divide-y divide-line" data-members="">
+    <>
+      <ul className="flex flex-col divide-y divide-line/50" data-members="">
         {members.map((m, n) => (
-          <li key={m.name} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-1 py-2.5 @md:grid-cols-[auto_minmax(0,1fr)_auto]" data-member={m.name} data-level={memberLevel(m, s)}>
-            <span
-              className={`grid size-8 place-items-center rounded-lg text-sm font-bold ${m.role === 'primary' ? 'bg-deck text-plate-ink-dark' : 'bg-panel-2'} ${highlight === m.name ? 'outline-2 outline-offset-2 outline-fg' : ''}`}
-              aria-hidden="true"
-            >
-              {shortName(m, n)}
-            </span>
-            <span className="flex min-w-0 flex-col gap-0.5">
-              <span className="flex min-w-0 items-center gap-2 text-base font-semibold">
-                <span className="line-clamp-2 min-w-0 wrap-anywhere" title={m.name}>
-                  {m.name}
-                </span>
-                {memberLevel(m, s) === 'ok' ? null : <Mark level={memberLevel(m, s)} />}
-              </span>
-              <span className="text-xs wrap-anywhere text-muted">
-                {instanceWords(m)}
-                {m.pod === undefined
-                  ? ' · no pod'
-                  : `${m.pod.ready && m.pod.phase === 'Running' ? '' : ` · ${m.pod.ready ? 'ready' : 'not ready'} · ${m.pod.phase}`}${m.pod.restarts > 0 ? ` · ${String(m.pod.restarts)} restart${m.pod.restarts === 1 ? '' : 's'}` : ''}${m.pod.node === undefined ? '' : ` · ${m.pod.node}`}${m.pod.roleLabel !== undefined && m.pod.roleLabel !== '' && m.pod.roleLabel !== m.role ? ` · labeled ${m.pod.roleLabel}` : ''}`}
-              </span>
-              {strayed(m, s) || promoting(m, s) ? (
-                <span className="flex flex-wrap gap-1">
-                  {promoting(m, s) ? <Pill tone="info">promoting</Pill> : null}
-                  {strayed(m, s) ? (
-                    <Pill tone="warn" title={`The cluster is on timeline ${String(s.timeline)}`}>
-                      {`timeline ${String(m.timeline)}`}
-                    </Pill>
-                  ) : null}
-                </span>
-              ) : null}
-            </span>
-            <Disks data={m.data} wal={m.wal} />
+          <Row key={m.name} m={m} n={n} s={s} ringed={highlight === m.name} lag={lag} />
+        ))}
+        {others.map((r) => (
+          <li key={r.name} className="flex flex-wrap items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-xs">
+            <span className="min-w-0 text-sm font-medium wrap-anywhere">{r.name}</span>
+            <LagFigures r={r} />
           </li>
         ))}
       </ul>
       {note === undefined || note === '' ? null : (
-        <p className="text-2xs text-warn" title={note}>
+        <p className="border-t border-line/50 px-3 py-1.5 text-2xs text-warn" title={note}>
           {note.split(':')[0]}
         </p>
       )}
-    </div>
+    </>
   );
 }
 
-function Disks({ data, wal }: { data?: Disk | undefined; wal?: Disk | undefined }): ReactNode {
+const ROW = 'grid grid-cols-[calc(var(--spacing)*6)_minmax(0,1fr)_calc(var(--spacing)*34)] items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-xs text-muted';
+const WIDE = '@2xl:grid-cols-[calc(var(--spacing)*6)_minmax(0,1.4fr)_minmax(0,1.7fr)_minmax(0,0.9fr)_calc(var(--spacing)*22)_calc(var(--spacing)*34)]';
+
+function Row({ m, n, s, ringed, lag }: { m: Member; n: number; s: Summary; ringed: boolean; lag: Lag | undefined }): ReactNode {
+  const level = memberLevel(m, s);
+  const read = lag?.replicas.find((r) => r.name === m.name);
+  return (
+    <li className={`${ROW} ${WIDE}`} data-member={m.name} data-level={level}>
+      <span
+        className={`grid size-5 place-items-center rounded text-2xs font-bold ${m.role === 'primary' ? 'bg-deck text-plate-ink-dark' : 'bg-panel-2 text-fg'} ${ringed ? 'outline-2 outline-offset-2 outline-fg' : ''}`}
+        aria-hidden="true"
+      >
+        {shortName(m, n)}
+      </span>
+      <span className="min-w-0 text-sm font-medium wrap-anywhere text-fg">{m.name}</span>
+      <span className="flex min-w-0 flex-col gap-0.5 @max-2xl:order-1 @max-2xl:col-span-2 @max-2xl:col-start-2">
+        <span className="flex min-w-0 items-start gap-1.5">
+          {level === 'ok' ? null : (
+            <span className="flex h-4 shrink-0 items-center">
+              <Mark level={level} size={11} />
+            </span>
+          )}
+          <span className="min-w-0 wrap-anywhere">
+            {words(m)}
+            {promoting(m, s) ? <span className="text-fg"> · promoting</span> : null}
+            {strayed(m, s) ? <span className="text-fg" title={`The cluster is on timeline ${String(s.timeline)}`}>{` · timeline ${String(m.timeline)}`}</span> : null}
+          </span>
+        </span>
+        {read !== undefined ? <LagFigures r={read} /> : lag !== undefined && lag.replicas.length > 0 && m.role !== 'primary' ? <span title="It is not in the primary's replication list">lag —</span> : null}
+      </span>
+      <span className="min-w-0 wrap-anywhere @max-2xl:order-2 @max-2xl:col-start-2">{m.pod === undefined ? 'no pod' : m.pod.node}</span>
+      <Meter data={m.data} />
+      <Sizes data={m.data} wal={m.wal} />
+    </li>
+  );
+}
+
+/** What an instance is and does, and what its pod adds where it is not running well. */
+function words(m: Member): string {
+  const p = m.pod;
+  return [
+    instanceWords(m),
+    ...(p === undefined || (p.ready && p.phase === 'Running') ? [] : [p.ready ? 'ready' : 'not ready', p.phase]),
+    ...(p === undefined || p.restarts === 0 ? [] : [`${String(p.restarts)} restart${p.restarts === 1 ? '' : 's'}`]),
+    ...(p?.roleLabel === undefined || p.roleLabel === '' || p.roleLabel === m.role ? [] : [`labeled ${p.roleLabel}`]),
+  ].join(' · ');
+}
+
+/** The share of the data disk; a dash and an empty outline where it is not known. */
+function Meter({ data }: { data?: Disk | undefined }): ReactNode {
   const share = diskShare(data);
   return (
-    <span className="col-start-2 flex flex-wrap items-baseline gap-x-3 text-2xs text-muted tabular-nums @md:col-start-3 @md:flex-col @md:items-end">
-      <span className="text-xl font-semibold text-fg" title={share === null ? 'Not measured' : 'Of its data disk'}>
-        {share === null ? '—' : `${String(Math.round(share * 100))}%`}
+    <span className="flex items-center gap-2" title={share === null ? 'Not measured' : 'Of its data disk'} data-meter={share === null ? 'unknown' : String(Math.round(share * 100))}>
+      <span className={`h-1.5 min-w-0 flex-1 overflow-hidden rounded-full ${share === null ? 'border border-dashed border-line' : 'bg-panel-2'}`} aria-hidden="true">
+        {share === null ? null : <span className="block h-full rounded-full" style={{ width: `${String(share * 100)}%`, background: ink(diskLevel(data)) }} />}
       </span>
+      <span className="w-9 text-right text-fg tabular-nums">{share === null ? '—' : `${String(Math.round(share * 100))}%`}</span>
+    </span>
+  );
+}
+
+function Sizes({ data, wal }: { data?: Disk | undefined; wal?: Disk | undefined }): ReactNode {
+  return (
+    <span className="flex min-w-0 flex-col items-end text-2xs tabular-nums @max-2xl:order-3">
       {data === undefined ? null : (
         <span title={data.trustworthy ? undefined : "The filesystem's capacity is not the claim's: a network share's whole size."} data-disk="data">
           {data.trustworthy ? `${bytes(data.usedBytes)} / ${bytes(data.capacityBytes)}` : bytes(data.usedBytes)}
         </span>
       )}
       {wal === undefined ? null : (
-        <span className="flex items-center gap-1" data-disk="wal">
+        <span className="flex items-center gap-1 text-right" data-disk="wal">
           {diskLevel(wal) === 'ok' ? null : <Mark level={diskLevel(wal)} size={11} />}
           {`WAL ${bytes(wal.usedBytes)}${wal.trustworthy ? ` / ${bytes(wal.capacityBytes)}` : ''}`}
         </span>

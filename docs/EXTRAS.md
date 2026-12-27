@@ -834,9 +834,9 @@ person types or the cluster names reaches it, and no password is read, because
 person as `create pods/exec` on the primary and recorded with its argv, bounded
 to 64 KiB of output and 10 seconds. A refusal, a missing `psql`, a timeout, a
 cut or unreadable answer are each named; a lag Postgres did not report is a
-dash, never 0 s. The replay lag is then drawn on each edge of the topology. On
-a cluster in `KT_READONLY_CLUSTERS` nothing runs: it answers `read_only`,
-drawn "Read-only cluster".
+dash, never 0 s. The three lags are then drawn on the standby's line, among the
+instances. On a cluster in `KT_READONLY_CLUSTERS` nothing runs: it answers
+`read_only`, drawn "Read-only cluster".
 
 - **Not installed, not readable, empty** are three different pages. Kubernetes'
   `view` role does not cover `postgresql.cnpg.io`, so a person who sees the

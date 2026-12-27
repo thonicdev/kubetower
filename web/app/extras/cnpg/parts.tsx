@@ -20,15 +20,6 @@ export const HEALTH_LABEL: Readonly<Record<Health, string>> = {
   progressing: 'In progress',
 };
 
-/** A cluster's health in words. Calm is gray: a color is kept for what is not. */
-export function HealthPill({ s }: { s: Summary }): ReactNode {
-  return (
-    <Pill tone={s.health === 'degraded' || s.health === 'failing' ? 'bad' : undefined} title={s.phaseReason ?? s.phase}>
-      {HEALTH_LABEL[s.health]}
-    </Pill>
-  );
-}
-
 const STATE_WORD: Readonly<Record<InstanceState, string>> = {
   healthy: 'streaming',
   replicating: 'catching up',

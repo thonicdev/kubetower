@@ -77,3 +77,21 @@ test("a failed backup's error is read whole on a phone, with no tooltip to reach
   const cut = await page.locator('[data-backups] li > *').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible').map((e) => e.textContent));
   expect(cut).toEqual([]);
 });
+
+/** What the page is worth: its instances are lines, and none of what is said of them is cut. */
+for (const [width, high] of [
+  [390, 90],
+  [820, 60],
+  [1280, 48],
+] as const) {
+  test(`at ${String(width)} an instance is a line, nothing of it cut`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-cnpg-cluster&welcome=off');
+    const rows = page.locator('[data-member]');
+    await expect(rows).toHaveCount(3);
+    for (const r of await rows.evaluateAll((all) => all.map((e) => [e.getBoundingClientRect().height, [...e.querySelectorAll('*')].filter((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflow !== 'visible').length] as const))) {
+      expect(r[0]).toBeLessThan(high);
+      expect(r[1]).toBe(0);
+    }
+  });
+}
