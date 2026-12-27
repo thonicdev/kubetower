@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Suspense } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -268,7 +268,7 @@ describe('Event Intelligence', () => {
     mount();
     await findCause(/FailedScheduling/);
     const cards = [...document.querySelectorAll<HTMLElement>('[data-correlation]')];
-    expect(cards.map((c) => c.textContent)).toEqual(['3 nodes added303BackOff3 objectsUnhealthy 5', 'rollout api rev. 7219BackOff2 objects']);
+    expect(cards.map((c) => c.textContent)).toEqual(['3 nodes added30 minBackOff3033 objectsUnhealthy51 object308', 'rollout api rev. 715 minBackOff2192 objects219']);
     // The cards come before the timeline.
     const timeline = document.querySelector('[data-timeline]') as HTMLElement;
     expect((cards[0] as HTMLElement).compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -285,6 +285,41 @@ describe('Event Intelligence', () => {
     expect((await findCause(/BackOff × 303/)).closest('[data-cause]')?.className).not.toContain('opacity-50');
     fireEvent.click(cards[0] as HTMLElement);
     expect(lit('[data-workload]', 'data-workload')).toEqual([]);
+  });
+
+  it('draws on one clock the change, the wait and the Warnings after it', async () => {
+    stub(answer([cause('BackOff', 'Warning', [group('api-1', { firstSeen: at(10), lastSeen: at(0), since: ROLLOUT.id })], { since: ROLLOUT.id })]));
+    mount();
+    await findCause(/BackOff/);
+    const [x, from, to] = (document.querySelector('[data-after]')?.getAttribute('data-after') ?? '').split('-').map(Number);
+    expect(x).toBeLessThan(from as number);
+    expect(from).toBeLessThan(to as number);
+  });
+
+  it('keeps to the part of time chosen, says its counts are approximate, and takes the whole back', async () => {
+    const early = cause('FailedMount', 'Warning', [group('web-1', { count: 40, firstSeen: at(50), lastSeen: at(45) })]);
+    stub(answer([backoff, early]));
+    mount();
+    await findCause(/BackOff/);
+    const workloads = () => [...document.querySelectorAll('[data-workload]')].map((w) => w.getAttribute('data-workload'));
+    expect(workloads()).toEqual(['shop/api-1', 'shop/web-1', 'shop/api-2']);
+    const from = screen.getByRole('slider', { name: 'Time: from' });
+    for (let i = 0; i < 4; i++) fireEvent.keyDown(from, { key: 'PageUp' });
+    await waitFor(() => expect(rows()).toEqual(['BackOff']));
+    expect(workloads()).toEqual(['shop/api-1', 'shop/api-2']);
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(from, { key: 'PageUp' });
+    expect(document.querySelector('[data-workload="shop/api-1"]')?.lastElementChild?.textContent).toMatch(/^≈ \d/);
+    // Another window is another clock: the part chosen does not carry over.
+    fireEvent.click(screen.getByRole('button', { name: '3 h' }));
+    await waitFor(() => expect(workloads()).toEqual(['shop/api-1', 'shop/web-1', 'shop/api-2']));
+  });
+
+  it('draws a line from a change down to the last workload its Warnings are in', async () => {
+    stub(answer([backoff, sched]));
+    mount();
+    await findCause(/BackOff/);
+    // api-1, job-1, api-2: the last holds what came after the rollout, so the line crosses all three.
+    expect(document.querySelectorAll(`[data-stem="${ROLLOUT.id}"]`)).toHaveLength(3);
   });
 
   it('says how much of a cut answer the lists hold, in place of truncated', async () => {
@@ -436,27 +471,91 @@ describe('Event Intelligence', () => {
     expect(count('api-2')?.hasAttribute('title')).toBe(false);
   });
 
-  it('reads a refused source as refused, never as zero', async () => {
+  it.each([
+    [403, 'list_forbidden', 'The cluster says you may not list events here, so none can be shown.'],
+    [502, 'list_failed', "This cluster's events could not be listed, so nothing about them can be said."],
+  ])('says why and gives no figure where the Events answer %i', async (status, code, message) => {
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({ code, message }), { status, headers: { 'Content-Type': 'application/json' } }))));
+    mount();
+    expect(await screen.findByText(message, { exact: false })).toBeTruthy();
+    expect(document.querySelectorAll('[data-tile]').length).toBe(0);
+    expect(document.querySelector('[data-none]')).toBeNull();
+    expect(document.querySelector('[data-timeline]')).toBeNull();
+    // A refusal is not a failure, and is not drawn as one.
+    expect(document.querySelector('[data-refused]') !== null).toBe(status === 403);
+    expect(screen.queryByText(/request failed/) !== null).toBe(status !== 403);
+    expect(screen.getByRole('button', { name: 'Try again' })).toBeTruthy();
+  });
+
+  it('keeps every tile where one source was refused and the other read, and says which', async () => {
     const refused: Section = { state: 'denied', complete: false, note: 'The cluster says you may not make this read.' };
     stub(
-      answer([], {
-        tiles: {
-          warnings: { count: 0, state: 'denied' },
-          crashLoop: { count: 0, state: 'failed' },
-          oomKilled: { count: 0, state: 'unreviewable' },
-          failedScheduling: { count: 0, state: 'denied' },
-          objectsTouched: { count: 0, state: 'denied' },
-        },
-        sources: { events: refused, replicasets: READ, controllerrevisions: READ, pods: refused, configmaps: READ, nodes: READ },
+      answer([backoff], {
+        tiles: { warnings: { count: 2, state: 'read' }, crashLoop: { count: 0, state: 'denied' }, oomKilled: { count: 0, state: 'unreviewable' }, failedScheduling: { count: 1, state: 'read' }, objectsTouched: { count: 1, state: 'read' } },
+        sources: { events: READ, replicasets: READ, controllerrevisions: READ, pods: refused, configmaps: READ, nodes: READ },
       }),
     );
     mount();
-    await screen.findByText('Events: refused');
-    expect(tile('warnings').textContent).toContain('refused');
-    expect(tile('warnings').getAttribute('data-count')).toBeNull();
-    expect(tile('crashLoop').textContent).toContain('failed');
-    expect(document.querySelector('[data-source="Events"]')?.textContent).toBe('Events: refused');
+    await screen.findByText('Pods: refused');
+    expect(tile('warnings').textContent).toBe('2warnings');
+    expect(tile('crashLoop').textContent).toBe('refusedCrashLoop');
+    expect(tile('oomKilled').textContent).toBe('not readOOMKilled');
+    expect(['crashLoop', 'oomKilled'].map((k) => tile(k).dataset['level'])).toEqual(['unknown', 'unknown']);
+  });
+
+  it('gives a floor over a partial read, and calls none of it calm', async () => {
+    const part: Section = { state: 'read', complete: false, note: 'Two namespaces were read.' };
+    const zero = { count: 0, state: 'read' as const };
+    stub(
+      answer([], {
+        changes: [],
+        complete: false,
+        tiles: { warnings: zero, crashLoop: zero, oomKilled: zero, failedScheduling: { count: 1, state: 'read' }, objectsTouched: { count: 1, state: 'read' } },
+        sources: { events: part, replicasets: READ, controllerrevisions: READ, pods: part, configmaps: READ, nodes: READ },
+      }),
+    );
+    mount();
+    await screen.findByText('Events: partial');
+    expect(tile('warnings').textContent).toBe('≥ 0warnings');
+    expect(tile('objectsTouched').textContent).toBe('/ ≥ 1 objects');
+    expect(tile('crashLoop').textContent).toBe('≥ 0CrashLoop');
+    expect(['warnings', 'crashLoop', 'oomKilled', 'failedScheduling'].map((k) => tile(k).dataset['level'])).toEqual(['unknown', 'unknown', 'unknown', 'warn']);
     expect(document.querySelector('[data-none]')).toBeNull();
+  });
+
+  it('is calm, neither well nor wrong, where nothing has happened yet', async () => {
+    const zero = { count: 0, state: 'read' as const };
+    stub(answer([], { changes: [], pods: [], tiles: { warnings: zero, crashLoop: zero, oomKilled: zero, failedScheduling: zero, objectsTouched: zero } }));
+    mount();
+    expect(await screen.findByText('None')).toBeTruthy();
+    expect(tile('warnings').textContent).toBe('0warnings');
+    for (const key of ['warnings', 'crashLoop', 'oomKilled', 'failedScheduling']) {
+      expect(tile(key).dataset['level'], key).toBe('off');
+      // The mark of what is off is a pause, which none counted is not.
+      expect(tile(key).querySelector('svg'), key).toBeNull();
+    }
+    expect(document.querySelector('[data-timeline]')).toBeNull();
+  });
+
+  it("says a namespace's figures were not read when that read failed, in place of waiting for them", async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://x');
+        const refused = url.searchParams.get('namespace') === 'batch';
+        const body = refused ? { code: 'list_forbidden', message: 'You may not list events here.' } : answer([backoff, sched]);
+        return Promise.resolve(new Response(JSON.stringify(body), { status: refused ? 403 : 200, headers: { 'Content-Type': 'application/json' } }));
+      }),
+    );
+    mount('/c/demo/x/events?namespace=batch');
+    await waitFor(() => expect(tile('warnings').textContent).toBe('Warningsnot read'));
+    expect(document.querySelectorAll('[data-tile]').length).toBe(1);
+    cleanup();
+    // A pressed one stays, to be released.
+    mount('/c/demo/x/events?namespace=batch&tile=crashLoop');
+    await waitFor(() => expect(tile('crashLoop').textContent).toBe('not readCrashLoop'));
+    fireEvent.click(tile('crashLoop'));
+    await waitFor(() => expect(document.querySelector('[data-tile="crashLoop"]')).toBeNull());
   });
 
   it('says each refused read of the edits, and still draws the rest', async () => {
@@ -532,6 +631,18 @@ describe('Event Intelligence', () => {
     expect(document.querySelector('[data-none]')).toBeNull();
     fireEvent.click(toggle);
     expect(await findCause(/Pulled/)).toBeTruthy();
+  });
+
+  it('loses no press on a tile made before the last is drawn', async () => {
+    stub(answer([backoff, sched]));
+    mount();
+    await findCause(/BackOff/);
+    act(() => {
+      tile('failedScheduling').click();
+      tile('failedScheduling').click();
+    });
+    expect(tile('failedScheduling').getAttribute('aria-pressed')).toBe('false');
+    expect(await findCause(/BackOff/)).toBeTruthy();
   });
 
   it('says a refusal of the whole read in its own words', async () => {

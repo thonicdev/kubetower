@@ -30,7 +30,7 @@ import {
   CERTMANAGER_TAB,
 } from './certmanager.fixture';
 import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_MANY_ZONES_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
-import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS, EVENTS_REASONS_ANSWERS } from './events.fixture';
+import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS, EVENTS_REASONS_ANSWERS, eventsOddAnswers } from './events.fixture';
 import { EVENTS_NODES_ANSWERS } from './events-nodes.fixture';
 import { kafkaLargeAnswers, kafkaManyAnswers, kafkaPartialAnswers, kafkaSmallAnswers, kafkaWarnedAnswers, kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicsHiddenAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
 import { jvmClassHistogram } from './jvm-histogram.fixture';
@@ -1757,6 +1757,11 @@ export const EXTRA_SCENES = {
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-events': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER) },
   'extra-events-namespace': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER), at: 'x/events?namespace=shop' },
+  'extra-events-refused': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'refused', (status, body) => new ExtraProblem(status, body)) },
+  'extra-events-pods-refused': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'pods', (status, body) => new ExtraProblem(status, body)) },
+  'extra-events-failed': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'failed', (status, body) => new ExtraProblem(status, body)) },
+  'extra-events-partial': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'partial', (status, body) => new ExtraProblem(status, body)) },
+  'extra-events-nothing': { key: 'events', answers: eventsOddAnswers(EXTRA_CLUSTER, 'nothing', (status, body) => new ExtraProblem(status, body)) },
   // The same page with names as long as Kubernetes allows (#34).
   'extra-events-long': { key: 'events', answers: EVENTS_LONG_ANSWERS(EXTRA_CLUSTER) },
   // Long reasons, with and without a change before them, at a phone's width (#584).

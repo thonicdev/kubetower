@@ -160,6 +160,32 @@ export const EVENTS_ANSWERS = (cluster: string): Readonly<Record<string, unknown
   [`${base(cluster)}line/deployments/shop/checkout-api`]: EVENTS_CHECKOUT_LINE,
 });
 
+/**
+ * The page where its reads did not all come back whole, as the route answers:
+ * the Events refused or failed end the request, so the page has no figure at
+ * all; the pods refused leave two figures unread; `partial` is a person who may
+ * list in some namespaces only; `nothing` a cluster where nothing happened yet.
+ */
+export function eventsOddAnswers(cluster: string, how: 'refused' | 'failed' | 'pods' | 'partial' | 'nothing', problem: (status: number, body: { code: string; message: string }) => unknown): Readonly<Record<string, unknown>> {
+  const none = { count: 0, state: 'read' } as const;
+  const denied = { count: 0, state: 'denied' } as const;
+  const empty = { warnings: none, crashLoop: none, oomKilled: none, failedScheduling: none, objectsTouched: none };
+  const { sources } = EVENTS_PAGE;
+  const part: Section = { state: 'read', complete: false, note: 'You may not list events in every namespace, so this holds only the namespaces where you may.' };
+  const first = CAUSES[0]!;
+  const page: unknown =
+    how === 'refused'
+      ? problem(403, { code: 'list_forbidden', message: 'The cluster says you may not list events here, so none can be shown.' })
+      : how === 'failed'
+        ? problem(502, { code: 'list_failed', message: "This cluster's events could not be listed, so nothing about them can be said." })
+        : how === 'pods'
+          ? ({ ...EVENTS_PAGE, pods: [], tiles: { ...EVENTS_PAGE.tiles, crashLoop: denied, oomKilled: denied }, sources: { ...sources, pods: { state: 'denied', complete: false, note: 'The cluster says you may not make this read.' } }, complete: false } satisfies Answer)
+          : how === 'partial'
+            ? ({ ...EVENTS_PAGE, causes: [first], tiles: { ...empty, warnings: { count: first.count, state: 'read' }, crashLoop: { count: first.groups.length, state: 'read' }, objectsTouched: { count: first.groups.length, state: 'read' } }, sources: { ...sources, events: part, pods: part }, complete: false } satisfies Answer)
+            : ({ ...EVENTS_PAGE, causes: [], changes: [], pods: [], tiles: empty, complete: true } satisfies Answer);
+  return Object.fromEntries(Object.keys(EVENTS_ANSWERS(cluster)).filter((at) => at.includes('?window=') && !at.includes('object/')).map((at) => [at, page]));
+}
+
 /** The crash-looping pod the Activity tab is drawn for. */
 export const ACTIVITY_POD = { namespace: 'shop', name: 'checkout-api-6f9c-q0z' };
 

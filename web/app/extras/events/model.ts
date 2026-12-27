@@ -1,4 +1,4 @@
-import type { Answer, Cause, Change, ChangeKind, ObjectGroup, SourceState, Tile, Tiles } from './data';
+import type { Answer, Cause, Change, ChangeKind, ObjectGroup, Section, SourceState, Tile, Tiles } from './data';
 
 /**
  * The page's pure logic: the filters, the figures a tile shows, the words of a
@@ -38,8 +38,15 @@ export const NO_FILTERS: Filters = { tile: '', namespace: '', type: '', kind: ''
 /** What a tile says: its figure, or the word for why there is none. */
 export function tileWord(tile: Tile): string {
   if (tile.state === 'read') return String(tile.count);
-  return tile.state === 'failed' ? 'failed' : 'refused';
+  return tile.state === 'denied' ? 'refused' : 'not read';
 }
+
+/** What a figure rests on: the pods' own state for two of them, the Events for the others. */
+export const sourceOf = (key: TileKey, sources: Pick<Answer['sources'], 'events' | 'pods'>): Section => (key === 'crashLoop' || key === 'oomKilled' ? sources.pods : sources.events);
+
+/** The figures of a read that failed: none is zero. */
+const UNREAD: Tile = { count: 0, state: 'failed' };
+export const UNREAD_TILES: Tiles = { warnings: UNREAD, crashLoop: UNREAD, oomKilled: UNREAD, failedScheduling: UNREAD, objectsTouched: UNREAD };
 
 export function tileRead(state: SourceState): boolean {
   return state === 'read';

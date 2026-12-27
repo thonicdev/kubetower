@@ -137,13 +137,13 @@ for (const width of [1440, 1024, 390]) {
     const versions = dotted.filter((lane) => lane.title.startsWith('v1beta1.'));
     expect(versions.length, 'the two API services are not both drawn').toBe(2);
     expect(new Set(versions.map((lane) => `${lane.start}${lane.next}`)).size, 'two API services of one version keep the same start').toBe(2);
-    // The `v1alpha1` pair's second labels do not fit a 390px lane: each is cut
-    // at its end, yet drawn far enough that the two still differ there.
+    // The `v1alpha1` pair's second labels are the longest: the name has a line
+    // of its own on a phone, so neither is cut there, and the two differ.
     const narrow = dotted.filter((lane) => lane.title.startsWith('v1alpha1.'));
     expect(narrow.length, 'the two v1alpha1 API services are not both drawn').toBe(2);
     for (const lane of narrow) {
       expect(lane.nextDrawn, `${lane.title}: the label after its version gives way before the rest`).toBeGreaterThanOrEqual(14);
-      expect(lane.nextCut, `${lane.title}: the label after its version is ${width <= 390 ? 'not cut on a narrow lane' : 'cut on a wide one'}`).toBe(width <= 390);
+      expect(lane.nextCut, `${lane.title}: the label after its version is cut`).toBe(false);
       expect(lane.nextClipped, `${lane.title}: the label after its version spills instead of being cut`).toBe(true);
     }
     expect(new Set(narrow.map((lane) => lane.next.slice(0, 2))).size, 'two API services cut on a narrow lane read the same').toBe(2);
@@ -483,4 +483,40 @@ for (const width of [320, 360, 390]) {
       }
     });
   }
+}
+
+/**
+ * The timeline in the whole console, its rail and menu open beside it: a long
+ * workload name leaves its namespace room, and stays in its own column. Every
+ * namespace draws its whole text, or at least 96px of it; no name and no
+ * namespace passes its plate, and no two of one plate are drawn over each other.
+ */
+for (const width of [800, 1024, 1440]) {
+  test(`a long workload name leaves its namespace room, at ${String(width)}px in the console`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-events-long');
+    await page.waitForSelector('[data-workload-namespace]');
+    const plates = await page.evaluate(() =>
+      [...document.querySelectorAll<HTMLElement>('[data-workload]')].flatMap((plate) => {
+        const namespace = plate.querySelector<HTMLElement>('[data-workload-namespace]');
+        const name = plate.querySelector<HTMLElement>('[data-cut-name]');
+        if (namespace === null || name === null) return [];
+        const [outer, a, b] = [plate, name, namespace].map((each) => each.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
+        return [
+          {
+            title: name.getAttribute('title') ?? '',
+            width: b.width,
+            wanted: Math.min(96, namespace.scrollWidth),
+            inside: a.right <= outer.right + 0.5 && b.right <= outer.right + 0.5,
+            apart: a.right <= b.left + 0.5 || b.right <= a.left + 0.5 || a.bottom <= b.top + 0.5 || b.bottom <= a.top + 0.5,
+          },
+        ];
+      }),
+    );
+    expect(plates.length).toBeGreaterThan(0);
+    for (const plate of plates) {
+      expect(plate.width, `${plate.title}: its namespace has no room`).toBeGreaterThanOrEqual(plate.wanted - 0.5);
+      expect([plate.inside, plate.apart], `${plate.title}: a name passes its plate, or lies over its namespace`).toEqual([true, true]);
+    }
+  });
 }
