@@ -657,21 +657,26 @@ func phaseClass(phase corev1.PodPhase) string {
 // into their own segment, so a crash-looping cluster does not draw as healthy.
 func phaseBreakdown(pods []corev1.Pod) []Segment {
 	counts := map[corev1.PodPhase]int{}
+	words := statusWords{}
 	notReady := 0
 	for i := range pods {
 		pod := &pods[i]
 		if pod.Status.Phase == corev1.PodRunning && !podHealthy(pod) {
 			notReady++
+			words.add(notReadyLabel, pod)
 			continue
 		}
 		counts[pod.Status.Phase]++
+		words.add(string(pod.Status.Phase), pod)
 	}
 
 	var out []Segment
 	for _, p := range phaseOrder {
 		if p.phase == corev1.PodRunning && notReady > 0 {
-			out = append(out, Segment{Label: "Running", Value: counts[p.phase], Class: phaseClass(p.phase)})
-			out = append(out, Segment{Label: "Not ready", Value: notReady, Class: ClassBad})
+			out = append(out, Segment{Label: p.label, Value: counts[p.phase], Class: phaseClass(p.phase),
+				Statuses: words.only(string(p.phase))})
+			out = append(out, Segment{Label: notReadyLabel, Value: notReady, Class: ClassBad,
+				Statuses: words.only(notReadyLabel)})
 			continue
 		}
 		if counts[p.phase] == 0 {
@@ -679,8 +684,56 @@ func phaseBreakdown(pods []corev1.Pod) []Segment {
 			// show in the legend.
 			continue
 		}
-		out = append(out, Segment{Label: p.label, Value: counts[p.phase], Class: phaseClass(p.phase)})
+		out = append(out, Segment{Label: p.label, Value: counts[p.phase], Class: phaseClass(p.phase),
+			Statuses: words.only(string(p.phase))})
 	}
+	return out
+}
+
+// notReadyLabel is the slice of Running pods that are not ready. No phase has
+// a space in it, so it is never one's name.
+const notReadyLabel = "Not ready"
+
+// maxStatuses bounds the words of one slice: they become an address, and the
+// list refuses more than 64 filters.
+const maxStatuses = 20
+
+// statusWords is, per word of the Pods list's Status column, the slices of the
+// bar whose pods read it. The Status column is not the phase (a Failed pod
+// reads `Evicted` or `Error`, a crash-looping one is Running), so a slice can
+// be listed only through its words, and only where no other slice has one of
+// them. Lowered, because the list compares without case.
+type statusWords map[string]map[string]string
+
+func (w statusWords) add(slice string, pod *corev1.Pod) {
+	word := resources.PodStatus(pod)
+	key := strings.ToLower(word)
+	if w[key] == nil {
+		w[key] = map[string]string{}
+	}
+	if _, seen := w[key][slice]; !seen {
+		w[key][slice] = word
+	}
+}
+
+// only is the words that list exactly this slice, or nil: a word another slice
+// shares, one the filter could not carry, or too many of them.
+func (w statusWords) only(slice string) []string {
+	var out []string
+	for _, slices := range w {
+		word, ours := slices[slice]
+		if !ours {
+			continue
+		}
+		if len(slices) > 1 || word == "" || strings.TrimSpace(word) != word {
+			return nil
+		}
+		out = append(out, word)
+	}
+	if len(out) > maxStatuses {
+		return nil
+	}
+	sort.Strings(out)
 	return out
 }
 

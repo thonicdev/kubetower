@@ -4541,7 +4541,7 @@ export interface components {
         RestartsPanelEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {
             items?: components["schemas"]["RestartEntry"][];
         };
-        /** @description One band of the workload phase bar. **Data and not a drawing**: markup composed on the server is the one thing this contract refuses everywhere. */
+        /** @description One band of the workload phase bar. **Data and not a drawing**: markup composed on the server is the one thing this contract refuses everywhere. `ref` opens the list holding exactly these pods, and is absent where the list cannot be narrowed to them. */
         PhaseEntry: {
             phase: string;
             count: number;

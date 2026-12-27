@@ -25,7 +25,21 @@ import {
   type TopBoard,
   type TroubleEntry,
 } from './data';
-import { InitMark, PanelTable, PhaseBar, Pill, Sparkline, unchartable } from './Bits';
+import {
+  InitMark,
+  PanelTable,
+  PhaseBar,
+  Pill,
+  Sparkline,
+  STACK_AGE,
+  STACK_CELL,
+  STACK_NAME,
+  STACK_ROW,
+  STACK_TEXT,
+  STACK_TIMES,
+  STACK_WHAT,
+  unchartable,
+} from './Bits';
 import { ClusterDown } from './ClusterDown';
 import { ReadingText } from './Reading';
 import { CapacityDonut } from './Donut';
@@ -44,8 +58,10 @@ import { formatInstant } from '../../components/instant';
  *
  * ## The panels
  *
- * The page carries the cluster head with its alerts and its charts, then the
- * workloads, then what is wrong, then the events, then what could not be read.
+ * The page carries the cluster's name with its node alerts, then what is wrong,
+ * then the workloads and the capacity, then the events, then what could not be
+ * read: what is broken is on the first screen, and how full the machines are is
+ * below it.
  * A dashboard of descriptions alone is a page that is never wrong and never
  * useful, so it also carries the things to act on: node alerts, workloads in
  * trouble, restarting containers, the phase breakdown and the history.
@@ -65,9 +81,10 @@ import { formatInstant } from '../../components/instant';
  *
  * ## What it deliberately does not do
  *
- * **It draws no all-well badge.** `allWell` is the server's judgment over
- * both halves of the page; a client computing it from whichever panels it
- * happened to receive would raise it on a page with two panels missing.
+ * **It draws no all-well badge for the cluster.** `allWell` is the server's
+ * judgment over both halves of the page; a client computing it from whichever
+ * panels it happened to receive would raise it on a page with two panels
+ * missing. The pill in the head speaks of the workloads alone.
  *
  * **A metrics source with nothing to say draws nothing.** No Prometheus, or one
  * holding no series either history line can be charted from, is no *Over time*
@@ -237,13 +254,14 @@ function Dashboard({
 }): ReactNode {
   return (
     <div className="flex flex-col gap-4">
-      <ClusterHead page={page} onRetry={onRetry} refusal={refusal} />
-      {cluster === undefined ? null : <FavouriteExtras cluster={cluster} />}
+      <ClusterHead page={page} onRetry={onRetry} />
       <AccessNote page={page} />
-      <Workloads page={page} onRetry={onRetry} />
-      {cluster === undefined ? null : <ExtraTiles cluster={cluster} />}
       <Trouble page={page} onRetry={onRetry} />
       <Restarting page={page} onRetry={onRetry} />
+      {cluster === undefined ? null : <FavouriteExtras cluster={cluster} />}
+      <Workloads page={page} onRetry={onRetry} />
+      <Machines page={page} onRetry={onRetry} refusal={refusal} />
+      {cluster === undefined ? null : <ExtraTiles cluster={cluster} />}
       <Leaderboards page={page} onRetry={onRetry} refusal={refusal} />
       <Warnings page={page} onRetry={onRetry} />
       <NotShown page={page} />
@@ -252,16 +270,13 @@ function Dashboard({
 }
 
 /* -------------------------------------------------------------------------- */
-/* 1. The cluster head: the badge, the alerts, the charts                      */
+/* 1. The cluster head: the name, the badges, the node alerts                  */
 /* -------------------------------------------------------------------------- */
 
-function ClusterHead({ page, onRetry, refusal }: { page: OverviewPage; onRetry: Retry; refusal: boolean }): ReactNode {
-  // Two of this section's three readings can be spoilt on their own: the version
-  // comes from the discovery call and the capacity from the pod list, and either
-  // can fail while the other answers. `PanelMark` is used directly here because
-  // neither is a `Panel` - the head is one section holding three things.
+function ClusterHead({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): ReactNode {
+  // The version comes from the discovery call, which can fail on its own.
   const versionFailed = spoilt(page, 'version');
-  const capacityFailed = spoilt(page, 'capacity');
+  const alerts = alertsDrawn(page);
 
   return (
     <section className={PANEL_FRAME}>
@@ -269,7 +284,7 @@ function ClusterHead({ page, onRetry, refusal }: { page: OverviewPage; onRetry: 
           name one step up the scale: it is the page's title and not one panel's.
           `flex-wrap` because the badge and the stamp are on this row
           too, and at a narrow width they fold under the name. */}
-      <div className={`${PANEL_HEAD} flex-wrap`}>
+      <div className={`${PANEL_HEAD} flex-wrap ${alerts ? '' : 'border-b-0'}`}>
         <Icon name="cluster" className="text-muted" />
         {/* The cluster's name on one line, cut in the middle where the row has
             no room - an EKS ARN is 80-odd characters. `min-w-0` so the
@@ -284,9 +299,10 @@ function ClusterHead({ page, onRetry, refusal }: { page: OverviewPage; onRetry: 
           </Pill>
         )}
 
-        {/* No all-well pill: a cluster with something to act on says so in the
-            nodes pill, the alerts and the panels below, never in a badge.
-            `allWell` stays in the contract; this page does not read it. */}
+        {/* About the workloads and pods alone, and only from a whole read of
+            them: the nodes have their own pill, and `allWell`, which judges both
+            halves, stays in the contract unread. */}
+        {nothingInTrouble(page) ? <Pill tone="ok">No workload in trouble</Pill> : null}
 
         {/* What the cluster is running.
 
@@ -303,49 +319,59 @@ function ClusterHead({ page, onRetry, refusal }: { page: OverviewPage; onRetry: 
         </span>
       </div>
 
-      <div className="flex flex-col gap-4 p-4">
-        <Alerts page={page} onRetry={onRetry} />
-
-        {/*
-          **Capacity first and across the whole width.** The three rings are the
-          reading this page is opened for, so they head the page at full width
-          rather than sharing half a panel with the history, which is a row of its
-          own under them.
-
-          The history keeps two columns rather than becoming three full-width
-          charts, so each sparkline is drawn at a modest width.
-        */}
-        <div className="flex flex-col gap-2">
-          <div className="flex items-baseline gap-2">
-            <h2 className="text-xs font-medium text-muted uppercase">Capacity</h2>
-            <PanelMark spoilt={capacityFailed} />
-          </div>
-          <PanelList
-            result={page.capacity}
-            what="capacity"
-            onRetry={onRetry}
-            spoilt={capacityFailed.length > 0}
-            empty={<StateNotice state="empty" />}
-          >
-            {(cells) => (
-              // A grid and not a wrapping flex row: the tiles are the same
-              // width whatever their readings measure, so three rings line up
-              // across the page instead of drifting with the length of
-              // `1.2 cores` against `31.4 GiB`.
-              <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {cells.map((cell, index) => (
-                  <li key={`${cell.label}:${String(index)}`}>
-                    <Capacity cell={cell} />
-                  </li>
-                ))}
-              </ul>
-            )}
-          </PanelList>
+      {alerts ? (
+        <div className="p-4">
+          <Alerts page={page} onRetry={onRetry} />
         </div>
+      ) : null}
+    </section>
+  );
+}
+
+/** Whether the workloads and the pods were all read and none is in trouble. A
+ *  spoilt or a failed read is not that: `Trouble` draws those. */
+function nothingInTrouble(page: OverviewPage): boolean {
+  return page.trouble?.state === 'empty' && spoilt(page, 'trouble').length === 0;
+}
+
+/**
+ * The capacity and the history, below what is broken: how full the machines are
+ * is read once nothing is wrong.
+ *
+ * The history keeps two columns rather than becoming three full-width charts,
+ * so each sparkline is drawn at a modest width.
+ */
+function Machines({ page, onRetry, refusal }: { page: OverviewPage; onRetry: Retry; refusal: boolean }): ReactNode {
+  const failed = spoilt(page, 'capacity');
+
+  return (
+    <Panel title="Capacity" icon="node" spoilt={failed}>
+      <div className="flex flex-col gap-4">
+        <PanelList
+          result={page.capacity}
+          what="capacity"
+          onRetry={onRetry}
+          spoilt={failed.length > 0}
+          empty={<StateNotice state="empty" />}
+        >
+          {(cells) => (
+            // A grid and not a wrapping flex row: the tiles are the same
+            // width whatever their readings measure, so three rings line up
+            // across the page instead of drifting with the length of
+            // `1.2 cores` against `31.4 GiB`.
+            <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {cells.map((cell, index) => (
+                <li key={`${cell.label}:${String(index)}`}>
+                  <Capacity cell={cell} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </PanelList>
 
         <History page={page} onRetry={onRetry} refusal={refusal} />
       </div>
-    </section>
+    </Panel>
   );
 }
 
@@ -451,9 +477,12 @@ function refusedWithCapacity(
  * not look at the machines" and "the machines are fine" is exactly the pair this
  * product exists to keep apart.
  */
+function alertsDrawn(page: OverviewPage): boolean {
+  return page.alerts !== undefined && page.alerts.state !== 'empty' && !refusedWithCapacity(page, page.alerts);
+}
+
 function Alerts({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): ReactNode {
-  if (page.alerts === undefined || page.alerts.state === 'empty') return null;
-  if (refusedWithCapacity(page, page.alerts)) return null;
+  if (page.alerts === undefined) return null;
 
   return (
     <PanelList result={page.alerts} what="the node alerts" onRetry={onRetry}>
@@ -709,6 +738,7 @@ function Trouble({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): Rea
             {(rows) => (
           <PanelTable
             label="Workloads not in the state they declare"
+            stacks
             pad={TABLE_PAD}
             head={[
               { key: 'kind', text: 'Kind' },
@@ -743,9 +773,9 @@ const CUT_NAME = 'block max-w-40 xl:max-w-none';
 
 function TroubleRow({ row }: { row: TroubleEntry }): ReactNode {
   return (
-    <tr className="border-b border-line/50">
-      <td className={bodyCell(false, TABLE_PAD)}>{row.kind === undefined ? '—' : <RefLink reference={row.kind} />}</td>
-      <td className={bodyCell(false, TABLE_PAD)}>
+    <tr className={STACK_ROW}>
+      <td className={`${STACK_CELL} ${bodyCell(false, TABLE_PAD)}`}>{row.kind === undefined ? '—' : <RefLink reference={row.kind} />}</td>
+      <td className={`${STACK_CELL} ${bodyCell(false, TABLE_PAD)}`}>
         {row.scope === undefined ? (
           '—'
         ) : (
@@ -754,18 +784,18 @@ function TroubleRow({ row }: { row: TroubleEntry }): ReactNode {
           </span>
         )}
       </td>
-      <td className={bodyCell(false, TABLE_PAD)}>
-        <span className={CUT_NAME}>
+      <td className={`${STACK_NAME} ${bodyCell(false, TABLE_PAD)}`}>
+        <span className={`${CUT_NAME} max-md:max-w-none`}>
           <RefLink reference={row.object} fill />
         </span>
       </td>
       {/*
-        What takes what the other columns leave, cut at the end, whole on
-        hover: `max-w-0` takes it out of the table's minimum width and `w-full`
-        hands it the rest. A rollout's sentence can make this table wider than its
-        wrapper at 1024px; its start is the part that says what is wrong.
+        What takes what the other columns leave, on two lines where one is
+        short: `max-w-0` takes it out of the table's minimum width and `w-full`
+        hands it the rest. The cause is at the end of the sentence - "1 pod
+        ImagePullBackOff" - so a cut would hide the part that matters.
       */}
-      <td className={`w-full max-w-0 ${bodyCell(false, TABLE_PAD)}`}>
+      <td className={`w-full max-w-0 ${STACK_WHAT} ${bodyCell(false, TABLE_PAD)}`}>
         <Pill tone={row.tone} title={row.detail}>
           {row.detail}
         </Pill>
@@ -782,7 +812,7 @@ function TroubleRow({ row }: { row: TroubleEntry }): ReactNode {
         now would make them the same row.
       */}
       <td
-        className={`${bodyCell(false, TABLE_PAD)} text-muted`}
+        className={`${STACK_AGE} ${bodyCell(false, TABLE_PAD)} text-muted`}
         title={
           row.since === undefined
             ? 'this kind keeps no record of when it left the state it declares'
@@ -816,6 +846,7 @@ function Restarting({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): 
             {(rows) => (
           <PanelTable
             label="Containers that keep exiting"
+            stacks
             pad={TABLE_PAD}
             head={[
               { key: 'namespace', text: 'Namespace' },
@@ -852,7 +883,7 @@ function Restarting({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): 
  */
 function RestartRow({ row }: { row: RestartEntry }): ReactNode {
   return (
-    <tr className="border-b border-line/50" data-init={row.init ? 'true' : 'false'}>
+    <tr className={STACK_ROW} data-init={row.init ? 'true' : 'false'}>
       {/*
         The same pattern as the trouble and warning tables: a 52-character pod
         name - `kube-prometheus-stack-prometheus-node-exporter-x2k9p` - can make
@@ -860,7 +891,7 @@ function RestartRow({ row }: { row: RestartEntry }): ReactNode {
         columns leave and is cut at the end, whole on hover; the namespace and the
         container are cut below `xl`.
       */}
-      <td className={bodyCell(false, TABLE_PAD)}>
+      <td className={`${STACK_CELL} ${bodyCell(false, TABLE_PAD)}`}>
         {row.scope === undefined ? (
           '—'
         ) : (
@@ -869,10 +900,10 @@ function RestartRow({ row }: { row: RestartEntry }): ReactNode {
           </span>
         )}
       </td>
-      <td className={`w-full max-w-0 ${bodyCell(false, TABLE_PAD)}`}>
+      <td className={`w-full max-w-0 ${STACK_NAME} ${bodyCell(false, TABLE_PAD)}`}>
         <RefLink reference={row.object} fill />
       </td>
-      <td className={bodyCell(false, TABLE_PAD)}>
+      <td className={`${STACK_CELL} ${bodyCell(false, TABLE_PAD)}`}>
         <span className="flex items-baseline gap-1.5">
           {row.init ? <InitMark /> : null}
           <span className="min-w-0 max-w-40 truncate xl:max-w-none" title={row.container}>
@@ -880,10 +911,12 @@ function RestartRow({ row }: { row: RestartEntry }): ReactNode {
           </span>
         </span>
       </td>
-      <td className={`${bodyCell(false, TABLE_PAD)} text-right`}>
-        <Pill tone={row.tone}>{row.restarts}</Pill>
+      <td className={`${STACK_CELL} ${bodyCell(false, TABLE_PAD)} text-right`}>
+        <Pill tone={row.tone}>
+          <span className={STACK_TIMES}>{row.restarts}</span>
+        </Pill>
       </td>
-      <td className={bodyCell(false, TABLE_PAD)}>{row.reason ?? '—'}</td>
+      <td className={`${STACK_CELL} ${bodyCell(false, TABLE_PAD)}`}>{row.reason ?? '—'}</td>
       {/*
         Relative in the cell because the question is "recently or not"; the exact
         instant in the tooltip because the follow-up is "was that during the
@@ -892,7 +925,7 @@ function RestartRow({ row }: { row: RestartEntry }): ReactNode {
         is why `lastExitAt` being absent is a sentence and not a blank.
       */}
       <td
-        className={`${bodyCell(false, TABLE_PAD)} text-muted`}
+        className={`${STACK_AGE} ${bodyCell(false, TABLE_PAD)} text-muted`}
         title={
           row.lastExitAt === undefined
             ? 'the kubelet no longer holds this container’s last exit'
@@ -973,8 +1006,9 @@ function Board({ board }: { board: TopBoard }): ReactNode {
             className="flex items-center gap-2 border-b border-line/50 py-1 text-xs last:border-b-0"
           >
             <span className="w-4 shrink-0 text-right text-muted tabular-nums">{index + 1}</span>
+            {/* A long name wraps: one unbroken word ran under the reading. */}
             <span className="min-w-0 flex-1">
-              <RefLink reference={entry.ref} />
+              <RefLink reference={entry.ref} wraps />
             </span>
             <span className="shrink-0 text-right tabular-nums">
               <ReadingText reading={entry.reading} />
@@ -1029,6 +1063,7 @@ function Warnings({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): Re
             {(events) => (
           <PanelTable
             label="Recent warning events"
+            stacks
             pad={TABLE_PAD}
             head={[
               { key: 'age', text: 'Age', numeric: true },
@@ -1053,11 +1088,11 @@ function Warnings({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): Re
 
 function WarningRow({ event }: { event: EventEntry }): ReactNode {
   return (
-    <tr className="border-b border-line/50">
-      <td className={`${bodyCell(false, TABLE_PAD)} text-right`} title={event.at === undefined ? undefined : formatInstant(event.at, { year: true, seconds: true })}>
+    <tr className={STACK_ROW}>
+      <td className={`${STACK_AGE} ${bodyCell(false, TABLE_PAD)} text-right max-md:text-muted`} title={event.at === undefined ? undefined : formatInstant(event.at, { year: true, seconds: true })}>
         {event.age ?? '—'}
       </td>
-      <td className={bodyCell(false, TABLE_PAD)}>
+      <td className={`${STACK_CELL} ${bodyCell(false, TABLE_PAD)}`}>
         {event.scope === undefined ? (
           '—'
         ) : (
@@ -1066,11 +1101,11 @@ function WarningRow({ event }: { event: EventEntry }): ReactNode {
           </span>
         )}
       </td>
-      <td className={bodyCell(false, TABLE_PAD)}>
+      <td className={`${STACK_NAME} ${bodyCell(false, TABLE_PAD)}`}>
         {event.object === undefined ? (
           '—'
         ) : (
-          <span className={CUT_NAME}>
+          <span className={`${CUT_NAME} max-md:max-w-none`}>
             <RefLink reference={event.object} fill />
           </span>
         )}
@@ -1078,11 +1113,11 @@ function WarningRow({ event }: { event: EventEntry }): ReactNode {
       {/* A reason is one CamelCase word, and `NodeHasInsufficientMemory` is
           the long one: 8rem below `xl`, whole on hover. The pill's own
           `max-w-full truncate` cuts it to this box. */}
-      <td className={bodyCell(false, TABLE_PAD)}>
+      <td className={`${STACK_CELL} ${bodyCell(false, TABLE_PAD)}`}>
         {event.reason === undefined ? (
           '—'
         ) : (
-          <span className="block max-w-32 xl:max-w-none">
+          <span className="block max-w-32 max-md:max-w-none xl:max-w-none">
             <Pill tone={event.tone} title={event.reason}>
               {event.reason}
             </Pill>
@@ -1095,8 +1130,10 @@ function WarningRow({ event }: { event: EventEntry }): ReactNode {
           that - `{node.kubernetes.io/memory-pressure},` - break rather than
           set the table's minimum width at 1024px. On the cell, like the wrap
           itself. */}
-      <td className={`message w-full max-w-0 ${bodyCell(false, TABLE_PAD)} wrap-anywhere`}>{cleanMessage(event.message ?? event.text)}</td>
-      <td className={`${bodyCell(false, TABLE_PAD)} text-right tabular-nums`}>{event.count ?? '—'}</td>
+      <td className={`message w-full max-w-0 ${STACK_TEXT} ${bodyCell(false, TABLE_PAD)} wrap-anywhere`}>{cleanMessage(event.message ?? event.text)}</td>
+      <td className={`${STACK_CELL} ${bodyCell(false, TABLE_PAD)} text-right tabular-nums${event.count === undefined ? '' : ` ${STACK_TIMES}`}`}>
+        {event.count ?? '—'}
+      </td>
     </tr>
   );
 }
