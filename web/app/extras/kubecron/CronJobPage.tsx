@@ -90,9 +90,10 @@ export function CronJobPage(): ReactNode {
         kind="CronJob"
         name={name}
         namespace={namespace}
-        className=""
+        // Under the name on a phone: beside it, they left it no room.
+        className="max-sm:flex-wrap"
         actions={
-          <span className="flex flex-wrap items-center gap-1">
+          <span className="flex flex-wrap items-center gap-1 max-sm:w-full">
         <ObjectVerbs
           cluster={cluster}
           kind="cronjobs"
@@ -321,60 +322,63 @@ function Runs({
           </button>
         </div>
       )}
-      <table className={`${TABLE} w-full`}>
-        <thead>
-          <tr className={HEAD_ROW}>
-            <th className={headCell()}>Started</th>
-            <th className={headCell()}>Outcome</th>
-            <th className={headCell()}>Duration</th>
-            <th className={headCell()}>Exit</th>
-            {sampled ? <th className={headCell()}>Peak CPU / memory</th> : null}
-            <th className={headCell()}>
-              <span className="sr-only">Log</span>
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {runs.length === 0 ? (
-            <tr>
-              <td colSpan={sampled ? 6 : 5} className="px-2 py-3 text-muted" data-runs-empty={page.runs.length === 0 ? 'none' : 'filtered'}>
-                {page.runs.length > 0
-                  ? `No ${state} run in this page of runs${day === undefined ? '' : ` of ${day}`}.`
-                  : day === undefined
-                    ? 'The collector holds no run of this CronJob in this page of its history.'
-                    : `No run started on ${day}.`}
-              </td>
+      {/* `relative`: the hidden "Log" heading is placed from here, or it widens the page. */}
+      <div className="relative overflow-x-auto">
+        <table className={`${TABLE} w-full`}>
+          <thead>
+            <tr className={HEAD_ROW}>
+              <th className={headCell()}>Started</th>
+              <th className={headCell()}>Outcome</th>
+              <th className={headCell()}>Duration</th>
+              <th className={headCell()}>Exit</th>
+              {sampled ? <th className={headCell()}>Peak CPU / memory</th> : null}
+              <th className={headCell()}>
+                <span className="sr-only">Log</span>
+              </th>
             </tr>
-          ) : (
-            runs.map((r) => (
-              <tr key={r.id} data-run={r.id} aria-selected={r.id === selected} className={`${ROW} hover:bg-panel-2 ${r.id === log ? 'bg-panel-2' : ''}`}>
-                <td className={bodyCell()}>
-                  <button type="button" onClick={() => onSelect(r.id)} className={`text-accent underline-offset-2 hover:underline ${focusRing}`}>
-                    {momentOn(r.startedAt, day)}
-                  </button>
-                  {r.trigger === 'manual' ? (
-                    <span className="ml-1">
-                      <Pill tone="warn" title="Started by hand: says nothing about whether the schedule fired.">
-                        manual
-                      </Pill>
-                    </span>
-                  ) : null}
-                </td>
-                <td className={bodyCell()}>
-                  <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
-                  {r.retryCount > 0 ? <span className="ml-1 text-xs text-muted">{r.retryCount} retries</span> : null}
-                </td>
-                <td className={`${bodyCell()} tabular-nums`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
-                <td className={`${bodyCell()} tabular-nums`}>{r.exitCode === undefined ? '—' : r.exitCode}</td>
-                {sampled ? <td className={`${bodyCell()} text-muted tabular-nums`}>{peak(r)}</td> : null}
-                <td className={`${bodyCell()} text-right`}>
-                  <LogToggle id={r.id} open={r.id === log} onToggle={() => onLog(r.id)} />
+          </thead>
+          <tbody>
+            {runs.length === 0 ? (
+              <tr>
+                <td colSpan={sampled ? 6 : 5} className="px-2 py-3 whitespace-normal text-muted" data-runs-empty={page.runs.length === 0 ? 'none' : 'filtered'}>
+                  {page.runs.length > 0
+                    ? `No ${state} run in this page of runs${day === undefined ? '' : ` of ${day}`}.`
+                    : day === undefined
+                      ? 'The collector holds no run of this CronJob in this page of its history.'
+                      : `No run started on ${day}.`}
                 </td>
               </tr>
-            ))
-          )}
-        </tbody>
-      </table>
+            ) : (
+              runs.map((r) => (
+                <tr key={r.id} data-run={r.id} aria-selected={r.id === selected} className={`${ROW} hover:bg-panel-2 ${r.id === log ? 'bg-panel-2' : ''}`}>
+                  <td className={bodyCell()}>
+                    <button type="button" onClick={() => onSelect(r.id)} className={`text-accent underline-offset-2 hover:underline ${focusRing}`}>
+                      {momentOn(r.startedAt, day)}
+                    </button>
+                    {r.trigger === 'manual' ? (
+                      <span className="ml-1">
+                        <Pill tone="warn" title="Started by hand: says nothing about whether the schedule fired.">
+                          manual
+                        </Pill>
+                      </span>
+                    ) : null}
+                  </td>
+                  <td className={bodyCell()}>
+                    <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
+                    {r.retryCount > 0 ? <span className="ml-1 text-xs text-muted">{r.retryCount} retries</span> : null}
+                  </td>
+                  <td className={`${bodyCell()} tabular-nums`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
+                  <td className={`${bodyCell()} tabular-nums`}>{r.exitCode === undefined ? '—' : r.exitCode}</td>
+                  {sampled ? <td className={`${bodyCell()} text-muted tabular-nums`}>{peak(r)}</td> : null}
+                  <td className={`${bodyCell()} text-right`}>
+                    <LogToggle id={r.id} open={r.id === log} onToggle={() => onLog(r.id)} />
+                  </td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
+      </div>
       {onNewest === undefined && page.runs.length === 0 ? null : (
         <div className="flex gap-2 border-t border-line p-2">
           {onNewest === undefined ? null : (

@@ -109,3 +109,9 @@ export function monitoringAnswers(which: string): Record<string, unknown> {
     '/api/c/prod-eu/metrics/source': CASES[which],
   };
 }
+
+/** Settings › General with the Node shell's image as a release pins it: a tag and a digest, one long word. */
+export function nodeShellAnswers(): Record<string, unknown> {
+  const image = `alpine:3.25@sha256:${'0123456789abcdef'.repeat(4)}`;
+  return { ...monitoringAnswers('prometheus'), '/api/settings': { ...SETTINGS, nodeShell: { ...SETTINGS.nodeShell, image, defaultImage: image } } };
+}

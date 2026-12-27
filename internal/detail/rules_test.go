@@ -254,6 +254,51 @@ func TestARoleThatGrantsNothingSaysSoRatherThanDrawingNoPanel(t *testing.T) {
 	}
 }
 
+// The API server gives back `rules: null` for a role stored with an empty list:
+// `rules` is not omitted when empty. It is the same answer as an empty list.
+func TestARoleWhoseRulesAreNullGrantsNothing(t *testing.T) {
+	for _, tc := range []struct {
+		kind, namespace string
+		raw             *unstructured.Unstructured
+	}{
+		{"roles", "shop", roleObject("shop", "empty")},
+		{"clusterroles", "", clusterRoleObject("empty")},
+	} {
+		t.Run(tc.kind, func(t *testing.T) {
+			tc.raw.Object["rules"] = nil
+			object, err := rbacReaderFor(t, tc.raw).Get(context.Background(), "prod", Request{
+				Kind: tc.kind, Namespace: tc.namespace, Name: "empty",
+			})
+			if err != nil {
+				t.Fatalf("reading it: %v", err)
+			}
+			if object.Rules == nil {
+				t.Fatal("no rules block at all")
+			}
+			if object.Rules.Unreadable != "" || len(object.Rules.Rules) != 0 {
+				t.Errorf("rules: null reads as %+v, want a role that grants nothing", object.Rules)
+			}
+		})
+	}
+}
+
+// A `rules` that is no list at all is a fault: null is the one value that is not.
+func TestARoleWhoseRulesAreNoListIsAFault(t *testing.T) {
+	for _, value := range []any{"get pods", map[string]any{"verbs": "get"}, false, int64(0)} {
+		broken := roleObject("shop", "broken")
+		broken.Object["rules"] = value
+		object, err := rbacReaderFor(t, broken).Get(context.Background(), "prod", Request{
+			Kind: "roles", Namespace: "shop", Name: "broken",
+		})
+		if err != nil {
+			t.Fatalf("reading the role: %v", err)
+		}
+		if object.Rules == nil || object.Rules.Unreadable == "" {
+			t.Errorf("rules: %v reads as a role that grants nothing: %+v", value, object.Rules)
+		}
+	}
+}
+
 // The second. A `rules` field that is present and is not a list of rules is an
 // object the API server would not have produced, and drawing it as a Role that
 // grants nothing is the worst available answer on a permissions surface.
