@@ -182,6 +182,17 @@ describe('the Postgres (CNPG) page', () => {
     // is asserted, not the speed.
   }, 20_000);
 
+  it('says in words what is wrong with each of many, on its line', async () => {
+    const failing = Array.from({ length: 30 }, (_, i) => summary(`pg-${String(i).padStart(2, '0')}`, { archive: { ...summary('x').archive, state: 'failing' } }));
+    stub({ [OVERVIEW]: { body: overview([...failing, summary('calm')]) } });
+    mount();
+    await screen.findByText('pg-00');
+    const cards = [...document.querySelectorAll('[data-cluster-card]')];
+    expect(cards).toHaveLength(31);
+    expect(cards.filter((e) => !/archive failing/i.test(e.textContent ?? '')).map((e) => e.getAttribute('data-cluster-card'))).toEqual([expect.stringMatching(/\/calm$/)]);
+    expect(document.querySelectorAll('[data-wrong]').length).toBe(24);
+  });
+
   it('puts what needs a look first, and says what it is', async () => {
     stub({
       [OVERVIEW]: {

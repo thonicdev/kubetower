@@ -5,7 +5,7 @@ import { Field, Mark, OldAnswer, Pending, StateHead, Windowed, focusRing, rank, 
 
 import { CnpgProblem, clusterHref, overviewQuery, type Overview, type Summary } from './data';
 import { ClusterScene, backupSays, clusterLevel, clusterSays } from './figures';
-import { ArchivePill, BackupPill, CertPill, HEALTH_LABEL, HealthPill, major } from './parts';
+import { ArchivePill, BackupPill, CertPill, HEALTH_LABEL, HealthPill, major, until } from './parts';
 import { Problem, Sources } from './states';
 
 /**
@@ -125,7 +125,7 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
           groups={rest.map((s) => ({
             key: keyOf(s),
             label: s.name,
-            sub: `${s.namespace}, ${HEALTH_LABEL[s.health]}, ${backupSays(s, now)}`,
+            sub: [s.namespace, HEALTH_LABEL[s.health], ...new Set([...wrong(s, now), backupSays(s, now)])].join(', '),
             level: clusterLevel(s),
             to: to(s),
             cells: [{ key: 'cluster', level: clusterLevel(s), title: keyOf(s) }],
@@ -199,10 +199,21 @@ function Card({ s, to, now, old }: One): ReactNode {
   );
 }
 
+/** What is wrong with a cluster beside its health, said on the line that has no room for its pills. */
+function wrong(s: Summary, now: number): string[] {
+  return [
+    ...(s.archive.state === 'failing' ? ['archive failing'] : []),
+    ...(s.backup.state === 'failing' || s.backup.state === 'never' || s.backup.late ? [backupSays(s, now)] : []),
+    ...(s.certs.earliest !== undefined && (s.certs.state === 'warn' || s.certs.state === 'bad') ? [`certs ${until(s.certs.earliest, now)}`] : []),
+  ];
+}
+
 /** One line where there are many. */
 function Line({ s, to, now, old }: One): ReactNode {
   const version = major(s.image);
-  const about = [s.namespace, `${String(s.ready)}/${String(s.expected)}`, ...(version === undefined ? [] : [`PG ${version}`]), backupSays(s, now)].join(' · ');
+  const bad = wrong(s, now);
+  const calm = [s.namespace, `${String(s.ready)}/${String(s.expected)}`, ...(version === undefined ? [] : [`PG ${version}`]), ...(bad.includes(backupSays(s, now)) ? [] : [backupSays(s, now)])];
+  const about = [...bad, ...calm].join(' · ');
   const level = clusterLevel(s);
   return (
     <Link to={to} title={[s.name, about, clusterSays(s)].join('\n')} className={`flex h-14 items-center gap-2 rounded-lg px-2 hover:bg-panel ${focusRing}`}>
@@ -215,7 +226,15 @@ function Line({ s, to, now, old }: One): ReactNode {
           <span className="truncate">{s.name}</span>
           {s.health === 'healthy' ? null : <span className="shrink-0 text-xs font-normal text-muted">{HEALTH_LABEL[s.health]}</span>}
         </span>
-        <span className="block truncate text-xs text-muted tabular-nums">{about}</span>
+        <span className="block truncate text-xs text-muted tabular-nums">
+          {bad.length === 0 ? null : (
+            <span className="font-medium text-fg" data-wrong="">
+              {bad.join(' · ')}
+              {' · '}
+            </span>
+          )}
+          {calm.join(' · ')}
+        </span>
       </span>
     </Link>
   );
