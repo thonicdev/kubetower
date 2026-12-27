@@ -89,6 +89,8 @@ const SUPPRESSED = suppressed();
 export function useWhatsNew(): {
   release: string | undefined;
   shown: Shown | null;
+  /** How many of the releases came after the last one seen; none where that is not known. */
+  unseen: number;
   failed: string | undefined;
   close: () => void;
 } {
@@ -128,7 +130,8 @@ export function useWhatsNew(): {
     if (keeps) write.mutate(release);
     else rememberSeen(release);
   };
-  const off = { release, shown: null, failed: state.failed, close };
+  const unseen = seen === undefined || seen === '' || release === undefined ? 0 : highlightsBetween(RELEASES, seen, release).length;
+  const off = { release, shown: null, unseen, failed: state.failed, close };
   if (release === undefined || release === '' || SUPPRESSED || capabilities === undefined) return off;
   if (state.reopened) {
     const news = highlightsBetween(RELEASES, undefined, release);
@@ -194,14 +197,14 @@ function elsewhere(event: MouseEvent<HTMLAnchorElement>): boolean {
 }
 
 export function WhatsNewDialog(): ReactNode {
-  const { release, shown, failed, close } = useWhatsNew();
+  const { release, shown, unseen, failed, close } = useWhatsNew();
   if (shown === null || release === undefined) return null;
   const news = shown.kind === 'news';
   const title = shown.kind === 'welcome' ? 'Welcome to KubeTower' : news ? "What's new" : `KubeTower ${release}`;
   return (
-    <Dialog title={title} onClose={close} layer={KeyLayer.Dialog} size="wide" showClose={false}>
+    <Dialog title={title} onClose={close} layer={KeyLayer.Dialog} size="wide" place={news ? 'top' : 'center'} showClose={false}>
       <div data-whats-new={shown.kind} className="flex flex-col gap-4">
-        {news ? <News releases={highlightsBetween(RELEASES, undefined, release)} unseen={shown.releases.length} onOpen={close} /> : <Welcome onOpen={close} />}
+        {news ? <News releases={highlightsBetween(RELEASES, undefined, release)} unseen={unseen} onOpen={close} /> : <Welcome onOpen={close} />}
         <div className={`flex flex-wrap items-center gap-3 ${dialogFoot}`} data-whats-new-foot="">
           <MoreBelow />
           {news ? <ChangelogLink /> : null}
@@ -263,18 +266,27 @@ function ChangelogLink(): ReactNode {
  * new and what is fixed. The others are a row above it, each under the emblem
  * of the extra it is about or the console's mark, those not seen yet in full
  * ink. Every word is the CHANGELOG's: nothing else to keep in step.
+ *
+ * The row, the number and the two buttons stay where they are from one release
+ * to the next, whatever its length: only what is under them grows or scrolls.
  */
 function News({ releases, unseen, onOpen }: { releases: readonly Release[]; unseen: number; onOpen: () => void }): ReactNode {
   const [picked, setPicked] = useState(releases[0]?.version);
   const at = Math.max(0, releases.findIndex((each) => each.version === picked));
   const one = releases[at];
   const panel = useId();
+  const head = useRef<HTMLDivElement>(null);
+  // A release starts at its first line. Where the head scrolls with the rest, in a low window, moving it would move the buttons.
+  useEffect(() => {
+    const box = head.current?.closest('[data-dialog-body]');
+    if (head.current !== null && box instanceof HTMLElement && getComputedStyle(head.current).position === 'sticky') box.scrollTop = 0;
+  }, [at]);
   if (one === undefined) return null;
   const step = (to: number): void => setPicked(releases[to]?.version);
   return (
-    <div className="flex flex-col gap-4" data-whats-new-releases="">
-      {releases.length > 1 ? <Releases releases={releases} unseen={unseen} at={at} panel={panel} onPick={step} /> : null}
-      <section id={panel} {...(releases.length > 1 ? { role: 'tabpanel' } : {})} aria-label={one.version} className="flex min-w-0 flex-col gap-4" data-whats-new-release={one.version}>
+    <div className="flex flex-col" data-whats-new-release={one.version}>
+      <div ref={head} className="-top-3 z-10 -mx-1 -mt-3 flex flex-col gap-4 bg-panel px-1 pt-3 pb-4 [@media(min-height:32rem)]:sticky" data-whats-new-head="">
+        {releases.length > 1 ? <Releases releases={releases} unseen={unseen} at={at} panel={panel} onPick={step} /> : null}
         <div className="flex items-start gap-3">
           <div className="min-w-0 flex-1">
             <p className="text-4xl font-semibold tabular-nums">{one.version}</p>
@@ -287,6 +299,8 @@ function News({ releases, unseen, onOpen }: { releases: readonly Release[]; unse
             </span>
           ) : null}
         </div>
+      </div>
+      <section id={panel} {...(releases.length > 1 ? { role: 'tabpanel' } : {})} aria-label={one.version} className="flex min-w-0 flex-col gap-4">
         <Highlights of={one.highlights} onOpen={onOpen} />
       </section>
     </div>
@@ -313,14 +327,22 @@ function Step({ label, glyph, to, onPick }: { label: string; glyph: string; to: 
 /** The releases, oldest at the left: one stop for Tab, the arrows inside. */
 function Releases({ releases, unseen, at, panel, onPick }: { releases: readonly Release[]; unseen: number; at: number; panel: string; onPick: (to: number) => void }): ReactNode {
   const row = useRef<HTMLDivElement>(null);
+  // The picked release is kept in view: when another is picked, and when the row gets narrower, as a phone is turned.
   useEffect(() => {
     const all = row.current;
-    const picked = all?.querySelector<HTMLElement>('[aria-selected="true"]');
-    if (all === null || picked === null || picked === undefined) return;
-    // The row alone moves: `scrollIntoView` could move the page behind it too.
-    const [left, right] = [picked.offsetLeft - all.offsetLeft, picked.offsetLeft - all.offsetLeft + picked.offsetWidth];
-    if (left < all.scrollLeft) all.scrollLeft = left - 4;
-    else if (right > all.scrollLeft + all.clientWidth) all.scrollLeft = right - all.clientWidth + 4;
+    if (all === null) return undefined;
+    const follow = (): void => {
+      const picked = all.querySelector<HTMLElement>('[aria-selected="true"]');
+      if (picked === null) return;
+      // The row alone moves: `scrollIntoView` could move the page behind it too.
+      const [left, right] = [picked.offsetLeft - all.offsetLeft, picked.offsetLeft - all.offsetLeft + picked.offsetWidth];
+      if (left < all.scrollLeft) all.scrollLeft = left - 4;
+      else if (right > all.scrollLeft + all.clientWidth) all.scrollLeft = right - all.clientWidth + 4;
+    };
+    follow();
+    const sized = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(follow);
+    sized?.observe(all);
+    return () => sized?.disconnect();
   }, [at]);
   const onKey = (event: KeyboardEvent<HTMLDivElement>): void => {
     const last = releases.length - 1;
@@ -334,6 +356,7 @@ function Releases({ releases, unseen, at, panel, onPick }: { releases: readonly 
     <div ref={row} role="tablist" aria-label="Releases" onKeyDown={onKey} className="-mx-1 flex items-end gap-1 overflow-x-auto px-1 py-1" data-whats-new-row="">
       {[...releases].reverse().map((each) => {
         const on = each === releases[at];
+        const fresh = releases.indexOf(each) < unseen;
         return (
           <button
             key={each.version}
@@ -344,11 +367,12 @@ function Releases({ releases, unseen, at, panel, onPick }: { releases: readonly 
             tabIndex={on ? 0 : -1}
             onClick={() => onPick(releases.indexOf(each))}
             data-whats-new-pick={each.version}
-            data-unseen={releases.indexOf(each) < unseen ? '' : undefined}
+            data-unseen={fresh ? '' : undefined}
             className={`flex shrink-0 flex-col items-center gap-1 rounded-lg border px-2.5 py-1.5 ${on ? 'border-accent bg-panel-2 text-fg' : 'border-transparent text-muted hover:bg-panel-2'} ${focusRing}`}
           >
             <Brings of={each.highlights} />
-            <span className={`text-xs tabular-nums ${releases.indexOf(each) < unseen ? 'font-semibold text-fg' : 'font-medium'}`}>{each.version}</span>
+            <span className={`text-xs tabular-nums ${fresh ? 'font-semibold text-fg' : 'font-medium'}`}>{each.version}</span>
+            {fresh ? <span className="sr-only">, not seen yet</span> : null}
           </button>
         );
       })}

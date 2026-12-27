@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Extension } from '../extension';
 import { resetKeyboardStack } from '../keyboard/stack';
 import { mountApp } from '../testing/harness';
 import { RELEASES, replaceReleases, type Release } from './changelog';
@@ -292,6 +293,65 @@ describe("What's new", () => {
     const box = await shown('news');
     expect(picks(box)).toEqual([]);
     expect(box.querySelector('[data-whats-new-release]')?.textContent).toBe('0.3.0Names on a tabletFixedNames are read');
+  });
+
+  it('leaves the dialog and the release alone on an extra opened in another tab', async () => {
+    localStorage.setItem('kubetower.seenVersion', '0.2.0');
+    console('0.3.0', { desktop: false });
+    const { router } = mountApp('/');
+    const link = (await shown('news')).querySelector('[data-highlight-extra="storage"] a') as HTMLElement;
+    for (const modifier of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { button: 1 }]) fireEvent.click(link, modifier);
+    expect(content()).not.toBeNull();
+    expect(localStorage.getItem('kubetower.seenVersion')).toBe('0.2.0');
+    expect(router.state.location.pathname).toBe('/');
+  });
+
+  it('calls an extra drawn anew redrawn, and one that arrives new', async () => {
+    replaceReleases([{ version: '0.3.0', highlights: [{ title: 'Kafka Explorer draws each cluster', kind: 'changed', extra: 'kafka' }, { title: 'Storage Inspector', kind: 'added', extra: 'storage' }] }]);
+    localStorage.setItem('kubetower.seenVersion', '0.2.0');
+    console('0.3.0', { desktop: false });
+    mountApp('/');
+    const box = await shown('news');
+    expect([...box.querySelectorAll('[data-highlight-extra]')].map((one) => one.textContent)).toEqual(['RedrawnKafka Explorer draws each cluster', 'New extraStorage Inspector']);
+  });
+
+  it('puts a release under the emblem of the extra it names, where it marks none', async () => {
+    replaceReleases([
+      { version: '0.3.0', highlights: [{ title: "Lag Viewer's names are read whole", kind: 'fixed' }] },
+      { version: '0.2.0', highlights: [{ title: 'Saved views', kind: 'added' }] },
+    ]);
+    localStorage.setItem('kubetower.seenVersion', '0.1.0');
+    console('0.3.0', { desktop: false });
+    mountApp('/', [{ key: 'lag', emblem: 'messages', about: { short: '', paragraphs: [] }, nav: { label: 'Lag Viewer', path: 'x/lag' }, routes: [] } as unknown as Extension]);
+    const [older, newer] = picks(await shown('news'));
+    expect(newer?.querySelector('[data-emblem-name]')?.getAttribute('data-emblem-name')).toBe('messages');
+    expect(older?.querySelector('[data-emblem-name]')).toBeNull();
+    expect(older?.querySelector('[data-kubetower-mark]')).not.toBeNull();
+  });
+
+  it('says which releases are not seen yet, in words too, and none of those seen when opened again from Infos', async () => {
+    localStorage.setItem('kubetower.seenVersion', '0.2.0');
+    console('0.3.0', { desktop: false });
+    const first = mountApp('/');
+    expect(picks(await shown('news')).map((one) => one.textContent)).toEqual(['0.2.0', '0.3.0, not seen yet']);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    first.view.unmount();
+    resetWhatsNew();
+    mountApp('/settings/infos');
+    fireEvent.click(await openButton());
+    const again = picks(await shown('news'));
+    expect(again.map((one) => one.textContent)).toEqual(['0.2.0', '0.3.0']);
+    expect(again.filter((one) => one.dataset['unseen'] !== undefined)).toEqual([]);
+  });
+
+  it('starts with the focus on Close', async () => {
+    localStorage.setItem('kubetower.seenVersion', '0.2.0');
+    console('0.3.0', { desktop: false });
+    mountApp('/');
+    await shown('news');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Close' }));
+    });
   });
 
   it('leads an extra that is off to its switch, and closes', async () => {

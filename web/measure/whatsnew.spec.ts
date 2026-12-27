@@ -125,6 +125,59 @@ for (const width of [1280, 420, 390]) {
   });
 }
 
+/**
+ * The two buttons and what is above them stay in place from one release to the
+ * next, the longest to the shortest: pressed again and again at one point, a
+ * button goes on to the next release and never meets the veil, which would
+ * close the dialog and count the release as seen.
+ */
+for (const [width, height] of [[390, 844], [820, 1180], [1280, 844], [844, 390]] as const) {
+  test(`pressed again at the same point, the button goes on and the dialog stays, at ${String(width)}x${String(height)}`, async ({ page }) => {
+    await open(page, 'console-whats-new-real-all', width);
+    await page.setViewportSize({ width, height });
+    await expect(page.locator('[data-whats-new-done]')).toBeFocused();
+    const versions = (await page.$$eval('[data-whats-new-pick]', (all) => all.map((one) => one.getAttribute('data-whats-new-pick')))).reverse();
+    expect(versions.length).toBeGreaterThan(10);
+    const places = () =>
+      page.evaluate(() =>
+        ['[role="dialog"] h2', '[data-whats-new-row]', 'button[aria-label^="Older release"]', 'button[aria-label^="Newer release"]'].map((which) => {
+          const r = document.querySelector(which)?.getBoundingClientRect();
+          return r === undefined ? undefined : [Math.round(r.x), Math.round(r.y)];
+        }),
+      );
+    const before = await places();
+    const heights = new Set<number>();
+    for (const [label, order] of [['Older release', versions], ['Newer release', [...versions].reverse()]] as const) {
+      const button = await page.locator(`button[aria-label^="${label}"]`).boundingBox();
+      if (button === null) throw new Error(`no button ${label}`);
+      for (const version of order) {
+        await expect(page.locator('[data-whats-new-release]')).toHaveAttribute('data-whats-new-release', version ?? '');
+        expect(await places(), `${label}, on ${version ?? ''}`).toEqual(before);
+        heights.add(Math.round((await page.locator('[role="dialog"]').boundingBox())?.height ?? 0));
+        // The last press is on a button that leads nowhere: it closes nothing either.
+        await page.mouse.click(button.x + button.width / 2, button.y + button.height / 2);
+      }
+    }
+    await expect(page.locator('[role="dialog"]')).toBeVisible();
+    // Not the proof of nothing: the releases are of several heights where the window has room for them.
+    if (height > 500) expect(heights.size).toBeGreaterThan(1);
+  });
+}
+
+test('the picked release stays in view when the window gets narrower', async ({ page }) => {
+  await open(page, 'console-whats-new-real-all', 1280);
+  await expect(page.locator('[data-whats-new-done]')).toBeFocused();
+  const picked = page.locator('[data-whats-new-pick][aria-selected="true"]');
+  await page.locator('[data-whats-new-pick]').nth(8).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect
+    .poll(async () => {
+      const [row, pick] = [await page.locator('[data-whats-new-row]').boundingBox(), await picked.boundingBox()];
+      return row !== null && pick !== null && pick.x >= row.x - 0.5 && pick.x + pick.width <= row.x + row.width + 0.5;
+    })
+    .toBe(true);
+});
+
 test('an extra that is on opens on its page, and the dialog closes', async ({ page }) => {
   await open(page, 'console-whats-new-real-on', 1280);
   const tile = page.locator('[data-highlight-extra="kafka"] a');
