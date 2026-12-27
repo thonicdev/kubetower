@@ -347,6 +347,9 @@ func TestNoHomeIsSweptWhileAnotherConsoleRuns(t *testing.T) {
 func takenOver(t *testing.T, pid int) {
 	t.Helper()
 	_, start := procstart.Of(pid)
+	if start == "" && runtime.GOOS == "windows" {
+		t.Fatalf("no start time can be read for process %d", pid)
+	}
 	if start == "" {
 		t.Skipf("no start time can be read for process %d here", pid)
 	}
@@ -372,14 +375,48 @@ func takenOver(t *testing.T, pid int) {
 	}
 }
 
-// The marker a console writes is read back as its own.
-func TestAConsolesMarkerHoldsWhenItStarted(t *testing.T) {
+// unreadableStart checks that a marker is a console's while the start time of
+// its process cannot be read. Nothing can read the one of pid, which is gone:
+// the sweep is told that it runs.
+func unreadableStart(t *testing.T, pid int) {
+	t.Helper()
+	if _, start := procstart.Of(pid); start != "" {
+		t.Fatalf("process %d, gone, started at %q", pid, start)
+	}
+	base := privateTempDir(t)
+	old := filepath.Join(base, "SHOP-EKS-1-0123456789ab")
+	if err := os.Mkdir(old, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	marker := liveMarker(base, pid)
+	if err := os.WriteFile(marker, []byte("1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	runs := func(int) bool { return true }
+	if _, err := sweepAWSHomes(base, time.Now().Add(30*24*time.Hour), pid+1, runs); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{old, marker} {
+		if _, err := os.Stat(path); err != nil {
+			t.Errorf("%s was removed: %v", filepath.Base(path), err)
+		}
+	}
+}
+
+// ownMarker checks that the marker a console writes holds when it started, and
+// is read back as its own.
+func ownMarker(t *testing.T) {
+	t.Helper()
 	base := privateTempDir(t)
 	if err := markLive(base, os.Getpid()); err != nil {
 		t.Fatal(err)
 	}
 	written, err := os.ReadFile(liveMarker(base, os.Getpid()))
-	if _, start := procstart.Of(os.Getpid()); err != nil || string(written) != start {
+	_, start := procstart.Of(os.Getpid())
+	if start == "" && runtime.GOOS == "windows" {
+		t.Fatal("no start time can be read for this process")
+	}
+	if err != nil || string(written) != start {
 		t.Errorf("the marker holds %q (%v), want %q", written, err, start)
 	}
 	if !sameStart(liveMarker(base, os.Getpid()), os.Getpid()) {
@@ -568,6 +605,7 @@ func TestProcessAliveTellsARunningProcessFromAReapedOne(t *testing.T) {
 	if !processAlive(os.Getpid()) {
 		t.Error("this process reads as gone")
 	}
+	t.Run("its own marker", ownMarker)
 	if processAlive(0) || processAlive(-1) {
 		t.Error("a pid that names no process reads as alive")
 	}
@@ -616,6 +654,7 @@ func TestProcessAliveTellsARunningProcessFromAReapedOne(t *testing.T) {
 	if processAlive(pid) {
 		t.Errorf("child %d, exited and reaped, reads as alive while a handle on it is open", pid)
 	}
+	t.Run("its start time unreadable", func(t *testing.T) { unreadableStart(t, pid) })
 }
 
 // childWaitsEnv makes TestAChildThatWaitsForItsInput the child of the test above.
