@@ -18,6 +18,7 @@ import { securityCells, securityProbe, securityShortcut } from './panel';
 export const security: Extension = {
   key: KEY,
   icon: 'shield',
+  emblem: 'shield',
   about,
   nav: { label: 'Security Center', path: PAGE_PATH },
   routes: [

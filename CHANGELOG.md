@@ -47,6 +47,12 @@ dialog draws it first, as a New extra line.
   not answer, each request waited for those before it, past its own deadline
   (#817).
 
+### Added
+
+- **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
+  while the extra is on, an outline while it is off; a custom extra gets one
+  made from its name (#872).
+
 ## 0.10.1 — Kafka Explorer's names on a tablet
 
 ### Fixed

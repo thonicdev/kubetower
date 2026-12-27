@@ -21,6 +21,7 @@ import { KEY, PAGE_PATH, isolationCells, podShortcut } from './data';
 export const netinspect: Extension = {
   key: KEY,
   icon: 'topology',
+  emblem: 'nodes',
   about,
   nav: { label: 'Network Inspector', path: PAGE_PATH },
   routes: [
