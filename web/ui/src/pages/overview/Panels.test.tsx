@@ -337,6 +337,18 @@ describe('the half an operator opens the dashboard for', () => {
       expect(page().textContent).toContain('Not in the state it should be in');
     });
     expect(page().textContent).not.toContain('No workload in trouble');
+    cleanup();
+
+    // Read only where the person may: empty, whole for them, and not the
+    // cluster's answer.
+    calm.data.notShown = [];
+    calm.data.accessNote = 'You may not list these in every namespace.';
+    stubFetch(withOverview({ body: calm }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(page().textContent).toContain('You may not list these in every namespace.');
+    });
+    expect(page().textContent).not.toContain('No workload in trouble');
   });
 
   it('never raises the badge on its own judgment', async () => {

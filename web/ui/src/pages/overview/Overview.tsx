@@ -329,9 +329,11 @@ function ClusterHead({ page, onRetry }: { page: OverviewPage; onRetry: Retry }):
 }
 
 /** Whether the workloads and the pods were all read and none is in trouble. A
- *  spoilt or a failed read is not that: `Trouble` draws those. */
+ *  spoilt or a failed read is not that: `Trouble` draws those. Nor is a read the
+ *  person's access narrowed, which answers empty and says so in `accessNote`
+ *  alone. */
 function nothingInTrouble(page: OverviewPage): boolean {
-  return page.trouble?.state === 'empty' && spoilt(page, 'trouble').length === 0;
+  return page.trouble?.state === 'empty' && spoilt(page, 'trouble').length === 0 && page.accessNote === undefined;
 }
 
 /**
