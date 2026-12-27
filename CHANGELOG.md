@@ -111,9 +111,6 @@ its short title there.
 - **Two quick presses on a filter both count.** In Kafka Explorer, Postgres and
   Network Inspector the second was lost when it came before the first was
   drawn (#895).
-- **A terminal that is refused keeps saying why.** When the cluster was
-  disconnected just before a refused shell closed, that reason could take the
-  place of "no shell in this container" (#918).
 
 ### Added
 
