@@ -74,11 +74,7 @@ export function StateHead({
   const alone = drawn.some((p) => p.key === picked);
   const ge = floor ? '≥ ' : '';
 
-  const asked = useAsked(picked);
-  const press = (key: string): void => {
-    asked.current = asked.current === key ? '' : key;
-    onPick(asked.current);
-  };
+  const ask = useAsked(picked);
 
   // A chip goes with what it counted, and would take the focus with it: the
   // one that took its place has it then, or the page's name where none is left.
@@ -149,7 +145,7 @@ export function StateHead({
                 onBlur={() => {
                   held.current = null;
                 }}
-                onClick={() => press(p.key)}
+                onClick={() => onPick(ask((was) => (was === p.key ? '' : p.key)))}
                 className={`flex max-w-full items-center gap-2 rounded-full border px-3 text-left py-1 text-sm pointer-coarse:min-h-11 ${picked === p.key ? 'border-accent bg-panel-2' : 'border-line bg-panel hover:bg-panel-2'} ${focusRing}`}
               >
                 <Mark level={p.level} label={SAID[p.level]} />

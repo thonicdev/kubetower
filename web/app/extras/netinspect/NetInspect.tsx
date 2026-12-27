@@ -211,7 +211,7 @@ function Body({
  */
 function Tiles({ overview, ask, list, go }: { overview: Overview; ask: Ask; list: ListKey; go: Go }): ReactNode {
   const s = overview.summary;
-  const asked = useAsked<{ show: Show; list: string }>({ show: ask.show, list });
+  const change = useAsked<{ show: Show; list: string }>({ show: ask.show, list });
   const tiles: { key: string; label: string; count: number; hint: string; on: boolean; act: () => void; tone: string }[] = [
     { key: 'in', label: 'Isolated in', count: s.isolatedIn, hint: 'Pods a policy selects for ingress: only what a rule allows reaches them.', on: ask.show === 'in', act: () => pickShow('in'), tone: 'text-ok' },
     { key: 'out', label: 'Isolated out', count: s.isolatedOut, hint: 'Pods a policy selects for egress: they reach only what a rule allows.', on: ask.show === 'out', act: () => pickShow('out'), tone: 'text-ok' },
@@ -223,12 +223,10 @@ function Tiles({ overview, ask, list, go }: { overview: Overview; ask: Ask; list
     tiles.splice(3, 0, { key: 'host', label: 'Host network', count: s.hostNetwork, hint: 'Pods on their node’s network: NetworkPolicy applies to them as the network plugin decides.', on: ask.show === 'host', act: () => pickShow('host'), tone: 'text-muted' });
   }
   function pickShow(show: Show): void {
-    asked.current = { show: asked.current.show === show ? '' : show, list: '' };
-    go({ ...asked.current, offset: '' });
+    go({ ...change((was) => ({ show: was.show === show ? '' : show, list: '' })), offset: '' });
   }
   function pickList(key: ListKey): void {
-    asked.current = { ...asked.current, list: asked.current.list === key ? '' : key };
-    go(asked.current);
+    go(change((was) => ({ ...was, list: was.list === key ? '' : key })));
   }
   return (
     <section aria-label="Summary" data-tiles="" className="flex flex-wrap gap-2">
