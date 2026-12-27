@@ -30,6 +30,7 @@ test('on a phone the filters are one line that shows it holds more, and the keyb
   const tops = await chips.evaluateAll((all) => [...new Set(all.map((e) => Math.round(e.getBoundingClientRect().top)))]);
   expect(tops).toHaveLength(1);
   await expect(page.locator('[data-more="after"]')).toHaveCount(1);
+  await expect(page.locator('[data-more="after"] svg')).toBeInViewport({ ratio: 1 });
   await expect(page.locator('[data-more="before"]')).toHaveCount(0);
   await chips.first().focus();
   for (let i = 1; i < (await chips.count()); i++) await page.keyboard.press('Tab');
