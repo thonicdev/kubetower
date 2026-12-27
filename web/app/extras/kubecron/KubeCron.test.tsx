@@ -352,6 +352,16 @@ describe('KubeCron', () => {
     expect((await screen.findByLabelText('Summary')).getAttribute('title')).toMatch(/was found by its label/);
   });
 
+  it('draws a CronJob list the person may not read as a refusal', async () => {
+    const refused = { status: 403, body: { code: 'list_forbidden', message: 'The cluster says you may not list CronJobs here.' } };
+    // The list and the heatmap are two reads, and both are refused.
+    stub({ [BOARD]: refused, [`${BOARD}daily`]: refused });
+    mount(PAGE_PATH);
+    await waitFor(() => {
+      expect(screen.getAllByRole('alert').map((notice) => notice.getAttribute('data-refused'))).toEqual(['list_forbidden', 'list_forbidden']);
+    });
+  });
+
   it('draws a CronJob list that failed as a failure, never as an empty page', async () => {
     stub({
       [BOARD]: {

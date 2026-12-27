@@ -116,6 +116,7 @@ describe("the Go tab's pprof", () => {
     stub({ [`POST ${BASE}`]: { status: 403, body: { code: 'tunnel_forbidden', message: 'The cluster says you may not port-forward to this pod, so pprof is not reached.' } } });
     mount(pane);
     expect(await screen.findByText(/may not port-forward/)).toBeDefined();
+    expect((await screen.findByRole('alert')).getAttribute('data-refused')).toBe('tunnel_forbidden');
   });
 });
 

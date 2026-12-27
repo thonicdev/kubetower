@@ -166,6 +166,7 @@ describe('Pending', () => {
     stub({ code: 'list_forbidden', message: 'The cluster says you may not list pods here, so no pending pod can be shown.' }, 403);
     mount();
     expect(await screen.findByText(/may not list pods here/)).toBeTruthy();
+    expect((await screen.findByRole('alert')).getAttribute('data-refused')).toBe('list_forbidden');
     expect(document.querySelector('[data-nothing-pending]')).toBeNull();
   });
 

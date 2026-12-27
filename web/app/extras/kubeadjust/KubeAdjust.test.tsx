@@ -1054,3 +1054,11 @@ describe('KubeAdjust', () => {
     expect(document.querySelector('[data-node-chip]')).toBeNull();
   });
 });
+
+describe('a read refused to the person', () => {
+  it('is drawn as a refusal', async () => {
+    stub({ [ROUTE]: { status: 403, body: JSON.stringify({ code: 'list_forbidden', message: 'The cluster says you may not list pods here.' }) } });
+    mount(PAGE_PATH);
+    expect((await screen.findByRole('alert')).getAttribute('data-refused')).toBe('list_forbidden');
+  });
+});

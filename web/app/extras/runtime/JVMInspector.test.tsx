@@ -268,11 +268,11 @@ describe('the Runtime Inspector page', () => {
     expect(screen.queryByRole('table')).toBeNull();
   });
 
-  // A refusal is the route's own sentence, drawn as a failure.
+  // A refusal is the route's own sentence, and not a failure.
   it('draws a refusal as the route says it', async () => {
     stub(403, { code: 'list_forbidden', message: 'The cluster says you may not list pods here.' });
     mount();
-    expect(await screen.findByRole('alert')).toBeDefined();
+    expect((await screen.findByRole('alert')).getAttribute('data-refused')).toBe('list_forbidden');
     expect(screen.getByText(/may not list pods here/)).toBeDefined();
   });
 
