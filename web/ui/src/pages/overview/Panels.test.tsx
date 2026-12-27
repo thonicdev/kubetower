@@ -288,14 +288,14 @@ describe('the half an operator opens the dashboard for', () => {
     expect(text).not.toContain('nothing needs acting on');
   });
 
-  it('puts what is broken above the workloads and the capacity', async () => {
+  it('opens on the capacity and the workloads, with what is broken under them', async () => {
     stubFetch(withOverview({ body: brokenCluster }));
     mountApp('/c/prod');
     await waitFor(() => {
       expect(page().textContent).toContain('Not in the state it should be in');
     });
     const text = page().textContent ?? '';
-    const at = ['Not in the state it should be in', 'Restarting', 'Workloads', 'Capacity'].map((title) => text.indexOf(title));
+    const at = ['Capacity', 'Workloads', 'Not in the state it should be in', 'Restarting'].map((title) => text.indexOf(title));
     expect(at).not.toContain(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
     expect(text).not.toContain('No workload in trouble');
@@ -1407,7 +1407,7 @@ describe('a failed panel, an empty one and a whole one read differently', () => 
 });
 
 // The attention lists show 100 rows a page.
-describe('the attention lists page at 100', () => {
+describe('the attention lists page at 10', () => {
   function withRestarting(count: number): { data: Record<string, unknown> } {
     const fixture = structuredClone(brokenCluster) as { data: Record<string, unknown> };
     fixture.data.restarting = {
@@ -1444,30 +1444,46 @@ describe('the attention lists page at 100', () => {
     return found as HTMLButtonElement;
   };
 
-  it('shows 100, 100 and 45 of 245 across three pages', async () => {
-    await drawRestarting(245);
-    expect(rows()).toBe(100);
-    expect(page().textContent).toContain('1–100 of 245');
+  it('shows 10, 10 and 5 of 25 across three pages', async () => {
+    await drawRestarting(25);
+    expect(rows()).toBe(10);
+    expect(page().textContent).toContain('1–10 of 25');
     expect(page().textContent).toContain('pod-0');
 
     fireEvent.click(button('Next'));
-    expect(rows()).toBe(100);
-    expect(page().textContent).toContain('101–200 of 245');
-    expect(page().textContent).toContain('pod-100');
+    expect(rows()).toBe(10);
+    expect(page().textContent).toContain('11–20 of 25');
+    expect(page().textContent).toContain('pod-10');
 
     fireEvent.click(button('Next'));
-    expect(rows()).toBe(45);
-    expect(page().textContent).toContain('201–245 of 245');
+    expect(rows()).toBe(5);
+    expect(page().textContent).toContain('21–25 of 25');
     expect(button('Next').disabled).toBe(true);
 
     fireEvent.click(button('Previous'));
-    expect(rows()).toBe(100);
+    expect(rows()).toBe(10);
   });
 
-  it('draws no pagination controls at 100 rows or fewer', async () => {
-    await drawRestarting(100);
-    expect(rows()).toBe(100);
+  it('draws no pagination controls at 10 rows or fewer', async () => {
+    await drawRestarting(10);
+    expect(rows()).toBe(10);
     expect(page().querySelector('nav[aria-label$=", pages"]')).toBeNull();
+  });
+
+  // The total beside the title is a floor where the list is not the cluster's.
+  it('says how many there are beside the title, and never as a whole count of a read that is not', async () => {
+    const title = () => [...page().querySelectorAll('h2')].find((one) => one.textContent === 'Restarting')?.parentElement?.textContent;
+    await drawRestarting(25);
+    expect(title()).toBe('Restarting25');
+    cleanup();
+
+    const narrowed = withRestarting(25) as { data: Record<string, unknown> };
+    narrowed.data.accessNote = 'You may not list these in every namespace.';
+    stubFetch(withOverview({ body: narrowed }));
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(title()).toBe('Restarting≥ 25');
+    });
   });
 });
 
@@ -1500,23 +1516,23 @@ describe('every attention list pages, and the page belongs to the cluster', () =
   };
 
   it.each([
-    ['trouble', 'Workloads not in the state they declare'],
-    ['events', 'Recent warning events'],
-  ] as const)('pages the %s list at 100: 100, 100 and 45 of 245', async (key, label) => {
-    stubFetch(withOverview({ body: withMany(key, 245) }));
+    ['trouble', 'Workloads not in the state they declare', 10],
+    ['events', 'Recent warning events', 100],
+  ] as const)('pages the %s list, %s, at %i', async (key, label, size) => {
+    stubFetch(withOverview({ body: withMany(key, size * 2 + 5) }));
     mountApp('/c/prod');
     await waitFor(() => {
-      expect(rowsOf(label)).toBe(100);
+      expect(rowsOf(label)).toBe(size);
     });
     next();
-    expect(rowsOf(label)).toBe(100);
+    expect(rowsOf(label)).toBe(size);
     next();
-    expect(rowsOf(label)).toBe(45);
+    expect(rowsOf(label)).toBe(5);
   });
 
   it('starts at the first page when the cluster changes', async () => {
     const label = 'Workloads not in the state they declare';
-    const body = withMany('trouble', 245);
+    const body = withMany('trouble', 25);
     const routes = withOverview({ body });
     stubFetch({
       ...routes,
@@ -1537,24 +1553,24 @@ describe('every attention list pages, and the page belongs to the cluster', () =
     // answer cached and the dashboard is never unmounted by a loading state.
     const { router } = mountApp('/c/stage');
     await waitFor(() => {
-      expect(rowsOf(label)).toBe(100);
+      expect(rowsOf(label)).toBe(10);
     });
     await act(async () => {
       await router.navigate('/c/prod');
     });
     await waitFor(() => {
-      expect(rowsOf(label)).toBe(100);
+      expect(rowsOf(label)).toBe(10);
     });
     next();
     next();
-    expect(rowsOf(label)).toBe(45);
+    expect(rowsOf(label)).toBe(5);
 
     await act(async () => {
       await router.navigate('/c/stage');
     });
 
     await waitFor(() => {
-      expect(rowsOf(label)).toBe(100);
+      expect(rowsOf(label)).toBe(10);
     });
   });
 });

@@ -16,6 +16,13 @@ its short title there.
 
 ## Unreleased
 
+### Changed
+
+- **The Overview opens on the capacity again.** The capacity and its charts come
+  first, then the workloads, as in 0.10.2. What is not in the state it should be
+  in comes under them, one short line each, and the containers that restarted
+  most after it: ten at a time, with how many there are beside the title (#936).
+
 ### Fixed
 
 - **What's new shows only what you just installed.** After an update it draws

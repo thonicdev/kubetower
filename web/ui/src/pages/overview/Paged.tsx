@@ -11,9 +11,9 @@ export const PAGE_SIZE = LIST_PAGE;
  *
  * The overview's attention lists - what is not in the state it should be in,
  * what is restarting, the recent warnings - are the server's list cut to the
- * worst first; on a bad cluster that is hundreds of rows. They draw 100 at a
- * time. Nothing is drawn below the table when 100 rows or fewer exist: a pager
- * with one page is noise.
+ * worst first; on a bad cluster that is hundreds of rows. They draw `size` at a
+ * time. Nothing is drawn below the table when they fit one page: a pager with
+ * one page is noise.
  *
  * The page is clamped at draw time rather than reset by an effect, so a refetch
  * that shortens the list lands on the last page that still exists instead of an
@@ -30,6 +30,7 @@ export function Paged<T>({
   items,
   total,
   what,
+  size = PAGE_SIZE,
   children,
 }: {
   items: readonly T[];
@@ -38,13 +39,15 @@ export function Paged<T>({
   total?: number | undefined;
   /** What the rows are, for the controls' accessible name. */
   what: string;
+  /** Rows a page holds, where a list wants fewer than the others. */
+  size?: number;
   children: (page: readonly T[]) => ReactNode;
 }): ReactNode {
   const [asked, setAsked] = useState(0);
-  const pages = Math.max(1, Math.ceil(items.length / PAGE_SIZE));
+  const pages = Math.max(1, Math.ceil(items.length / size));
   const page = Math.min(asked, pages - 1);
-  const from = page * PAGE_SIZE;
-  const shown = items.slice(from, from + PAGE_SIZE);
+  const from = page * size;
+  const shown = items.slice(from, from + size);
   const cut = total !== undefined && total > items.length;
 
   return (

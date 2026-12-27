@@ -621,3 +621,15 @@ export const BARS_THREE_ANSWERS: Readonly<Record<string, unknown>> = {
   '/api/clusters': { ...CLUSTERS, items: CLUSTERS.items.map((cluster, index) => ({ ...cluster, bar: index + 1 })) },
   '/api/preferences': RAIL_PREFERENCES(CLUSTERS.items.map((cluster) => [cluster.name])),
 };
+
+/** A container that waits, in a namespace and with a reason as long as they come: what a phone's row has the least room for. */
+export const OVERVIEW_LONG_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...OVERVIEW_ANSWERS,
+  [`/api/c/${CLUSTER}/overview`]: {
+    ...OVERVIEW,
+    data: {
+      ...OVERVIEW.data,
+      restarting: { state: 'ok', items: (OVERVIEW.data.restarting.state === 'ok' ? OVERVIEW.data.restarting.items : []).map((one) => ({ ...one, reason: 'CreateContainerConfigError', restarts: one.restarts * 100 })) },
+    },
+  },
+};

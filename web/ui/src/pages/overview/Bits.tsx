@@ -150,7 +150,7 @@ export function PanelTable({
 /**
  * A row of a `stacks` table. Below `md` its cells wrap onto lines: the name and
  * the age (`STACK_NAME`, `STACK_AGE`), then, past a break, the rest in the order
- * of the columns or the one `STACK_WHAT` gives. Tab follows the order drawn
+ * of the columns. Tab follows the order drawn
  * where the browser has `reading-flow`, and the columns' where it has not.
  */
 export const STACK_ROW =
@@ -163,12 +163,27 @@ export const STACK_CELL =
 export const STACK_NAME =
   'max-md:order-1 max-md:h-auto max-md:w-auto max-md:max-w-none max-md:min-w-0 max-md:flex-1 max-md:**:wrap-anywhere max-md:**:whitespace-normal';
 export const STACK_AGE = 'max-md:order-2 max-md:h-auto';
-/** The sentence saying what is wrong: wrapped and not cut at any width, and on a
- *  line of its own below `md`. A second line costs less than a cut cause. */
-export const STACK_WHAT =
-  'max-md:order-4 max-md:h-auto max-md:max-w-none max-md:basis-full **:data-pill:rounded-lg **:data-pill:whitespace-normal';
 /** An event's message: the last line of its row. */
 export const STACK_TEXT = 'max-md:order-6 max-md:h-auto max-md:max-w-none max-md:basis-full';
+/**
+ * A row of the two attention lists: one line, and below `md` two short ones that
+ * never wrap, so ten rows are a screen of a phone and not three. The row names
+ * its columns and each cell its place in them; what is cut is whole on hover, and on the object's page.
+ */
+export const LINE_ROW =
+  'border-b border-line/50 max-md:grid max-md:items-center max-md:py-1.5 max-md:[reading-flow:grid-rows]';
+export const LINE_CELL = 'max-md:h-auto max-md:min-w-0 max-md:py-0';
+
+/** How bad a row is, as a dot before it, and as a word for who does not see it. */
+export function ToneDot({ tone }: { tone?: string | undefined }): ReactNode {
+  const word = tone === 'bad' ? 'Failing' : tone === 'warn' ? 'Warning' : undefined;
+  return (
+    <span data-tone={tone ?? 'normal'} title={word} className={`size-2 shrink-0 rounded-full ${FILL[tone ?? 'normal'] ?? 'bg-accent'}`}>
+      {word === undefined ? null : <span className="sr-only">{word}</span>}
+    </span>
+  );
+}
+
 /** A count with no heading above it: `41×`. */
 export const STACK_TIMES = "max-md:after:content-['×']";
 

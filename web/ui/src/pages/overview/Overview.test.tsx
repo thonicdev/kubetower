@@ -549,10 +549,10 @@ describe('a list the server cut says so on its last page', () => {
     if (pager === null) throw new Error('the restarting panel drew no pager');
     const next = Array.from(pager.querySelectorAll('button')).find((button) => button.textContent === 'Next');
     if (next === undefined) throw new Error('no Next button');
-    for (let step = 0; step < 3; step += 1) fireEvent.click(next);
+    for (let step = 0; step < 39; step += 1) fireEvent.click(next);
 
     await waitFor(() => {
-      expect(pager.textContent).toContain('301–400 of 450, the first 400 shown');
+      expect(pager.textContent).toContain('391–400 of 450, the first 400 shown');
     });
     expect(page().textContent).toContain('pod-399');
   });
