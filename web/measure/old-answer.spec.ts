@@ -1,15 +1,15 @@
 import { expect, test } from '@playwright/test';
 
-/* The mark over an answer kept after a read that failed: its two parts wrap,
+/* The mark over each answer kept after a read that failed: its two parts wrap,
  * and nothing of the page is pushed past the narrowest phones. */
 const REFRESHED = [
-  { scene: 'extra-redis-instance', press: 'Read again' },
-  { scene: 'extra-storage', press: 'Refresh' },
-  { scene: 'extra-certmanager', press: 'Refresh' },
+  { scene: 'extra-redis-instance', press: 'Read again', marks: 2 },
+  { scene: 'extra-storage', press: 'Refresh', marks: 1 },
+  { scene: 'extra-certmanager', press: 'Refresh', marks: 1 },
 ];
 
 for (const width of [320, 390, 1280]) {
-  for (const { scene, press } of REFRESHED) {
+  for (const { scene, press, marks } of REFRESHED) {
     test(`at ${String(width)} ${scene} says its answer is old within the page`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(`/?scene=${scene}`);
@@ -21,11 +21,13 @@ for (const width of [320, 390, 1280]) {
       });
       await button.click();
       const mark = page.locator('[data-stale]');
-      await mark.waitFor();
-      const past = await mark.evaluate((e) => {
-        const edge = (e.parentElement as Element).getBoundingClientRect().right;
-        return [e, ...e.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > edge + 0.5 || x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 0).map((x) => x.textContent);
-      });
+      await expect(mark).toHaveCount(marks);
+      const past = await mark.evaluateAll((all) =>
+        all.flatMap((e) => {
+          const edge = (e.parentElement as Element).getBoundingClientRect().right;
+          return [e, ...e.querySelectorAll('*')].filter((x) => x.getBoundingClientRect().right > edge + 0.5 || x.scrollWidth > x.clientWidth + 1 && x.clientWidth > 0).map((x) => x.textContent);
+        }),
+      );
       expect(past).toEqual([]);
     });
   }

@@ -11,8 +11,10 @@ import changelog from 'virtual:kubetower-changelog';
  * introduces that extra: the dialog draws it first, as a New extra line (#121),
  * and it is kept before the cut to MAX_HIGHLIGHTS, wherever the release lists
  * it (#125). The marker on a Fixed entry is ignored: that entry stays a fix, in
- * its place. Its key is read in lower case with `_` as `-`;
- * `app/extras/changelog.test.ts` refuses a marker naming no shipped extra.
+ * its place. A `### Changed` entry carrying `<!-- redone: <key> -->` says that
+ * extra is drawn anew, and is a highlight too: no other Changed entry is. A key is
+ * read in lower case with `_` as `-`; `app/extras/changelog.test.ts` refuses a
+ * marker naming no shipped extra.
  *
  * A marker is an HTML comment outside code: `<!--` inside a code span is text
  * of the entry, never the start of a marker (#183).
@@ -22,20 +24,24 @@ import changelog from 'virtual:kubetower-changelog';
  *  extra it introduces, by key (#121). */
 export interface Highlight {
   title: string;
-  kind: 'added' | 'fixed';
+  kind: 'added' | 'changed' | 'fixed';
+  /** The extra it introduces, or the one it redraws where `kind` is `changed`. */
   extra?: string | undefined;
 }
 
 export interface Release {
   version: string;
+  /** What the heading says after the version: the release in a few words. */
+  name?: string | undefined;
   highlights: Highlight[];
 }
 
 export const MAX_HIGHLIGHTS = 5;
 
-const HEADING = /^## +([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\s|$)/;
+const HEADING = /^## +([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\s+[—-]\s+(.+?)\s*$|\s|$)/;
 const MARK = '<!-- highlight -->';
 const EXTRA = /^<!--\s*extra:\s*([^\s>]+?)\s*-->$/;
+const REDONE = /^<!--\s*redone:\s*([^\s>]+?)\s*-->$/;
 /** The characters CommonMark lets a backslash escape: ASCII punctuation. */
 const ESCAPABLE = /^[!-/:-@[-`{-~]$/;
 
@@ -49,21 +55,22 @@ export function parseChangelog(text: string): Release[] {
     if (release === undefined || item === undefined) return;
     const { text, markers } = markersOf(item.join(' '));
     item = undefined;
-    const counts = section === 'added' || (section === 'fixed' && markers.includes(MARK));
+    const redone = section === 'changed' ? extraKey(markers, REDONE) : undefined;
+    const counts = section === 'added' || redone !== undefined || (section === 'fixed' && markers.includes(MARK));
     if (!counts) return;
     const title = titleOf(text);
     // Only an Added entry introduces an extra: a Fixed one marked so stays a
     // fix, never promoted before an Added extra (#182).
-    const extra = section === 'added' ? extraKey(markers) : undefined;
+    const extra = section === 'added' ? extraKey(markers, EXTRA) : redone;
     if (title !== '') {
-      release.highlights.push({ title, kind: section === 'added' ? 'added' : 'fixed', ...(extra === undefined ? {} : { extra }) });
+      release.highlights.push({ title, kind: section === 'added' ? 'added' : redone !== undefined ? 'changed' : 'fixed', ...(extra === undefined ? {} : { extra }) });
     }
   };
   for (const line of text.split(/\r?\n/)) {
     const heading = HEADING.exec(line);
     if (heading !== null) {
       close();
-      release = { version: heading[1] ?? '', highlights: [] };
+      release = { version: heading[1] ?? '', ...(heading[2] === undefined ? {} : { name: heading[2] }), highlights: [] };
       releases.push(release);
       section = '';
       continue;
@@ -152,9 +159,9 @@ function codeSpanAt(entry: string, at: number): { next: number; code: string | u
 }
 
 /** The key an entry's `<!-- extra: KEY -->` names, in lower case with `_` as `-`. */
-function extraKey(markers: readonly string[]): string | undefined {
+function extraKey(markers: readonly string[], named: RegExp): string | undefined {
   for (const marker of markers) {
-    const key = EXTRA.exec(marker)?.[1];
+    const key = named.exec(marker)?.[1];
     if (key !== undefined) return key.toLowerCase().replaceAll('_', '-');
   }
   return undefined;
@@ -266,16 +273,6 @@ export function highlightsBetween(releases: readonly Release[], seen: string | u
     .filter((one) => seen === undefined || compareVersions(one.version, seen) > 0)
     .filter((one) => one.highlights.length > 0)
     .sort((a, b) => compareVersions(b.version, a.version));
-}
-
-/** Past this many releases at once, each shows JUMP_HIGHLIGHTS at most (#446). */
-export const LONG_JUMP = 2;
-export const JUMP_HIGHLIGHTS = 3;
-
-/** The releases an upgrade brings, each cut to JUMP_HIGHLIGHTS when they are more than LONG_JUMP. */
-export function forJump(releases: readonly Release[]): Release[] {
-  if (releases.length <= LONG_JUMP) return [...releases];
-  return releases.map((one) => ({ ...one, highlights: one.highlights.slice(0, JUMP_HIGHLIGHTS) }));
 }
 
 /** This build's changelog. */
