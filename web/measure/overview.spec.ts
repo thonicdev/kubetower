@@ -443,6 +443,18 @@ for (const [width, high] of [
   });
 }
 
+// On a narrower phone the names give way first: why it restarts is still read.
+for (const width of [320, 360]) {
+  test(`a restart keeps its reason at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/?scene=overview');
+    const reasons = page.locator('table[aria-label="Containers that keep exiting"] tr[data-init="false"] span[title="OOMKilled"]');
+    await reasons.first().waitFor();
+    const drawn = await reasons.evaluateAll((all) => all.map((el) => el.clientWidth));
+    expect(Math.min(...drawn), drawn.join(', ')).toBeGreaterThanOrEqual(56);
+  });
+}
+
 // A phone has no hover: what a cell cuts there cannot be read at all. The two
 // attention lists cut on purpose, and their rows open the object.
 test('no stacked row of the recent warnings cuts a value at 390x844', async ({ page }) => {

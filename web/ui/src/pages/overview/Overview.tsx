@@ -904,7 +904,7 @@ function Restarting({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): 
  */
 function RestartRow({ row }: { row: RestartEntry }): ReactNode {
   return (
-    <tr className={`${LINE_ROW} ${row.init ? 'max-md:grid-cols-[auto_minmax(--spacing(18),1fr)_minmax(0,auto)_auto]' : 'max-md:grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)_max-content]'}`} data-init={row.init ? 'true' : 'false'}>
+    <tr className={`${LINE_ROW} ${row.init ? 'max-md:grid-cols-[auto_minmax(--spacing(18),1fr)_minmax(0,auto)_auto]' : 'max-md:grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(--spacing(17),1fr)_max-content]'}`} data-init={row.init ? 'true' : 'false'}>
       {/*
         The same pattern as the trouble and warning tables: a 52-character pod
         name - `kube-prometheus-stack-prometheus-node-exporter-x2k9p` - can make
