@@ -270,6 +270,15 @@ describe('the Postgres (CNPG) page', () => {
     expect(cards[4]?.textContent).toContain('not backed up');
   });
 
+  it('puts a degraded cluster before those whose archive alone fails, however many', async () => {
+    const archive = { state: 'failing' as const, message: 'exit status 2' };
+    const sick = summary('z-sick', { health: 'degraded', instances: [{ name: 'z-sick-1', role: 'primary', state: 'healthy' }, { name: 'z-sick-2', role: 'replica', state: 'failed' }] });
+    stub({ [OVERVIEW]: { body: overview([...Array.from({ length: 9 }, (_, i) => summary(`a-${String(i)}`, { archive })), sick]) } });
+    mount();
+    await screen.findByText('z-sick');
+    expect(document.querySelector<HTMLElement>('[data-cluster-card]')?.dataset['clusterCard']).toBe('db/z-sick');
+  });
+
   it('leads with a late backup where nothing fails, and with the healthy ones where nothing is late', async () => {
     const late = { ...summary('x').backup, state: 'late' as const, late: true, lastSuccess: '2026-11-08T10:00:00Z' };
     stub({ [OVERVIEW]: { body: overview([summary('a', { backup: late }), summary('b'), summary('c')]) } });

@@ -4,7 +4,7 @@ import { Link, useParams } from 'react-router';
 import { Field, Mark, OldAnswer, Pending, StateHead, Windowed, focusRing, rank, useDeclarePageFacts, useUrlParameter, type Level } from '@kubetower/ui';
 
 import { CnpgProblem, clusterHref, overviewQuery, type Overview, type Summary } from './data';
-import { ClusterScene, backupSays, clusterLevel, clusterSays } from './figures';
+import { ClusterScene, backupSays, clusterLevel, clusterSays, healthLevel } from './figures';
 import { ArchivePill, BackupPill, CertPill, HEALTH_LABEL, HealthPill, major, until } from './parts';
 import { Problem, Sources } from './states';
 
@@ -77,7 +77,8 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
   const filter: Filter = (FILTERS as readonly string[]).includes(raw) ? (raw as Filter) : '';
   const now = Date.parse(o.now);
   const part = (key: Exclude<Filter, ''>, level: Level, label: string) => ({ key, level, label, count: o.clusters.filter((s) => matches(s, key)).length });
-  const list = o.clusters.filter((s) => matches(s, filter)).sort((a, b) => rank(clusterLevel(a)) - rank(clusterLevel(b)) || keyOf(a).localeCompare(keyOf(b)));
+  // As bad as each other, the one whose instances fail comes before the one whose archive does: it is what the head counts.
+  const list = o.clusters.filter((s) => matches(s, filter)).sort((a, b) => rank(clusterLevel(a)) - rank(clusterLevel(b)) || rank(healthLevel(a)) - rank(healthLevel(b)) || keyOf(a).localeCompare(keyOf(b)));
   const loud = list.filter((s) => clusterLevel(s) !== 'ok').slice(0, LOUD);
   const rest = list.slice(loud.length);
   const many = rest.length > MANY;
