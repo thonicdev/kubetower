@@ -27,14 +27,15 @@ import { rememberSeen, useSeenHere } from './seenMemory';
  * not seen, a centred dialog - the one an extra's About opens (#107).
  *
  *   never seen anything  Welcome to KubeTower, and the tour
- *   seen an older one    What's new: the release, every other one a press away,
- *                        and the full changelog
+ *   seen an older one    What's new: the releases since, one at a time, and the
+ *                        full changelog
  *   nothing notable      the tour
  *
  * Close, Get started, Escape, a click on the veil or a card closes it, and it
  * stays closed for this release: the desktop
  * keeps the release seen in its state directory (`preferences`), a server
- * console in each browser. Settings › Infos › What's new opens it again.
+ * console in each browser. Settings › Infos › What's new opens it again, on
+ * every release.
  * Nothing on a development build, nor under automation (`navigator.webdriver`)
  * or `?welcome=off`.
  */
@@ -204,7 +205,7 @@ export function WhatsNewDialog(): ReactNode {
   return (
     <Dialog title={title} onClose={close} layer={KeyLayer.Dialog} size="wide" place={news ? 'top' : 'center'} showClose={false}>
       <div data-whats-new={shown.kind} className="flex flex-col gap-4">
-        {news ? <News releases={highlightsBetween(RELEASES, undefined, release)} unseen={unseen} onOpen={close} /> : <Welcome onOpen={close} />}
+        {shown.kind === 'news' ? <News releases={shown.releases} unseen={unseen} onOpen={close} /> : <Welcome onOpen={close} />}
         <div className={`flex flex-wrap items-center gap-3 ${dialogFoot}`} data-whats-new-foot="">
           <MoreBelow />
           {news ? <ChangelogLink /> : null}
@@ -263,7 +264,7 @@ function ChangelogLink(): ReactNode {
 /**
  * One release at a time: its number in large, what the changelog calls it, a
  * tile with its emblem for each extra that is new or drawn anew, then what is
- * new and what is fixed. The others are a row above it, each under the emblem
+ * new and what is fixed. The others, if any, are a row above it, each under the emblem
  * of the extra it is about or the console's mark, those not seen yet in full
  * ink. Every word is the CHANGELOG's: nothing else to keep in step.
  *
@@ -335,7 +336,8 @@ function Step({ label, glyph, to, onPick }: { label: string; glyph: string; to: 
   );
 }
 
-/** The releases, oldest at the left: one stop for Tab, the arrows inside. */
+/** The releases, oldest at the left: one stop for Tab, the arrows inside. No
+ *  scrollbar: the arrows beside the version, the keyboard and a finger move it. */
 function Releases({ releases, unseen, at, panel, onPick }: { releases: readonly Release[]; unseen: number; at: number; panel: string; onPick: (to: number) => void }): ReactNode {
   const row = useRef<HTMLDivElement>(null);
   // The picked release is kept in view: when another is picked, and when the row gets narrower, as a phone is turned.
@@ -364,7 +366,7 @@ function Releases({ releases, unseen, at, panel, onPick }: { releases: readonly 
     row.current?.querySelector<HTMLElement>(`[data-whats-new-pick="${releases[to]?.version ?? ''}"]`)?.focus();
   };
   return (
-    <div ref={row} role="tablist" aria-label="Releases" onKeyDown={onKey} className="-mx-1 flex items-end gap-1 overflow-x-auto px-1 py-1" data-whats-new-row="">
+    <div ref={row} role="tablist" aria-label="Releases" onKeyDown={onKey} className="-mx-1 flex items-end gap-1 overflow-x-auto px-1 py-1 [scrollbar-width:none]" data-whats-new-row="">
       {[...releases].reverse().map((each) => {
         const on = each === releases[at];
         const fresh = releases.indexOf(each) < unseen;
@@ -379,7 +381,8 @@ function Releases({ releases, unseen, at, panel, onPick }: { releases: readonly 
             onClick={() => onPick(releases.indexOf(each))}
             data-whats-new-pick={each.version}
             data-unseen={fresh ? '' : undefined}
-            className={`flex shrink-0 flex-col items-center gap-1 rounded-lg border px-2.5 py-1.5 ${on ? 'border-accent bg-panel-2 text-fg' : 'border-transparent text-muted hover:bg-panel-2'} ${focusRing}`}
+            // `relative`: its hidden words are placed from here, or they widen the dialog.
+            className={`relative flex shrink-0 flex-col items-center gap-1 rounded-lg border px-2.5 py-1.5 ${on ? 'border-accent bg-panel-2 text-fg' : 'border-transparent text-muted hover:bg-panel-2'} ${focusRing}`}
           >
             <Brings of={each.highlights} />
             <span className={`text-xs tabular-nums ${fresh ? 'font-semibold text-fg' : 'font-medium'}`}>{each.version}</span>

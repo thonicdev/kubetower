@@ -14,6 +14,16 @@ an extra anew carries `<!-- redone: <key> -->`: it is drawn the same way, and no
 other Changed entry is drawn. What follows the version in a release's heading is
 its short title there.
 
+## Unreleased
+
+### Fixed
+
+- **What's new shows only what you just installed.** After an update it draws
+  the releases since the last one you saw, not all of them. Settings > Infos
+  still opens every release. No sideways scrollbar is left, and the other one is
+  thin and dark (#934).
+  <!-- highlight -->
+
 ## 0.11.0 — What needs a look comes first
 
 ### Added

@@ -1613,6 +1613,7 @@ const CONSOLES: Readonly<
         ['next', '99.0.0', '0.10.1'],
         ['0100', '0.10.0', '0.9.2'],
         ['0101', '0.10.1', '0.10.0'],
+        ['0110', '0.11.0', '0.10.2'],
         ['all', '99.0.0', '0.0.1'],
         ['on', '99.0.0', '0.10.1', extras.map((each) => each.key)],
       ] as const
@@ -1621,6 +1622,12 @@ const CONSOLES: Readonly<
       { at: `/c/${OVERVIEW_CLUSTER}`, extensions: extras, answers: { ...OVERVIEW_ANSWERS, ...whatsNewRealAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>, release, seen, enabled, OVERVIEW_CLUSTER) } },
     ]),
   ),
+  // The real changelog, the release seen already: opened from Settings › Infos.
+  'console-whats-new-real-infos': {
+    at: '/settings/infos',
+    extensions: extras,
+    answers: { ...OVERVIEW_ANSWERS, ...whatsNewRealAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>, '0.11.0', '0.11.0') },
+  },
   // The same, its preferences unread, opened again from Settings › Infos (#183).
   'console-whats-new-failed': {
     at: '/settings/infos',

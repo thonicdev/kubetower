@@ -186,7 +186,7 @@ export function Dialog({
 
           <div
             data-dialog-body=""
-            className={`min-h-0 flex-1 overflow-auto px-4 pt-3 pb-4 ${place === 'top' ? '[scrollbar-gutter:stable]' : ''}`}
+            className={`min-h-0 flex-1 overflow-auto px-4 pt-3 pb-4 ${place === 'top' ? 'kt-thin-bar [scrollbar-gutter:stable]' : ''}`}
           >
             {children}
           </div>
