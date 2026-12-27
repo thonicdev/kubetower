@@ -393,74 +393,6 @@ func TestADuplicateInTheFileIsDrawnOnce(t *testing.T) {
 	}
 }
 
-// Dropping a tile beside another one, which is what a drag ends in. Expressed as
-// a neighbor and not an index, so it lands where it was dropped even if the
-// browser's copy of the rail is a click out of date.
-func TestPlacePutsATileBesideAnother(t *testing.T) {
-	s := New("", nil)
-
-	// docker-desktop is last; dropped on the top half of SHOP-EKS-1 it becomes
-	// second, in front of it.
-	layout, err := s.Place("docker-desktop", "SHOP-EKS-1", false, contexts)
-	if err != nil {
-		t.Fatalf("%v", err)
-	}
-	if got := layout.Bars[0]; !equal(got, []string{"STAGING-EKS-1", "docker-desktop", "SHOP-EKS-1", "BUILD-EKS-1"}) {
-		t.Errorf("hotbar 1 = %v", got)
-	}
-
-	// And on the bottom half of the same tile, it goes behind it.
-	layout, err = s.Place("docker-desktop", "SHOP-EKS-1", true, contexts)
-	if err != nil {
-		t.Fatalf("%v", err)
-	}
-	if got := layout.Bars[0]; !equal(got, []string{"STAGING-EKS-1", "SHOP-EKS-1", "docker-desktop", "BUILD-EKS-1"}) {
-		t.Errorf("hotbar 1 = %v", got)
-	}
-
-	// Dropped on itself, the rail is redrawn and nothing moves. A drag that
-	// changed its mind must not be an error.
-	layout, err = s.Place("docker-desktop", "docker-desktop", false, contexts)
-	if err != nil {
-		t.Fatalf("dropping a tile on itself: %v", err)
-	}
-	if got := layout.Bars[0]; !equal(got, []string{"STAGING-EKS-1", "SHOP-EKS-1", "docker-desktop", "BUILD-EKS-1"}) {
-		t.Errorf("hotbar 1 = %v after a tile was dropped on itself", got)
-	}
-
-	for _, bad := range [][2]string{{"not-a-context", "SHOP-EKS-1"}, {"SHOP-EKS-1", "not-a-context"}} {
-		if _, err := s.Place(bad[0], bad[1], false, contexts); err == nil {
-			t.Errorf("Place(%q, %q) was accepted", bad[0], bad[1])
-		}
-	}
-}
-
-// Dropping a tile onto a tile on another hotbar moves it there, at that tile's
-// place — the precise form of what the 1 2 3 buttons do at the end of the bar.
-func TestPlaceCrossesHotbars(t *testing.T) {
-	s := New("", nil)
-	if _, err := s.Assign("SHOP-EKS-1", 2, contexts); err != nil {
-		t.Fatalf("%v", err)
-	}
-	if _, err := s.Assign("BUILD-EKS-1", 2, contexts); err != nil {
-		t.Fatalf("%v", err)
-	}
-
-	layout, err := s.Place("docker-desktop", "BUILD-EKS-1", false, contexts)
-	if err != nil {
-		t.Fatalf("%v", err)
-	}
-	if !equal(layout.Bars[1], []string{"SHOP-EKS-1", "docker-desktop", "BUILD-EKS-1"}) {
-		t.Errorf("hotbar 2 = %v", layout.Bars[1])
-	}
-	if statefile.Index(layout.Bars[0], "docker-desktop") >= 0 {
-		t.Error("it is on two hotbars at once")
-	}
-	if layout.Active != 1 {
-		t.Error("a drag onto another hotbar changed which one is on screen; it must not")
-	}
-}
-
 // Hiding: fourteen contexts, and the rail is the five that are worked on. The
 // hidden one is off the rail, still listed as hidden, and comes back where it
 // was.
@@ -549,10 +481,10 @@ func TestTheClusterOnScreenIsDrawnEvenWhenHidden(t *testing.T) {
 	}
 }
 
-// Sending a hidden cluster to a hotbar — with the buttons or by dropping it —
+// Sending a hidden cluster to a hotbar — with the buttons —
 // brings it back. Assigning something to a hotbar and having it not appear there
 // is not a state worth being able to produce.
-func TestAssigningAndPlacingRevealAHiddenContext(t *testing.T) {
+func TestAssigningRevealsAHiddenContext(t *testing.T) {
 	s := New("", nil)
 	if _, err := s.Hide("SHOP-EKS-1", contexts); err != nil {
 		t.Fatalf("%v", err)
@@ -565,25 +497,10 @@ func TestAssigningAndPlacingRevealAHiddenContext(t *testing.T) {
 		t.Errorf("assigning left it hidden: bar %d, hidden %v", layout.BarOf("SHOP-EKS-1"), layout.Hidden)
 	}
 
-	if _, err := s.Hide("SHOP-EKS-1", contexts); err != nil {
-		t.Fatalf("%v", err)
-	}
-	layout, err = s.Place("SHOP-EKS-1", "docker-desktop", false, contexts)
-	if err != nil {
-		t.Fatalf("%v", err)
-	}
-	if layout.IsHidden("SHOP-EKS-1") || layout.BarOf("SHOP-EKS-1") != 1 {
-		t.Errorf("placing left it hidden: bar %d, hidden %v", layout.BarOf("SHOP-EKS-1"), layout.Hidden)
-	}
-
-	// A hidden tile is not somewhere anything can be dropped: it is not drawn.
+	// A hidden tile cannot be walked with the arrows, and the error says why.
 	if _, err := s.Hide("BUILD-EKS-1", contexts); err != nil {
 		t.Fatalf("%v", err)
 	}
-	if _, err := s.Place("docker-desktop", "BUILD-EKS-1", false, contexts); err == nil {
-		t.Error("a hidden tile was accepted as a drop target")
-	}
-	// And it cannot be walked with the arrows either, but the error says why.
 	if _, err := s.Move("BUILD-EKS-1", -1, contexts); err == nil {
 		t.Error("a hidden context was moved within a hotbar it is not on")
 	}
@@ -660,7 +577,6 @@ func TestConcurrentReadsAndWrites(t *testing.T) {
 				_, _ = s.Assign(contexts[i], (n%Count)+1, contexts)
 				_, _ = s.Move(contexts[i], 1, contexts)
 				_, _ = s.Show((n%Count)+1, contexts)
-				_, _ = s.Place(contexts[i], contexts[(i+1)%len(contexts)], n%2 == 0, contexts)
 				_, _ = s.Hide(contexts[i], contexts)
 				_, _ = s.Reveal(contexts[i], contexts)
 			}

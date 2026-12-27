@@ -56,20 +56,6 @@ function path<T extends keyof paths & string>(
   });
 }
 
-/**
- * `a, b ,` becomes `['a','b']`.
- *
- * Empty pieces are dropped and nothing else is transformed: the user's
- * typing is the authority on what they meant, and a console that lower-cased a
- * namespace would be asking for a different one. An empty selection is **every
- * namespace the caller may read**, which is not `default`.
- */
-export function selectionOf(value: string): string[] {
-  return value
-    .split(',')
-    .map((piece) => piece.trim())
-    .filter((piece) => piece !== '');
-}
 
 function withNamespaces(base: string, namespaces: readonly string[]): string {
   if (namespaces.length === 0) return base;

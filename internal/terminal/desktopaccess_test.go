@@ -85,10 +85,10 @@ func TestADesktopExecGoesThroughAnUnreviewableReviewAndTheServerProfileRefuses(t
 		log := &recordingLog{}
 		term.logf = log.logf
 		guarded := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			term.ExecHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), sharedAccount)))
+			term.FramedExecHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), sharedAccount)))
 		})
 		srv := httptest.NewServer(guarded)
-		got := dialAndRead(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/kt-api/exec?cluster=unreachable&namespace=shop&pod=api-1")
+		got := dialAndRead(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/exec?cluster=unreachable&namespace=shop&pod=api-1")
 		srv.Close()
 		if tc.opens {
 			if strings.Contains(got, "could not ask") {
@@ -191,10 +191,10 @@ func TestADesktopNodeShellGoesThroughAnUnreviewableReviewAndTheServerProfileRefu
 		log := &recordingLog{}
 		term.logf = log.logf
 		guarded := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			term.NodeShellHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), sharedAccount)))
+			term.FramedNodeShell(w, r.WithContext(identity.With(r.Context(), sharedAccount)), r.URL.Query().Get("node"))
 		})
 		srv := httptest.NewServer(guarded)
-		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/kt-api/nodeshell?cluster=lab&node=node-a", nil)
+		conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/nodeshell?cluster=lab&node=node-a", nil)
 		if err != nil {
 			t.Fatalf("%s: the handshake failed: %v", tc.name, err)
 		}

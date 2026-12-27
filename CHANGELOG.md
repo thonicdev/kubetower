@@ -16,12 +16,6 @@ its short title there.
 
 ## Unreleased
 
-### Added
-
-- **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
-  while the extra is on, an outline while it is off; a custom extra gets one
-  made from its name (#872).
-
 ### Changed
 
 - **What's new puts a release's extras first, each with its emblem.** A press
@@ -33,9 +27,9 @@ its short title there.
   resuming a CronJob, removes that annotation (#865).
 - **The AWS SDK's credentials modules are up to date.** After an
   `aws sso login`, the next refresh of an EKS cluster uses the new session.
-  Those still good go on signing while new ones are asked for. Expired
-  credentials never sign, those of an instance role that the SDK extends past
-  their end included (#817).
+  Credentials that are still good go on signing while new ones are asked for.
+  Expired credentials never sign, those of an instance role that the SDK
+  extends past their end included (#817).
 - **Kafka Explorer draws each cluster, its brokers and its topics.** What needs
   a look comes first and larger, a paused cluster is counted apart from a failed
   one, a broker is a stack as full as its disk, and the topics are a map where
@@ -53,17 +47,34 @@ its short title there.
   before the Stop too; on a Deployment or a StatefulSet, `"0"` says that it was
   at zero. A count over 1000 is not offered, and Scale does not take it: set it
   in the manifest editor. The Events column of the lists stays (#865).
+- **Addresses nothing used.** The terminal, exec and assistant sockets under
+  `/kt-api/`, `POST /api/dock/terminals` with `capabilities.desktopTerminal`,
+  and `POST /api/preferences/rail/place`. The dock's shells and assistant use
+  the sockets under `/api/`, as before (#869).
 
 ### Fixed
 
 - **Links are easier to read.** Their blue was too dark for text on the
   console's surfaces, from 3.3:1 to 4.0:1; it is now over 4.5:1 on each (#866).
+- **Cert Manager and KubeCron read better on a narrow screen.** On a phone a
+  certificate's expiry is read without scrolling, and the labels of the next
+  90 days no longer cover each other. In KubeCron, when a job last failed is
+  one line on a tablet (#867).
 - **An EKS cluster that refuses the console names the account that signed.**
   After a renewal of the credentials, the account shown could be the one
   before (#817).
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
+- **Kafka Explorer no longer loses groups with many members.** When their
+  answer was too large and they were asked for in halves, all those of the
+  broker could be shown as not read, as if it did not answer (#887).
+
+### Added
+
+- **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
+  while the extra is on, an outline while it is off; a custom extra gets one
+  made from its name (#872).
 
 ## 0.10.1 — Kafka Explorer's names on a tablet
 

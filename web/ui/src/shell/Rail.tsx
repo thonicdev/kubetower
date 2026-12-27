@@ -826,7 +826,7 @@ function Tile({
       />
       {/* The state, as a badge in the corner. Its color is
           the dot's, so the rail, the cluster list and the header say one state
-          one way, and its shape is the state's kind (`stateBadgeClass()`), so it
+          one way, and its shape is the state's kind (`clusterBadgeClass()`), so it
           is never the color alone. The words are the tile's description
           below.
 

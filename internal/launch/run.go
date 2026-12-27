@@ -562,10 +562,8 @@ func readRunOptions(args []string, bundle fs.FS) (o runOptions, answered bool, e
 			// the same shape `consoleAttached` already has, for the same reason.
 			unattended = true
 		case "--incluster", "-incluster", "incluster":
-			// What it removes is registered in two places, and both are below:
-			// the three `/kt-api/` upgrades in this file, and — through
-			// `web.Options.InCluster` — the desktop-terminal route plus three of
-			// the four socket channels inside `internal/api`.
+			// What it removes is registered inside `internal/api`, through
+			// `web.Options.InCluster`: three of the socket channels.
 			o.inCluster = true
 		case "--install", "-install", "install":
 			o.setup = "install"
@@ -1548,44 +1546,19 @@ func mountRoutes(opts web.Options, front *auth.Auth, shells *terminal.Terminal, 
 
 	mux := http.NewServeMux()
 	ui.Mount(mux)
-	// The three shell upgrades, and **the server profile does not register them at
-	// all** rather than registering handlers that refuse.
-	//
-	// `/kt-api/terminal` serves a pseudo-terminal on the machine this process
-	// runs on. In a pod that machine is the pod, and the shell inherits the
-	// process's environment — the mounted ServiceAccount token and the
-	// kubeconfig built from it. A shell opened this way on a deployment reads
-	// every Secret in the cluster even with the chart's `rbac.exec` and
-	// `rbac.write` both false: RBAC bounds the pod, and this shell *is* the pod.
-	// `/kt-api/claude` is the same shell with an assistant in front of it, and
-	// the server profile ships no assistant control at all - absent, not refused.
-	//
-	// Not registering them is what makes that checkable: `mux.Handler(req)`
-	// returns no pattern, which is a statement about the whole router rather
-	// than about one function. See profileroutes_test.go.
-	mountShellUpgrades(mux, shells, inCluster)
 	if inCluster {
-		// Said here, and said *after* the lines above, because the log is read in
+		// Said here, after the terminal layer is built, because the log is read in
 		// order and `internal/terminal` has already announced what the image
 		// carries — "claude terminal available (…)" is true of the build and
 		// says nothing about what is served. Without this line an operator reads
 		// that one, concludes the assistant is reachable, and is wrong.
 		//
-		// **And the answer is not one status.** The removed addresses sit
-		// behind two different misses. The
-		// four under `/api/` reach the API mount, which has no catch-all, so they
-		// answer 404 `no operation at ...` - byte for byte what `/api/never-existed`
-		// answers. The three `/kt-api/` upgrades are not under that mount, so they
-		// fall through to the single-page catch-all and answer 200 with index.html -
-		// again byte for byte what any unknown path answers, 2251 bytes of it.
-		// Saying "the ordinary 404" of all seven would send an operator who curls
-		// `/kt-api/terminal`, sees 200, and concludes the removal did not work.
-		// **The guarantee is indistinguishability from a path that was never
-		// registered, not a particular status**, and that is what this says.
+		// The removed addresses reach the API mount, which has no catch-all, so they
+		// answer 404 `no operation at ...`, as `/api/never-existed` does.
 		log.Printf("[kubetower] server profile: no local shell, no node shell and no assistant. " +
 			"Those addresses are not registered at all, so each answers exactly what a path that " +
-			"never existed answers - 404 under /api/, the single-page shell under /kt-api/ - rather " +
-			"than a handler that refuses. Pod exec is unchanged and is bounded by this pod's RBAC")
+			"never existed answers, a 404, rather than a handler that refuses. " +
+			"Pod exec is unchanged and is bounded by this pod's RBAC")
 	}
 
 	mux.HandleFunc("GET "+auth.LoginPath, front.LoginPage)
@@ -1616,7 +1589,7 @@ func mountRoutes(opts web.Options, front *auth.Auth, shells *terminal.Terminal, 
 
 	// Two layers, and the split is kept on purpose although nothing escapes the
 	// guard today: `outer` has exactly one registration and could be collapsed
-	// into `handler := web.SecurityHeaders(front.Middleware(mux), …)` with no
+	// into `handler := web.SecurityHeadersFor(…, front.Middleware(mux))` with no
 	// change in behavior.
 	//
 	// It is not collapsed, and that is a decision rather than an oversight. Two

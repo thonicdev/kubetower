@@ -191,12 +191,14 @@ const RUN_TONE: Readonly<Record<string, string>> = { ok: 'text-ok', bad: 'text-b
 function OutcomeLine({ outcome }: { outcome: Outcome }): ReactNode {
   const tone = outcome.failed === 0 ? 'ok' : outcome.failed === outcome.runs ? 'bad' : 'warn';
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex flex-wrap items-center gap-x-1.5">
       <Pill tone={tone} title="Over the collector's 7-day window. The denominator matters: 4 failures in 4 609 runs is noise, 3 in 5 is broken.">
         {outcome.failed} of {outcome.runs} failed
       </Pill>
       {outcome.lastFailure !== undefined ? (
-        <span className="text-xs text-muted">last {relative(outcome.lastFailure)}</span>
+        <span data-last-failure="" className="text-xs whitespace-nowrap text-muted">
+          last {relative(outcome.lastFailure)}
+        </span>
       ) : null}
     </span>
   );
