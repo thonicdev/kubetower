@@ -68,6 +68,8 @@ dialog draws it first, as a New extra line.
   certificate's expiry is read without scrolling, and the labels of the next
   90 days no longer cover each other. In KubeCron, when a job last failed is
   one line on a tablet (#867).
+- **An object whose name holds a `\` opens.** Kubernetes admits one in the name
+  of a ClusterRole, and its page answered that the address was refused (#880).
 - **An EKS cluster that refuses the console names the account that signed.**
   After a renewal of the credentials, the account shown could be the one
   before (#817).
