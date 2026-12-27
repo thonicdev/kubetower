@@ -144,6 +144,9 @@ type CustomView struct {
 	Columns []string       `json:"columns"`
 	Rows    [][]string     `json:"rows"`
 	Cut     bool           `json:"cut"`
+	// Warnings are Prometheus's own: the answer may be partial, so no series
+	// beside one is not "no data".
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 // CustomSeries is one series of a view.

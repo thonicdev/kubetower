@@ -85,6 +85,9 @@ its short title there.
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
+- **A custom extra's view says when Prometheus answered it in part.** It wears
+  `Partial`, which opens Prometheus's warnings, and a partial answer with no
+  series is no longer `No data` (#898).
 - **Kafka Explorer no longer loses groups with many members.** When their
   answer was too large and they were asked for in halves, all those of the
   broker could be shown as not read, as if it did not answer (#887).

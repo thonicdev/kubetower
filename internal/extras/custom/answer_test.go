@@ -82,12 +82,35 @@ func TestWarningsOfAnotherShapeKeepTheSeries(t *testing.T) {
 	}
 }
 
-// An installed view draws such an answer.
+// An installed view draws such an answer, and carries the warning.
 func TestAViewDrawsAnAnswerWithUnreadableWarnings(t *testing.T) {
 	e, prom, _, _ := engine(t, validManifest)
 	prom.body = `{"status":"success","warnings":"slow",` + oneSeries + `}`
 	d, err := e.Draw(anna(), "prod", "ingress-latency", "by-host")
-	if err != nil || len(d.Series) != 1 {
-		t.Errorf("%d series, %v", len(d.Series), err)
+	if err != nil || len(d.Series) != 1 || !slices.Contains(d.Warnings, WarningUnreadable) {
+		t.Errorf("%d series, warnings %q, %v", len(d.Series), d.Warnings, err)
+	}
+}
+
+// A view carries the answer's warnings as a preview does: the partial one
+// first, at most MaxPreviewWarnings, each on one line of MaxPreviewWarning.
+func TestAViewCarriesTheWarningsOfItsAnswer(t *testing.T) {
+	long := strings.Repeat("x", 2*MaxPreviewWarning)
+	for name, data := range map[string]string{"with series": oneSeries, "no series": noSeries} {
+		e, prom, _, _ := engine(t, validManifest)
+		prom.body = `{"status":"success","isPartial":true,"warnings":["` + long + `","b\nc","d","e","f"],` + data + `}`
+		d, err := e.Draw(anna(), "prod", "ingress-latency", "by-host")
+		if err != nil || len(d.Warnings) != MaxPreviewWarnings {
+			t.Errorf("%s: warnings %q, %v; want %d", name, d.Warnings, err, MaxPreviewWarnings)
+			continue
+		}
+		if d.Warnings[0] != WarningPartial || len([]rune(d.Warnings[1])) > MaxPreviewWarning || strings.Contains(d.Warnings[2], "c") {
+			t.Errorf("%s: warnings %q, not bounded", name, d.Warnings)
+		}
+	}
+	e, prom, _, _ := engine(t, validManifest)
+	prom.body = `{"status":"success",` + oneSeries + `}`
+	if d, err := e.Draw(anna(), "prod", "ingress-latency", "by-host"); err != nil || d.Warnings != nil {
+		t.Errorf("a whole answer: warnings %q, %v", d.Warnings, err)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -53,7 +54,7 @@ type upSeries struct{ asked []string }
 
 func (u *upSeries) Query(_ context.Context, cluster, promQL string) ([]byte, error) {
 	u.asked = append(u.asked, cluster+" "+promQL)
-	return []byte(`{"status":"success","data":{"resultType":"vector","result":[{"metric":{"job":"api"},"value":[1000,"1"]}]}}`), nil
+	return []byte(`{"status":"success","warnings":["slow store"],"data":{"resultType":"vector","result":[{"metric":{"job":"api"},"value":[1000,"1"]}]}}`), nil
 }
 
 func (u *upSeries) QueryRange(context.Context, string, string, time.Time, time.Time, time.Duration) ([]byte, error) {
@@ -113,7 +114,7 @@ func TestACustomViewIsDrawnAndRecordedUnderThePerson(t *testing.T) {
 		Data  api.CustomView `json:"data"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.State != "ok" || len(got.Data.Series) != 1 ||
-		got.Data.Series[0].Labels["job"] != "api" {
+		got.Data.Series[0].Labels["job"] != "api" || !slices.Equal(got.Data.Warnings, []string{"slow store"}) {
 		t.Fatalf("the view %s (%v)", rec.Body.String(), err)
 	}
 	if len(series.asked) != 1 || series.asked[0] != "prod sum by (job) (up)" {

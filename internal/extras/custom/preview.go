@@ -35,7 +35,7 @@ const (
 	// of each series: a label past it is left out whole.
 	MaxPreviewLabels = 4 << 10
 	// MaxPreviewWarnings is how many of Prometheus's warnings it holds, each
-	// on one line of MaxPreviewWarning characters.
+	// on one line of MaxPreviewWarning characters. A view drawn holds as many.
 	MaxPreviewWarnings = 5
 	MaxPreviewWarning  = 300
 )
@@ -99,10 +99,18 @@ func (e *Engine) Preview(ctx context.Context, cluster string, raw []byte, id str
 		labels, cut := boundLabels(s.Labels)
 		out.Series = append(out.Series, PreviewSeries{Labels: labels, LabelsCut: cut, Samples: len(s.Points), Points: spread(s.Points, MaxPreviewPoints)})
 	}
-	for _, w := range got.warnings[:min(len(got.warnings), MaxPreviewWarnings)] {
-		out.Warnings = append(out.Warnings, textutil.FirstLineN(w, MaxPreviewWarning))
-	}
+	out.Warnings = boundWarnings(got.warnings)
 	return out, nil
+}
+
+// boundWarnings is Prometheus's warnings within MaxPreviewWarnings and
+// MaxPreviewWarning, nil for none.
+func boundWarnings(warnings []string) []string {
+	var out []string
+	for _, w := range warnings[:min(len(warnings), MaxPreviewWarnings)] {
+		out = append(out, textutil.FirstLineN(w, MaxPreviewWarning))
+	}
+	return out
 }
 
 // query is the Prometheus source id of m.

@@ -276,7 +276,7 @@ func customErr(err error) error {
 func customViewOf(d custom.Drawn) api.CustomView {
 	out := api.CustomView{
 		ID: d.ID, Title: d.Title, Widget: string(d.Widget), Min: d.Min, Max: d.Max, Start: d.Start, End: d.End,
-		Columns: d.Columns, Rows: d.Rows, Cut: d.Cut, Series: make([]api.CustomSeries, 0, len(d.Series)),
+		Columns: d.Columns, Rows: d.Rows, Cut: d.Cut, Warnings: d.Warnings, Series: make([]api.CustomSeries, 0, len(d.Series)),
 	}
 	for _, s := range d.Series {
 		points := make([]api.CustomPoint, len(s.Points))
