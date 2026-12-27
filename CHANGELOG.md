@@ -14,130 +14,156 @@ an extra anew carries `<!-- redone: <key> -->`: it is drawn the same way, and no
 other Changed entry is drawn. What follows the version in a release's heading is
 its short title there.
 
-## Unreleased
+## 0.11.0 — What needs a look comes first
+
+### Added
+
+- **The extras have a home page.** `All extras`, first under Extra in the menu,
+  shows each extra that is on with its emblem, what needs a look first. Those
+  that are off are apart. Event Intelligence, Kafka Explorer and Postgres (CNPG)
+  give one figure each, kept five minutes; an extra with no figure shows none.
+  Where the read was cut short, the figure says `≥`; someone who may list only
+  several namespaces then gets no number (#907).
+- **Find an object by a part of its name.** The box above the menu lists the
+  matching pods, workloads, services, ingresses, config maps, claims, namespaces
+  and nodes, and Enter opens one. Only what you may list is searched, and the
+  box says when it could not read a kind or shows only some matches (#871).
 
 ### Changed
 
-- **The overview starts with what is broken.** The workloads and pods in trouble
-  come first, then the workloads and the capacity. In the bar of pod phases, a
-  phase opens the list of exactly its pods, where the list can hold just those.
-  What is wrong is written in full, and on a phone each row takes several lines
-  rather than running off the panel (#870).
-- **What's new puts a release's extras first, each with its emblem.** A press
-  opens the extra, or its switch while it is off. What is new and what is fixed
-  have a shape each, and the other releases are one press away (#882).
-- **Scale offers the count a stopped workload ran before.** A Deployment or a
-  StatefulSet that an application's Stop left at zero is offered its own count
-  again, from the annotation `kubetower.dev/stopped-replicas`. Scaling it up, or
-  resuming a CronJob, removes that annotation (#865).
-- **The AWS SDK's credentials modules are up to date.** After an
-  `aws sso login`, the next refresh of an EKS cluster uses the new session.
-  Credentials that are still good go on signing while new ones are asked for.
-  Expired credentials never sign, those of an instance role that the SDK
-  extends past their end included (#817).
-- **Kafka Explorer draws each cluster, its brokers and its topics.** What needs
-  a look comes first and larger, a paused cluster is counted apart from a failed
-  one, a broker is a stack as full as its disk, and the topics are a map where
-  the surface is the size, or the list. `?show=notReady` no longer lists the
-  paused clusters nor those whose state is unknown: `Paused` and `No status`
-  are filters of their own (#873). <!-- redone: kafka -->
-- **Postgres (CNPG) draws each cluster, its disks and its backups.** A cluster
-  is its primary, its replicas and its WAL archive, what needs a look first and
-  larger. A degraded cluster is a failure, and one whose WAL archive fails leads
-  the page. An instance is a stack as full as its data disk, amber from 80 % and
-  red from 90 %. `Backup failed`, `Cert expired` and `Not backed up` are new
-  filters, and backups you may not list are `not read`, never late or absent. The
-  replication lag no longer runs past its card on a phone (#885).
-  <!-- redone: cnpg -->
 - **Event Intelligence draws what broke after what changed.** The warnings lead,
   then one row for each change with the warnings that followed it, on one clock.
   A part of the window can be picked under the chart, and the rows follow. Each
   kind of change has a shape. A figure read from only some namespaces says `≥`,
   and one that was not read is never zero (#906). <!-- redone: events -->
-- **On a phone, an extra's filters are one line that scrolls.** Postgres (CNPG)
-  and Kafka Explorer (#885).
+- **Kafka Explorer draws each cluster, its brokers and its topics.** What needs
+  a look comes first and larger. A broker is a stack as full as its disk, and
+  the topics are a list, or a map where the surface is the size. A paused
+  cluster is no longer counted as a failed one: `Paused` and `No status` are
+  filters of their own, and `?show=notReady` leaves them out (#873).
+  <!-- redone: kafka -->
+- **Postgres (CNPG) draws each cluster, its disks and its backups.** What needs
+  a look comes first and larger: a degraded cluster is a failure, and one whose
+  WAL archive fails leads the page. An instance is a stack as full as its data
+  disk, amber from 80 % and red from 90 %. `Backup failed`, `Cert expired` and
+  `Not backed up` are new filters. Backups you may not list are `not read`,
+  never late or absent (#885). <!-- redone: cnpg -->
+- **The overview starts with what is broken.** The workloads and pods in trouble
+  come first, with what is wrong written in full, then the workloads and the
+  capacity. In the bar of pod phases, a phase opens the list of its pods, where
+  the list can hold just those (#870).
+- **Each extra has an emblem in Settings, Extra, drawn as what it does.** Lit
+  while the extra is on, an outline while it is off. A custom extra gets one
+  made from its name (#872).
+- **What's new puts a release's extras first, each with its emblem.** A press
+  opens the extra, or its switch while it is off. The other releases are one
+  press away (#882).
+- **Scale offers the count a stopped workload ran before.** A Deployment or a
+  StatefulSet that an application's Stop left at zero is offered its own count
+  again, from the annotation `kubetower.dev/stopped-replicas`. Scaling it up, or
+  resuming a CronJob, removes that annotation (#865).
+- **On a phone, an extra's filters are one line that scrolls**, in Postgres
+  (CNPG) and Kafka Explorer (#885).
+- **An EKS cluster uses a new `aws sso login` at its next refresh.** Credentials
+  that are still good go on signing while new ones are asked for, and expired
+  ones never sign. The AWS SDK's credentials modules are up to date (#817).
 
 ### Removed
 
 - **The Applications page, with its Stop and Start.** Its saved addresses open
-  the cluster's overview, and its switch in Settings is gone. An application
-  that is stopped stays stopped: start it before upgrading, or afterwards with
-  Scale on each Deployment and StatefulSet and Resume on each CronJob. On a
-  CronJob, `kubetower.dev/stopped-replicas: "true"` says that it was suspended
-  before the Stop too; on a Deployment or a StatefulSet, `"0"` says that it was
-  at zero. A count over 1000 is not offered, and Scale does not take it: set it
-  in the manifest editor. The Events column of the lists stays (#865).
-- **Addresses nothing used.** The terminal, exec and assistant sockets under
-  `/kt-api/`, `POST /api/dock/terminals` with `capabilities.desktopTerminal`,
-  and `POST /api/preferences/rail/place`. The dock's shells and assistant use
-  the sockets under `/api/`, as before (#869).
+  the cluster's overview, and its switch in Settings is gone. The Events column
+  of the lists stays (#865).
+
+  **An application that is stopped stays stopped.** Start it before upgrading.
+  Afterwards, use Scale on each Deployment and StatefulSet, and Resume on each
+  CronJob. On a CronJob, `kubetower.dev/stopped-replicas: "true"` says that it
+  was suspended before the Stop too; on a Deployment or a StatefulSet, `"0"`
+  says that it was at zero. Scale does not take a count over 1000: set it in the
+  manifest editor.
+- **What the API kept for that page.** Everything under
+  `/api/c/{cluster}/apps`, `/api/c/{cluster}/settings/apps`, the error code
+  `not_enabled`, `entry` on a group of the menu, and `left`, `before` and
+  `after` on a target of a plan (#865).
+- **What nothing used in the API.** The terminal, exec and assistant sockets
+  under `/kt-api/`, `POST /api/dock/terminals` with
+  `capabilities.desktopTerminal` and the error code `cluster_disconnected`, and
+  `POST /api/preferences/rail/place`. The dock's shells and assistant use the
+  sockets under `/api/`, as before, and `cluster_disconnected` stays the reason
+  a session or a cluster's state gives (#869).
 
 ### Fixed
 
-- **Links are easier to read.** Their blue was too dark for text on the
-  console's surfaces, from 3.3:1 to 4.0:1; it is now over 4.5:1 on each (#866).
-- **Old AWS homes are cleaned up after a crash.** A console that was killed no
-  longer stops the clean-up when another program gets its process ID (#874).
+On a phone or a tablet:
+
+- **The tables of five extras fit on a tablet.** In KubeAdjust, Runtime
+  Inspector, Cert Manager, Storage Inspector and Security Center, the columns
+  a page is opened for are on the screen from 768 px. The others come back on a
+  wider one (#868).
+- **Four pages are no wider than a phone's screen.** Network Inspector, DNS, Pod
+  Debugging and the settings moved sideways as a whole. Their lists scroll in
+  their own frame, and what does not fit takes another line (#902, #912).
 - **Cert Manager and KubeCron read better on a narrow screen.** On a phone a
   certificate's expiry is read without scrolling, and the labels of the next
   90 days no longer cover each other. In KubeCron, when a job last failed is
   one line on a tablet (#867).
-- **An object whose name holds a `\` opens.** Kubernetes admits one in the name
-  of a ClusterRole, and its page answered that the address was refused (#880).
-- **An EKS cluster that refuses the console names the account that signed.**
-  After a renewal of the credentials, the account shown could be the one
-  before (#817).
-- **Network Inspector's page is no wider than a phone's screen.** Its lists
-  scroll in their own frame, and the page stays in place (#902).
-- **The sections of the settings all fit on a phone.** The last one was past the
-  edge and made the page move sideways. They take a second line (#902).
-- **DNS and Pod Debugging are no wider than a phone's screen.** The zones scroll
-  in their own frame, a node's two bars go under its name, and a quota takes
-  several lines (#912).
-- **A page no longer waits for another one's AWS credentials.** While AWS did
-  not answer, each request waited for those before it, past its own deadline
-  (#817).
-- **The tables of five extras fit on a tablet.** In KubeAdjust, Runtime
-  Inspector, Cert Manager, Storage Inspector and Security Center, the columns
-  a page is opened for are on the screen from 768 px. The others leave first and
-  come back on a wider one (#868).
-- **A custom extra's view says when Prometheus answered it in part.** It wears
-  `Partial`, which opens Prometheus's warnings, and a partial answer with no
-  series is no longer `No data` (#898).
-- **Kafka Explorer no longer loses groups with many members.** When their
-  answer was too large and they were asked for in halves, all those of the
-  broker could be shown as not read, as if it did not answer (#887).
-- **Redis viewer says when the other members of a deployment are an old
-  answer.** When reading them again fails, they stay under the time they were
-  read, and the page's Read again reads them too (#875).
+- **A failed Postgres backup's error is read whole on a phone.** It was cut,
+  with nothing there to show the rest (#895).
+- **A CronJob's name is read on a phone.** On its page in KubeCron the buttons
+  left it no room; they go under it, and the table of runs scrolls in its own
+  frame (#930).
+- **The Node shell's default image wraps in its card.** Its line in the settings
+  widened the page on a phone, and ran over the next card on a desktop (#930).
+- **A phone's list ends at its last row.** A few empty pixels were left under it
+  (#904).
+
+What the console says:
+
 - **A read the cluster refuses you is no longer drawn as an outage.** KubeAdjust,
   KubeCron, Pod Debugging, Security Center, Runtime Inspector and Event
   Intelligence showed it in red as "The request failed (403)". They say
   "Refused", with why; a real failure stays red (#899).
-- **A failed Postgres backup's error is read whole on a phone.** It was cut,
-  with nothing there to show the rest (#895).
+- **A write refused for another reason than a missing right no longer reads as
+  one.** An object that is not valid, too large, already there or gone was
+  answered by the API as `rbac_denied`, with a 403. It now has its own code, with
+  a 400, a 404 or a 409, and the cluster's sentence stays (#919).
+- **A role with no rule says so.** A ClusterRole or a Role stored with an empty
+  list of rules was shown as one that could not be read (#930).
+- **A terminal that is refused keeps saying why.** When the cluster was
+  disconnected just before a refused shell closed, that reason could take the
+  place of "no shell in this container" (#918).
+- **A custom extra's view says when Prometheus answered it in part.** It wears
+  `Partial`, which opens Prometheus's warnings, and a partial answer with no
+  series is no longer `No data` (#898).
+- **Redis viewer says when the other members of a deployment are an old
+  answer.** When reading them again fails, they stay under the time they were
+  read, and the page's Read again reads them too (#875).
+- **Kafka Explorer no longer loses groups with many members.** All those of a
+  broker could be shown as not read, as if it did not answer (#887).
+
+AWS:
+
+- **A page no longer waits for another one's AWS credentials.** While AWS did
+  not answer, each request waited for those before it, past its own deadline
+  (#817).
+- **An EKS cluster that refuses the console names the account that signed.**
+  After a renewal of the credentials, the account shown could be the one
+  before (#817).
+- **An AWS profile that signs in through SSO is found where the AWS CLI finds
+  it.** Where the SSO sign-in cannot be shared with a context's own home, a path
+  in `AWS_CONFIG_FILE` that names another variable or another account's home was
+  read as written, and the profile failed as an expired sign-in (#917).
+- **Old AWS homes are cleaned up after a crash.** A console that was killed no
+  longer stops the clean-up when another program gets its process ID (#874).
+
+Everywhere:
+
+- **Links are easier to read.** Their blue was too dark on the console's
+  surfaces (#866).
 - **Two quick presses on a filter both count.** In Kafka Explorer, Postgres and
   Network Inspector the second was lost when it came before the first was
   drawn (#895).
-- **A phone's list ends at its last row.** The text its gauges hold for screen
-  readers ran past the row, and left a few empty pixels under the last one
-  (#904).
-
-### Added
-
-- **The extras have a home page.** `All extras`, first under Extra in the menu:
-  each extra that is on with its emblem, what needs a look first, and those that
-  are off apart. Event Intelligence, Kafka Explorer and Postgres (CNPG) give one
-  figure each, from one list of 500 rows at most, read one after the other and
-  kept five minutes. An extra with no figure shows none. Someone who may list only
-  in some namespaces gets no number where the read was cut short (#907).
-- **Find an object by a part of its name.** The box above the menu now lists the
-  matching pods, workloads, services, config maps, claims, namespaces and nodes
-  under the kinds, and Enter opens one. Only what you may list is searched, and
-  the box says when it could not read a kind or shows only some matches (#871).
-- **Each extra has an emblem in Settings → Extra, drawn as what it does.** Lit
-  while the extra is on, an outline while it is off; a custom extra gets one
-  made from its name (#872).
+- **An object whose name holds a `\` opens.** Kubernetes admits one in the name
+  of a ClusterRole, and its page answered that the address was refused (#880).
 
 ## 0.10.2 — Clearer AWS errors
 
