@@ -76,6 +76,9 @@ function summary(name: string, over: Partial<Summary> = {}): Summary {
   };
 }
 
+/** What the head says, part by part. */
+const head = () => [...document.querySelectorAll('[data-total], [data-part]')].map((e) => e.textContent);
+
 function overview(clusters: Summary[], over: Partial<Overview> = {}): Overview {
   return {
     now: NOW,
@@ -187,12 +190,12 @@ describe('the Postgres (CNPG) page', () => {
     await waitFor(() => expect(document.querySelectorAll('[data-cluster-card]')).toHaveLength(3));
   });
 
-  it('draws a cell for each of a thousand, their lines by the hundred', async () => {
+  it('draws a thousand by the hundred', async () => {
     const many = Array.from({ length: 1000 }, (_, i) => summary(`pg-${String(i).padStart(4, '0')}`));
     stub({ [OVERVIEW]: { body: overview(many) } });
     mount();
     await screen.findByText('pg-0000');
-    expect(document.querySelectorAll('[data-field-group]')).toHaveLength(1000);
+    expect(document.querySelector('[data-total]')?.textContent).toBe('1000clusters, all healthy');
     expect(document.querySelectorAll('[data-cluster-card]')).toHaveLength(100);
     fireEvent.click(screen.getByRole('button', { name: /Show 100 more of 900/ }));
     await waitFor(() => expect(document.querySelectorAll('[data-cluster-card]')).toHaveLength(200));
@@ -200,7 +203,7 @@ describe('the Postgres (CNPG) page', () => {
     // is asserted, not the speed.
   }, 20_000);
 
-  it('says in words what is wrong with each of many, on its line', async () => {
+  it('says in words what is wrong with each of many, on its tile', async () => {
     const failing = Array.from({ length: 30 }, (_, i) => summary(`pg-${String(i).padStart(2, '0')}`, { archive: { ...summary('x').archive, state: 'failing' } }));
     stub({ [OVERVIEW]: { body: overview([...failing, summary('calm')]) } });
     mount();
@@ -208,10 +211,10 @@ describe('the Postgres (CNPG) page', () => {
     const cards = [...document.querySelectorAll('[data-cluster-card]')];
     expect(cards).toHaveLength(31);
     expect(cards.filter((e) => !/archive failing/i.test(e.textContent ?? '')).map((e) => e.getAttribute('data-cluster-card'))).toEqual([expect.stringMatching(/\/calm$/)]);
-    expect(document.querySelectorAll('[data-wrong]').length).toBe(24);
+    expect(document.querySelectorAll('[data-troubles]')).toHaveLength(30);
   });
 
-  it('says the backup and the certificates on a line as well as the archive', async () => {
+  it('says the backup and the certificates on a tile as well as the archive', async () => {
     const x = summary('x');
     const all = (i: number) =>
       summary(`pg-${String(i).padStart(2, '0')}`, {
@@ -222,9 +225,9 @@ describe('the Postgres (CNPG) page', () => {
     stub({ [OVERVIEW]: { body: overview(Array.from({ length: 30 }, (_, i) => all(i))) } });
     mount();
     await screen.findByText('pg-00');
-    const lines = [...document.querySelectorAll('[data-wrong]')].map((e) => e.textContent);
-    expect(lines).toHaveLength(24);
-    expect(new Set(lines)).toEqual(new Set(['archive failing · backup 31 h ago · certs in 5 d · ']));
+    const tiles = [...document.querySelectorAll('[data-cluster-card]')].map((e) => [e.querySelector('[data-troubles]')?.textContent, e.querySelector('[data-facts]')?.textContent].join(' / '));
+    expect(tiles).toHaveLength(30);
+    expect(new Set(tiles)).toEqual(new Set(['WAL archive failing · Certs in 5 d / 3/3 readybackup 31 h ago']));
   });
 
   it('counts an expired certificate as a failure, and one about to expire as a warning', async () => {
@@ -232,33 +235,30 @@ describe('the Postgres (CNPG) page', () => {
     stub({ [OVERVIEW]: { body: overview([summary('gone', certs('bad', '2026-11-10T12:00:00Z')), summary('soon', certs('warn', '2026-11-16T12:00:00Z')), summary('fine')]) } });
     mount();
     await screen.findByText('gone');
-    expect(document.querySelector('[data-verdict]')?.textContent).toBe('1cert expired/ 3 clusters');
-    expect(document.querySelector('[data-verdict]')?.getAttribute('data-verdict')).toBe('bad');
+    expect(head()).toEqual(['3clusters', '1Cert expired', '2Certs < 7 days']);
     expect([...document.querySelectorAll<HTMLElement>('[data-cluster-card]')].map((c) => [c.dataset['clusterCard'], c.dataset['level']])).toEqual([
       ['db/gone', 'bad'],
       ['db/soon', 'warn'],
       ['db/fine', 'ok'],
     ]);
-    expect(document.querySelector('[data-part="certs"]')?.textContent).toBe('2Certs < 7 days');
   });
 
-  it('draws the replicas in the worst state where there are too many, and counts the others', async () => {
+  it('draws the instances in the worst state where there are too many, and counts them all', async () => {
     const instances = Array.from({ length: 11 }, (_, i) => ({ name: `big-${String(i + 1)}`, role: i === 0 ? ('primary' as const) : ('replica' as const), state: i === 10 ? ('failed' as const) : ('healthy' as const), timeline: 1 }));
     stub({ [OVERVIEW]: { body: overview([summary('big', { health: 'degraded', instances, expected: 11, ready: 10 }), summary('small')]) } });
     mount();
     await screen.findByText('big');
     const card = document.querySelector('[data-cluster-card="db/big"]');
-    expect(card?.querySelectorAll('[data-stack]:not([data-stack="archive"])')).toHaveLength(8);
-    expect(card?.querySelector('[data-stack="big-11"]')?.getAttribute('data-level')).toBe('bad');
-    expect(card?.querySelector('[data-left-out]')?.textContent).toBe('+3 replicas');
-    expect(document.querySelector('[data-cluster-card="db/small"] [data-left-out]')).toBeNull();
+    expect([...(card?.querySelectorAll('[data-plate]') ?? [])].map((e) => e.getAttribute('data-plate')).sort()).toEqual(['bad', 'ok', 'ok', 'ok', 'ok']);
+    expect(card?.textContent).toContain('10/11 ready');
+    expect(card?.querySelector('a')?.title).toContain('big-11: replica, failed');
   });
 
   it('gives a floor, not a count, where the list was cut short', async () => {
     stub({ [OVERVIEW]: { body: overview([summary('a'), summary('b')], { complete: false }) } });
     mount();
     await screen.findByText('a');
-    expect(document.querySelector('[data-verdict]')?.textContent).toContain('≥ 2');
+    expect(head()).toEqual(['≥ 2clusters']);
   });
 
   it('puts what needs a look first, and says what it is', async () => {
@@ -297,18 +297,36 @@ describe('the Postgres (CNPG) page', () => {
     expect(document.querySelector<HTMLElement>('[data-cluster-card]')?.dataset['clusterCard']).toBe('db/z-sick');
   });
 
-  it('leads with a late backup where nothing fails, and with the healthy ones where nothing is late', async () => {
+  it('says on its tile that a backup failed, and why, the whole message in the tooltip', async () => {
+    const why = `upload of the base backup failed: ${'connection reset by peer, '.repeat(6)}gave up`;
+    const lost = summary('orders', {
+      archive: { state: 'failing', message: 'archive command failed with exit code 1' },
+      backup: { state: 'failing', expected: true, late: false, scheduled: 1, recent: [], total: 1, message: why },
+    });
+    const alone = summary('stock', { backup: { ...lost.backup } });
+    stub({ [OVERVIEW]: { body: overview([lost, alone]) } });
+    mount();
+    await screen.findByText('orders');
+    const tile = (name: string) => document.querySelector(`[data-cluster-card="db/${name}"]`);
+    const title = (name: string) => tile(name)?.closest('[title]')?.getAttribute('title') ?? tile(name)?.querySelector('[title]')?.getAttribute('title');
+    expect(tile('stock')?.textContent).toContain(`Backup failed · ${why.slice(0, 40)}`);
+    expect(tile('stock')?.textContent).not.toContain('gave up');
+    expect(tile('orders')?.textContent).toContain('WAL archive failing · archive command failed with exit code 1 · Backup failed');
+    expect(title('orders')?.split('\n')).toEqual(expect.arrayContaining(['WAL archive failing: archive command failed with exit code 1', `Backup failed: ${why}`]));
+  });
+
+  it('says a late backup where nothing fails, and all healthy where nothing is late', async () => {
     const late = { ...summary('x').backup, state: 'late' as const, late: true, lastSuccess: '2026-11-08T10:00:00Z' };
     stub({ [OVERVIEW]: { body: overview([summary('a', { backup: late }), summary('b'), summary('c')]) } });
     mount();
     await screen.findByText('a');
-    expect(document.querySelector('[data-verdict]')?.textContent).toBe('1backup > 1 day/ 3 clusters');
-    expect(document.querySelector('[data-verdict]')?.getAttribute('data-verdict')).toBe('warn');
+    expect(head()).toEqual(['3clusters', '1Backup > 1 day']);
+    expect(document.querySelector('[data-cluster-card="db/a"]')?.textContent).toMatch(/Late backup.*backup 3 d ago/);
     cleanup();
     stub({ [OVERVIEW]: { body: overview([summary('b'), summary('c', { backup: { ...late, state: 'none', late: false } })]) } });
     mount();
     await screen.findByText('b');
-    expect(document.querySelector('[data-verdict]')?.textContent).toBe('2healthy/ 2 clusters');
+    expect(head()).toEqual(['2clusters, all healthy', '1Not backed up']);
   });
 
   // What the server answers of a cluster no Backup of which it found.
@@ -326,8 +344,7 @@ describe('the Postgres (CNPG) page', () => {
     stub({ [OVERVIEW]: { body: overview([summary('a', { backup: never }), summary('b', { backup: none }), summary('c')], { sources }) } });
     mount();
     await screen.findByText('a');
-    expect(document.querySelector('[data-verdict]')?.textContent).toBe('3healthy/ 3 clusters');
-    expect([...document.querySelectorAll('[data-part]')].map((e) => e.getAttribute('data-part'))).toEqual(['healthy']);
+    expect(head()).toEqual(['3clusters, all healthy']);
     const cards = [...document.querySelectorAll<HTMLElement>('[data-cluster-card]')];
     expect(cards.map((c) => c.dataset['level'])).toEqual(['ok', 'ok', 'ok']);
     expect(cards.map((c) => c.textContent.includes('backups not read'))).toEqual([true, true, false]);
@@ -343,7 +360,7 @@ describe('the Postgres (CNPG) page', () => {
     });
     mount();
     await screen.findByText('a');
-    expect([...document.querySelectorAll('[data-part]')].map((e) => e.getAttribute('data-part'))).toEqual(['backupFailed', 'backup', 'healthy']);
+    expect([...document.querySelectorAll('[data-part]')].map((e) => e.getAttribute('data-part'))).toEqual(['backupFailed', 'backup']);
   });
 
   it('does not call a first backup still awaited a failed one', async () => {
@@ -353,7 +370,7 @@ describe('the Postgres (CNPG) page', () => {
     expect(document.querySelector('[data-part="backupFailed"]')).toBeNull();
     const card = document.querySelector<HTMLElement>('[data-cluster-card="db/new"]');
     expect(card?.dataset['level']).toBe('warn');
-    expect(card?.textContent).toContain('no backup yet');
+    expect(card?.textContent).toContain('No backup yet');
   });
 
   it('says none is backed up where the cluster serves no Backup', async () => {
@@ -363,45 +380,53 @@ describe('the Postgres (CNPG) page', () => {
     expect(document.querySelector('[data-part="none"]')?.textContent).toBe('1Not backed up');
   });
 
-  it('leads with a broken archive where every cluster is healthy', async () => {
+  it('does not say all healthy where an archive is broken', async () => {
     stub({ [OVERVIEW]: { body: overview([summary('one', { archive: { state: 'failing', message: 'exit status 2' } }), summary('two')]) } });
     mount();
     await screen.findByText('two');
-    expect(document.querySelector('[data-verdict]')?.getAttribute('data-verdict')).toBe('bad');
-    expect(document.querySelector('[data-verdict]')?.textContent).toContain('1archive failing/ 2 clusters');
+    expect(head()).toEqual(['2clusters', '1Archive failing']);
     expect(document.querySelector('[data-cluster-card="db/one"]')?.textContent).toContain('exit status 2');
   });
 
-  it('draws the primary, a failed replica and one catching up, and the archive beside them', async () => {
-    stub({
-      [OVERVIEW]: {
-        body: overview([
-          summary('pg', {
-            health: 'degraded',
-            archive: { state: 'failing' },
-            instances: [
-              { name: 'pg-1', role: 'primary', state: 'healthy' },
-              { name: 'pg-2', role: 'replica', state: 'failed' },
-              { name: 'pg-3', role: 'replica', state: 'replicating' },
-            ],
-          }),
-        ]),
-      },
-    });
+  it('draws a plate for each instance, the primary at the top', async () => {
+    const instances = [
+      { name: 'pg-2', role: 'replica' as const, state: 'failed' as const },
+      { name: 'pg-3', role: 'replica' as const, state: 'replicating' as const },
+      { name: 'pg-4', role: 'replica' as const, state: 'unknown' as const },
+      { name: 'pg-1', role: 'primary' as const, state: 'healthy' as const },
+    ];
+    stub({ [OVERVIEW]: { body: overview([summary('pg', { health: 'degraded', instances })]) } });
     mount();
     await screen.findByText('pg');
-    // Every drawn stack is an instance, or the archive: no empty slot is drawn.
-    expect([...document.querySelectorAll<HTMLElement>('[data-stack]')].map((e) => [e.dataset['stack'], e.dataset['level']]).sort()).toEqual([
-      ['archive', 'ok'],
-      ['pg-1', 'ok'],
-      ['pg-2', 'bad'],
-      ['pg-3', 'busy'],
-    ]);
-    expect([...document.querySelectorAll<HTMLElement>('[data-wire]')].map((e) => [e.dataset['wire'], e.dataset['level']]).sort()).toEqual([
-      ['archive', 'bad'],
-      ['pg-2', 'bad'],
-      ['pg-3', 'busy'],
-    ]);
+    // Drawn from the bottom up.
+    expect([...document.querySelectorAll('[data-plate]')].map((e) => e.getAttribute('data-plate'))).toEqual(['unknown', 'busy', 'bad', 'ok']);
+  });
+
+  it('says once that none is backed up, and gives the certificates their place', async () => {
+    const two = [summary('a', { backup: none }), summary('b', { backup: none })];
+    stub({ [OVERVIEW]: { body: overview(two) } });
+    mount();
+    await screen.findByText('a');
+    expect(head()).toEqual(['2clusters, all healthy', 'None backed up']);
+    expect(document.querySelector('[data-cluster-card="db/a"] [data-facts]')?.textContent).toBe('3/3 readycerts in 51 d');
+    cleanup();
+    // Of a list cut short, what the others are is not known.
+    stub({ [OVERVIEW]: { body: overview(two, { complete: false }) } });
+    mount();
+    await screen.findByText('a');
+    expect(head()).toEqual(['≥ 2clusters', '≥ 2Not backed up']);
+    expect(document.querySelector('[data-cluster-card="db/a"]')?.textContent).toContain('not backed up');
+  });
+
+  it('keeps the filter on the healthy ones an address asks for, and lets go of it', async () => {
+    stub({ [OVERVIEW]: { body: overview([summary('sick', { health: 'degraded' }), summary('fine')]) } });
+    const router = mount('x/cnpg?show=healthy');
+    await screen.findByText('fine');
+    expect(screen.queryByText('sick')).toBeNull();
+    expect(screen.getByRole('button', { name: /Healthy/ }).getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(screen.getByRole('button', { name: /2.*clusters/ }));
+    await screen.findByText('sick');
+    expect(router.state.location.search).toBe('');
   });
 
   it('draws a cluster with no instance yet, with no broken number', async () => {
@@ -410,7 +435,8 @@ describe('the Postgres (CNPG) page', () => {
     stub({ [OVERVIEW]: { body: overview([s]) } });
     mount();
     await screen.findByText('new');
-    expect(document.querySelector('[data-iso]')?.outerHTML).not.toMatch(/NaN|Infinity/);
+    expect(document.querySelector('[data-tower="1"]')?.outerHTML).not.toMatch(/NaN|Infinity/);
+    expect(document.querySelector('[data-plate]')?.getAttribute('data-plate')).toBe('off');
   });
 
   it("says a list cut short and a refused secondary read", async () => {

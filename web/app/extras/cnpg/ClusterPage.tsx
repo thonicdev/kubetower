@@ -123,7 +123,7 @@ export function ClusterView({
         </h2>
         <div className="grid min-w-0 items-center gap-x-6 gap-y-3 @3xl:grid-cols-2">
           <div className="flex min-w-0 justify-center" data-topology={compact ? 'small' : 'large'}>
-            <ClusterScene s={s} unit={compact ? 20 : 32} old={old} label members={d.members} lag={lag.data} highlight={highlight} />
+            <ClusterScene s={s} unit={compact ? 20 : 32} old={old} members={d.members} lag={lag.data} highlight={highlight} />
           </div>
           <Members members={d.members} s={s} note={d.diskNote} highlight={highlight} />
         </div>
