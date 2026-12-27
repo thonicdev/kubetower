@@ -26,6 +26,27 @@ describe('StateHead', () => {
     expect(container.querySelector('[data-verdict]')?.getAttribute('data-verdict')).toBe('bad');
   });
 
+  it('leads with a warning before what is fine or paused, and with what is fine before a pause', () => {
+    const [ready, paused, down]: readonly [Part, Part, Part] = [
+      { key: 'ready', level: 'ok', label: 'Ready', count: 40 },
+      { key: 'paused', level: 'off', label: 'Paused', count: 1 },
+      { key: 'down', level: 'bad', label: 'Not ready', count: 1 },
+    ];
+    const warned: Part = { key: 'warnings', level: 'warn', label: 'Warnings', count: 41 };
+    const broken: Part = { key: 'archive', level: 'bad', label: 'Archive failing', count: 2 };
+    const said = (parts: readonly Part[], extra: readonly Part[]) => {
+      const { container } = draw({ parts, extra });
+      return [verdict(container), container.querySelector('[data-verdict]')?.getAttribute('data-verdict')];
+    };
+    expect(said([ready, paused], [warned])).toEqual(['41warnings/ 41 clusters', 'warn']);
+    expect(said([ready, paused], [{ ...warned, count: 0 }])).toEqual(['40ready/ 41 clusters', 'ok']);
+    expect(said([paused], [])).toEqual(['1paused/ 1 clusters', 'off']);
+    expect(said([ready, paused, down], [warned])).toEqual(['1not ready/ 42 clusters', 'bad']);
+    expect(said([ready, paused], [warned, broken])).toEqual(['2archive failing/ 41 clusters', 'bad']);
+    // A filter that is neither says nothing of how it goes.
+    expect(said([ready], [{ key: 'none', level: 'off', label: 'Not backed up', count: 9 }])).toEqual(['40ready/ 40 clusters', 'ok']);
+  });
+
   it('cuts one bar by state, worst first, and leaves out what cuts across it', () => {
     const { container } = draw();
     expect([...container.querySelectorAll('[data-share-of]')].map((e) => e.getAttribute('data-share-of'))).toEqual(['degraded', 'switchover', 'healthy']);
@@ -41,10 +62,19 @@ describe('StateHead', () => {
     expect(verdict(draw({ parts: failing }).container)).toBe('44out of sync, WAL archiving failing, OutOfSync/ 50 clusters');
   });
 
+  it.each([
+    ['Not ready', 'not ready'],
+    ['I/O errors', 'I/O errors'],
+    ['N/A', 'N/A'],
+    ['WAL', 'WAL'],
+  ])('says %s as %s in its sentence', (label, said) => {
+    expect(verdict(draw({ parts: [{ key: 'one', level: 'bad', label, count: 2 }] }).container)).toBe(`2${said}/ 2 clusters`);
+  });
+
   it('counts one in the singular, and never a floor of one', () => {
     const parts: readonly Part[] = [{ key: 'healthy', level: 'ok', label: 'Healthy', count: 1 }];
-    expect(verdict(draw({ parts, one: 'cluster' }).container)).toBe('1healthy/ 1 cluster');
-    expect(verdict(draw({ parts, one: 'cluster', floor: true }).container)).toBe('≥ 1healthy/ ≥ 1 clusters');
+    expect(verdict(draw({ parts, extra: [], one: 'cluster' }).container)).toBe('1healthy/ 1 cluster');
+    expect(verdict(draw({ parts, extra: [], one: 'cluster', floor: true }).container)).toBe('≥ 1healthy/ ≥ 1 clusters');
   });
 
   it('draws each part of the bar in its own state', () => {
@@ -119,11 +149,29 @@ describe('StateHead', () => {
     expect(screen.getByRole('button', { name: /Healthy/ }).textContent).toBe('≥ 6Healthy');
   });
 
-  it('draws its name and nothing else of an empty population', () => {
-    const { container } = draw({ parts: [], extra: [] });
+  it('says a population with nobody in it is a zero, and one that was not read is not', () => {
+    const empty = draw({ parts: [], extra: [] }).container;
     expect(screen.getByRole('heading', { name: 'Postgres' })).toBeTruthy();
-    expect(verdict(container)).toBeUndefined();
-    expect(container.querySelector('[data-share]')).toBeNull();
-    expect(screen.queryByRole('list')).toBeNull();
+    expect(verdict(empty)).toBe('0clusters');
+    expect(verdict(draw({ parts: [], extra: [], floor: true }).container)).toBe('≥ 0clusters');
+    const unread = draw({ parts: null, extra: [] }).container;
+    expect(verdict(unread)).toBe('Not read');
+    expect(unread.querySelector('[data-mark="unknown"]')).not.toBeNull();
+    for (const each of [empty, unread]) {
+      expect(each.querySelector('[data-share]')).toBeNull();
+      expect(each.querySelector('ul')).toBeNull();
+    }
+  });
+
+  it.each([
+    ['a population', PARTS],
+    ['nobody', []],
+    ['one that was not read', null],
+  ])('lets go of a filter that names no part, over %s', (_, parts) => {
+    const { onPick } = draw({ parts, extra: [], picked: 'gone' });
+    const chip = screen.getByRole('button', { name: /gone/ });
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(chip);
+    expect(onPick).toHaveBeenLastCalledWith('');
   });
 });

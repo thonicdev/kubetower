@@ -449,3 +449,46 @@ export const kafkaClosedAnswers = (cluster: string, refusal: (status: number, bo
   } satisfies { state: 'ok'; items: readonly ExtensionInfo[] },
   [`/x/${cluster}/kafka/clusters/shop/events/messages`]: refusal(403, { code: 'messages_off', message: 'Messages are off for this cluster.' }),
 });
+
+const TEAMS = ['shop', 'payments', 'data', 'identity', 'search', 'media', 'support', 'metrics', 'staging', 'partners'];
+const THINGS = ['orders', 'catalog', 'invoices', 'users', 'stock', 'reviews', 'sessions', 'tickets', 'prices', 'archive'];
+
+/** `n` Kafka clusters: mostly calm, one failed in some hundred, one paused in sixty. */
+export const kafkaManyAnswers = (cluster: string, n: number): Readonly<Record<string, unknown>> => {
+  const [failed, paused, large, calm] = OVERVIEW.clusters;
+  const from = (i: number) => (n > 1 && i % 97 === 5 ? failed : i % 60 === 11 ? paused : i % 5 === 1 ? large : calm) ?? EVENTS;
+  const clusters = Array.from({ length: n }, (_, i): Summary => ({ ...from(i), namespace: TEAMS[Math.floor(i / 7) % 10] ?? 'shop', name: `${THINGS[i % 10] ?? 'bus'}-${String(Math.floor(i / 10) + 1).padStart(2, '0')}` }));
+  return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/`]: { ...OVERVIEW, clusters } };
+};
+
+/** `n` ready clusters and a paused one, each with a warning. */
+export const kafkaWarnedAnswers = (cluster: string, n: number): Readonly<Record<string, unknown>> => {
+  const [, paused, , calm] = OVERVIEW.clusters;
+  const warnings = ['Kafka 3.7 is no longer supported.'];
+  const clusters = [...Array.from({ length: n }, (_, i): Summary => ({ ...(calm ?? EVENTS), namespace: TEAMS[i % 10] ?? 'shop', name: `${THINGS[i % 10] ?? 'bus'}-${String(i + 1)}`, warnings })), { ...(paused ?? EVENTS), warnings }];
+  return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/`]: { ...OVERVIEW, clusters } };
+};
+
+/** Nine topics of some gibibytes, and two small ones: one offline, one under-replicated. */
+export const kafkaSmallAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
+  const topics = [...Array.from({ length: 9 }, (_, i) => topic(`${THINGS[i] ?? 'bus'}.v1`, 12, (9 - i) * GIB)), topic('tiny-offline', 1, 2048, { offline: 1 }), topic('tiny-under', 3, 4096, { under: 2 })];
+  return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/clusters/shop/events/brokers`]: { ...STATE, topics, totals: { unread: 0, topics: 11, internal: 0, under: 1, offline: 1 } } };
+};
+
+/** The list cut short, and one cluster nothing was read of. */
+export const kafkaPartialAnswers = (cluster: string): Readonly<Record<string, unknown>> => ({
+  ...kafkaAnswers(cluster),
+  [`/x/${cluster}/kafka/`]: {
+    complete: false,
+    note: 'Clusters were read in 3 of 5 namespaces.',
+    pools: { state: 'refused', complete: false, note: 'You may not list them.' },
+    clusters: OVERVIEW.clusters.map((c, i) => (i === 2 ? { ...c, health: 'unknown', brokers: null, controllers: null, cut: ['listeners'] } : c)),
+  } satisfies Overview,
+});
+
+/** Forty brokers and six hundred topics. */
+export const kafkaLargeAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
+  const brokers = Array.from({ length: 40 }, (_, i): Broker => ({ ...broker(i, 40 + (i % 9), i === 17 ? 93 : i === 4 || i === 31 ? 80 : 20 + ((i * 37) % 50)), rack: `zone-${'abc'[i % 3] ?? 'a'}` }));
+  const topics = Array.from({ length: 600 }, (_, i) => topic(`${THINGS[i % 10] ?? 'bus'}.v${String(Math.floor(i / 10) + 1)}`, 12, Math.round((9 * GIB) / (1 + i * 0.6)), i === 420 ? { offline: 1 } : i % 150 === 20 ? { under: 3 } : {}));
+  return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/clusters/shop/events/brokers`]: { ...STATE, brokers, topics, totals: { unread: 0, topics: 600, internal: 0, under: 4, offline: 1 } } };
+};
