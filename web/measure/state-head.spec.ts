@@ -41,6 +41,21 @@ test('on a phone the filters are one line that shows it holds more, and the keyb
   await expect(page.locator('[data-more="before"]')).toHaveCount(1);
 });
 
+test('a filter reached from the keyboard is whole, at any width of a phone', async ({ page }) => {
+  await page.goto('/?scene=extra-cnpg');
+  const chips = page.locator('[data-filters] [data-part]');
+  for (let width = 330; width <= 430; width += 10) {
+    await page.setViewportSize({ width, height: 844 });
+    await page.locator('[data-filters]').evaluate((e) => {
+      e.scrollLeft = 0;
+    });
+    await chips.first().focus();
+    for (let i = 1; i < (await chips.count()); i++) await page.keyboard.press('Tab');
+    await expect(chips.last(), String(width)).toBeFocused();
+    await expect(chips.last(), String(width)).toBeInViewport({ ratio: 1 });
+  }
+});
+
 test('the focus ring of the first and of the last filter is whole on a phone', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?scene=extra-cnpg');
