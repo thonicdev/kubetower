@@ -47,7 +47,7 @@ import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, KUBECRON_JOB, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
-import { BARS_ONE_ANSWERS, BARS_THREE_ANSWERS, DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_CALM_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
+import { BARS_ONE_ANSWERS, BARS_THREE_ANSWERS, DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_LONG_ANSWERS, OVERVIEW_CALM_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
   drawerAnswers,
   drawerDeleteAnswers,
@@ -1657,6 +1657,7 @@ const CONSOLES: Readonly<
       },
     },
   },
+  'overview-long': { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_LONG_ANSWERS },
   'overview-unmeasured': { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_UNMEASURED_ANSWERS },
   // A Prometheus found and not reached: the proxy and the port-forward failed.
   'overview-no-prometheus': { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_NO_PROMETHEUS_ANSWERS },

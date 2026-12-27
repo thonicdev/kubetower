@@ -20,8 +20,8 @@ import { px, show } from './layoutkit';
  *   minimum width, so "no sideways scroll" holds by construction for anything
  *   beside it: a seventh column would squeeze it to nothing and the fit would
  *   stay green.
- * - **One line per row**, but for the trouble table's cause and the events'
- *   message, which are sentences and wrap on purpose.
+ * - **One line per row**, but for the events' message, a sentence that wraps on
+ *   purpose.
  * - **Every heading is padded as its cells are**: both tables take the node
  *   table's tighter gutters below `2xl`, for the room they give the rest.
  */
@@ -39,12 +39,11 @@ const OVERVIEW_TABLES = [
       {
         heading: 'What',
         longest: 'rollout in progress — 4 of 6 updated, 1 pending on a node with memory pressure',
-        // Never cut: it wraps, and is whole at every width.
-        cut: false,
-        capped: true,
+        cut: true,
+        capped: false,
       },
     ],
-    wraps: 'What',
+    wraps: null,
   },
   {
     label: 'Recent warning events',
@@ -399,59 +398,74 @@ test("a tile's chips answer the pointer, and a click on them still opens the til
   await expect(opened).toHaveAttribute('data-opened', '2');
 });
 
-// What is broken is what the page is opened for: its first row is on the first
-// screen, on a laptop and on a phone, with nothing scrolled.
-for (const [width, height] of [
-  [1280, 800],
-  [390, 844],
+// Ten rows of an attention list are read at a glance: a row is one line on a
+// desktop and two on a phone, whatever its cause says, and what says how bad it
+// is - the object, its count, its age - is whole.
+for (const [width, high] of [
+  [1280, 40],
+  [390, 60],
 ] as const) {
-  test(`the first workload in trouble is on the first screen at ${String(width)}x${String(height)}`, async ({ page }) => {
-    await page.setViewportSize({ width, height });
-    await page.goto('/?scene=overview');
-    const row = page.locator('table[aria-label="Workloads not in the state they declare"] tbody tr').first();
-    await row.waitFor();
-    const box = await row.boundingBox();
-    expect(box).not.toBeNull();
-    if (box === null) return;
-    expect(box.y).toBeGreaterThan(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(height);
+  test(`a row of the attention lists stays short at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/?scene=overview-long');
+    for (const label of ['Workloads not in the state they declare', 'Containers that keep exiting']) {
+      const table = page.locator(`table[aria-label="${label}"]`);
+      await table.locator('tbody tr').first().waitFor();
+      const rows = await table.locator('tbody tr').evaluateAll((all) => all.map((row) => Math.round(row.getBoundingClientRect().height)));
+      expect(Math.max(...rows), `${label}: ${rows.join(', ')}`).toBeLessThanOrEqual(high);
+      const last = await table.locator('tbody tr').evaluateAll((all) =>
+        all.flatMap((row) => [...row.querySelectorAll('td:last-child, td [data-tone]')]).filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 8).map((el) => el.textContent),
+      );
+      expect(last, label).toEqual([]);
+      // And no cell is drawn over the next one.
+      const over = await table.locator('tbody td').evaluateAll((all) =>
+        all.flatMap((cell) => {
+          // The text and not the boxes: a word runs out of a box that is itself in its place.
+          const out: string[] = [];
+          const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+          for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+            const range = document.createRange();
+            range.selectNodeContents(node);
+            let right = range.getBoundingClientRect().right;
+            for (let box = node.parentElement; box !== null && cell.contains(box); box = box.parentElement) {
+              if (getComputedStyle(box).overflowX !== 'visible') right = Math.min(right, box.getBoundingClientRect().right);
+            }
+            if (right > cell.getBoundingClientRect().right + 1) out.push(node.textContent ?? '');
+          }
+          return out;
+        }),
+      );
+      expect(over, label).toEqual([]);
+    }
+    // A reason is cut only where there is no room for it.
+    const reason = page.locator('span[title="OOMKilled"]').first();
+    expect(await reason.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(0);
   });
 }
 
-// On a phone a row is drawn on several lines, so that the name and what is wrong
-// are inside the panel: as columns they were past its edge.
-test('a row in trouble shows its name and its cause whole at 390x844', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/?scene=overview');
-  const table = page.locator('table[aria-label="Workloads not in the state they declare"]');
-  await table.locator('tbody tr').first().waitFor();
-  const panel = await table.locator('xpath=..').boundingBox();
-  expect(panel).not.toBeNull();
-  if (panel === null) return;
-  const long = table.getByText('search-indexer-shard-rebalancer-eu-west-3', { exact: true });
-  for (const part of [table.getByText('ledger-api', { exact: true }), long, table.locator('[data-pill]').first()]) {
-    const box = await part.boundingBox();
-    expect(box).not.toBeNull();
-    if (box === null) return;
-    expect(box.x + box.width).toBeLessThanOrEqual(panel.x + panel.width);
-    expect(await part.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0);
-  }
-});
+// On a narrower phone the names give way first: why it restarts is still read.
+for (const width of [320, 360]) {
+  test(`a restart keeps its reason at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/?scene=overview');
+    const reasons = page.locator('table[aria-label="Containers that keep exiting"] tr[data-init="false"] span[title="OOMKilled"]');
+    await reasons.first().waitFor();
+    const drawn = await reasons.evaluateAll((all) => all.map((el) => el.clientWidth));
+    expect(Math.min(...drawn), drawn.join(', ')).toBeGreaterThanOrEqual(56);
+  });
+}
 
-// A phone has no hover: what a cell cuts there cannot be read at all.
-test('no stacked row of the overview cuts a value at 390x844', async ({ page }) => {
+// A phone has no hover: what a cell cuts there cannot be read at all. The two
+// attention lists cut on purpose, and their rows open the object.
+test('no stacked row of the recent warnings cuts a value at 390x844', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?scene=overview');
-  for (const { label } of OVERVIEW_TABLES) {
-    const table = page.locator(`table[aria-label="${label}"]`);
-    await table.locator('tbody tr').first().waitFor();
-    const cut = await table.evaluate((one) =>
-      [...one.querySelectorAll('tbody td *')]
-        .filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth)
-        .map((el) => el.textContent),
-    );
-    expect(cut, label).toEqual([]);
-  }
+  const table = page.locator('table[aria-label="Recent warning events"]');
+  await table.locator('tbody tr').first().waitFor();
+  const cut = await table.evaluate((one) =>
+    [...one.querySelectorAll('tbody td *')].filter((el) => el.clientWidth > 0 && el.scrollWidth > el.clientWidth).map((el) => el.textContent),
+  );
+  expect(cut).toEqual([]);
 });
 
 test('a stacked row keeps its headings for a screen reader, and Tab takes its name first', async ({ page }) => {
@@ -463,7 +477,7 @@ test('a stacked row keeps its headings for a screen reader, and Tab takes its na
   await expect(table.getByRole('columnheader')).toHaveText(['Kind', 'Namespace', 'Name', 'What', 'Since']);
   await row.getByRole('link', { name: 'ledger-api' }).focus();
   await page.keyboard.press('Tab');
-  await expect(row.getByRole('link', { name: 'Deployment' })).toBeFocused();
+  await expect(row.getByRole('link', { name: 'payments' })).toBeFocused();
 });
 
 test('no table of the overview is wider than its panel at 390x844', async ({ page }) => {

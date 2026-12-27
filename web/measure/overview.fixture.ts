@@ -621,3 +621,19 @@ export const BARS_THREE_ANSWERS: Readonly<Record<string, unknown>> = {
   '/api/clusters': { ...CLUSTERS, items: CLUSTERS.items.map((cluster, index) => ({ ...cluster, bar: index + 1 })) },
   '/api/preferences': RAIL_PREFERENCES(CLUSTERS.items.map((cluster) => [cluster.name])),
 };
+
+/** A container that waits, in a namespace and with a reason as long as they come: what a phone's row has the least room for. */
+export const OVERVIEW_LONG_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...OVERVIEW_ANSWERS,
+  [`/api/c/${CLUSTER}/overview`]: {
+    ...OVERVIEW,
+    data: {
+      ...OVERVIEW.data,
+      restarting: { state: 'ok', items: (OVERVIEW.data.restarting?.items ?? []).flatMap((one, index) => {
+        const long = { ...one, reason: 'CreateContainerConfigError', restarts: one.restarts * 100 };
+        // And one whose container is short: its reason has the room to be whole.
+        return index === 0 ? [long, { ...one, scope: { text: 'warehouse' }, container: 'app', restarts: 209, reason: 'OOMKilled', age: '5h57m' }] : [long];
+      }) },
+    },
+  },
+};
