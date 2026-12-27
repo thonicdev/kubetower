@@ -57,3 +57,60 @@ for (const width of [768, 800, 1000, 1024, 1280]) {
     expect(drawn.filter((d) => d.tall || d.past)).toEqual([]);
   });
 }
+
+/* Five extras' tables on a tablet: nothing past the edge, and what each page
+ * is opened for among the columns left; at 1280 px, the others are back. */
+const TABLES = [
+  { scene: 'kubeadjust', kept: ['Requests vs use', 'CPU idle', 'Memory idle', 'Findings'], wide: ['CPU requested', 'Memory requested'], under: true },
+  { scene: 'runtime', kept: ['Memory: heap, room outside it, limit', 'Risk'], wide: ['Why Java'], under: true },
+  { scene: 'certmanager', kept: ['Expires', 'Ready', 'Issuer'], wide: ['Names'], under: false },
+  { scene: 'storage', kept: ['Status', 'Used', 'Size', 'Last snapshot'], wide: ['Mounted by', 'Class', 'Age'], under: true },
+  { scene: 'storage-orphans', kept: ['Status', 'Size'], wide: [], under: false },
+  { scene: 'security', kept: ['Severity', 'C · H · M · L', 'Config', 'Secrets', 'Exposed'], wide: ['Signature', 'Components'], under: true },
+];
+for (const { scene, kept, wide, under } of TABLES) {
+  for (const width of [768, 820, 1000, 1024, 1280]) {
+    test(`at ${String(width)}, no table of ${scene} is wider than its page`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-${scene}`);
+      await expect(page.locator('table tbody tr').first()).toBeVisible();
+      const tables = await page.locator('table').evaluateAll((all) =>
+        all.map((t) => {
+          const box = t.parentElement as Element;
+          return {
+            past: Math.max(0, box.scrollWidth - box.clientWidth),
+            columns: [...t.querySelectorAll('thead th')].filter((h) => h.getBoundingClientRect().width > 0).map((h) => h.textContent),
+          };
+        }),
+      );
+      expect(tables.map((t) => t.past)).toEqual(tables.map(() => 0));
+      // Shown while its column is not, as a finger has no tooltip.
+      const all = await page.locator('[data-under]').count();
+      expect(all > 0).toBe(under);
+      await expect(page.locator('[data-under]:visible')).toHaveCount(width < 1280 ? all : 0);
+      if (scene === 'security' && width < 1280) await expect(page.locator('[data-workload-row] [data-under]').first()).toHaveText(/^Signature (Pass|Fail|Skipped)$/);
+      expect(tables[0]?.columns).toEqual(expect.arrayContaining(width < 1280 ? kept : [...kept, ...wide]));
+    });
+  }
+}
+
+/* A claim of a chart that repeats its own name is this long. */
+const LONG = 'prometheus-example-monitoring-stack-prometheus-db-prometheus-example-0';
+for (const scene of ['certmanager', 'storage', 'storage-orphans']) {
+  for (const width of [768, 860, 1000, 1024, 1280]) {
+    test(`at ${String(width)}, names of 70 characters push no column of ${scene} out`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-${scene}`);
+      await expect(page.locator('[data-name]').first()).toBeVisible();
+      const past = await page.evaluate((long) => {
+        for (const name of document.querySelectorAll('[data-name]')) {
+          const text = document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode();
+          if (text !== null) text.nodeValue = long;
+        }
+        return [...document.querySelectorAll('table')].map((t) => (t.parentElement === null ? -1 : t.parentElement.scrollWidth - t.parentElement.clientWidth));
+      }, LONG);
+      expect(past.length).toBeGreaterThan(0);
+      expect(past).toEqual(past.map(() => 0));
+    });
+  }
+}

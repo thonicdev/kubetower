@@ -89,6 +89,10 @@ its short title there.
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
+- **The tables of five extras fit on a tablet.** In KubeAdjust, Runtime
+  Inspector, Cert Manager, Storage Inspector and Security Center, the columns
+  a page is opened for are on the screen from 768 px. The others leave first and
+  come back on a wider one (#868).
 - **A custom extra's view says when Prometheus answered it in part.** It wears
   `Partial`, which opens Prometheus's warnings, and a partial answer with no
   series is no longer `No data` (#898).

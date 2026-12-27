@@ -140,6 +140,9 @@ describe('the supply chain on the Security Center page', () => {
     expect(cell('signed', 'data-signature')?.textContent).toBe('Pass');
     expect(cell('signed', 'data-signature')?.getAttribute('title')).toBe('pass  registry.example.com/signed:1.0');
     expect(cell('tampered', 'data-signature')?.textContent).toBe('Fail');
+    // Under the name too, for a table too narrow for the column; no verdict writes nothing there.
+    const under = (name: string) => document.querySelector(`[data-workload-row$="/${name}"] [data-under]`)?.textContent;
+    expect([under('tampered'), under('unknown')]).toEqual(['Signature Fail', undefined]);
     expect(cell('skipped', 'data-signature')?.textContent).toBe('Skipped');
     expect(cell('unknown', 'data-signature')?.textContent).toBe('—');
     expect(cell('unknown', 'data-signature')?.getAttribute('title')).toBe('No admission verdict');
