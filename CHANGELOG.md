@@ -124,8 +124,8 @@ What the console says:
   "Refused", with why; a real failure stays red (#899).
 - **A write refused for another reason than a missing right no longer reads as
   one.** An object that is not valid, too large, already there or gone was
-  answered by the API as `rbac_denied`. It now has its own code, and the
-  cluster's sentence stays (#919).
+  answered by the API as `rbac_denied`, with a 403. It now has its own code, with
+  a 400, a 404 or a 409, and the cluster's sentence stays (#919).
 - **A role with no rule says so.** A ClusterRole or a Role stored with an empty
   list of rules was shown as one that could not be read (#930).
 - **A terminal that is refused keeps saying why.** When the cluster was
