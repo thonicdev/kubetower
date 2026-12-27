@@ -93,3 +93,24 @@ for (const { scene, kept, wide, under } of TABLES) {
     });
   }
 }
+
+/* A claim of a chart that repeats its own name is this long. */
+const LONG = 'prometheus-example-monitoring-stack-prometheus-db-prometheus-example-0';
+for (const scene of ['certmanager', 'storage', 'storage-orphans']) {
+  for (const width of [768, 860, 1000, 1024, 1280]) {
+    test(`at ${String(width)}, names of 70 characters push no column of ${scene} out`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-${scene}`);
+      await expect(page.locator('[data-name]').first()).toBeVisible();
+      const past = await page.evaluate((long) => {
+        for (const name of document.querySelectorAll('[data-name]')) {
+          const text = document.createTreeWalker(name, NodeFilter.SHOW_TEXT).nextNode();
+          if (text !== null) text.nodeValue = long;
+        }
+        return [...document.querySelectorAll('table')].map((t) => (t.parentElement === null ? -1 : t.parentElement.scrollWidth - t.parentElement.clientWidth));
+      }, LONG);
+      expect(past.length).toBeGreaterThan(0);
+      expect(past).toEqual(past.map(() => 0));
+    });
+  }
+}

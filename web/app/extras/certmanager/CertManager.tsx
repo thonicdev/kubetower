@@ -284,18 +284,23 @@ export function Certificates({ cluster, data, show, focus }: { cluster: string; 
 /** The names take what the table has left, where that is some of it. */
 const ROOM = 'hidden @wide:table-cell';
 
+/** An issuer takes its own width up to a cap, then breaks. */
+const ISSUER = 'block w-max max-w-36 whitespace-normal wrap-anywhere @wide:max-w-56';
+
 function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
   const names = c.dnsNames.join(', ') + (c.moreNames > 0 ? ` +${String(c.moreNames)}` : '');
   return (
     <tr data-cert={`${c.namespace}/${c.name}`} data-band={c.band} className={ROW}>
-      {/* On a phone the namespace goes under a name that may break, so that the
-          expiry beside it is on the screen; where the names have no room of
-          their own, they are on hover. */}
-      <td className={`${bodyCell()} max-sm:min-w-32 @max-3xs:min-w-20 max-sm:whitespace-normal max-sm:wrap-anywhere`}>
-        <Link to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} title={names === '' ? undefined : names} className={`text-fg hover:underline ${focusRing}`}>
-          {c.name}
-        </Link>
-        <span className="block text-muted @wide:ml-1.5 @wide:inline">{c.namespace}</span>
+      {/* The namespace goes under a name that may break, so that the columns beside
+          it are on the screen; where the DNS names have no room of their own,
+          they are on hover and on the certificate's page. */}
+      <td className={`${bodyCell()} min-w-28 max-sm:min-w-32 @max-3xs:min-w-20 whitespace-normal wrap-anywhere`}>
+        <span className="block @wide:w-max @wide:max-w-56 @7xl:max-w-96">
+          <Link data-name="" to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} title={names === '' ? undefined : names} className={`text-fg hover:underline ${focusRing}`}>
+            {c.name}
+          </Link>
+          <span className="block text-muted @wide:ml-1.5 @wide:inline">{c.namespace}</span>
+        </span>
       </td>
       <td className={`${bodyCell()} @max-3xs:min-w-28`} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
         <DaysBar c={c} />
@@ -313,8 +318,10 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
         </span>
       </td>
       <td className={`${bodyCell()} text-muted`}>
-        {c.issuerKind === 'ClusterIssuer' ? 'cluster/' : ''}
-        {c.issuerName}
+        <span data-name="" className={ISSUER}>
+          {c.issuerKind === 'ClusterIssuer' ? 'cluster/' : ''}
+          {c.issuerName}
+        </span>
       </td>
       <td className={`${bodyCell()} ${ROOM} max-w-0 truncate text-muted`} title={names}>
         {names}

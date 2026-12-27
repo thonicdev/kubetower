@@ -261,8 +261,15 @@ const PHASE_TONE: Readonly<Record<string, string>> = { Bound: 'ok', Pending: 'wa
 /** A claim's class and age leave first: the claim's own page has them. */
 const ROOM = 'hidden @wide:table-cell';
 
-/** What mounts a claim is under the claim on a narrow tablet. */
-const MOUNTED = 'hidden @3xl:table-cell';
+/** What mounts a claim is under the claim on a tablet. */
+const MOUNTED = 'hidden @4xl:table-cell';
+
+/** The first column takes what the others leave, and its names break there: some
+ *  charts' claims have names of 70 characters, which pushed the last columns out. */
+const FIRST = 'sm:min-w-28 sm:whitespace-normal sm:wrap-anywhere';
+
+/** A name in another column takes its own width up to a cap, then breaks. */
+const NAME = 'block w-max max-w-36 whitespace-normal wrap-anywhere @7xl:max-w-80';
 
 export function Claims({ cluster, data, rows }: { cluster: string; data: Overview; rows: readonly Claim[] }): ReactNode {
   const [limit, setLimit] = useState(PAGE_ROWS);
@@ -288,13 +295,13 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
           <tbody>
             {drawn.map((c) => (
               <tr key={`${c.namespace}/${c.name}`} className={ROW} data-claim={`${c.namespace}/${c.name}`}>
-                <td className={bodyCell()}>
-                  <Link to={objectHref(cluster, 'persistentvolumeclaims', c.namespace, c.name)} className={`hover:underline ${focusRing}`}>
+                <td className={`${bodyCell()} ${FIRST}`}>
+                  <Link data-name="" to={objectHref(cluster, 'persistentvolumeclaims', c.namespace, c.name)} className={`hover:underline ${focusRing}`}>
                     {c.name}
                   </Link>
                   <span className="block text-2xs text-muted">{c.namespace}</span>
                   {c.workload === undefined && c.pods.length === 0 ? null : (
-                    <span data-under="" className="block text-2xs text-muted @3xl:hidden">
+                    <span data-under="" className="block text-2xs text-muted @4xl:hidden">
                       {c.workload === undefined ? c.pods[0] : `${c.workload.kind} ${c.workload.name}`}
                     </span>
                   )}
@@ -321,11 +328,13 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
                 </td>
                 <td className={`${bodyCell()} ${MOUNTED}`}>
                   {c.workload !== undefined ? (
-                    <span title={c.pods.join(', ')}>
+                    <span data-name="" title={c.pods.join(', ')} className={NAME}>
                       {c.workload.name} <span className="block text-2xs text-muted @wide:inline">{c.workload.kind}</span>
                     </span>
                   ) : c.pods.length > 0 ? (
-                    <span>{c.pods[0]}</span>
+                    <span data-name="" className={NAME}>
+                      {c.pods[0]}
+                    </span>
                   ) : (
                     <span className="text-muted">—</span>
                   )}
@@ -364,7 +373,7 @@ export function Volumes({ cluster, data, rows }: { cluster: string; data: Overvi
   const drawn = rows.slice(0, limit);
   return (
     <section aria-label="Volumes" className="flex flex-col gap-2">
-      <div className="overflow-x-auto rounded-lg border border-line">
+      <div className="@container overflow-x-auto rounded-lg border border-line">
         <table className={`${TABLE} w-full`} data-rows={String(drawn.length)}>
           <thead className="bg-panel">
             <tr className={HEAD_ROW}>
@@ -380,8 +389,8 @@ export function Volumes({ cluster, data, rows }: { cluster: string; data: Overvi
           <tbody>
             {drawn.map((v) => (
               <tr key={v.name} className={ROW} data-volume={v.name}>
-                <td className={bodyCell()}>
-                  <Link to={objectHref(cluster, 'persistentvolumes', '', v.name)} className={`hover:underline ${focusRing}`}>
+                <td className={`${bodyCell()} ${FIRST}`}>
+                  <Link data-name="" to={objectHref(cluster, 'persistentvolumes', '', v.name)} className={`hover:underline ${focusRing}`}>
                     {v.name}
                   </Link>
                   {v.driver === undefined ? null : <span className="block text-2xs text-muted">{v.driver}</span>}
@@ -398,7 +407,15 @@ export function Volumes({ cluster, data, rows }: { cluster: string; data: Overvi
                 </td>
                 <td className={`${bodyCell()} ${v.reclaim === 'Retain' && v.orphan !== undefined ? 'text-warn' : ''}`}>{v.reclaim}</td>
                 <td className={bodyCell()}>{v.class ?? '—'}</td>
-                <td className={bodyCell()}>{v.claim ?? <span className="text-muted">—</span>}</td>
+                <td className={bodyCell()}>
+                  {v.claim === undefined ? (
+                    <span className="text-muted">—</span>
+                  ) : (
+                    <span data-name="" className={NAME}>
+                      {v.claim}
+                    </span>
+                  )}
+                </td>
                 <td className={`${bodyCell()} tabular-nums text-muted`}>{age(v.created, data.now)}</td>
               </tr>
             ))}
@@ -414,7 +431,7 @@ export function Classes({ cluster, data, rows }: { cluster: string; data: Overvi
   if (data.classesRead.state !== 'read') return <SectionBadge section={data.classesRead} />;
   if (rows.length === 0) return <Empty what="No class" />;
   return (
-    <section aria-label="Classes" className="overflow-x-auto rounded-lg border border-line">
+    <section aria-label="Classes" className="@container overflow-x-auto rounded-lg border border-line">
       <table className={`${TABLE} w-full`} data-rows={String(rows.length)}>
         <thead className="bg-panel">
           <tr className={HEAD_ROW}>
@@ -430,9 +447,9 @@ export function Classes({ cluster, data, rows }: { cluster: string; data: Overvi
         <tbody>
           {rows.map((k) => (
             <tr key={k.name} className={ROW} data-class={k.name}>
-              <td className={bodyCell()}>
+              <td className={`${bodyCell()} ${FIRST}`}>
                 <span className="flex flex-wrap items-center gap-1">
-                  <Link to={objectHref(cluster, 'storageclasses', '', k.name)} className={`hover:underline ${focusRing}`}>
+                  <Link data-name="" to={objectHref(cluster, 'storageclasses', '', k.name)} className={`hover:underline ${focusRing}`}>
                     {k.name}
                   </Link>
                   {k.default ? <Pill tone="info">default</Pill> : null}
@@ -440,7 +457,11 @@ export function Classes({ cluster, data, rows }: { cluster: string; data: Overvi
                   <OrphanPill orphan={k.orphan} />
                 </span>
               </td>
-              <td className={bodyCell()}>{k.provisioner}</td>
+              <td className={bodyCell()}>
+                <span data-name="" className={NAME}>
+                  {k.provisioner}
+                </span>
+              </td>
               <td className={bodyCell()}>{k.reclaim}</td>
               <td className={bodyCell()}>{k.binding}</td>
               <td className={`${bodyCell()} tabular-nums`}>{k.claims}</td>
