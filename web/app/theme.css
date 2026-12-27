@@ -380,6 +380,30 @@
    ========================================================================== */
 
 @layer components {
+  /* A thin dark scrollbar, for a dialog that is only read: Windows draws a wide
+     grey one with arrows. Firefox has no such part, and takes the standard one. */
+  .kt-thin-bar::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  .kt-thin-bar::-webkit-scrollbar-track,
+  .kt-thin-bar::-webkit-scrollbar-corner {
+    background: transparent;
+  }
+  .kt-thin-bar::-webkit-scrollbar-thumb {
+    border-radius: 4px;
+    background: var(--color-line);
+  }
+  .kt-thin-bar::-webkit-scrollbar-thumb:hover {
+    background: var(--color-muted);
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .kt-thin-bar {
+      scrollbar-width: thin;
+      scrollbar-color: var(--color-line) transparent;
+    }
+  }
+
   /* --- one line per row, and the exception is on the cell -----------------
 
      Wrapping cells by default lets one long name in one column put every other
