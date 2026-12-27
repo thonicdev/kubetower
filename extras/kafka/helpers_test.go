@@ -53,6 +53,8 @@ type fakeHost struct {
 	defErr  error
 	objects map[string][]map[string]any
 	listErr map[string]error
+	// listed is every List asked for.
+	listed []extension.ListQuery
 	// setting is the Messages setting.
 	setting string
 
@@ -107,6 +109,9 @@ func (h *fakeHost) Reveal(_ *http.Request, _, namespace, name, key string) (stri
 }
 
 func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (extension.Page, error) {
+	h.mu.Lock()
+	h.listed = append(h.listed, q)
+	h.mu.Unlock()
 	if err := h.listErr[q.GVR.Resource]; err != nil {
 		return extension.Page{}, err
 	}

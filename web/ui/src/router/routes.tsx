@@ -223,7 +223,7 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
             // which has a dot and is never `x`.
             // The custom extras' pages: a static `custom` outranks `x/:key/*`.
             { path: `${EXTENSION}/${CUSTOM}/:id`, ...page('customExtra') },
-            { path: EXTENSION, ...page('noExtension') },
+            { path: EXTENSION, ...page('extrasHome') },
             { path: `${EXTENSION}/:key/*`, ...page('noExtension') },
             // Extensions are mounted here and nowhere else, so their paths are
             // relative to /c/:cluster exactly as the TS contract says, and so

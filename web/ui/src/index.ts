@@ -14,6 +14,7 @@ export type {
   ExtensionAbout,
   ExtensionCell,
   ExtensionColumn,
+  ExtensionHomeFigure,
   ExtensionSettingsStatusProps,
   ExtensionShortcut,
   ExtensionShortcutTarget,

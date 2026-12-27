@@ -90,6 +90,7 @@ func (h *fakeHost) listsOf(resource string) int {
 
 var fieldPath = map[string][]string{
 	"metadata.name":       {"metadata", "name"},
+	"type":                {"type"},
 	"involvedObject.name": {"involvedObject", "name"},
 	"involvedObject.kind": {"involvedObject", "kind"},
 	"involvedObject.uid":  {"involvedObject", "uid"},

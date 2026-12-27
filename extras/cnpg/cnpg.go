@@ -125,6 +125,7 @@ func (CNPG) Legacy() []string { return nil }
 func (x CNPG) Routes(h extension.Host) []extension.Route {
 	return []extension.Route{
 		{Method: http.MethodGet, Pattern: "/{$}", Handler: x.overview(h)},
+		{Method: http.MethodGet, Pattern: "/home", Handler: x.home(h)},
 		{Method: http.MethodGet, Pattern: "/clusters/{namespace}/{name}", Handler: x.cluster(h)},
 		{Method: http.MethodGet, Pattern: "/pods", Handler: x.podRoles(h)},
 		{Method: http.MethodGet, Pattern: "/pods/{namespace}/{name}", Handler: x.pod(h)},

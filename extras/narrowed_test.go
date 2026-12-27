@@ -502,7 +502,7 @@ func extraCases() []extraCase {
 				})}
 		}),
 		paths:   []string{"/"},
-		totals:  []string{"/pods"},
+		totals:  []string{"/pods", "/home"},
 		details: []string{"/clusters/{ns}/pg-{m}"},
 	}, {
 		name: "Kafka", ext: kafka.New(), crds: []extension.CRD{kafkas, kafkaPools},
@@ -519,6 +519,7 @@ func extraCases() []extraCase {
 				})}
 		}),
 		paths:   []string{"/"},
+		totals:  []string{"/home"},
 		details: []string{"/clusters/{ns}/kafka-{m}"},
 		// Pools read in some namespaces only do not count a cluster's nodes.
 		saysNarrowed: []string{".clusters[*].brokers", ".clusters[*].controllers"},
@@ -667,7 +668,7 @@ func extraCases() []extraCase {
 			return objs
 		})...),
 		paths:   []string{"/", "/column?kind=pods", "/column?kind=deployments", "/column?kind=replicasets"},
-		totals:  []string{"/?namespace=" + seen, "/?namespace=" + seen + "&window=3h"},
+		totals:  []string{"/home", "/?namespace=" + seen, "/?namespace=" + seen + "&window=3h"},
 		details: []string{"/object/deployments/{ns}/web-{m}", "/object/pods/{ns}/web-{m}-7f9c8d6b5-p0", "/line/pods/{ns}/web-{m}-7f9c8d6b5-p0", "/line/deployments/{ns}/web-{m}"},
 	}}
 }
