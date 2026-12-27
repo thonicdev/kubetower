@@ -314,7 +314,7 @@ describe('Event Intelligence', () => {
     await waitFor(() => expect(workloads()).toEqual(['shop/api-1', 'shop/web-1', 'shop/api-2']));
   });
 
-  it('says one count over a part of the time on the row, its reason, the change and the cause', async () => {
+  it('says one count over a part of the time on the row, its reason, the change, the reason of the change and the cause', async () => {
     const early = cause('FailedMount', 'Warning', [group('web-1', { count: 400, firstSeen: at(50), lastSeen: at(45), since: 'config/shop/web' })], { since: 'config/shop/web' });
     const late = cause('BackOff', 'Warning', [group('api-1', { count: 214, firstSeen: at(12), since: ROLLOUT.id })], { since: ROLLOUT.id });
     const edited: Change = { id: 'config/shop/web', kind: 'config', objectKind: 'ConfigMap', namespace: 'shop', name: 'web', time: at(51), referenced: true };
@@ -327,6 +327,7 @@ describe('Event Intelligence', () => {
         row?.lastElementChild?.textContent,
         document.querySelector('[data-lane="shop/api-1/BackOff"]')?.lastElementChild?.textContent,
         document.querySelector(`[data-correlation="${ROLLOUT.id}"] [data-correlation-count]`)?.textContent,
+        document.querySelector(`[data-correlation="${ROLLOUT.id}"] [data-reason-count]`)?.textContent,
         document.querySelector('[data-cause="BackOff"] [data-cause-count]')?.textContent?.replace('× ', ''),
       ];
     };
@@ -343,6 +344,18 @@ describe('Event Intelligence', () => {
     expect([...document.querySelectorAll('[data-correlation]')].map((e) => e.getAttribute('data-correlation'))).toEqual([ROLLOUT.id, 'config/shop/web']);
     expect(document.querySelector('[data-correlation="config/shop/web"] [data-correlation-count]')?.textContent).toBe('0');
     expect(rows()).toEqual(['BackOff']);
+  });
+
+  it('says of the Normal Events too that their count is a share over a part of the time', async () => {
+    stub(answer([backoff, cause('Pulled', 'Normal', [group('api-1', { count: 100, firstSeen: at(12) })])]));
+    mount();
+    await findCause(/BackOff/);
+    const said = () => document.querySelector('[data-normal-toggle]')?.textContent?.replace('Normal', '');
+    expect(said()).toBe('100');
+    const from = screen.getByRole('slider', { name: 'Time: from' });
+    for (let i = 0; i < 3; i++) fireEvent.keyDown(from, { key: 'PageUp' });
+    expect(said()).toMatch(/^≈ \d+$/);
+    expect(Number(said()?.slice(2))).toBeLessThan(100);
   });
 
   it('draws a line from a change down to the last workload its Warnings are in', async () => {
