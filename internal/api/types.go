@@ -27,13 +27,6 @@ type ProbeResult struct {
 
 // --- Session and profile ----------------------------------------------------
 
-// LoginRequest is the credential. `additionalProperties: false` in the spec, so
-// the handler rejects an unknown member rather than ignoring it.
-type LoginRequest struct {
-	User     string `json:"user"`
-	Password string `json:"password"`
-}
-
 // Session is who is signed in and until when.
 //
 // Both bounds, because the front end needs both: an idle one it can push back by
@@ -140,13 +133,8 @@ const (
 type Capabilities struct {
 	Mode string `json:"mode"`
 	// LocalShell is a pseudo-terminal on the machine running the console - the
-	// `terminal` channel, drawn as a pane in the page. **Not** a window on the
-	// user's desktop, which is DesktopTerminal below.
-	LocalShell bool `json:"localShell"`
-	// DesktopTerminal is a terminal window on the user's own machine, which
-	// only a console sharing their desktop can open. The gate on
-	// `/api/dock/terminals`.
-	DesktopTerminal  bool `json:"desktopTerminal,omitempty"`
+	// `terminal` channel, drawn as a pane in the page.
+	LocalShell       bool `json:"localShell"`
 	PodExec          bool `json:"podExec"`
 	NodeShell        bool `json:"nodeShell"`
 	Assistant        bool `json:"assistant"`

@@ -14,7 +14,7 @@ package terminal
 // It is a fact about the machine: false only where CreatePseudoConsole is
 // missing, a Windows older than 10 1809 (see ptysupport_windows.go).
 //
-// The endpoints (`/kt-api/exec`, `/kt-api/claude`, the node shell) still
+// The channels still
 // refuse in words for anyone reaching them another way; this only stops the
 // console offering what it cannot do.
 

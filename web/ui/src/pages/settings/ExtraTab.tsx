@@ -20,7 +20,7 @@ import { useShellIfPresent } from '../../shell/ShellContext';
 import { CLUSTER_PARAM, EXTRA_PARAM } from './data';
 import { ExtraPreview } from './ExtraPreview';
 import { ExtraSettingsModal } from './ExtraSettingsModal';
-import { badgesOf, ExtraGlyph, ExtraSwitch, lockState, StateBadge, UnavailableBadge, useExtraReread, WriteFailure } from './extraParts';
+import { badgesOf, EmblemBox, ExtraGlyph, ExtraSwitch, lockState, StateBadge, UnavailableBadge, useExtraReread, WriteFailure } from './extraParts';
 
 /**
  * Extra: one card per extension the build carries (`extras.Catalogue()`,
@@ -28,8 +28,8 @@ import { badgesOf, ExtraGlyph, ExtraSwitch, lockState, StateBadge, UnavailableBa
  * cluster is what the Unavailable badge and the per-cluster settings are
  * about.
  *
- * **A card**: the extra's glyph (`Extension.icon`), its name and one line of
- * purpose, the On/Off switch, a row of badges (On or Off, Unavailable on the
+ * **A card**: the extra's emblem (`Extension.emblem`), lit while it is on, its
+ * glyph, its name and one line of purpose, the On/Off switch, a row of badges (On or Off, Unavailable on the
  * picked cluster with what is missing in its tooltip, pinned, its component
  * absent, Suggested, the tools it works with), and two buttons side by side,
  * Edit and About. Detail goes in tooltips.
@@ -119,7 +119,7 @@ export function ExtraTab({
         <ClusterPicker cluster={cluster} clusters={clusters} />
       </header>
 
-      <TileGrid label="Extensions">
+      <TileGrid label="Extensions" density="emblem">
         {ordered.map((item) => (
           <ExtensionCard
             // By cluster too: a write pending or refused on one cluster's
@@ -303,28 +303,49 @@ function ExtensionCard({
       data-on={item.enabled ? 'true' : 'false'}
       {...(absent === undefined ? {} : { 'data-extra-absent': absent })}
       {...(suggested === undefined ? {} : { 'data-extra-suggested-card': '' })}
-      className={`flex min-w-0 flex-col gap-2.5 rounded-lg border p-3 ${
-        item.enabled
-          ? item.unavailable === undefined
-            ? 'border-ok/40 bg-panel'
-            : 'border-line bg-panel'
-          : suggested !== undefined
-            ? 'border-accent bg-accent/10'
-            : 'border-line bg-panel'
-      } ${absent === undefined ? '' : 'opacity-70'}`}
+      className={`flex min-w-0 flex-col rounded-xl border bg-panel ${suggested !== undefined && !item.enabled ? 'border-accent' : 'border-line'} ${absent === undefined ? '' : 'opacity-70'}`}
     >
-      <div className="flex items-start gap-3">
-        <ExtraGlyph name={own?.icon} on={item.enabled} />
-        <div className="min-w-0 flex-1">
-          <h3 className="truncate text-sm font-medium text-fg" title={item.label}>
-            {item.label}
+      <EmblemBox name={own?.emblem} of={item.key} state={!item.enabled ? 'off' : item.unavailable === undefined ? 'on' : 'unusable'}>
+        {favourite === undefined ? null : (
+          <button
+            type="button"
+            aria-pressed={favourite}
+            aria-label={`Favorite: ${item.label}`}
+            title={favourite ? 'A favorite. Press to unmark it.' : 'Mark as a favorite'}
+            data-extra-favourite={item.key}
+            disabled={onFavourite === undefined}
+            onClick={onFavourite}
+            className={`flex size-6 shrink-0 items-center justify-center rounded-md hover:text-fg ${favourite ? 'text-accent' : 'text-muted'} ${focusRingTight}`}
+          >
+            <Icon name={favourite ? 'starred' : 'star'} />
+          </button>
+        )}
+        <span className="ml-auto flex">
+          {writable || shownDisabled ? (
+            <ExtraSwitch
+              on={item.enabled}
+              label={item.label}
+              disabled={!writable}
+              pending={toggle.isPending}
+              onToggle={() => toggle.mutate(!item.enabled)}
+              describedBy={reason === undefined ? undefined : reasonId}
+              unusable={item.unavailable !== undefined}
+            />
+          ) : null}
+        </span>
+      </EmblemBox>
+      <div className="flex flex-1 flex-col gap-2.5 p-3">
+        <div className="min-w-0">
+          <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium text-fg" title={item.label}>
+            <ExtraGlyph name={own?.icon} on={item.enabled} size="line" />
+            <span className="truncate">{item.label}</span>
           </h3>
           {summary === undefined ? null : (
             <p className="truncate text-xs text-muted" title={summary} data-extra-summary="">
               {summary}
             </p>
           )}
-          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1" data-extra-badges="">
+          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1 *:flex" data-extra-badges="">
             <StateBadge on={item.enabled} unusable={item.unavailable !== undefined} />
             <UnavailableBadge item={item} cluster={cluster} />
             {item.pinned ? (
@@ -350,58 +371,35 @@ function ExtensionCard({
               </span>
             )}
             {tools?.map((name) => (
-              <span key={name} data-extra-tool="">
-                <Pill neutral="muted">{name}</Pill>
+              <span key={name} className="flex max-w-full min-w-0" data-extra-tool="">
+                <Pill neutral="muted" title={name}>
+                  {name}
+                </Pill>
               </span>
             ))}
           </div>
         </div>
-        {favourite === undefined ? null : (
-        <button
-          type="button"
-          aria-pressed={favourite}
-          aria-label={`Favorite: ${item.label}`}
-          title={favourite ? 'A favorite. Press to unmark it.' : 'Mark as a favorite'}
-          data-extra-favourite={item.key}
-          disabled={onFavourite === undefined}
-          onClick={onFavourite}
-          className={`flex size-6 shrink-0 items-center justify-center rounded-md hover:text-fg ${favourite ? 'text-accent' : 'text-muted'} ${focusRingTight}`}
-        >
-          <Icon name={favourite ? 'starred' : 'star'} />
-        </button>
+
+        {reason === undefined || pinReason !== undefined ? null : (
+          <p id={reasonId} className="flex min-w-0 items-center gap-1.5 text-xs text-muted" data-extra-reason={item.locked ?? ''}>
+            <Icon name="lock" />
+            <span className="truncate" title={reason}>
+              {reason}
+            </span>
+          </p>
         )}
-        {writable || shownDisabled ? (
-          <ExtraSwitch
-            on={item.enabled}
-            label={item.label}
-            disabled={!writable}
-            pending={toggle.isPending}
-            onToggle={() => toggle.mutate(!item.enabled)}
-            describedBy={reason === undefined ? undefined : reasonId}
-            unusable={item.unavailable !== undefined}
-          />
-        ) : null}
-      </div>
+        {failed === null ? null : <WriteFailure error={failed} />}
 
-      {reason === undefined || pinReason !== undefined ? null : (
-        <p id={reasonId} className="flex min-w-0 items-center gap-1.5 text-xs text-muted" data-extra-reason={item.locked ?? ''}>
-          <Icon name="lock" />
-          <span className="truncate" title={reason}>
-            {reason}
-          </span>
-        </p>
-      )}
-      {failed === null ? null : <WriteFailure error={failed} />}
-
-      <div className="mt-auto flex items-center gap-2 border-t border-line pt-2.5">
-        <button type="button" onClick={onEdit} aria-label={`Edit ${item.label}`} data-extra-edit="" className={CARD_BUTTON}>
-          <Icon name="settings" />
-          Edit
-        </button>
-        <button type="button" onClick={onAbout} aria-label={`About ${item.label}`} data-extra-about="" className={CARD_BUTTON}>
-          <Icon name="info" />
-          About
-        </button>
+        <div className="mt-auto flex items-center gap-2 border-t border-line pt-2.5">
+          <button type="button" onClick={onEdit} aria-label={`Edit ${item.label}`} title="Edit" data-extra-edit="" className={CARD_BUTTON}>
+            <Icon name="settings" />
+            <span className="max-sm:sr-only">Edit</span>
+          </button>
+          <button type="button" onClick={onAbout} aria-label={`About ${item.label}`} title="About" data-extra-about="" className={CARD_BUTTON}>
+            <Icon name="info" />
+            <span className="max-sm:sr-only">About</span>
+          </button>
+        </div>
       </div>
     </li>
   );

@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log"
 	"runtime/debug"
-	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -388,15 +387,4 @@ func pastTense(verb Verb) string {
 		return "resumed"
 	}
 	return string(verb) + "ed"
-}
-
-// SortTargets puts a selection into the order it will be reported: namespace,
-// then name, rather than the browser's row order.
-func SortTargets(targets []BulkTarget) {
-	sort.SliceStable(targets, func(i, j int) bool {
-		if targets[i].Namespace != targets[j].Namespace {
-			return targets[i].Namespace < targets[j].Namespace
-		}
-		return targets[i].Name < targets[j].Name
-	})
 }

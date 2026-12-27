@@ -412,7 +412,7 @@ export function navOccupancyQuery(cluster: string) {
 }
 
 /** The person's choices about the kinds column, read only where the server
- *  keeps them (`useKeepsKindPreferences`). Changed only by this tab's own
+ *  keeps them (`capabilities.kindPreferences`). Changed only by this tab's own
  *  writes, which set it. */
 export function kindPreferencesQuery() {
   return queryOptions({
@@ -616,16 +616,6 @@ export function useKeepsPreferences(): boolean {
 }
 
 /**
- * Whether this console runs as several replicas behind one address, where the
- * settings writes are not registered. Not read off `preferences`, which the
- * server profile also turns off on one replica, where the settings writes
- * stay. Unknown is `false`, one replica.
- */
-export function useRunsAsReplicas(): boolean {
-  return useCapabilities().data?.replicated === true;
-}
-
-/**
  * Why this console does not keep its settings here, or `null` where it does.
  * `replicas`: several replicas share one address, and each write is a file in
  * one pod. `shared`: the server profile (`mode: shared`), where the archive's
@@ -638,15 +628,6 @@ export function useSettingsNotKept(): 'replicas' | 'shared' | null {
   if (data?.replicated === true) return 'replicas';
   if (isShared(data)) return 'shared';
   return null;
-}
-
-/**
- * Whether the server keeps each person's choices about the kinds column.
- * **Unknown is `false`**: a server older than the member,
- * or not answered yet, keeps nothing, and the browser does.
- */
-export function useKeepsKindPreferences(): boolean {
-  return useCapabilities().data?.kindPreferences === true;
 }
 
 /** `enabled` false withholds the read, as `useNav`'s does. */

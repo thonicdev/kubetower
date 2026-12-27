@@ -108,7 +108,7 @@ func sweepWindowsShim(t *testing.T, binary string, cases [][]string) []string {
 	// `CreateProcess` refuses it, and the failure arrives as a shell that
 	// produces *nothing at all*. Which is this
 	// package's own recurring shape: an empty answer and a failed one look the
-	// same. `-ExecutionPolicy Bypass` for localterm_windows.go's reason — the
+	// same. `-ExecutionPolicy Bypass` because the
 	// policy applies to script *files*, and this one was written a moment ago in
 	// a directory only this test owns.
 	path := filepath.Join(dir, "sweep.ps1")

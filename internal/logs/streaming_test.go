@@ -222,7 +222,7 @@ func TestAFollowStillEndsAtTheDeadline(t *testing.T) {
 	reqCtx, abandon := context.WithCancel(context.Background())
 	defer abandon()
 	r := httptest.NewRequest(http.MethodGet,
-		"/kt-api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil).WithContext(reqCtx)
+		"/api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil).WithContext(reqCtx)
 
 	rec := httptest.NewRecorder()
 	done := make(chan struct{})
@@ -361,7 +361,7 @@ func (s *fakeSink) closes() int {
 func streamOnce(t *testing.T, s *Streamer, query string) *httptest.ResponseRecorder {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/kt-api/logs?"+query, nil))
+	s.Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/logs?"+query, nil))
 	return rec
 }
 

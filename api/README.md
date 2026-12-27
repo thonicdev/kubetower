@@ -160,8 +160,7 @@ Honest limits, so nobody builds on them as if they were measured:
 
 - **The rail and column write bodies** follow the preference store: the rail has
   **hotbars and no groups**, so `/rail/bar` selects which bar is on screen rather
-  than showing or hiding one, `/rail/place` drops a tile **beside another tile**,
-  and `ColumnDensityWrite` carries no `kind`, because the store has nowhere to put
+  than showing or hiding one, and `ColumnDensityWrite` carries no `kind`, because the store has nowhere to put
   one.
 - **`SettingsWrite`** carries the fields the General tab actually writes.
 - **A preview returns its sentence as well as its facts**: the server composes it,

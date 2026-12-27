@@ -15,12 +15,12 @@ import (
 // would end. pump re-arms the deadline where reading starts.
 func TestASessionThatStartsSlowerThanThePongWaitStillReads(t *testing.T) {
 	var input safeBuffer
-	client, wait := dialTimedStream(t, wireRaw, 100*time.Millisecond, time.Hour, writeWait, func(s *stream) {
+	client, wait := dialTimedStream(t, 100*time.Millisecond, time.Hour, writeWait, func(s *stream) {
 		time.Sleep(200 * time.Millisecond) // the node shell's pod being created
 		s.pump(&input, nil)
 	})
 
-	if err := client.WriteMessage(websocket.TextMessage, []byte(`{"type":"in","data":"uptime\r"}`)); err != nil {
+	if err := client.WriteMessage(websocket.TextMessage, []byte(typed("uptime\r"))); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(2 * time.Second)

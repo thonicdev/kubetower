@@ -326,7 +326,7 @@ func TestIntegrationHandlersServeTheWholeCycle(t *testing.T) {
 		"service":   {service},
 		"port":      {strconv.Itoa(port)},
 	}
-	r := httptest.NewRequest(http.MethodPost, "/kt-api/forward", strings.NewReader(form.Encode()))
+	r := httptest.NewRequest(http.MethodPost, "/api/forward", strings.NewReader(form.Encode()))
 	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	w := httptest.NewRecorder()
 	m.OpenHandler().ServeHTTP(w, r)
@@ -340,7 +340,7 @@ func TestIntegrationHandlersServeTheWholeCycle(t *testing.T) {
 	t.Logf("the endpoint answered: %s", strings.TrimSpace(w.Body.String()))
 
 	listed := httptest.NewRecorder()
-	m.ListHandler().ServeHTTP(listed, httptest.NewRequest(http.MethodGet, "/kt-api/forward", nil))
+	m.ListHandler().ServeHTTP(listed, httptest.NewRequest(http.MethodGet, "/api/forward", nil))
 	var view listView
 	if err := json.Unmarshal(listed.Body.Bytes(), &view); err != nil {
 		t.Fatal(err)
@@ -353,7 +353,7 @@ func TestIntegrationHandlersServeTheWholeCycle(t *testing.T) {
 	t.Logf("read %d bytes through the tunnel the endpoint opened: %s", len(body), textutil.FirstLine(body))
 
 	closed := httptest.NewRecorder()
-	cr := httptest.NewRequest(http.MethodPost, "/kt-api/forward/close",
+	cr := httptest.NewRequest(http.MethodPost, "/api/forward/close",
 		strings.NewReader(url.Values{"id": {tunnel.ID}}.Encode()))
 	cr.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	m.CloseHandler().ServeHTTP(closed, cr)

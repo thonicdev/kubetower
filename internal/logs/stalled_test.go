@@ -84,7 +84,7 @@ func TestABrowserThatStopsReadingGivesItsFollowBack(t *testing.T) {
 	browser := newStalledBrowser(4)
 	t.Cleanup(func() { close(browser.unblock) })
 	r := httptest.NewRequest(http.MethodGet,
-		"/kt-api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil).WithContext(context.Background())
+		"/api/logs?cluster=docker-desktop&namespace=n&pod=p&container=app", nil).WithContext(context.Background())
 
 	done := make(chan struct{})
 	go func() {

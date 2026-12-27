@@ -191,12 +191,8 @@ func (d DebugSpec) Invalid() string {
 // FramedDebug serves a shell in a new debug container over api/websocket.md's
 // frame vocabulary, for the spec internal/api read out of a spent plan. The
 // cluster is the request's, as for every channel.
-//
-// Framed only, with no raw twin: the SPA reaches every pod shell through
-// `/api/c/{cluster}/ws/...` on both profiles, and a raw route nobody calls is
-// a door to keep shut for nothing.
 func (t *Terminal) FramedDebug(w http.ResponseWriter, r *http.Request, spec DebugSpec) {
-	t.serveDebug(w, r, wireFramed, spec)
+	t.serveDebug(w, r, spec)
 }
 
 // debugAttributes is the review the change needs: `patch` on the pod's
@@ -228,7 +224,7 @@ type debugRefusal struct {
 
 func (d *debugRefusal) Error() string { return d.message }
 
-func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wire, spec DebugSpec) {
+func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, spec DebugSpec) {
 	// Counted from the start, so Close also waits for a session whose stop
 	// has not begun yet when its first wait runs out.
 	t.debugging.begin()
@@ -276,7 +272,7 @@ func (t *Terminal) serveDebug(w http.ResponseWriter, r *http.Request, speaks wir
 		t.logf("debug upgrade failed: %v", err)
 		return
 	}
-	stream := t.openStream(conn, speaks)
+	stream := t.openStream(conn)
 	defer stream.close()
 
 	// Both questions, for this person, before anything is spent: the change and

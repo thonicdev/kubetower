@@ -69,10 +69,10 @@ func execThrough(t *testing.T, gate *access.Gate, who identity.Who) (string, *re
 	log := &recordingLog{}
 	term.logf = log.logf
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		term.ExecHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), who)))
+		term.FramedExecHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), who)))
 	}))
 	defer srv.Close()
-	return dialAndRead(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/kt-api/exec?cluster=unreachable&namespace=shop&pod=api-1"), log
+	return dialAndRead(t, "ws"+strings.TrimPrefix(srv.URL, "http")+"/exec?cluster=unreachable&namespace=shop&pod=api-1"), log
 }
 
 var erin = identity.Who{Name: "erin@example.com", Method: identity.SSO, Groups: []string{"oidc:dev"}}
@@ -127,10 +127,10 @@ func TestANodeShellPodWhoseRecordFailsIsNotCreated(t *testing.T) {
 	log := &recordingLog{}
 	term.logf = log.logf
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		term.NodeShellHandler().ServeHTTP(w, r.WithContext(identity.With(r.Context(), sharedAccount)))
+		term.FramedNodeShell(w, r.WithContext(identity.With(r.Context(), sharedAccount)), r.URL.Query().Get("node"))
 	}))
 	defer srv.Close()
-	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/kt-api/nodeshell?cluster=lab&node=node-a", nil)
+	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(srv.URL, "http")+"/nodeshell?cluster=lab&node=node-a", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

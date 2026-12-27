@@ -1190,26 +1190,18 @@ the whole router; *this handler refuses* is a statement about one function.
 
 Where the code is:
 
-- `internal/launch/shellupgrades.go` registers the three `/kt-api/` upgrades,
-  which the SPA does not use - `/kt-api/terminal`, `/kt-api/exec`,
-  `/kt-api/claude` - and `mountShellUpgrades` returns before registering any of
-  them under `--incluster`. It is a function rather than lines in `main` so that
-  a test can walk what it mounted (`TestTheServerProfileMountsNoShellUpgrade`).
+- The local shell is the socket channel `/api/c/{cluster}/ws/terminal`,
+  registered where `Channels.Offers(ChannelTerminal)` says so
+  (`TestTheServerProfileOffersNoLocalShell`). It has no other address.
 - The node shell is the socket channel `/api/c/{cluster}/ws/nodeshell`,
   registered where `Channels.Offers(ChannelNodeShell)` says so, and its preview
   and setting are registered under the same condition — `offersNodeShell` in
   `internal/api/handlers_channels.go`
-  (`TestTheNodeShellPreviewAndSettingFollowTheChannel`). No `/kt-api/nodeshell`
-  is registered on either profile.
-- `POST /api/dock/terminals` is registered only when `Deps.InCluster` is false
-  (`TestTheServerProfileRegistersNoLocalShell`). On a desktop that cannot open a
-  pseudo-terminal it still exists and refuses, deliberately: the profile removes
-  routes and never changes the desktop.
-- `grep -rn 'Handle("/kt-api' --include=*.go . | grep -v _test | wc -l` → **3**.
+  (`TestTheNodeShellPreviewAndSettingFollowTheChannel`).
 
 ### 9.2 What the condition is standing between
 
-`/kt-api/terminal` serves a pseudo-terminal **on the machine this process runs
+The local shell is a pseudo-terminal **on the machine this process runs
 on**. In a pod, that machine is the pod, and the shell it opens inherits the
 process's environment — the mounted ServiceAccount token, the kubeconfig built
 from it, the state directory, the archive, and whatever
@@ -1229,9 +1221,9 @@ test it harder.
 ### 9.3 The three tests, and why three
 
 1. **Router walk.** Build the process's router under `--incluster` and assert
-   that `mux.Handler` returns an empty pattern for `/kt-api/terminal`,
-   `/kt-api/exec`, `/kt-api/nodeshell` and `POST /api/dock/terminals`, for
-   **every** method, and for the trailing-slash and case variants. This is the
+   that `mux.Handler` returns an empty pattern for `/api/c/{cluster}/ws/terminal`
+   and `/api/c/{cluster}/ws/nodeshell`, for **every** method, and for the
+   trailing-slash and case variants. This is the
    load-bearing one.
 2. **Structural.** A `go/ast` test asserting that the constructor for the shell
    layer is called from exactly one place and that place is behind the profile
@@ -1255,7 +1247,7 @@ conclude the profile is defended by it. It is not. The router walk is.
 
 So: **what an attacker gains through this path is nothing, because the path is
 not built.** The thing to protect is that it stays unbuilt, and that is a
-router-walk assertion — `/kt-api/claude` and `/api/ws/assistant` return an empty
+router-walk assertion — `/api/ws/assistant` returns an empty
 pattern under `--incluster`, asserted the same way as §9.3's first test — rather
 than a behavioral test of a condition that must never regress.
 
@@ -1699,14 +1691,11 @@ The addresses below are the ones the binary registers.
 
 | | Under `--incluster` | Enforced by | Tested by |
 |---|---|---|---|
-| Local shell, `/kt-api/terminal` | **absent** | route not registered — `mountShellUpgrades` returns before registering any of the three | `TestTheServerProfileMountsNoShellUpgrade` |
-| Local shell, SPA (`POST /api/dock/terminals`) | **absent** | route not registered — `if !a.deps.InCluster`, `internal/api/router.go` | `TestTheServerProfileRegistersNoLocalShell` |
 | Local shell, socket (`/api/c/{cluster}/ws/terminal`) | **absent** | channel not registered — `Offers` is false for the profile | router walk |
-| Pod exec, `/kt-api/exec` | **absent** | route not registered — it goes with the other two, and §9.2 says why | `TestTheServerProfileMountsNoShellUpgrade` |
 | Pod exec, socket (`/api/c/{cluster}/ws/exec`) | **present**, reviewed for the person as `create pods/exec` on that pod; **Shell drawn only where the review says yes** | the review (§5), and the API server's own refusal of the ServiceAccount's `pods/exec`; the control is drawn from the pod's page (`DetailPage.shell`, `internal/web/access.go`) | `TestExecIsNotDrawnWhereTheChannelIsNotRegistered`, `TestTheReviewAsksTheAPIServerAboutThePerson` |
 | Debug container, socket (`/api/c/{cluster}/ws/debug`) | **present** wherever exec is, **opened only with an agreed plan** (`POST .../debug/preview`; the pod, image and target read out of the plan, never the URL), reviewed for the person as `patch pods/ephemeralcontainers` **and** `create pods/exec` on that pod before anything is added; refused before the upgrade, with its record, on a cluster in `KT_READONLY_CLUSTERS`; the container has no stdin and no terminal, so `pods/attach` gives nobody a way in, and its process ends with the session; **Debug drawn only where both reviews say yes** | the two reviews (§5), the PATCH through `Gate.Perform` and the shell through the exec path, and the API server's own refusal of the ServiceAccount's `pods/ephemeralcontainers`; the control is drawn from the pod's page (`DetailPage.debug`, `internal/web/access.go`) | `TestBothDebugReviewsAreAskedAndARefusalIsRecorded`, `TestADebugOnAReadOnlyClusterIsRefusedWithNoCall`, `TestTheDebugOfferIsReviewedOnBothQuestions`, `TestTheDebugChannelSpendsItsPlanOnceAndReadsTheContainerFromIt`, `TestTheDebugPatchAddsOneContainerWithNothingToAttachTo`, `TestClosingADebugSessionEndsItsContainer` |
 | Node shell, socket (`/api/c/{cluster}/ws/nodeshell`), its preview and its setting | **absent** | channel not registered — `Offers` is false for the profile; the preview and the setting follow it | `TestTheNodeShellPreviewAndSettingFollowTheChannel` |
-| Assistant control (`/api/ws/assistant`, and `/kt-api/claude`) | **absent** (§10) | neither route registered | router walk |
+| Assistant control (`/api/ws/assistant`) | **absent** (§10) | route not registered | router walk |
 | Port-forward (`/api/forwards`, all three operations) | **absent**, and the page shows the `kubectl port-forward` command instead (§7.3, option 1) | routes not registered — `if !a.deps.InCluster`, `internal/api/router.go` | router walk, `TestTheServerProfileSaysShowTheCommandForPortForward` |
 | Multi-cluster | **absent** | one context, `in-cluster`, from `rest.InClusterConfig()` — `KUBECONFIG` is not read (`internal/cluster/incluster.go`) | `TestTheServerProfileReachesItsOwnClusterWithoutAKubeconfig` |
 | Settings writes and clear | **absent** — the deployment's `KT_ARCHIVE_*` decides (§11) | routes not registered | `internal/api/profileroutes_test.go` |
@@ -1716,21 +1705,8 @@ The addresses below are the ones the binary registers.
 ### The probe that does not establish absence
 
 **On this surface a 200 does not mean a route exists.** The SPA is served from a
-catch-all, so every unregistered address under `/kt-api/` returns the
-single-page document — byte for byte, including a control nobody ever wrote a
-handler for:
-
-```console
-$ for p in exec terminal claude nodeshell nonsense-xyz; do
-    curl -s -b c.txt "http://127.0.0.1:8824/kt-api/$p" | sha256sum; done
-b8625d36baab6baa8ecb9b38a53301a299d34c3df10c0714f6298a918016c2d2  # exec
-b8625d36baab6baa8ecb9b38a53301a299d34c3df10c0714f6298a918016c2d2  # terminal
-b8625d36baab6baa8ecb9b38a53301a299d34c3df10c0714f6298a918016c2d2  # claude
-b8625d36baab6baa8ecb9b38a53301a299d34c3df10c0714f6298a918016c2d2  # nodeshell
-b8625d36baab6baa8ecb9b38a53301a299d34c3df10c0714f6298a918016c2d2  # nonsense-xyz
-```
-
-All five equal `GET /`. A **registered** address answers with its own handler
+catch-all, so every unregistered address outside `/api/` returns the
+single-page document, byte for byte. A **registered** address answers with its own handler
 instead, and an unregistered one under `/api/` answers the contract's 404:
 
 ```console
@@ -1738,9 +1714,9 @@ $ curl -s -b c.txt 'http://127.0.0.1:8824/api/c/in-cluster/ws/exec'
 namespace and pod must be Kubernetes names              # 400, its own handler
 
 $ curl -s -X POST -b c.txt -H 'X-KubeTower-Request: 1' \
-    'http://127.0.0.1:8824/api/dock/terminals'
+    'http://127.0.0.1:8824/api/ws/assistant'
 {"title":"Not found","status":404,
- "detail":"no operation at POST /api/dock/terminals","code":"not_found"}
+ "detail":"no operation at POST /api/ws/assistant","code":"not_found"}
 ```
 
 **So §9.3's router walk is the check and curl is not.** That is §9.1's argument
@@ -1815,8 +1791,8 @@ Listed because a threat model that reads as complete gets used as though it were
 So that "the threat model says so" has somewhere to point.
 
 **Router walks** (the load-bearing ones, §9.3, §10, §15) — under `--incluster`,
-`mux.Handler` returns an empty pattern for `/kt-api/terminal`, `/kt-api/exec`,
-`/kt-api/nodeshell`, `/kt-api/claude` and `POST /api/dock/terminals`, for every
+`mux.Handler` returns an empty pattern for `/api/c/{cluster}/ws/terminal`,
+`/api/c/{cluster}/ws/nodeshell` and `/api/ws/assistant`, for every
 method and for path variants.
 
 **Structural, `go/ast`** — the shell layer is constructed in exactly one place

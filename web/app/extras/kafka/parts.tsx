@@ -1,11 +1,10 @@
 import { useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router';
-import { BackArrow, Pill, focusRing, type TileTone } from '@kubetower/ui';
+import { BackArrow, Pill, focusRing } from '@kubetower/ui';
 
 import type { Health, Listener, User, Via } from './data';
 
 export const HEALTH_LABEL: Readonly<Record<Health, string>> = { ready: 'Ready', notReady: 'Not ready', paused: 'Paused', unknown: 'No status' };
-export const HEALTH_TONE: Readonly<Record<Health, TileTone>> = { ready: 'ok', notReady: 'bad', paused: 'info', unknown: 'off' };
 
 export const DASH = '—';
 
@@ -25,7 +24,7 @@ export const count = (n: number | null): string => (n === null ? DASH : n.toLoca
 
 export function HealthPill({ health, reason }: { health: Health; reason?: string | undefined }): ReactNode {
   return (
-    <Pill tone={health === 'ready' ? 'ok' : health === 'notReady' ? 'bad' : undefined} title={reason}>
+    <Pill tone={health === 'notReady' ? 'bad' : undefined} title={reason}>
       {HEALTH_LABEL[health]}
     </Pill>
   );

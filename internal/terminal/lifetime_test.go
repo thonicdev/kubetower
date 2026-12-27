@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"io"
@@ -66,11 +67,11 @@ func execTerminal(t *testing.T, executor remotecommand.Executor) (*Terminal, str
 	returned := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer close(returned)
-		term.ExecHandler().ServeHTTP(w, r)
+		term.FramedExecHandler().ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
 	return term, "ws" + strings.TrimPrefix(srv.URL, "http") +
-		"/kt-api/exec?cluster=somewhere&namespace=default&pod=api", returned
+		"/exec?cluster=somewhere&namespace=default&pod=api", returned
 }
 
 // settleGoroutines waits for the goroutine count to come back to baseline.
@@ -105,7 +106,7 @@ func TestAnExecParkedOnItsStdinEndsWhenTheBrowserLeaves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := conn.WriteJSON(clientMessage{Type: "in", Data: "first paste"}); err != nil {
+	if err := conn.WriteJSON(clientMessage{Type: "data", Data: base64.StdEncoding.EncodeToString([]byte("first paste"))}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -114,7 +115,7 @@ func TestAnExecParkedOnItsStdinEndsWhenTheBrowserLeaves(t *testing.T) {
 		t.Fatal("the exec never read its first input")
 	}
 	// Taken by nobody: pump is now parked writing it into the pipe.
-	if err := conn.WriteJSON(clientMessage{Type: "in", Data: "second paste"}); err != nil {
+	if err := conn.WriteJSON(clientMessage{Type: "data", Data: base64.StdEncoding.EncodeToString([]byte("second paste"))}); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(100 * time.Millisecond)
@@ -194,7 +195,7 @@ func TestAShellParkedOnAFullTerminalEndsWhenTheBrowserLeaves(t *testing.T) {
 		if err != nil {
 			return
 		}
-		s := newTimedStream(conn, wireRaw, pongWait, 20*time.Millisecond, writeWait)
+		s := newTimedStream(conn, pongWait, 20*time.Millisecond, writeWait)
 		defer s.close()
 		defer sess.close()
 		relay(s, sess)
@@ -206,7 +207,7 @@ func TestAShellParkedOnAFullTerminalEndsWhenTheBrowserLeaves(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := client.WriteJSON(clientMessage{Type: "in", Data: "a paste the terminal cannot take"}); err != nil {
+	if err := client.WriteJSON(clientMessage{Type: "data", Data: base64.StdEncoding.EncodeToString([]byte("a paste the terminal cannot take"))}); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -296,7 +297,7 @@ func TestAFrameUnderTheLimitIsDelivered(t *testing.T) {
 	var got safeBuffer
 	client, served := dialStream(t, func(s *stream) { s.pump(&got, nil) })
 	paste := strings.Repeat("x", 512<<10)
-	if err := client.WriteJSON(clientMessage{Type: "in", Data: paste}); err != nil {
+	if err := client.WriteJSON(clientMessage{Type: "data", Data: base64.StdEncoding.EncodeToString([]byte(paste))}); err != nil {
 		t.Fatal(err)
 	}
 	waitFor(t, func() bool { return len(got.String()) == len(paste) }, "a 512 KiB paste did not arrive whole")

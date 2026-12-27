@@ -64,6 +64,7 @@ const PostgresTab = lazy(() => import('./PostgresTab'));
 export const cnpg: Extension = {
   key: KEY,
   icon: 'database',
+  emblem: 'replicas',
   about,
   nav: { label: 'Postgres (CNPG)', path: PAGE_PATH },
   routes: [
