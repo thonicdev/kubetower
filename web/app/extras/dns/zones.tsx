@@ -50,32 +50,34 @@ export function Zones({ zones: sent, leftOut: notSent, failed = '' }: { zones: Z
       ) : zones.length === 0 ? (
         <p className="text-xs text-muted">No zones</p>
       ) : (
-        <table className={`${TABLE} w-full`} data-rows={String(zones.length)}>
-          <thead>
-            <tr className={HEAD_ROW}>
-              <th className={headCell()}>Zone</th>
-              <th className={`${headCell()} w-28 text-right`}>QPS</th>
-              <th className={`${headCell()} w-28 text-right`}>SERVFAIL</th>
-              <th className={`${headCell()} w-28 text-right`}>p99</th>
-            </tr>
-          </thead>
-          <tbody id={body}>
-            {drawn.map((z) => (
-              <tr key={z.zone} data-zone={z.zone} className={ROW}>
-                <td className={`${bodyCell()} truncate font-mono`} title={z.zone}>
-                  {z.zone}
-                </td>
-                <td className={`${bodyCell()} text-right tabular-nums`}>{rate(z.qps)}</td>
-                <td className={`${bodyCell()} text-right tabular-nums ${TONE_TEXT[zoneTone('servfail', z)]}`} data-tone={zoneTone('servfail', z)}>
-                  {percent(z.servfail)}
-                </td>
-                <td className={`${bodyCell()} text-right tabular-nums ${TONE_TEXT[zoneTone('p99', z)]}`} data-tone={zoneTone('p99', z)}>
-                  {millis(z.p99)}
-                </td>
+        <div className="overflow-x-auto">
+          <table className={`${TABLE} w-full`} data-rows={String(zones.length)}>
+            <thead>
+              <tr className={HEAD_ROW}>
+                <th className={headCell()}>Zone</th>
+                <th className={`${headCell()} text-right sm:w-28`}>QPS</th>
+                <th className={`${headCell()} text-right sm:w-28`}>SERVFAIL</th>
+                <th className={`${headCell()} text-right sm:w-28`}>p99</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody id={body}>
+              {drawn.map((z) => (
+                <tr key={z.zone} data-zone={z.zone} className={ROW}>
+                  <td className={`${bodyCell()} truncate font-mono`} title={z.zone}>
+                    {z.zone}
+                  </td>
+                  <td className={`${bodyCell()} text-right tabular-nums`}>{rate(z.qps)}</td>
+                  <td className={`${bodyCell()} text-right tabular-nums ${TONE_TEXT[zoneTone('servfail', z)]}`} data-tone={zoneTone('servfail', z)}>
+                    {percent(z.servfail)}
+                  </td>
+                  <td className={`${bodyCell()} text-right tabular-nums ${TONE_TEXT[zoneTone('p99', z)]}`} data-tone={zoneTone('p99', z)}>
+                    {millis(z.p99)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
       {folded > 0 ? (
         <button

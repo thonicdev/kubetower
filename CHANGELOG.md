@@ -86,6 +86,9 @@ its short title there.
   scroll in their own frame, and the page stays in place (#902).
 - **The sections of the settings all fit on a phone.** The last one was past the
   edge and made the page move sideways. They take a second line (#902).
+- **DNS and Pod Debugging are no wider than a phone's screen.** The zones scroll
+  in their own frame, a node's two bars go under its name, and a quota takes
+  several lines (#912).
 - **A page no longer waits for another one's AWS credentials.** While AWS did
   not answer, each request waited for those before it, past its own deadline
   (#817).
@@ -114,6 +117,12 @@ its short title there.
 
 ### Added
 
+- **The extras have a home page.** `All extras`, first under Extra in the menu:
+  each extra that is on with its emblem, what needs a look first, and those that
+  are off apart. Event Intelligence, Kafka Explorer and Postgres (CNPG) give one
+  figure each, from one list of 500 rows at most, read one after the other and
+  kept five minutes. An extra with no figure shows none. Someone who may list only
+  in some namespaces gets no number where the read was cut short (#907).
 - **Find an object by a part of its name.** The box above the menu now lists the
   matching pods, workloads, services, config maps, claims, namespaces and nodes
   under the kinds, and Enter opens one. Only what you may list is searched, and

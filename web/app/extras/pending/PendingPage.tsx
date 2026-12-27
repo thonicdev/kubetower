@@ -137,7 +137,7 @@ function Body({ cluster, page, filter, ns, onFilter }: { cluster: string; page: 
           {filter === CREATE ? (
             <Failures failures={failures} />
           ) : (
-            <div className="grid gap-4 xl:grid-cols-[3fr_2fr]">
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-[3fr_2fr]">
               <PodList cluster={cluster} rows={rows} read={page.read} picked={picked} onPick={setPicked} />
               <section aria-label="Nodes" className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel px-3.5 py-3">
                 <h2 className="flex items-baseline gap-2 text-sm font-semibold" title="Requested against allocatable; a picked pod's request is laid over each node, green where it fits, red where not">
@@ -291,7 +291,7 @@ function Failures({ failures }: { failures: readonly FailureData[] }): ReactNode
               <span className="rounded-full border border-bad/50 px-2 text-2xs text-bad">{f.category}</span>
               <span className="ml-auto text-2xs text-muted">×{f.count}</span>
             </div>
-            <p className="text-muted">{f.message}</p>
+            <p className="text-muted wrap-anywhere">{f.message}</p>
             {f.quota?.hard === undefined || f.quota.used === undefined ? null : <QuotaBar quota={f.quota} />}
           </li>
         ))}
