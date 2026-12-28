@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -41,13 +42,21 @@ func TestThePageOfAnAPIGroupReadsAFewKindsAtATime(t *testing.T) {
 		kinds = append(kinds, GroupKind{Slug: plural + ".example.com", Question: resources.ClusterScoped("example.com", "v1", plural)})
 	}
 	got, err := CustomKindsGroup(context.Background(), (&accesstest.Reviews{Answer: func(accesstest.Question) (bool, error) { return true, nil }}).Gate(),
-		&cluster.Client{Context: "test", Clients: clients}, resources.Scope{}, kinds, nil, true)
+		&cluster.Client{Context: "test", Clients: clients}, resources.Scope{}, kinds,
+		[]Definition{{Name: kinds[1].Slug, APIGroup: "example.com", Unready: "Established: Installing"}}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, tile := range got.Tiles {
+	for i, tile := range got.Tiles {
 		if tile.Err != nil || tile.Total != 1 {
 			t.Errorf("%s: total %d, error %v; want each kind read", tile.Slug, tile.Total, tile.Err)
+		}
+		var wrong []WrongCount
+		if i == 1 {
+			wrong = []WrongCount{{1, "not established", ClassBad}}
+		}
+		if !slices.Equal(tile.Wrong, wrong) {
+			t.Errorf("%s: wrong %v; want %v, on its own tile alone", tile.Slug, tile.Wrong, wrong)
 		}
 	}
 	if n := most.Load(); n > groupInFlight || n < 2 {

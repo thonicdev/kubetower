@@ -57,10 +57,14 @@ export function GroupPage(): ReactNode {
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 p-4" data-group-page={group}>
       <header className="flex flex-wrap items-center gap-3">
-        <span className="text-muted [--icon:calc(var(--spacing)*5)]">
-          <Icon name={glyphForGroup(group)} />
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="text-muted [--icon:calc(var(--spacing)*5)]">
+            <Icon name={glyphForGroup(group)} />
+          </span>
+          <h1 className="min-w-0 text-xl font-medium wrap-anywhere">
+            <BreakableName name={title} />
+          </h1>
         </span>
-        <h1 className="text-xl font-medium">{title}</h1>
         {known && page.data?.state === 'ok' && nothingWrong(page.data.data) ? (
           <span data-group-fine="">
             <HeadState tone="ok">{custom ? 'No definition in trouble' : group === 'workloads' ? 'No workload in trouble' : 'Nothing in trouble'}</HeadState>
@@ -239,7 +243,7 @@ function KindTile({
             ))}
           </span>
         ) : read.note === undefined ? null : (
-          <span className="text-xs text-muted">{read.note}</span>
+          <span className="text-xs wrap-anywhere text-muted">{read.note}</span>
         )}
       </span>
     </li>
