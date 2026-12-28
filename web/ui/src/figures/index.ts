@@ -1,5 +1,4 @@
 export { Field, type FieldCell, type FieldGroup } from './Field';
-export { IsoScene, deckOf, type Deck, type Stack, type Wire } from './iso';
 export { LEVELS, Mark, MarkShape, ink, rank, shade, worst, type Level } from './level';
 export { Emblem, type EmblemName } from './Emblem';
 export { ListHead, type ListPart } from './ListHead';
