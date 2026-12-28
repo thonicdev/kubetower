@@ -22,6 +22,11 @@ for (const width of [1280, 820, 390, 320]) {
       };
     });
     expect(reading).toEqual({ sideways: 0, cut: [] });
+    // What is wrong is read whole on a phone, where nothing can be hovered.
+    if (width < 700) {
+      const cutWhy = await page.locator('[data-group-page] tbody td:nth-child(4) > span').evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).length);
+      expect(cutWhy).toBe(0);
+    }
     await expect(page.locator('[data-kind-tile="statefulsets"]')).toHaveText('StatefulSetsRefused');
   });
 }

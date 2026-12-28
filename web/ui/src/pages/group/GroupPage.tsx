@@ -47,7 +47,7 @@ export function GroupPage(): ReactNode {
         <h1 className="text-xl font-medium">{title}</h1>
         {page.data?.state === 'ok' && nothingWrong(page.data.data) ? (
           <span data-group-fine="">
-            <HeadState tone="ok">Nothing in trouble</HeadState>
+            <HeadState tone="ok">{group === 'workloads' ? 'No workload in trouble' : 'Nothing in trouble'}</HeadState>
           </span>
         ) : null}
         {page.data?.state === 'ok' && page.data.data.accessNote !== undefined ? (
