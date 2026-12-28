@@ -193,7 +193,7 @@ describe('the composed envelope survives the page', () => {
 
     // And the failure is confined to its own panel: the other three drew.
     expect(page().querySelector('[data-kind="nodes"]')).not.toBeNull();
-    expect(text).toContain('Recent warningsNothing here');
+    expect(text).not.toContain('Recent warnings');
   });
 
   it('draws a panel the payload said nothing about as neither a state nor a blank', async () => {
@@ -588,10 +588,10 @@ describe('a list the server cut says so on its last page', () => {
     if (pager === null) throw new Error('the warnings panel drew no pager');
     const next = Array.from(pager.querySelectorAll('button')).find((button) => button.textContent === 'Next');
     if (next === undefined) throw new Error('no Next button');
-    for (let step = 0; step < 3; step += 1) fireEvent.click(next);
+    for (let step = 0; step < 39; step += 1) fireEvent.click(next);
 
     await waitFor(() => {
-      expect(pager.textContent).toContain('301–400 of 450, the first 400 shown');
+      expect(pager.textContent).toContain('391–400 of 450, the first 400 shown');
     });
     expect(page().textContent).toContain('event-399');
   });
@@ -669,7 +669,7 @@ describe('a metrics backend found and not reached (#127)', () => {
     expect(page().textContent).not.toContain('No metrics available');
   });
 
-  it('draws Over time as one quiet line, the sentence on hover, with a small retry', async () => {
+  it('draws the history as one quiet line, the sentence on hover, with a small retry', async () => {
     const said = 'service monitoring/prometheus:9090 found, but neither the API service proxy nor a port-forward reached it';
     stubFetch(
       withOverview({
@@ -692,7 +692,7 @@ describe('a metrics backend found and not reached (#127)', () => {
     mountApp('/c/prod');
 
     await waitFor(() => {
-      expect(page().textContent).toContain('Over time');
+      expect(page().querySelectorAll('[data-no-metrics]')).toHaveLength(2);
     });
     const text = page().textContent ?? '';
     expect(text).not.toContain('Could not be asked');

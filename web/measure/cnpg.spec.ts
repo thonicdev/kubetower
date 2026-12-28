@@ -20,7 +20,7 @@ for (const width of [320, 390, 820]) {
         const root = document.querySelector('[data-cnpg-page], [data-cnpg-cluster]');
         if (root === null) throw new Error('no page');
         const edge = root.getBoundingClientRect().right;
-        return [...root.querySelectorAll('*')].filter((e) => e.closest('[data-filters]') === null && e.getBoundingClientRect().right > edge + 0.5).map((e) => `${e.tagName} ${(e.textContent ?? '').slice(0, 20)}`);
+        return [...root.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > edge + 0.5).map((e) => `${e.tagName} ${(e.textContent ?? '').slice(0, 20)}`);
       });
       expect(past).toEqual([]);
       expect(await sideways(page)).toBe(0);
