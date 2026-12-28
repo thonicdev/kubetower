@@ -110,6 +110,11 @@ func TestACountThePersonMayMakeNowhereIsRefusedAndReadsNothing(t *testing.T) {
 		if !errors.As(err, &refused) || refused.Answer.Decision != access.Denied {
 			t.Errorf("in %v: %v; want the refusal", chosen, err)
 		}
+		// One reason per question: about every namespace only where every one was asked.
+		where := map[int]string{0: "in any namespace", 1: "in namespace shop", 2: "in the namespaces chosen"}[len(chosen)]
+		if err != nil && !strings.HasSuffix(err.Error(), where) {
+			t.Errorf("in %v: %q; want it to end with %q", chosen, err, where)
+		}
 		if len(held.paths) != 0 {
 			t.Errorf("in %v: read %v for a person who may list none", chosen, held.paths)
 		}
@@ -131,5 +136,36 @@ func TestACountThatCannotTellIsNoZero(t *testing.T) {
 	}
 	if n := len(held.paths); n != access.NarrowedReads {
 		t.Errorf("%d lists, want the bound of %d", n, access.NarrowedReads)
+	}
+}
+
+// A kind with no namespace is one question, whatever namespaces are chosen.
+func TestACountOfAKindWithNoNamespaceAsksForNone(t *testing.T) {
+	for _, chosen := range [][]string{nil, {"shop"}, {"shop", "web"}} {
+		for _, tc := range []struct {
+			may  string
+			want int
+		}{{"", 7}, {"shop", 0}} {
+			held := &replicaSets{held: map[string]int{"": 7}}
+			server := httptest.NewServer(held)
+			clients, err := kubernetes.NewForConfig(&rest.Config{Host: server.URL})
+			if err != nil {
+				t.Fatal(err)
+			}
+			reviews := &accesstest.Reviews{Answer: func(q accesstest.Question) (bool, error) {
+				return q.Attributes.Namespace == tc.may, nil
+			}}
+			total, _, _, err := CountObjects(context.Background(), Reader{Clients: clients, Gate: reviews.Gate(), Cluster: "prod"},
+				ClusterScoped("networking.k8s.io", "v1", "ingressclasses"), Scope{Chosen: chosen, All: allOf("shop", "web")})
+			server.Close()
+			if total != tc.want || (err != nil) != (tc.may != "") || (err != nil && len(held.paths) != 0) {
+				t.Errorf("in %v, may %q: %d, %v, read %v; want %d", chosen, tc.may, total, err, held.paths, tc.want)
+			}
+			for _, q := range reviews.Asked() {
+				if q.Attributes.Namespace != "" {
+					t.Errorf("in %v: asked in %q", chosen, q.Attributes.Namespace)
+				}
+			}
+		}
 	}
 }

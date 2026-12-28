@@ -113,7 +113,7 @@ function TroubleRow({ row, columns }: { row: TroubleEntry; columns: boolean }): 
       {/* What takes what the other columns leave, on one line, and is whole on
           hover. A phone has no hover, so there it wraps. */}
       <td className={`w-full max-w-0 max-md:col-span-2 max-md:col-start-3 max-md:row-start-2 max-md:max-w-none max-md:text-xs ${LINE_CELL} ${bodyCell(false, PAD)}`}>
-        <span className="block md:truncate max-md:whitespace-normal max-md:wrap-anywhere" title={row.detail} data-why="">
+        <span className={`block md:truncate max-md:whitespace-normal max-md:wrap-anywhere ${row.tone === 'muted' ? 'text-muted' : ''}`} title={row.detail} data-why="">
           {row.detail}
         </span>
       </td>
@@ -140,12 +140,21 @@ function TroubleRow({ row, columns }: { row: TroubleEntry; columns: boolean }): 
  * `columns` is for a page the list has to itself: the kind and the namespace have
  * a column each, where it is wide enough.
  */
-export function TroubleList({ rows, columns = false }: { rows: readonly TroubleEntry[]; columns?: boolean }): ReactNode {
+export function TroubleList({
+  rows,
+  columns = false,
+  label = 'Workloads not in the state they declare',
+}: {
+  rows: readonly TroubleEntry[];
+  columns?: boolean;
+  /** What the rows are, for who hears the table and does not see its title. */
+  label?: string;
+}): ReactNode {
   return (
-    <Paged items={rows} size={ATTENTION_ROWS} what="Workloads not in the state they declare">
+    <Paged items={rows} size={ATTENTION_ROWS} what={label}>
       {(shown) => (
         <PanelTable
-          label="Workloads not in the state they declare"
+          label={label}
           stacks
           pad={PAD}
           head={[

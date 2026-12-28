@@ -2030,8 +2030,8 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
   /** What the arrows walk: the kinds found, and the headings found. */
   const found = () => [...menu().querySelectorAll('[data-kind], [data-heading-found]')].map((one) => one.textContent);
 
-  async function typed(value: string): Promise<void> {
-    stubFetch(kinds);
+  async function typed(value: string, answers: Record<string, StubReply> = kinds): Promise<void> {
+    stubFetch(answers);
     mountApp('/c/prod/pods?namespace=shop');
     await waitFor(() => {
       expect(menu().textContent).toContain('Services');
@@ -2043,6 +2043,7 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
     ['overview', '/c/prod', 'cluster'],
     ['cluster', '/c/prod', 'cluster'],
     ['Workloads', '/c/prod/group/workloads?namespace=shop', 'workloads'],
+    ['Network', '/c/prod/group/network?namespace=shop', 'network'],
   ])('finds the page of a heading by %s, and Enter opens it', async (value, address, key) => {
     rememberNamespaces('prod', 'pods', ['shop']);
     await typed(value);
@@ -2063,6 +2064,43 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
   it('does not find a heading that has no page', async () => {
     await typed('config');
     expect(found()).toEqual(['Config maps']);
+  });
+
+  /** The note waits for the objects too: here their search fails. */
+  const settled = () =>
+    waitFor(() => {
+      expect(menu().querySelector('[data-found]')?.textContent).toContain('The search failed');
+    });
+
+  it('says that nothing matches where only a heading with no page would', async () => {
+    const { groups } = kinds['/api/c/prod/nav'].body.data;
+    const storage = { key: 'storage', label: 'Storage', items: [{ text: 'Volumes', href: '/c/prod/persistentvolumes' }] };
+    await typed('storage', { ...kinds, '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [...groups, storage] } } } });
+    await settled();
+    expect(menu().querySelector('[data-note="no-match"]')).not.toBeNull();
+    expect(menu().querySelector('[data-group="storage"]')).toBeNull();
+  });
+
+  it('counts the heading it found as a match', async () => {
+    await typed('overview');
+    await settled();
+    expect(menu().querySelector('[data-note="no-match"]')).toBeNull();
+  });
+
+  it('knows a heading by its whole name, and not by a part of it', async () => {
+    await typed('workl');
+    const link = () => group('workloads').querySelector('[data-group-link]');
+    expect(link()?.hasAttribute('data-heading-found')).toBe(true);
+    expect(link()?.hasAttribute('data-named')).toBe(false);
+    fireEvent.change(box(), { target: { value: 'workloads' } });
+    expect(link()?.hasAttribute('data-named')).toBe(true);
+  });
+
+  it('names the arrow of a heading apart from its link', async () => {
+    await typed('');
+    const [arrow, link] = ['[data-group-toggle]', '[data-group-link]'].map((one) => group('workloads').querySelector(one));
+    expect(arrow?.getAttribute('aria-label')).toBe('Workloads: kinds');
+    expect(link?.textContent).toBe('Workloads');
   });
 
   it('holds the headings open while it searches, and folds none', async () => {

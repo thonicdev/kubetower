@@ -25,15 +25,6 @@ type Scope struct {
 	All func() []string
 }
 
-// one is the namespace a single read is asked in: the only one chosen, or
-// every one.
-func (s Scope) one() string {
-	if len(s.Chosen) == 1 {
-		return s.Chosen[0]
-	}
-	return ""
-}
-
 // names is every namespace the page is about, by name.
 func (s Scope) names() []string {
 	if len(s.Chosen) > 0 || s.All == nil {
@@ -47,6 +38,12 @@ func (s Scope) names() []string {
 // one that cannot be told from none is an error too: neither is an empty list.
 func Listable(ctx context.Context, r Reader, q Question, scope Scope) (allowed []string, complete bool, err error) {
 	allowed, complete, err = r.Gate.ListableIn(ctx, r.Cluster, q.Attrs, scope.names())
+	var refused *access.Refused
+	if errors.As(err, &refused) && len(scope.Chosen) > 0 {
+		here := *refused
+		here.Chosen = true
+		err = &here
+	}
 	if err == nil && len(allowed) == 0 {
 		err = errors.New("the namespaces you may list it in are not known; choose one")
 	}
@@ -61,8 +58,11 @@ func Listable(ctx context.Context, r Reader, q Question, scope Scope) (allowed [
 // answer is about: a page of the whole cluster, narrowed afterwards, may hold
 // none of theirs.
 func CountObjects(ctx context.Context, r Reader, q Question, scope Scope) (total int, more bool, seen access.Visible, err error) {
-	if !q.Namespaced || len(scope.Chosen) == 1 {
-		return countIn(ctx, r, q, scope.one())
+	if !q.Namespaced {
+		return countIn(ctx, r, q, "")
+	}
+	if len(scope.Chosen) == 1 {
+		return countIn(ctx, r, q, scope.Chosen[0])
 	}
 	names, complete := scope.Chosen, true
 	wide := q.Attrs
