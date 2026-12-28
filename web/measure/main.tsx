@@ -2012,8 +2012,8 @@ function RedisScene(): ReactNode {
   const [router] = useState(() => createMemoryRouter([{ path: 'c/:cluster', children: redis.routes }], { initialEntries: [REDIS_AT] }));
   return (
     <>
-      <IconSprite />
       <RouterProvider router={router} />
+      <IconSprite />
     </>
   );
 }
