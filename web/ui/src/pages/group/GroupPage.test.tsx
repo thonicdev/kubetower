@@ -137,7 +137,10 @@ describe("the page of one of the menu's headings", () => {
               kinds: { services: kind(3, { wrong: [{ count: 1, word: 'no endpoint', tone: 'bad' }] }), [routes]: kind(2) },
               trouble: {
                 state: 'ok',
-                items: [{ kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'checkout', href: '/c/prod/services/shop/checkout' }, detail: 'No pod selected', tone: 'bad' }],
+                items: [
+                  { kind: { text: 'HTTPRoute' }, scope: { text: 'media' }, object: { text: 'upload' }, detail: 'BackendNotFound', tone: 'bad', age: '4h', since: '2026-12-27T20:00:00Z' },
+                  { kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'checkout', href: '/c/prod/services/shop/checkout' }, detail: 'No pod selected', tone: 'bad' },
+                ],
               },
             },
           },
@@ -188,6 +191,11 @@ describe("the page of one of the menu's headings", () => {
     expect(page.querySelector('[data-kind-column]')?.textContent).toBe('ClusterRoleBinding');
     expect(page.querySelector('tbody a[href="/c/prod/clusterrolebindings/legacy"]')?.textContent).toBe('legacy');
     expect(page.querySelector('[data-why]')?.textContent).toBe('ClusterRole metrics-v1 not found');
+    // No row has a date, so there is no column of dashes.
+    expect([...page.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['State', 'Namespace', 'Name', 'Kind', 'Namespace', 'What']);
+    // Nor a dash on a phone, before what is wrong: it is only heard.
+    const phone = [...page.querySelectorAll('tbody td.md\\:hidden')];
+    expect(phone.map((one) => [one.textContent, one.classList.contains('max-md:sr-only')])).toEqual([['—', true]]);
   });
 
   const apiGroups = (page: string, data: unknown) => {
