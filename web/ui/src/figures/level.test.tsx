@@ -24,8 +24,8 @@ describe('the states', () => {
     expect(worst([])).toBe('unknown');
   });
 
-  it('draw what is fine in the logo’s blue, not in the green of a pill', () => {
-    expect(ink('ok')).toBe('var(--color-deck)');
+  it('draw what is fine in green, and never in the logo’s blue', () => {
+    expect(ink('ok')).toBe('var(--color-ok)');
   });
 
   it('are an image only when they are named', () => {
