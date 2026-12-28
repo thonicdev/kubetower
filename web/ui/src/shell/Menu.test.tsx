@@ -2065,6 +2065,41 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
     expect(found()).toEqual(['Config maps']);
   });
 
+  /** The note waits for the objects too: here their search fails. */
+  const settled = () =>
+    waitFor(() => {
+      expect(menu().querySelector('[data-found]')?.textContent).toContain('The search failed');
+    });
+
+  it('says that nothing matches where only a heading with no page would', async () => {
+    await typed('storage');
+    await settled();
+    expect(menu().querySelector('[data-note="no-match"]')).not.toBeNull();
+    expect(menu().querySelector('[data-group="storage"]')).toBeNull();
+  });
+
+  it('counts the heading it found as a match', async () => {
+    await typed('overview');
+    await settled();
+    expect(menu().querySelector('[data-note="no-match"]')).toBeNull();
+  });
+
+  it('knows a heading by its whole name, and not by a part of it', async () => {
+    await typed('workl');
+    const link = () => group('workloads').querySelector('[data-group-link]');
+    expect(link()?.hasAttribute('data-heading-found')).toBe(true);
+    expect(link()?.hasAttribute('data-named')).toBe(false);
+    fireEvent.change(box(), { target: { value: 'workloads' } });
+    expect(link()?.hasAttribute('data-named')).toBe(true);
+  });
+
+  it('names the arrow of a heading apart from its link', async () => {
+    await typed('');
+    const [arrow, link] = ['[data-group-toggle]', '[data-group-link]'].map((one) => group('workloads').querySelector(one));
+    expect(arrow?.getAttribute('aria-label')).toBe('Workloads: kinds');
+    expect(link?.textContent).toBe('Workloads');
+  });
+
   it('holds the headings open while it searches, and folds none', async () => {
     localStorage.setItem('kubetower.menu.open', '["workloads"]');
     await typed('po');
