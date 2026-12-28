@@ -117,7 +117,7 @@ require (
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.3
 	github.com/aws/aws-sdk-go-v2/service/sso v1.41.3
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.3
-	github.com/aws/smithy-go v1.32.0
+	github.com/aws/smithy-go v1.32.1
 	github.com/coreos/go-oidc/v3 v3.22.0
 	github.com/creack/pty v1.1.24
 	github.com/ebitengine/purego v0.11.3
