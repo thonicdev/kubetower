@@ -156,18 +156,18 @@ interface Card {
   tip: string;
   /** The extra it opens, when it is one: off on this cluster, it leads to Settings › Extra. */
   extra?: string;
-  /** Its page under the cluster: '' is the Overview. */
+  /** Its page under the cluster: '' is the cluster's own. */
   page?: string;
 }
 
 /**
  * The product, as cards: each opens its view (#107). Their lines are the
  * site's (kubetower-site, `src/config/landing.ts` and `extras.ts`) where it has
- * one; Overview, Runtime Inspector and Event Intelligence have their own.
+ * one; Cluster, Runtime Inspector and Event Intelligence have their own.
  */
 const CARDS: readonly Card[] = [
   { key: 'clusters', icon: 'cluster', label: 'Clusters', tip: 'Every cluster your kubeconfig names, in one window.' },
-  { key: 'overview', icon: 'overview', label: 'Overview', tip: 'Nodes, workloads and capacity at a glance.', page: '' },
+  { key: 'overview', icon: 'overview', label: 'Cluster', tip: 'Nodes, workloads and capacity at a glance.', page: '' },
   { key: 'netinspect', icon: 'topology', label: 'Network Inspector', tip: 'Would one pod reach another? Read from the rules.', extra: 'netinspect', page: 'x/netinspect' },
   { key: 'runtime', icon: 'coffee', label: 'Runtime Inspector', tip: 'Java, Go and Node.js, inspected on a click.', extra: 'runtime', page: 'x/runtime' },
   { key: 'events', icon: 'pulse', label: 'Event Intelligence', tip: 'Events grouped by cause, under what changed.', extra: 'events', page: 'x/events' },

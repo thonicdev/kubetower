@@ -156,7 +156,7 @@ describe("What's new", () => {
     const cards = [...box.querySelectorAll<HTMLElement>('[data-whats-new-card]')];
     expect(cards.map((card) => card.querySelector('.font-medium')?.textContent)).toEqual([
       'Clusters',
-      'Overview',
+      'Cluster',
       'Network Inspector',
       'Runtime Inspector',
       'Event Intelligence',
