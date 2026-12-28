@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { brokenWords } from './words';
+import { brokenWords, cutText } from './words';
 
 /* Labels and dates of two extras in the whole console, whose rail and menu
  * take room a window's width does not tell. */
@@ -141,6 +141,7 @@ for (const [scene, columns] of [
       expect(drawn.map(({ past, cut }) => ({ past, cut }))).toEqual(drawn.map(() => ({ past: 0, cut: [] })));
       await expect(page.locator('[data-narrow]').first()).toBeVisible();
       expect(await brokenWords(page)).toEqual([]);
+      expect(await cutText(page)).toEqual([]);
       await page.locator('[data-name]').evaluateAll((all, long) => all.forEach((e) => (e.textContent = long)), LONG);
       expect((await read()).map((t) => t.past)).toEqual(drawn.map(() => 0));
     });
@@ -158,6 +159,7 @@ for (const width of [320, 344, 350, 360, 375, 390]) {
     const columns = await page.locator('thead th').evaluateAll((all) => all.filter((h) => h.getBoundingClientRect().width > 0).map((h) => h.textContent));
     expect(columns).toEqual(['Certificate', 'Expires']);
     expect(await brokenWords(page)).toEqual([]);
+    expect(await cutText(page)).toEqual([]);
     await page.locator('[data-name]').evaluateAll((all, long) => all.forEach((e) => (e.textContent = long)), LONG);
     expect(await past()).toEqual([0]);
   });

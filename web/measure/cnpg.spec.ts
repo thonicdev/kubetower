@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
-import { brokenWords } from './words';
+import { brokenWords, cutText } from './words';
 
 /* `?scene=extra-cnpg-<page>`: nothing of the Postgres pages goes past their edge, their long names and the lag read included. The filters scroll in their own line on a phone (`list-head.spec.ts`). */
 
@@ -110,6 +110,7 @@ for (const width of [320, 350, 360, 375, 390]) {
         await page.locator('[data-lag-replica]').first().waitFor();
       }
       expect(await brokenWords(page)).toEqual([]);
+      expect(await cutText(page)).toEqual([]);
       expect(await sideways(page)).toBe(0);
     });
   }
