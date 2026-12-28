@@ -96,7 +96,7 @@ for (const { scene, kept, wide, under } of TABLES) {
 
 /* A claim of a chart that repeats its own name is this long. */
 const LONG = 'prometheus-example-monitoring-stack-prometheus-db-prometheus-example-0';
-for (const scene of ['certmanager', 'storage', 'storage-orphans']) {
+for (const scene of ['certmanager', 'storage', 'storage-orphans', 'storage-volumes', 'storage-classes']) {
   for (const width of [768, 860, 1000, 1024, 1280]) {
     test(`at ${String(width)}, names of 70 characters push no column of ${scene} out`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -111,6 +111,36 @@ for (const scene of ['certmanager', 'storage', 'storage-orphans']) {
       }, LONG);
       expect(past.length).toBeGreaterThan(0);
       expect(past).toEqual(past.map(() => 0));
+    });
+  }
+}
+
+/* A phone has the name and the figures; what else a row says is under its name. */
+for (const [scene, columns] of [
+  ['storage', ['Claim', 'Used', 'Size']],
+  ['storage-orphans', ['Claim', 'Used', 'Size']],
+  ['storage-volumes', ['Volume', 'Size']],
+  ['storage-classes', ['Class']],
+] as const) {
+  for (const width of [320, 390]) {
+    test(`at ${String(width)}, ${scene} has no table to scroll and cuts nothing, long names included`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-${scene}&welcome=off`);
+      await expect(page.locator('[data-name]').first()).toBeVisible();
+      const read = () =>
+        page.locator('table').evaluateAll((all) =>
+          all.map((t) => ({
+            past: (t.parentElement as Element).scrollWidth - (t.parentElement as Element).clientWidth,
+            cut: [...t.querySelectorAll('td, td *')].filter((e) => e.clientWidth > 0 && getComputedStyle(e).overflowX !== 'visible' && e.scrollWidth > e.clientWidth).map((e) => e.textContent),
+            columns: [...t.querySelectorAll('thead th')].filter((h) => h.getBoundingClientRect().width > 0).map((h) => h.textContent),
+          })),
+        );
+      const drawn = await read();
+      expect(drawn[0]?.columns).toEqual(columns);
+      expect(drawn.map(({ past, cut }) => ({ past, cut }))).toEqual(drawn.map(() => ({ past: 0, cut: [] })));
+      await expect(page.locator('[data-narrow]').first()).toBeVisible();
+      await page.locator('[data-name]').evaluateAll((all, long) => all.forEach((e) => (e.textContent = long)), LONG);
+      expect((await read()).map((t) => t.past)).toEqual(drawn.map(() => 0));
     });
   }
 }

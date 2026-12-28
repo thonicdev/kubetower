@@ -2190,6 +2190,8 @@ export const EXTRA_SCENES = {
     tab: { key: 'ingress', kind: 'ingresses', namespace: 'shop', name: 'front' },
   },
   'extra-storage': { key: 'storage', answers: { [base('storage')]: STORAGE_OVERVIEW } },
+  'extra-storage-volumes': { key: 'storage', at: 'x/storage?show=volumes', answers: { [base('storage')]: STORAGE_OVERVIEW } },
+  'extra-storage-classes': { key: 'storage', at: 'x/storage?show=classes', answers: { [base('storage')]: STORAGE_OVERVIEW } },
   'extra-storage-orphans': { key: 'storage', at: 'x/storage?show=orphans', answers: { [base('storage')]: STORAGE_OVERVIEW } },
   // No snapshot kinds installed, and no kubelet readable: two absences, said apart.
   'extra-storage-bare': { key: 'storage', answers: { [base('storage')]: STORAGE_BARE } },

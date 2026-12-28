@@ -231,11 +231,16 @@ const ROOM = 'hidden @wide:table-cell';
 /** What mounts a claim is under the claim on a tablet. */
 const MOUNTED = 'hidden @4xl:table-cell';
 
+/** On a phone a table has the name, the figures and nothing to scroll to: the
+ *  other columns are under the name, or on the object's own page. */
+const COLUMN = 'hidden @xl:table-cell';
+const UNDER = 'block text-2xs text-muted @xl:hidden';
+
 /** The first column takes what the others leave, and its names break there: some
  *  charts' claims have names of 70 characters, which pushed the last columns out.
  *  Its heading asks for no width, so that the font does not decide what fits. */
-const FIRST = 'sm:min-w-16 sm:whitespace-normal sm:wrap-anywhere';
-const FIRST_HEAD = 'sm:max-w-0 sm:truncate';
+const FIRST = 'min-w-16 whitespace-normal wrap-anywhere';
+const FIRST_HEAD = 'max-w-0 truncate';
 
 /** A name in another column takes its own width up to a cap, then breaks. */
 const NAME = 'block w-max max-w-36 whitespace-normal wrap-anywhere @7xl:max-w-80';
@@ -254,10 +259,10 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
               <th className={`${headCell()} ${FIRST_HEAD}`}>Claim</th>
               <th className={headCell()}>Used</th>
               <th className={headCell()}>Size</th>
-              <th className={`${headCell()} max-sm:hidden`}>State</th>
+              <th className={`${headCell()} ${COLUMN}`}>State</th>
               <th className={`${headCell()} ${MOUNTED}`}>Mounted by</th>
               <th className={`${headCell()} ${ROOM}`}>Class</th>
-              <th className={headCell()}>Last snapshot</th>
+              <th className={`${headCell()} ${COLUMN}`}>Last snapshot</th>
               <th className={`${headCell()} ${ROOM}`}>Age</th>
             </tr>
           </thead>
@@ -265,7 +270,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
             {drawn.map((c) => (
               <tr key={`${c.namespace}/${c.name}`} className={ROW} data-claim={`${c.namespace}/${c.name}`}>
                 <td className={`${bodyCell()} ${FIRST}`}>
-                  <span className="flex items-center gap-2.5">
+                  <span className="flex items-center gap-2.5 @max-3xs:flex-col @max-3xs:items-start @max-3xs:gap-1">
                     <Disk share={c.fill.state === 'measured' && c.fill.percent !== undefined ? c.fill.percent / 100 : null} level={diskLevel(c)} />
                     <span className="min-w-0">
                       <Link data-name="" to={objectHref(cluster, 'persistentvolumeclaims', c.namespace, c.name)} className={`hover:underline ${focusRing}`}>
@@ -279,12 +284,22 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
                       )}
                       {/* What keeps the disk after its claim is said on a screen with no room for the class. */}
                       {c.reclaim === 'Retain' ? (
-                        <span data-under="" className="block text-2xs @wide:hidden">
+                        <span data-under="" className="hidden text-2xs @xl:block @wide:hidden">
                           Retain
                         </span>
                       ) : null}
-                      {/* On a phone the state is under the name, not past the edge. */}
-                      <span data-narrow-state="" className="block sm:hidden">
+                      {c.class === undefined && c.reclaim !== 'Retain' ? null : (
+                        <span data-narrow="class" className={UNDER}>
+                          {c.class}
+                          {c.reclaim === 'Retain' ? <span className="text-fg">{c.class === undefined ? 'Retain' : ' · Retain'}</span> : null}
+                        </span>
+                      )}
+                      {c.snapshot === undefined ? null : (
+                        <span data-narrow="snapshot" className={UNDER}>
+                          snapshot {age(c.snapshot.at, data.now)}
+                        </span>
+                      )}
+                      <span data-narrow-state="" className="block @xl:hidden">
                         <Troubles of={troublesOf(c)} small />
                       </span>
                     </span>
@@ -297,7 +312,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
                   {bytes(c.capacityBytes || c.requestedBytes)}
                   <span className="block text-2xs text-muted">{c.accessModes.join(' ')}</span>
                 </td>
-                <td className={`${bodyCell()} max-sm:hidden`}>
+                <td className={`${bodyCell()} ${COLUMN}`}>
                   <Troubles of={troublesOf(c)} />
                 </td>
                 <td className={`${bodyCell()} ${MOUNTED}`}>
@@ -318,7 +333,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
                   <span className="text-muted">{c.class ?? '—'}</span>
                   {c.reclaim === 'Retain' ? ' · Retain' : null}
                 </td>
-                <td className={bodyCell()}>
+                <td className={`${bodyCell()} ${COLUMN}`}>
                   {c.snapshot === undefined ? (
                     <span className="text-muted">—</span>
                   ) : (
@@ -350,12 +365,12 @@ export function Volumes({ cluster, data, rows }: { cluster: string; data: Overvi
           <thead className="bg-panel">
             <tr className={HEAD_ROW}>
               <th className={`${headCell()} ${FIRST_HEAD}`}>Volume</th>
-              <th className={headCell()}>State</th>
+              <th className={`${headCell()} ${COLUMN}`}>State</th>
               <th className={headCell()}>Size</th>
-              <th className={headCell()}>Reclaim</th>
-              <th className={headCell()}>Class</th>
-              <th className={headCell()}>Claim</th>
-              <th className={headCell()}>Age</th>
+              <th className={`${headCell()} ${COLUMN}`}>Reclaim</th>
+              <th className={`${headCell()} ${COLUMN}`}>Class</th>
+              <th className={`${headCell()} ${COLUMN}`}>Claim</th>
+              <th className={`${headCell()} ${COLUMN}`}>Age</th>
             </tr>
           </thead>
           <tbody>
@@ -366,17 +381,29 @@ export function Volumes({ cluster, data, rows }: { cluster: string; data: Overvi
                     {v.name}
                   </Link>
                   {v.driver === undefined ? null : <span className="block text-2xs text-muted">{v.driver}</span>}
+                  {v.claim === undefined ? null : (
+                    <span data-narrow="claim" className={UNDER}>
+                      {v.claim}
+                    </span>
+                  )}
+                  <span data-narrow="class" className={UNDER}>
+                    {v.class === undefined ? null : `${v.class} · `}
+                    <span className={v.reclaim === 'Retain' ? 'text-fg' : undefined}>{v.reclaim}</span>
+                  </span>
+                  <span data-narrow-state="" className="block @xl:hidden">
+                    <Troubles of={stateOf(v.phase, v.orphan)} small />
+                  </span>
                 </td>
-                <td className={bodyCell()}>
+                <td className={`${bodyCell()} ${COLUMN}`}>
                   <Troubles of={stateOf(v.phase, v.orphan)} />
                 </td>
                 <td className={`${bodyCell()} tabular-nums`}>
                   {bytes(v.capacityBytes)}
                   <span className="block text-2xs text-muted">{v.accessModes.join(' ')}</span>
                 </td>
-                <td className={`${bodyCell()} ${v.reclaim === 'Retain' ? '' : 'text-muted'}`}>{v.reclaim}</td>
-                <td className={bodyCell()}>{v.class ?? '—'}</td>
-                <td className={bodyCell()}>
+                <td className={`${bodyCell()} ${COLUMN} ${v.reclaim === 'Retain' ? '' : 'text-muted'}`}>{v.reclaim}</td>
+                <td className={`${bodyCell()} ${COLUMN}`}>{v.class ?? '—'}</td>
+                <td className={`${bodyCell()} ${COLUMN}`}>
                   {v.claim === undefined ? (
                     <span className="text-muted">—</span>
                   ) : (
@@ -385,7 +412,7 @@ export function Volumes({ cluster, data, rows }: { cluster: string; data: Overvi
                     </span>
                   )}
                 </td>
-                <td className={`${bodyCell()} tabular-nums text-muted`}>{age(v.created, data.now)}</td>
+                <td className={`${bodyCell()} ${COLUMN} tabular-nums text-muted`}>{age(v.created, data.now)}</td>
               </tr>
             ))}
           </tbody>
@@ -405,12 +432,12 @@ export function Classes({ cluster, data, rows }: { cluster: string; data: Overvi
         <thead className="bg-panel">
           <tr className={HEAD_ROW}>
             <th className={`${headCell()} ${FIRST_HEAD}`}>Class</th>
-            <th className={headCell()}>Provisioner</th>
-            <th className={headCell()}>Reclaim</th>
-            <th className={headCell()}>Binding</th>
-            <th className={headCell()}>Claims</th>
-            <th className={headCell()}>Volumes</th>
-            <th className={headCell()}>Age</th>
+            <th className={`${headCell()} ${COLUMN}`}>Provisioner</th>
+            <th className={`${headCell()} ${COLUMN}`}>Reclaim</th>
+            <th className={`${headCell()} ${COLUMN}`}>Binding</th>
+            <th className={`${headCell()} ${COLUMN}`}>Claims</th>
+            <th className={`${headCell()} ${COLUMN}`}>Volumes</th>
+            <th className={`${headCell()} ${COLUMN}`}>Age</th>
           </tr>
         </thead>
         <tbody>
@@ -424,18 +451,27 @@ export function Classes({ cluster, data, rows }: { cluster: string; data: Overvi
                   {k.default ? <Pill tone="info">default</Pill> : null}
                   {k.expansion ? <Pill title="allowVolumeExpansion">expand</Pill> : null}
                 </span>
+                <span data-narrow="class" className={UNDER}>
+                  <span className="block">{k.provisioner}</span>
+                  <span className="block">
+                    <span className={k.reclaim === 'Retain' ? 'text-fg' : undefined}>{k.reclaim}</span> · {k.binding}
+                  </span>
+                  <span className="block tabular-nums">
+                    {k.claims} {k.claims === 1 ? 'claim' : 'claims'} · {k.volumes} {k.volumes === 1 ? 'volume' : 'volumes'}
+                  </span>
+                </span>
                 <Troubles of={stateOf(undefined, k.orphan)} small />
               </td>
-              <td className={bodyCell()}>
+              <td className={`${bodyCell()} ${COLUMN}`}>
                 <span data-name="" className={NAME}>
                   {k.provisioner}
                 </span>
               </td>
-              <td className={bodyCell()}>{k.reclaim}</td>
-              <td className={bodyCell()}>{k.binding}</td>
-              <td className={`${bodyCell()} tabular-nums`}>{k.claims}</td>
-              <td className={`${bodyCell()} tabular-nums`}>{k.volumes}</td>
-              <td className={`${bodyCell()} tabular-nums text-muted`}>{age(k.created, data.now)}</td>
+              <td className={`${bodyCell()} ${COLUMN}`}>{k.reclaim}</td>
+              <td className={`${bodyCell()} ${COLUMN}`}>{k.binding}</td>
+              <td className={`${bodyCell()} ${COLUMN} tabular-nums`}>{k.claims}</td>
+              <td className={`${bodyCell()} ${COLUMN} tabular-nums`}>{k.volumes}</td>
+              <td className={`${bodyCell()} ${COLUMN} tabular-nums text-muted`}>{age(k.created, data.now)}</td>
             </tr>
           ))}
         </tbody>
