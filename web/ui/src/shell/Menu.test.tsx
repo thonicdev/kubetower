@@ -2043,6 +2043,7 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
     ['overview', '/c/prod', 'cluster'],
     ['cluster', '/c/prod', 'cluster'],
     ['Workloads', '/c/prod/group/workloads?namespace=shop', 'workloads'],
+    ['Network', '/c/prod/group/network?namespace=shop', 'network'],
   ])('finds the page of a heading by %s, and Enter opens it', async (value, address, key) => {
     rememberNamespaces('prod', 'pods', ['shop']);
     await typed(value);

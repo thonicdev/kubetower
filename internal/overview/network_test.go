@@ -241,3 +241,91 @@ func TestANetworkKindThePersonMayListNowhereIsRefusedAndNotZero(t *testing.T) {
 		}
 	}
 }
+
+// movedTo is an object in another namespace.
+func movedTo[T metav1.Object](namespace string, object T) T {
+	object.SetNamespace(namespace)
+	return object
+}
+
+// A list narrowed to some namespaces accuses nobody in the others: the person
+// who may not list a Service's endpoints there is not told that it has none.
+func TestAListNarrowedToSomeNamespacesAccusesNobodyInTheOthers(t *testing.T) {
+	kinds := []GroupKind{
+		{Slug: "services", Question: resources.InNamespace("", "v1", "services", "")},
+		{Slug: "endpointslices", Question: resources.InNamespace("discovery.k8s.io", "v1", "endpointslices", "")},
+		{Slug: "ingresses", Question: resources.InNamespace("networking.k8s.io", "v1", "ingresses", "")},
+	}
+	for narrowed, want := range map[string]map[string]string{
+		"endpointslices": {"Service shop/down": "No pod selected", "Ingress shop/lost": "Service gone not found", "Ingress web/lost": "Service gone not found"},
+		"services":       {"Service shop/down": "No pod selected", "Ingress shop/lost": "Service gone not found"},
+	} {
+		gate := (&accesstest.Reviews{Answer: func(q accesstest.Question) (bool, error) {
+			return q.Attributes.Resource != narrowed || q.Attributes.Namespace == "shop", nil
+		}}).Gate()
+		got, err := NetworkGroup(context.Background(), gate, client(
+			service("up", corev1.ServiceTypeClusterIP, true, 80), endpoints("up", "", true), service("down", corev1.ServiceTypeClusterIP, true, 80),
+			movedTo("web", service("up", corev1.ServiceTypeClusterIP, true, 80)), movedTo("web", endpoints("up", "", true)),
+			ingress("lost", backend("gone", "", 80)), movedTo("web", ingress("lost", backend("gone", "", 80))),
+		), resources.Scope{All: func() []string { return []string{"shop", "web"} }}, kinds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if rows := details(got); !reflect.DeepEqual(rows, want) {
+			t.Errorf("%s of shop only: %v; want %v", narrowed, rows, want)
+		}
+	}
+}
+
+// Several namespaces are read as every one, and kept to those chosen.
+func TestThePageOfSeveralNamespacesHoldsNothingOfTheOthers(t *testing.T) {
+	c := client()
+	objects := []runtime.Object{}
+	routes := []runtime.Object{}
+	for _, namespace := range []string{"shop", "web", "other"} {
+		pending := movedTo(namespace, service("edge", corev1.ServiceTypeLoadBalancer, true, 80))
+		objects = append(objects, pending, movedTo(namespace, endpoints("edge", "", true)), movedTo(namespace, ingress("lost", backend("gone", "", 80))))
+		routes = append(routes, movedTo(namespace, route("refused", "Accepted", "False", "NotAllowedByListeners", 2)))
+	}
+	c.Clients = fake.NewClientset(objects...)
+	c.Dynamic = dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+		map[schema.GroupVersionResource]string{gatewayAPI.WithResource("httproutes"): "HTTPRouteList"}, routes...)
+	got := networkGroup(t, c, "shop", "web")
+	want := map[string]string{}
+	for _, namespace := range []string{"shop", "web"} {
+		want["Service "+namespace+"/edge"] = "Load balancer pending"
+		want["Ingress "+namespace+"/lost"] = "Service gone not found"
+		want["HTTPRoute "+namespace+"/refused"] = "NotAllowedByListeners"
+	}
+	if rows := details(got); !reflect.DeepEqual(rows, want) {
+		t.Errorf("rows: %v; want %v", rows, want)
+	}
+	for _, slug := range []string{"services", "endpointslices", "ingresses", httpRoutesSlug} {
+		if tile := tileOf(t, got, slug); tile.Err != nil || tile.Total != 2 {
+			t.Errorf("%s: %+v; want the 2 of the namespaces chosen", slug, tile)
+		}
+	}
+}
+
+func TestAnIngressHasOneRowAndItsDefaultBackendIsLookedAt(t *testing.T) {
+	fallback := ingress("fallback", backend("web", "", 80))
+	fallback.Spec.DefaultBackend = &networkingv1.IngressBackend{Service: &networkingv1.IngressServiceBackend{Name: "old", Port: networkingv1.ServiceBackendPort{Number: 80}}}
+	got := networkGroup(t, client(service("web", corev1.ServiceTypeClusterIP, false, 80), fallback,
+		ingress("twice", backend("one", "", 80), backend("two", "", 80))))
+	want := map[string]string{"Ingress shop/fallback": "Service old not found", "Ingress shop/twice": "Service one not found"}
+	if rows := details(got); !reflect.DeepEqual(rows, want) || len(got.Trouble) != 2 {
+		t.Errorf("rows: %v (%d); want %v, one each", rows, len(got.Trouble), want)
+	}
+}
+
+func TestTheServicesSayHowManyAreLoadBalancers(t *testing.T) {
+	for want, balancers := range map[string]int{"": 0, "1 load balancer": 1, "2 load balancers": 2} {
+		objects := []runtime.Object{service("web", corev1.ServiceTypeClusterIP, false)}
+		for i := range balancers {
+			objects = append(objects, service("edge-"+string(rune('a'+i)), corev1.ServiceTypeLoadBalancer, false))
+		}
+		if note := tileOf(t, networkGroup(t, client(objects...)), "services").Note; note != want {
+			t.Errorf("%d load balancers: %q; want %q", balancers, note, want)
+		}
+	}
+}
