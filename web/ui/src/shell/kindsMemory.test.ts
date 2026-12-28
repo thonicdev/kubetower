@@ -3,6 +3,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { createElement, type ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { useCapabilities, useKindPreferences } from '../api';
 import { createQueryClient } from '../query/client';
 import { stubFetch } from '../testing/harness';
 
@@ -124,31 +125,36 @@ describe('moving a favorite (#471)', () => {
 
 describe('a read that failed, asked again', () => {
   it.each([
-    ['the capabilities', {}],
-    ["the server's copy", { '/api/capabilities': { body: { kindPreferences: true } } }],
-  ])('leaves the choice known: %s', async (_, routes) => {
+    ['the capabilities', {}, false],
+    ["the server's copy", { '/api/capabilities': { body: { kindPreferences: true } } }, true],
+  ])('leaves the choice known: %s', async (_, routes, keeps) => {
     stubFetch(routes);
     const client = createQueryClient();
     const wrapper = ({ children }: { children: ReactNode }): ReactNode =>
       createElement(QueryClientProvider, { client }, children);
-    const { result } = renderHook(() => useKindsChoice('prod'), { wrapper });
+    // The read's own state, drawn with the choice: what is asserted of one is
+    // asserted of the render where the other is pending again.
+    const { result } = renderHook(
+      () => {
+        const [capabilities, server] = [useCapabilities(), useKindPreferences(keeps)];
+        return { read: (keeps ? server : capabilities).status, choice: useKindsChoice('prod') };
+      },
+      { wrapper },
+    );
     await waitFor(() => {
-      expect(result.current.ready).toBe(true);
+      expect(result.current.read).toBe('error');
     });
-    const failed = client.getQueryCache().getAll().filter((query) => query.state.status === 'error');
-    expect(failed).toHaveLength(1);
+    expect(result.current.choice.ready).toBe(true);
 
     vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
-    await act(async () => {
-      void client.refetchQueries({ predicate: (query) => query === failed[0] });
-      await Promise.resolve();
+    void client.refetchQueries({ predicate: (query) => query.state.status === 'error' });
+    await waitFor(() => {
+      expect(result.current.read).toBe('pending');
     });
-    // Not vacuous: the query is pending again, as it is before a first answer.
-    expect(failed[0]?.state.status).toBe('pending');
-    expect(result.current.ready).toBe(true);
+    expect(result.current.choice.ready).toBe(true);
     act(() => {
-      result.current.toggleFavourite('jobs');
+      result.current.choice.toggleFavourite('jobs');
     });
-    expect(result.current.favourites).toEqual(['jobs']);
+    expect(result.current.choice.favourites).toEqual(['jobs']);
   });
 });
