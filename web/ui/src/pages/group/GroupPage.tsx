@@ -206,7 +206,7 @@ function KindTile({
           <Link
             to={withNamespaces(item.href ?? '', namespaces)}
             title={item.hint}
-            className={`min-w-0 flex-1 truncate text-sm font-semibold after:absolute after:inset-0 max-[359px]:whitespace-normal ${focusRingTight}`} /* style-allow: the narrowest phone */
+            className={`min-w-0 flex-1 text-sm font-semibold after:absolute after:inset-0 ${focusRingTight}`}
           >
             <BreakableName name={item.text} />
           </Link>

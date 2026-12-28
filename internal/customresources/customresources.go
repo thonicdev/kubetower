@@ -129,9 +129,12 @@ type Definition struct {
 	// Unready is why the API server does not serve the kind, as
 	// `NamesAccepted: KindConflict`; empty where it does, or says nothing.
 	Unready string
+	// NameConflict is why one of its names was refused while the kind is served
+	// all the same, as `NamesAccepted: ShortNamesConflict`.
+	NameConflict string
 	// Deleting is a definition being deleted, its objects with it.
 	Deleting bool
-	// Since is when either began.
+	// Since is when what one of them says began.
 	Since time.Time
 	// native marks a project kind the API server serves itself (native.go):
 	// no CRD defines it, so it resolves through discovery alone.

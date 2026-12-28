@@ -86,7 +86,8 @@ func (r apiReads) customGroupPage(ctx context.Context, name, group string, clien
 		if !whole && d.Group != group {
 			continue
 		}
-		definitions = append(definitions, overview.Definition{Name: d.Slug(), APIGroup: d.Group, Unready: d.Unready, Deleting: d.Deleting, Since: d.Since})
+		definitions = append(definitions, overview.Definition{Name: d.Slug(), APIGroup: d.Group,
+			Unready: d.Unready, NameConflict: d.NameConflict, Deleting: d.Deleting, Since: d.Since})
 		kinds = append(kinds, overview.GroupKind{Slug: d.Slug(), Question: definitionQuestion(d)})
 	}
 	// The kinds are the menu's, and the state of their definitions the person's

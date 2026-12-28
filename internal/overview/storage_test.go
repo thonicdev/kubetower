@@ -8,6 +8,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	"github.com/thonicdev/kubetower/internal/resources"
 )
@@ -16,7 +17,7 @@ import (
 
 var storageKinds = []GroupKind{
 	{Slug: claimsSlug, Question: resources.InNamespace("", "v1", claimsSlug, "")},
-	{Slug: "persistentvolumes", Question: resources.ClusterScoped("", "v1", "persistentvolumes")},
+	{Slug: volumesSlug, Question: resources.ClusterScoped("", "v1", volumesSlug)},
 	{Slug: classesSlug, Question: resources.ClusterScoped("storage.k8s.io", "v1", classesSlug)},
 }
 
@@ -73,7 +74,7 @@ func storage() *apiLists {
 			claim("shop", "batch-data", corev1.ClaimPending, &later),
 			claim("billing", "awaited-elsewhere", corev1.ClaimPending, &later),
 		},
-		"persistentvolumes": {
+		volumesSlug: {
 			volume("pv-fine", corev1.VolumeBound, corev1.PersistentVolumeReclaimRetain, ""),
 			volume("pv-failed", corev1.VolumeFailed, corev1.PersistentVolumeReclaimDelete, "VolumeFailedDelete"),
 			volume("pv-kept", corev1.VolumeReleased, corev1.PersistentVolumeReclaimRetain, ""),
@@ -130,7 +131,7 @@ func TestTheStoragePageSaysWhichClaimsAndVolumesAreStuck(t *testing.T) {
 	if tile := tileOf(t, got, claimsSlug); tile.Total != 11 || !reflect.DeepEqual(tile.Wrong, []WrongCount{{1, "lost", ClassBad}, {5, "pending", ClassWarn}}) {
 		t.Errorf("claims: %+v", tile)
 	}
-	if tile := tileOf(t, got, "persistentvolumes"); tile.Total != 4 || !reflect.DeepEqual(tile.Wrong, []WrongCount{{1, "failed", ClassBad}, {1, "released", ClassWarn}}) {
+	if tile := tileOf(t, got, volumesSlug); tile.Total != 4 || !reflect.DeepEqual(tile.Wrong, []WrongCount{{1, "failed", ClassBad}, {1, "released", ClassWarn}}) {
 		t.Errorf("volumes: %+v", tile)
 	}
 	if tile := tileOf(t, got, classesSlug); tile.Total != 2 || tile.Note != "later by default" {
@@ -157,13 +158,71 @@ func TestTheStorageTilesSayWhatIsBoundAndItsRoom(t *testing.T) {
 		"":                  {sized("a", "", corev1.ClaimPending)},
 	} {
 		got := pageFrom(t, StorageGroup, storageKinds, holding(map[string][]metav1.Object{claimsSlug: held,
-			"persistentvolumes": {free, volume("pv", corev1.VolumeBound, corev1.PersistentVolumeReclaimRetain, "")}}), anyone)
+			volumesSlug: {free, volume("pv", corev1.VolumeBound, corev1.PersistentVolumeReclaimRetain, "")}}), anyone)
 		if note := tileOf(t, got, claimsSlug).Note; note != want {
 			t.Errorf("claims: %q; want %q", note, want)
 		}
-		if note := tileOf(t, got, "persistentvolumes").Note; note != "1 bound" {
+		if note := tileOf(t, got, volumesSlug).Note; note != "1 bound" {
 			t.Errorf("volumes: %q; want the one that is bound", note)
 		}
+	}
+}
+
+// The class of each waits for a first pod, and no pod is there: only the volume
+// that was named says why the claim is stuck.
+func TestAClaimThatNamesItsVolumeSaysWhatIsWrongWithThatVolume(t *testing.T) {
+	later, block := "later", corev1.PersistentVolumeBlock
+	var claims, volumes []metav1.Object
+	pair := func(name string, change func(*corev1.PersistentVolumeClaim, *corev1.PersistentVolume)) {
+		p, v := claim("shop", name, corev1.ClaimPending, &later), volume("pv-"+name, corev1.VolumeAvailable, corev1.PersistentVolumeReclaimRetain, "")
+		p.UID, p.Spec.VolumeName, p.Spec.Resources.Requests = "now", v.Name, list("storage", "100Gi")
+		p.Spec.AccessModes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteOnce}
+		v.Spec.StorageClassName, v.Spec.AccessModes = later, p.Spec.AccessModes
+		change(p, v)
+		claims, volumes = append(claims, p), append(volumes, v)
+	}
+	kept := func(namespace, name, uid string) *corev1.ObjectReference {
+		return &corev1.ObjectReference{Namespace: namespace, Name: name, UID: types.UID(uid)}
+	}
+	pair("absent", func(p *corev1.PersistentVolumeClaim, _ *corev1.PersistentVolume) { p.Spec.VolumeName = "pv-gone" })
+	pair("taken", func(_ *corev1.PersistentVolumeClaim, v *corev1.PersistentVolume) {
+		v.Spec.ClaimRef = kept("shop", "other", "")
+	})
+	pair("again", func(_ *corev1.PersistentVolumeClaim, v *corev1.PersistentVolume) {
+		v.Spec.ClaimRef = kept("shop", "again", "before")
+	})
+	pair("small", func(_ *corev1.PersistentVolumeClaim, v *corev1.PersistentVolume) {
+		v.Spec.Capacity = list("storage", "99Gi")
+	})
+	pair("class", func(_ *corev1.PersistentVolumeClaim, v *corev1.PersistentVolume) { v.Spec.StorageClassName = "now" })
+	pair("mode", func(_ *corev1.PersistentVolumeClaim, v *corev1.PersistentVolume) { v.Spec.VolumeMode = &block })
+	pair("access", func(p *corev1.PersistentVolumeClaim, _ *corev1.PersistentVolume) {
+		p.Spec.AccessModes = []corev1.PersistentVolumeAccessMode{corev1.ReadWriteMany}
+	})
+	pair("fits", func(_ *corev1.PersistentVolumeClaim, v *corev1.PersistentVolume) {
+		v.Spec.ClaimRef = kept("shop", "fits", "")
+	})
+	held := func() *apiLists {
+		return holding(map[string][]metav1.Object{claimsSlug: claims, volumesSlug: volumes,
+			classesSlug: {storageClassOf("later", storagev1.VolumeBindingWaitForFirstConsumer, true)}})
+	}
+	want := map[string]string{}
+	for name, why := range map[string]string{
+		"absent": " · volume pv-gone not found", "taken": " · volume pv-taken is kept for another claim", "again": " · volume pv-again is kept for another claim",
+		"small": " · volume pv-small is too small", "class": " · volume pv-class is of another class", "mode": " · volume pv-mode has another volume mode",
+		"access": " · volume pv-access lacks an access mode", "fits": "",
+	} {
+		want["PersistentVolumeClaim shop/"+name] = "Pending" + why
+	}
+	if rows := details(pageFrom(t, StorageGroup, storageKinds, held(), anyone)); !reflect.DeepEqual(rows, want) {
+		t.Errorf("rows: %v; want %v", rows, want)
+	}
+	// The volumes are not to be read: the claims are stuck, and why is not known.
+	for row := range want {
+		want[row] = "Pending"
+	}
+	if rows := details(pageFrom(t, StorageGroup, storageKinds, held(), func(resource, _ string) bool { return resource != volumesSlug })); !reflect.DeepEqual(rows, want) {
+		t.Errorf("volumes refused: %v; want %v", rows, want)
 	}
 }
 
