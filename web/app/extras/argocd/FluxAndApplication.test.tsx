@@ -351,7 +351,9 @@ describe("one Application's page", () => {
   it('goes back to the list with its filter, or links to it from the first page of a tab', async () => {
     stub({ [ARGO]: argoRows, [APP]: { body: detail } });
     const router = mount(`${PAGE_PATH}?q=guest`);
-    fireEvent.click(await screen.findByRole('link', { name: 'Open Application guestbook' }));
+    const tile = () => document.querySelector('[data-app="argocd/guestbook"] a');
+    await settle(() => expect(tile()).not.toBeNull());
+    fireEvent.click(tile() as Element);
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
     await settle(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(`/c/docker-desktop/${PAGE_PATH}?q=guest`));
     cleanup();
