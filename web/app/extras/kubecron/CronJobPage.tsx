@@ -327,8 +327,8 @@ function Runs({
         <table className={`${TABLE} w-full`}>
           <thead>
             <tr className={HEAD_ROW}>
-              <th className={headCell()}>Started</th>
-              <th className={headCell()}>Outcome</th>
+              <th className={`${headCell()} @max-2xs:pr-1`}>Started</th>
+              <th className={`${headCell()} @max-2xs:px-1`}>Outcome</th>
               <th className={`${headCell()} hidden @xl:table-cell`}>Duration</th>
               <th className={`${headCell()} hidden @xl:table-cell`}>Exit</th>
               {sampled ? <th className={`${headCell()} hidden @xl:table-cell`}>Peak CPU / memory</th> : null}
@@ -351,7 +351,7 @@ function Runs({
             ) : (
               runs.map((r) => (
                 <tr key={r.id} data-run={r.id} aria-selected={r.id === selected} className={`${ROW} hover:bg-panel-2 ${r.id === log ? 'bg-panel-2' : ''}`}>
-                  <td className={`${bodyCell()} @max-xl:whitespace-normal`}>
+                  <td className={`${bodyCell()} @max-xl:whitespace-normal @max-2xs:pr-1`}>
                     <button type="button" onClick={() => onSelect(r.id)} className={`text-accent underline-offset-2 hover:underline ${focusRing}`}>
                       {momentOn(r.startedAt, day)}
                     </button>
@@ -370,7 +370,7 @@ function Runs({
                       ].join(' · ')}
                     </span>
                   </td>
-                  <td className={bodyCell()}>
+                  <td className={`${bodyCell()} @max-2xs:px-1`}>
                     <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
                     {r.retryCount > 0 ? <span className="ml-1 text-xs text-muted @max-xl:ml-0 @max-xl:block">{r.retryCount} retries</span> : null}
                   </td>
