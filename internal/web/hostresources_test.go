@@ -28,6 +28,10 @@ func TestSetResourcesIsAnsweredOnlyToAMountedExtensionAndForItsKinds(t *testing.
 		t.Errorf("the door takes %v", resourceKinds)
 	}
 	h := newActsHarness(t)
+	// Everything is there but the extension.
+	if _, err := (host{s: h.acts.s}).SetResources(r, "a-cluster", change); err == nil || !strings.Contains(err.Error(), "mounted extension") {
+		t.Errorf("a host with no extension answered: %v", err)
+	}
 	for _, kind := range []string{"Secret", "Pod", "Job", "deployments", ""} {
 		change.Kind = kind
 		if _, err := (host{s: h.acts.s, ext: "kubeadjust"}).SetResources(r, "a-cluster", change); err == nil || len(h.dyn.Actions()) != 0 {
