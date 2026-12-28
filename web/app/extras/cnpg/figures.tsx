@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { IsoScene, Mark, deckOf, ink, rank, worst, type Level, type Stack, type Wire } from '@kubetower/ui';
+import { IsoScene, MAX_PLATES, Mark, deckOf, ink, rank, worst, type Level, type Stack, type Wire } from '@kubetower/ui';
 
 import type { BackupMark, Disk, Instance, Lag, Member, Summary } from './data';
 import { ago, instanceWords, seconds } from './parts';
@@ -50,7 +50,7 @@ export const instances = (s: Summary): Instance[] => [...s.instances].sort((a, b
 export function plates(s: Summary): Level[] {
   const said = instances(s).map(instanceLevel);
   if (healthLevel(s) !== 'bad') return said;
-  const all = [...said, ...Array.from({ length: Math.max(0, s.expected - said.length) }, (): Level => 'unknown')];
+  const all = [...said, ...Array.from({ length: Math.min(MAX_PLATES, Math.max(0, s.expected - said.length)) }, (): Level => 'unknown')];
   return all.every((level) => level === 'ok') ? all.map(() => 'unknown') : all;
 }
 
@@ -114,7 +114,7 @@ export function ClusterScene({
     ...shown.map((r, n) => one(r, 2.7, (n - (shown.length - 1) / 2) * spread, n + 1)),
   ];
   // An empty deck: the operator has named no instance yet.
-  if (stacks.length === 0) stacks.push({ key: '', gx: 0, gy: 0, level: 'ok', plates: PLATES.replica, filled: 0 });
+  if (stacks.length === 0) stacks.push({ key: '', gx: 0, gy: 0, level: 'unknown', plates: PLATES.replica, filled: 0 });
   const decks = [deckOf(stacks, healthLevel(s), 1.25)];
   const wires: Wire[] =
     primary === undefined
@@ -133,7 +133,7 @@ export function ClusterScene({
   const archive = ARCHIVE_LEVEL[s.archive.state];
   if (archive !== 'off' && primary !== undefined) {
     const title = `WAL archive: ${s.archive.message ?? s.archive.state}`;
-    stacks.push({ key: 'archive', gx: -3.1, gy: 0, level: 'ok', plates: 2, filled: archive === 'unknown' ? null : 2, size: 0.62, title });
+    stacks.push({ key: 'archive', gx: -3.1, gy: 0, level: archive, plates: 2, filled: archive === 'unknown' ? null : 2, size: 0.62, title });
     wires.push({ key: 'archive', from: primary.name, to: 'archive', level: archive, title });
   }
   const said = `Topology: ${s.instances.map(instanceWords).join('; ')}${archive === 'off' ? '' : `; WAL archive ${s.archive.state}`}`;

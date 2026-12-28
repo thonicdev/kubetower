@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Field, IsoScene, Mark, Pill, deckOf, type Level, type Stack } from '@kubetower/ui';
+import { Field, IsoScene, MAX_PLATES, Mark, Pill, deckOf, type Level, type Stack } from '@kubetower/ui';
 
 import type { Broker, State, Summary, Topic } from './data';
 import { DASH, bytes, count } from './parts';
@@ -30,7 +30,8 @@ export function plates(s: Summary): Level[] {
   if (s.brokers === null) return ['unknown'];
   const bad = s.health === 'notReady' ? named(s) : 0;
   const rest: Level = s.health === 'ready' ? 'ok' : s.health === 'paused' ? 'off' : 'unknown';
-  return Array.from({ length: s.brokers }, (_, i) => (i < bad ? 'bad' : rest));
+  // No more than a tower draws: how many there are is written beside it.
+  return Array.from({ length: Math.min(s.brokers, MAX_PLATES) }, (_, i) => (i < bad ? 'bad' : rest));
 }
 
 export const topicLevel = (t: Topic): Level =>
@@ -56,7 +57,7 @@ export function brokerLevel(b: Broker): Level {
 }
 
 /** The disk alone: a broker may be in trouble with room to spare. */
-function diskLevel(b: Broker): Level {
+export function diskLevel(b: Broker): Level {
   const share = diskShare(b);
   return share === null || share <= 0.75 ? 'ok' : share > 0.9 ? 'bad' : 'warn';
 }
@@ -115,7 +116,7 @@ function Tower({ b, floor, controller, old }: { b: Broker; floor: string; contro
   return (
     <li data-broker={b.id} data-level={level} className="flex min-w-0 items-end gap-4">
       <span className="flex w-20 shrink-0 justify-center">
-        <IsoScene label={`Broker ${String(b.id)}: ${said(b)}`} stacks={[stack]} decks={[deckOf([stack], b.registered ? 'ok' : 'bad', 1.35)]} unit={28} old={old} />
+        <IsoScene label={`Broker ${String(b.id)}: ${said(b)}`} stacks={[stack]} decks={[deckOf([stack], b.registered && !podDown(b) ? 'ok' : 'bad', 1.35)]} unit={28} old={old} />
       </span>
       <div className="flex min-w-0 flex-1 flex-col gap-1 pb-1">
         <BrokerName b={b} controller={controller} />

@@ -17,11 +17,12 @@ import {
   trail,
   useDeclarePageFacts,
   useUrlParameter,
+  ink,
 } from '@kubetower/ui';
 
 import { askedAs, clusterQuery, listHref, stateQuery, topicHref, type Broker, type Detail, type State, type Topic } from './data';
 import { AclsView } from './AclsView';
-import { BrokerFacts, BrokerName, Brokers, TOWERS, brokerLevel, clusterLevel, diskShare, taken, topicLevel } from './figures';
+import { BrokerFacts, BrokerName, Brokers, TOWERS, brokerLevel, clusterLevel, diskLevel, taken, topicLevel } from './figures';
 import { GroupsView } from './GroupsView';
 import { Back, Bar, DASH, HealthPill, ListenerPill, Tabs, UserPick, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, cutNote, noteOf, unreadHint } from './states';
@@ -373,12 +374,11 @@ function Cards({ state }: { state: State }): ReactNode {
 
 function Card({ b, floor, controller }: { b: Broker; floor: string; controller: boolean }): ReactNode {
   const level = brokerLevel(b);
-  const share = diskShare(b) ?? 0;
   return (
     <li data-broker={b.id} data-level={level} className={`flex min-w-0 flex-col gap-1.5 rounded-lg border bg-panel p-3 ${level === 'bad' ? 'border-bad/60' : level === 'warn' ? 'border-warn/60' : 'border-line'}`}>
       <BrokerName b={b} controller={controller} />
       <span className="flex">
-        <Bar part={taken(b)} whole={b.disk?.total ?? null} tone={share > 0.9 ? 'bg-bad' : share > 0.75 ? 'bg-warn' : 'bg-accent'} />
+        <Bar part={taken(b)} whole={b.disk?.total ?? null} color={ink(diskLevel(b))} />
       </span>
       <BrokerFacts b={b} floor={floor} />
     </li>

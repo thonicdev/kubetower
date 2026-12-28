@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { REFRESH_MS, clusterQuery, overviewQuery, type Overview, type Source, type Summary } from './data';
 import { cnpg } from './index';
 import { roleCells } from './extension';
+import { plates } from './figures';
 
 afterEach(() => {
   cleanup();
@@ -420,6 +421,16 @@ describe('the Postgres (CNPG) page', () => {
     expect(['stuck', 'short', 'growing', 'fine'].map(plates)).toEqual(['unknown unknown unknown', 'ok ok unknown', 'ok ok', 'ok ok ok']);
   });
 
+  it('makes no more plates than a tower draws, however many instances are expected', async () => {
+    const huge = summary('huge', { health: 'degraded', expected: 5_000_000_000, ready: 3 });
+    expect(plates(huge).length).toBeLessThan(10);
+    stub({ [OVERVIEW]: { body: overview([huge]) } });
+    mount();
+    await screen.findByText('huge');
+    expect([...document.querySelectorAll('[data-plate]')].map((e) => e.getAttribute('data-plate')).filter((l) => l === 'unknown')).toHaveLength(4);
+    expect(document.querySelector('[data-cluster-card="db/huge"]')?.textContent).toContain('/5');
+  });
+
   it('says once that none is backed up, and gives the certificates their place', async () => {
     const two = [summary('a', { backup: none }), summary('b', { backup: none })];
     stub({ [OVERVIEW]: { body: overview(two) } });
@@ -497,6 +508,24 @@ describe('a cluster page', () => {
     await waitFor(() => expect(screen.getByLabelText('Backups').textContent).toContain('No backup in 30 d'));
   });
 
+  it('draws nothing in green of an archive that fails, nor of a cluster with no instance', async () => {
+    const body = { now: NOW, members: [], conditions: [], events: [], backups: [], scheduled: [], poolers: [], declared: [], sources: [], commands: [] };
+    const page = '/x/kind/cnpg/clusters/db/pg';
+    stub({ [page]: { body: { ...body, summary: summary('pg', { archive: { state: 'failing', message: 'exit status 2' } }) } } });
+    mount('x/cnpg/clusters/db/pg');
+    await screen.findByText('Primary and replicas');
+    expect(document.querySelector('[data-stack="archive"]')?.getAttribute('data-level')).toBe('bad');
+    cleanup();
+    const none = summary('pg', { health: 'failing', instances: [], ready: 0 });
+    delete none.primary;
+    stub({ [page]: { body: { ...body, summary: none } } });
+    mount('x/cnpg/clusters/db/pg');
+    await screen.findByText('Primary and replicas');
+    expect([...document.querySelectorAll('[data-stack]')].map((e) => e.getAttribute('data-level'))).toEqual(['unknown']);
+    // Nothing is paused either: the deck alone.
+    expect(document.querySelector('[data-mark="off"]')).toBeNull();
+  });
+
   it('draws the topology, the members, the timeline and the events', async () => {
     const s = summary('pg');
     stub({
@@ -523,6 +552,9 @@ describe('a cluster page', () => {
     expect(document.querySelectorAll('[data-member]')).toHaveLength(3);
     expect(document.querySelectorAll('[data-mark="completed"]')).toHaveLength(1);
     expect(document.querySelectorAll('[data-mark="failed"]')).toHaveLength(1);
+    const color = (mark: string) => document.querySelector<HTMLElement>(`[data-mark="${mark}"][data-level]`)?.style.background;
+    expect([color('completed'), color('failed')]).toEqual(['var(--color-ok)', 'var(--color-bad)']);
+    expect(document.querySelector('[data-stack="archive"]')?.getAttribute('data-level')).toBe('ok');
     expect(screen.getByText('Failing over from pg-2 to pg-1')).toBeTruthy();
     expect(screen.getByText(/Disks not measured/)).toBeTruthy();
   });
