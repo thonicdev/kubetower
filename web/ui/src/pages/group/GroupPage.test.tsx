@@ -89,6 +89,8 @@ describe("the page of one of the menu's headings", () => {
     expect(tile(page, 'deployments')?.textContent).toBe('Deployments12Failing2 not ready');
     expect(tile(page, 'pods')?.textContent).toBe('Pods≥ 1,500');
     expect(page.textContent).toContain('0 of 1 replicas ready · CrashLoopBackOff');
+    // The list has the page to itself: the kind and the namespace are columns.
+    expect([...page.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['State', 'Namespace', 'Name', 'Kind', 'Namespace', 'What', 'Since']);
     expect(fine(page)).toBeNull();
   });
 
@@ -106,6 +108,13 @@ describe("the page of one of the menu's headings", () => {
     expect(fine(await open(cluster({ kinds })))).not.toBeNull();
     document.body.replaceChildren();
     expect(fine(await open(cluster({ kinds, accessNote: 'Only the namespaces you may read.' })))).toBeNull();
+  });
+
+  it('says a suspension in gray, with no dot', async () => {
+    const page = await open(cluster({ kinds: { deployments: kind(2), jobs: kind(6, { note: '1 suspended' }), pods: kind(4) } }));
+    expect(tile(page, 'jobs')?.textContent).toBe('Jobs61 suspended');
+    expect(tile(page, 'jobs')?.querySelector('[data-tone]')).toBeNull();
+    expect(fine(page)).not.toBeNull();
   });
 
   it('leaves out the kinds the menu leaves out', async () => {
