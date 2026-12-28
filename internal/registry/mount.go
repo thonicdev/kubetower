@@ -203,6 +203,10 @@ func (unmountedHost) RefreshApplication(*http.Request, string, string, string) e
 	return errUnmounted
 }
 
+func (unmountedHost) SetResources(*http.Request, string, extension.ResourceChange) (extension.ResourceOutcome, error) {
+	return extension.ResourceOutcome{}, errUnmounted
+}
+
 func (unmountedHost) Setting(*http.Request, string, string) string { return "" }
 
 func (unmountedHost) MayReadLogs(*http.Request, string, string) error { return errUnmounted }

@@ -20,9 +20,9 @@ import { NamespaceView, NodesView, OverviewView } from './views';
  * holds both of its views and every suggestion, so a tab or a category chip is
  * drawn from the answer already here.
  *
- * **Nothing here changes a cluster.** A recommendation is a `kubectl set
- * resources`, which restarts every pod of its workload: it is drawn as text to
- * review and copy, and run by the operator: there is no Apply.
+ * **One thing here changes a cluster**: a suggestion of the namespace view,
+ * applied on its own after a dry run and a confirmation that say what restarts
+ * (`ApplySuggestion`). It is also a `kubectl set resources` to copy.
  *
  * **An empty page is a claim, and it has to be earned.** The four notes are
  * always there, and a cluster nobody could measure says so in place of every
@@ -309,7 +309,7 @@ function Body({
     case 'nodes':
       return <NodesView page={page} picked={picked} onPick={(state) => go({ state })} />;
     case 'namespace':
-      return <NamespaceView page={page} asked={categoryIn(asked)} onCategory={(cat) => go({ cat })} />;
+      return <NamespaceView cluster={cluster} page={page} asked={categoryIn(asked)} onCategory={(cat) => go({ cat })} />;
     default:
       return <OverviewView cluster={cluster} page={page} />;
   }

@@ -100,7 +100,7 @@ function WorkloadFix({ group: g }: { group: WorkloadRows }): ReactNode {
       </div>
       <ul className="flex flex-col gap-3">
         {g.rows.map((row, i) => (
-          <Finding key={`${row.container}/${row.resource}/${row.action}/${i}`} row={row} command={false} />
+          <Finding key={`${row.container}/${row.resource}/${row.action}/${i}`} row={row} />
         ))}
       </ul>
       {commands.length === 0 ? null : (

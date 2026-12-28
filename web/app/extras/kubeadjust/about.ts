@@ -11,8 +11,8 @@ export const about: ExtensionAbout = {
   keywords: ['CPU', 'Memory', 'Requests'],
   description:
     "Says whether each workload's CPU and memory requests and limits are the right size, from what its containers " +
-    'actually use, and grades how sure each recommendation is. It writes the kubectl commands that would fix them, ' +
-    'for you to review and run by hand: nothing is changed in the cluster from here. Nodes get a KubeAdjust tab ' +
+    'actually use, and grades how sure each recommendation is. Each one can be applied from ' +
+    'the page after a dry run, or copied as a kubectl command. Nodes get a KubeAdjust tab ' +
     'with their requests, limits, usage and pods, and Deployments, StatefulSets, DaemonSets and CronJobs one with their own ' +
     'recommendations.',
   reads: [
@@ -31,6 +31,7 @@ export const about: ExtensionAbout = {
     'list horizontalpodautoscalers (autoscaling), verticalpodautoscalers (autoscaling.k8s.io)',
     'list pods (metrics.k8s.io)',
     'get nodes/proxy, for disk figures',
+    'get and patch deployments, statefulsets, daemonsets, replicasets (apps), cronjobs (batch), to apply a suggestion',
     "list services, and get services/proxy (or create pods/portforward) on Prometheus's Service",
   ],
   requires: [
