@@ -179,6 +179,8 @@ it('KubeCron says what was missed, and nothing of a run in flight', () => {
   expect(of([one()], true, { history: { ok: false } })).toEqual(unread);
   expect(of([one()], true, { retained: { ok: false } })).toEqual({ level: 'unknown', text: 'Runs not read' });
   expect(of([one({ history: { runs: 2, failed: 2 } })])).toEqual({ level: 'bad', text: '1 failing' });
+  // A few failures are noise, as its page says: what is said is that they fire on time.
+  expect(of([one({ history: { runs: 4609, failed: 4, failing: false } })])).toEqual({ level: 'ok', text: '1 on time' });
   // No collector is the ordinary case, and with no CronJob it is asked nothing.
   expect(of([one()], true, { collector: { state: 'absent' }, history: { ok: false } })).toEqual({ level: 'ok', text: '1 on time' });
   expect(of([], true, { history: { ok: false } })).toEqual({ text: 'No CronJobs' });

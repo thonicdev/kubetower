@@ -19,17 +19,28 @@ export interface ExtraAnswer {
 
 type Asked = Extension & { home: NonNullable<Extension['home']> };
 
+/** One round of reads. The first shows no answer already too old; `again` is one made while the page stays open. */
+interface Round {
+  at: number;
+  again: boolean;
+}
+
 /**
  * The state of each of these extras that has one to give, by its key. Read one
- * after another, never together, and not again before five minutes: opening the
- * page costs a cluster no more than one extra's page at a time. Those that read
- * the whole cluster come last, and none holds the next more than half a minute.
- * An answer already too old as the page opens is not given: it is being read again.
+ * after another, never together: opening the page costs a cluster no more than
+ * one extra's page at a time. Those that read the whole cluster come last, and
+ * none holds the next more than half a minute.
+ *
+ * Read again five minutes after the last round ended, while the tab is seen.
+ * The answers of the round before stand until that one ends, all together, so
+ * that no tile moves and none contradicts another. A tab seen again after more
+ * than that is as a page just opened: what it had is too old to be given.
  */
 export function useExtraStates(cluster: string, keys: readonly string[]): ReadonlyMap<string, ExtraAnswer> {
   const { extensions } = useShell();
   const client = useQueryClient();
-  const [opened] = useState(() => Date.now());
+  const [round, setRound] = useState<Round>(() => ({ at: Date.now(), again: false }));
+  const [held, setHeld] = useState<ReadonlyMap<string, ExtraAnswer>>();
   const wanted = keys.join(',');
   const asked = useMemo(
     () =>
@@ -43,20 +54,46 @@ export function useExtraStates(cluster: string, keys: readonly string[]): Readon
   const answers = useQueries({ queries: asked.map((one) => ({ ...stateQuery(one, cluster), enabled: false })) });
   useEffect(() => {
     let here = true;
-    void readEach(client, asked, cluster, opened, () => here);
+    let ended: number | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const next = (): void => {
+      if (document.visibilityState !== 'visible') return;
+      // A computer that slept wakes with the tab in sight, and answers of hours ago.
+      if (ended === undefined || Date.now() - ended >= 2 * STATE_STALE_MS) {
+        setRound({ at: Date.now(), again: false });
+        return;
+      }
+      setHeld(new Map(asked.map((one) => [one.key, given(client.getQueryState<ExtensionState>(stateQuery(one, cluster).queryKey))])));
+      setRound({ at: Date.now(), again: true });
+    };
+    const seen = (): void => {
+      if (document.visibilityState === 'visible' && ended !== undefined && Date.now() - ended >= STATE_STALE_MS) setRound({ at: Date.now(), again: false });
+    };
+    document.addEventListener('visibilitychange', seen);
+    void readEach(client, asked, cluster, round, () => here).then(() => {
+      if (!here) return;
+      ended = Date.now();
+      setHeld(undefined);
+      timer = setTimeout(next, STATE_STALE_MS);
+    });
     return () => {
       here = false;
+      clearTimeout(timer);
+      document.removeEventListener('visibilitychange', seen);
     };
-  }, [client, asked, cluster, opened]);
+  }, [client, asked, cluster, round]);
   return new Map(
     asked.map((one, i): [string, ExtraAnswer] => {
       const answer = answers[i];
-      if (answer === undefined || isOld(answer, opened)) return [one.key, {}];
-      // One whose refresh failed says so: its last answer may no longer hold.
-      if (answer.isError) return [one.key, { error: answer.error }];
-      return [one.key, answer.data === undefined ? {} : { state: answer.data }];
+      return [one.key, held?.get(one.key) ?? (answer === undefined || isOld(answer, round.at) ? {} : given(answer))];
     }),
   );
+}
+
+/** What a read gave. One whose refresh failed says so: its last answer may no longer hold. */
+function given(answer: { status: string; data: ExtensionState | undefined; error: unknown } | undefined): ExtraAnswer {
+  if (answer?.status === 'error') return { error: answer.error };
+  return answer?.data === undefined ? {} : { state: answer.data };
 }
 
 /** How bad an answer is, or nothing while it is not known or has nothing to judge. */
@@ -92,15 +129,18 @@ async function inTime(one: Asked, cluster: string, signal: AbortSignal): Promise
   }
 }
 
-/** Whether an answer was already too old when the page opened. */
-const isOld = (last: { dataUpdatedAt: number; errorUpdatedAt: number }, opened: number): boolean => opened - Math.max(last.dataUpdatedAt, last.errorUpdatedAt) >= STATE_STALE_MS;
+const readAt = (last: { dataUpdatedAt: number; errorUpdatedAt: number }): number => Math.max(last.dataUpdatedAt, last.errorUpdatedAt);
 
-async function readEach(client: QueryClient, asked: readonly Asked[], cluster: string, opened: number, here: () => boolean): Promise<void> {
+/** Whether an answer was already too old when the round began. */
+const isOld = (last: { dataUpdatedAt: number; errorUpdatedAt: number }, at: number): boolean => at - readAt(last) >= STATE_STALE_MS;
+
+async function readEach(client: QueryClient, asked: readonly Asked[], cluster: string, round: Round, here: () => boolean): Promise<void> {
   for (const one of asked) {
     if (!here()) return;
     const query = stateQuery(one, cluster);
     const last = client.getQueryState(query.queryKey);
-    if (last !== undefined && last.fetchStatus !== 'fetching' && !isOld(last, opened)) continue;
+    const read = last !== undefined && last.fetchStatus !== 'fetching' && (round.again ? readAt(last) >= round.at : !isOld(last, round.at));
+    if (read) continue;
     // Its tile says a failure.
     await client.fetchQuery({ ...query, staleTime: 0 }).catch(() => undefined);
   }

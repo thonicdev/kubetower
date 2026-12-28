@@ -1,5 +1,5 @@
 import { act, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApiError } from '../../api';
 import type { Extension, ExtensionState } from '../../extension';
@@ -206,6 +206,116 @@ describe('the page of the extras', () => {
     });
     await waitFor(() => {
       expect(tiles(later)).toEqual(['oneFailing1 down']);
+    });
+  });
+
+  describe('left open', () => {
+    let seen: DocumentVisibilityState = 'visible';
+    const see = async (now: DocumentVisibilityState): Promise<void> => {
+      seen = now;
+      await act(async () => {
+        document.dispatchEvent(new Event('visibilitychange'));
+        await Promise.resolve();
+      });
+    };
+    const wait = (ms: number) =>
+      act(async () => {
+        await vi.advanceTimersByTimeAsync(ms);
+      });
+    beforeEach(() => {
+      seen = 'visible';
+      vi.spyOn(document, 'visibilityState', 'get').mockImplementation(() => seen);
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+    });
+    afterEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    /** Two extras, fine the first time; from the second on each answers once `answer` lets it. */
+    async function twice(): Promise<{ page: HTMLElement; asked: string[]; answer: () => Promise<void> }> {
+      const asked: string[] = [];
+      let release: (() => void) | undefined;
+      const one = (key: string, then: ExtensionState) =>
+        extra(key, () => {
+          asked.push(key);
+          if (asked.filter((each) => each === key).length === 1) return Promise.resolve({ level: 'ok', text: 'healthy' });
+          return new Promise((done) => {
+            release = () => {
+              done(then);
+            };
+          });
+        });
+      const page = await open([one('one', { level: 'warn', text: 'late' }), one('two', { level: 'bad', text: 'down' })]);
+      await waitFor(() => {
+        expect(fine(page)).toBe(true);
+      });
+      const answer = async (): Promise<void> => {
+        await act(async () => {
+          release?.();
+          await vi.advanceTimersByTimeAsync(10);
+        });
+      };
+      return { page, asked, answer };
+    }
+    const before = ['onehealthy', 'twohealthy'];
+    const after = ['twoFailingdown', 'oneWarninglate'];
+
+    it('is read again after five minutes, one by one, and changes only once all have answered', async () => {
+      const { page, asked, answer } = await twice();
+      await wait(STATE_STALE_MS - 5000);
+      expect(asked).toEqual(['one', 'two']);
+      await wait(6000);
+      expect(asked).toEqual(['one', 'two', 'one']);
+      expect([tiles(page), fine(page)]).toEqual([before, true]);
+      await answer();
+      expect(asked).toEqual(['one', 'two', 'one', 'two']);
+      expect([tiles(page), fine(page)]).toEqual([before, true]);
+      await answer();
+      await waitFor(() => {
+        expect([tiles(page), fine(page)]).toEqual([after, false]);
+      });
+      await wait(STATE_STALE_MS + 1000);
+      expect(asked).toHaveLength(5);
+    });
+
+    it('is not read while the tab is hidden, and shows nothing old once it is seen again', async () => {
+      const { page, asked, answer } = await twice();
+      await see('hidden');
+      await wait(2 * STATE_STALE_MS + 1000);
+      expect(asked).toEqual(['one', 'two']);
+      await see('visible');
+      expect(asked).toEqual(['one', 'two', 'one']);
+      expect([tiles(page), fine(page)]).toEqual([['one…', 'two…'], false]);
+      await answer();
+      await answer();
+      await waitFor(() => {
+        expect(tiles(page)).toEqual(after);
+      });
+    });
+
+    it('shows nothing old where the computer slept with the tab in sight', async () => {
+      const { page, asked } = await twice();
+      // Asleep, the clock goes on and the timers do not.
+      vi.setSystemTime(Date.now() + 8 * 60 * 60_000);
+      await wait(STATE_STALE_MS + 1000);
+      expect(asked).toEqual(['one', 'two', 'one']);
+      expect([tiles(page), fine(page)]).toEqual([['one…', 'two…'], false]);
+    });
+
+    it('is not read again for a tab hidden a moment', async () => {
+      const { page, asked } = await twice();
+      await see('hidden');
+      await wait(60_000);
+      await see('visible');
+      expect(asked).toEqual(['one', 'two']);
+      expect([tiles(page), fine(page)]).toEqual([before, true]);
+    });
+
+    it('is not read again once it is closed', async () => {
+      const { asked } = await twice();
+      await act(() => app.router.navigate('/c/prod/group/favourites'));
+      await wait(STATE_STALE_MS + 1000);
+      expect(asked).toEqual(['one', 'two']);
     });
   });
 
