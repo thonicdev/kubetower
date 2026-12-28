@@ -1,0 +1,42 @@
+import { expect, test } from '@playwright/test';
+import { sideways } from './sideways';
+
+/** The pages that show one thing out of a list, in the whole console: each has the one way back, before its title. */
+const PAGES = ['extra-cnpg-cluster', 'extra-kafka-cluster', 'extra-kafka-topic', 'extra-kafka-group', 'extra-argocd-app', 'extra-kubecron-job', 'extra-pending-pod'];
+
+for (const [what, hasTouch, side] of [['a mouse', false, 32], ['a finger', true, 44]] as const) {
+  test.describe(`the way back, to ${what}`, () => {
+    test.use({ hasTouch });
+    for (const scene of PAGES) {
+      for (const width of [320, 1280]) {
+        test(`of ${scene} at ${String(width)} is one, before the title, and covers nothing`, async ({ page }) => {
+          await page.setViewportSize({ width, height: 900 });
+          await page.goto(`/?scene=console-${scene}&welcome=off`);
+          const back = page.locator('main').getByRole('link', { name: 'Back', exact: true }).or(page.locator('main').getByRole('button', { name: 'Back', exact: true }));
+          await expect(back).toHaveCount(1);
+          await page.waitForLoadState('networkidle');
+          const drawn = await back.evaluate((arrow) => {
+            const box = arrow.getBoundingClientRect();
+            const title = document.querySelector('main h1');
+            const others = [...document.querySelectorAll('main :is(a, button, input, select)')].filter((e) => e !== arrow && e.checkVisibility());
+            const over = others.filter((e) => {
+              const b = e.getBoundingClientRect();
+              return b.left < box.right - 0.5 && b.right > box.left + 0.5 && b.top < box.bottom - 0.5 && b.bottom > box.top + 0.5;
+            });
+            return {
+              width: box.width,
+              height: box.height,
+              before: title !== null && (arrow.compareDocumentPosition(title) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0,
+              left: title !== null && box.left < title.getBoundingClientRect().left,
+              over: over.map((e) => e.textContent),
+            };
+          });
+          expect(drawn).toMatchObject({ before: true, left: true, over: [] });
+          expect(Math.round(drawn.width)).toBeGreaterThanOrEqual(side);
+          expect(Math.round(drawn.height)).toBeGreaterThanOrEqual(side);
+          expect(await sideways(page)).toBe(0);
+        });
+      }
+    }
+  });
+}

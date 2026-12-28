@@ -1,4 +1,5 @@
 import type { components } from '../ui/src/api/schema';
+import type { ApplicationDetail } from '../app/extras/argocd/application';
 import type { DeliveryAnswer } from '../app/extras/argocd/data';
 import type { FluxAnswer } from '../app/extras/argocd/flux';
 import type { SettingsAnswer } from '../app/extras/argocd/settings';
@@ -231,6 +232,29 @@ const ARGOCD_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('argocd')}settings`]: { tool: 'auto', argoUrl: 'https://argocd.example.com' } satisfies SettingsAnswer,
   // Flux CD is not installed: the page says nothing of it.
   [`${base('argocd')}flux`]: { objects: [], complete: true, absent: 'kind_unknown', message: 'This cluster serves no kustomizations.kustomize.toolkit.fluxcd.io, so Flux CD is not installed on it.' } satisfies FluxAnswer,
+};
+
+/** One Application, with a long name: its page, where Argo CD's own is one press away. */
+const ARGOCD_APP = { namespace: 'argocd', name: 'storefront-checkout-europe-west' };
+const ARGOCD_APP_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...ARGOCD_ANSWERS,
+  [`${base('argocd')}applications/${ARGOCD_APP.namespace}/${ARGOCD_APP.name}`]: {
+    ...ARGOCD_APP,
+    project: 'shop',
+    deleting: false,
+    source: { repoURL: GIT, path: 'apps/checkout', targetRevision: 'main' },
+    destination: { server: 'https://kubernetes.default.svc', namespace: 'shop' },
+    sync: 'Synced',
+    syncRevision: '4f9c2e1a7b3d5c8e9f0a1b2c3d4e5f6a7b8c9d0e',
+    health: 'Healthy',
+    automatedSync: true,
+    history: [],
+    conditions: [],
+    resources: [
+      { group: 'apps', kind: 'Deployment', namespace: 'shop', name: 'checkout-api', status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'deployments' },
+      { kind: 'Service', namespace: 'shop', name: 'checkout-api', status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'services' },
+    ],
+  } satisfies ApplicationDetail,
 };
 
 /* -------------------------------------------------------------------------- */
@@ -1867,6 +1891,7 @@ const ARGOCD_FLUX_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
 /** The scenes, by name: which extra, and what its routes answer. */
 export const EXTRA_SCENES = {
   'extra-argocd': { key: 'argocd', answers: ARGOCD_ANSWERS },
+  'extra-argocd-app': { key: 'argocd', answers: ARGOCD_APP_ANSWERS, at: `x/argocd/applications/${ARGOCD_APP.namespace}/${ARGOCD_APP.name}` },
   'extra-argocd-neither': { key: 'argocd', answers: ARGOCD_NEITHER_ANSWERS },
   'extra-argocd-flux': { key: 'argocd', answers: ARGOCD_FLUX_ANSWERS },
   'extra-kubecron': { key: 'kubecron', answers: KUBECRON_ANSWERS },
