@@ -94,7 +94,7 @@ export interface GaugeProps {
  * reading, decided once.
  *
  * **This has no caller.** It is an exported component nothing
- * imports; `Donut` draws the overview's readings and
+ * imports; `Tiles` draws the overview's readings and
  * `pages/resources/ResourceCell` the grid's. It is kept rather than deleted
  * because deleting a public export is a decision about the surface and not about
  * the style, and it is folded into the shared anatomy rather than left as a
