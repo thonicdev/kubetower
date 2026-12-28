@@ -7,7 +7,7 @@ import { Icon } from '../../components/Icon';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { Pill } from '../../components/Pill';
 import { useUrlList } from '../../components/useUrlList';
-import { CUSTOM_HEADING, FAVOURITES_PAGE, GROUP, isApiGroup } from '../../router/pages';
+import { CUSTOM_HEADING, EXTRA_PAGE, FAVOURITES_PAGE, GROUP, isApiGroup } from '../../router/pages';
 import { glyphForEntry, glyphForGroup } from '../../shell/kindGlyph';
 import { useKindsChoice } from '../../shell/kindsMemory';
 import { rememberNamespaces } from '../../shell/namespaceMemory';
@@ -20,6 +20,7 @@ import { Panel } from '../overview/Panel';
 import { HeadState } from '../overview/Tiles';
 import { TroubleList } from '../overview/TroubleList';
 import { useGroupPage, type GroupAnswer } from './data';
+import { ExtraPage } from './ExtraPage';
 import { FavouritesPage } from './FavouritesPage';
 import { KindTile, TILES } from './KindTile';
 
@@ -27,6 +28,7 @@ import { KindTile, TILES } from './KindTile';
  *  it, and what is not in the state it should be in. */
 export function GroupPage(): ReactNode {
   const { cluster = '', group = '' } = useParams<{ cluster: string; group: string }>();
+  if (group === EXTRA_PAGE) return <ExtraPage key={cluster} cluster={cluster} />;
   return group === FAVOURITES_PAGE ? <FavouritesPage key={cluster} cluster={cluster} /> : <HeadingPage cluster={cluster} group={group} />;
 }
 

@@ -10,6 +10,7 @@ for (const [scene, refused] of [
   ['group-storage', undefined],
   ['group-custom', undefined],
   ['group-favourites', 'Secrets'],
+  ['group-extra', undefined],
 ] as const)
 for (const width of [1280, 820, 390, 320]) {
   test(`${scene} holds in its column at ${String(width)}px`, async ({ page }) => {
@@ -18,7 +19,7 @@ for (const width of [1280, 820, 390, 320]) {
       if (window.innerWidth < 700) localStorage.setItem('kubetower.menu.mode', 'hidden');
     });
     await page.goto(`/?scene=${scene}`);
-    await page.waitForSelector(scene === 'group-favourites' ? '[data-kind-tile]' : '[data-group-page] table');
+    await page.waitForSelector(scene === 'group-favourites' ? '[data-kind-tile]' : scene === 'group-extra' ? '[data-extra-tile][data-level]' : '[data-group-page] table');
     const reading = await page.evaluate(() => {
       const main = document.querySelector('main');
       return {

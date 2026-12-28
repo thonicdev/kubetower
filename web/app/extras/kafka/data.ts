@@ -404,10 +404,12 @@ const REFRESH = { refetchInterval: 30_000, refetchIntervalInBackground: false } 
 /** What opens tunnels is read once, and again when asked. */
 const ONCE = { staleTime: Infinity, refetchOnWindowFocus: false, refetchOnReconnect: false, retry: false } as const;
 
+export const getOverview = (cluster: string, signal: AbortSignal): Promise<Overview> => read<Overview>(base(cluster), signal, (b) => Array.isArray(b.clusters), 'its overview');
+
 export function overviewQuery(cluster: string) {
   return queryOptions({
     queryKey: [KEY, 'overview', cluster] as const,
-    queryFn: ({ signal }) => read<Overview>(base(cluster), signal, (b) => Array.isArray(b.clusters), 'its overview'),
+    queryFn: ({ signal }) => getOverview(cluster, signal),
     ...REFRESH,
   });
 }

@@ -27,6 +27,7 @@ export const kubeadjust: Extension = {
   key: KEY,
   icon: 'sliders',
   emblem: 'sliders',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   nav: { label: 'KubeAdjust', path: PAGE_PATH },
   routes: [

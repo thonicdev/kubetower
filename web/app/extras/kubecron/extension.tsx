@@ -24,6 +24,7 @@ export const kubecron: Extension = {
   key: KEY,
   icon: 'clock',
   emblem: 'calendar',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   nav: { label: 'KubeCron', path: PAGE_PATH },
   routes: [

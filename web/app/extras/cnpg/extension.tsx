@@ -65,6 +65,7 @@ export const cnpg: Extension = {
   key: KEY,
   icon: 'database',
   emblem: 'replicas',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   nav: { label: 'Postgres (CNPG)', path: PAGE_PATH },
   routes: [

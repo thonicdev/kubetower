@@ -29,6 +29,7 @@ export const redis: Extension = {
   key: KEY,
   icon: 'layers',
   emblem: 'memory',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   // In the menu's Extra group: the inventory lists every Redis the cluster
   // runs. The tab below opens one from its Service, the tile from its Service

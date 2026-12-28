@@ -48,6 +48,8 @@ export interface Flux {
   list: ListResult<FluxObject>;
   /** A sentence beside the rows: a reconciler that is absent, a read that stopped. */
   note: string | undefined;
+  /** The read stopped before the end. */
+  cut?: boolean;
   refusal: Refusal | undefined;
   subject?: string | undefined;
 }
@@ -82,7 +84,7 @@ export async function getFlux(cluster: string, signal?: AbortSignal): Promise<Fl
     .slice()
     .sort((a, b) => a.kind.localeCompare(b.kind) || a.namespace.localeCompare(b.namespace) || a.name.localeCompare(b.name));
   const note = typeof body.note === 'string' && body.note !== '' ? body.note : undefined;
-  if (items.length > 0) return { list: { state: 'ok', items }, note, refusal: undefined };
+  if (items.length > 0) return { list: { state: 'ok', items }, note, cut: !body.complete, refusal: undefined };
   return {
     list: {
       state: 'empty',
@@ -93,6 +95,7 @@ export async function getFlux(cluster: string, signal?: AbortSignal): Promise<Fl
       },
     },
     note,
+    cut: !body.complete,
     refusal: undefined,
   };
 }

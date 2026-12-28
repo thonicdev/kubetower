@@ -33,6 +33,7 @@ import {
   type Overview,
   type Show,
 } from './data';
+import { calm, parts } from './home';
 import { ExpiryStrip, ProblemNotice, Seal, levelOf } from './parts';
 
 /** Rows drawn at once; "Show more" adds as many again. */
@@ -84,7 +85,7 @@ export function CertManager(): ReactNode {
               one="certificate"
               total={data.counts.total}
               floor={!data.complete}
-              calm={parts(data).every((p) => p.count === 0) ? 'ready' : undefined}
+              calm={calm(data)}
               parts={parts(data)}
               picked={show === 'all' ? '' : show}
               onPick={(key) => pick(showOf(key))}
@@ -136,22 +137,6 @@ export function CertManager(): ReactNode {
       )}
     </div>
   );
-}
-
-/** What is not calm, each a filter. A kind that was not read is said as one, never counted as none. */
-function parts(data: Overview): ListPart[] {
-  const c = data.counts;
-  const section = (key: Show, read: boolean, label: string, count: number, unread: string): ListPart =>
-    read ? { key, level: 'bad', label, count } : { key, level: 'unknown', label: unread, count: 1, all: true };
-  return [
-    { key: 'expired', level: 'bad', label: 'Expired', count: c.expired },
-    { key: 'week', level: 'bad', label: '< 7 days', count: c.week },
-    { key: 'notready', level: 'bad', label: 'Not ready', count: c.notReady },
-    section('acme', data.acme.state === 'read', 'ACME failing', c.acmeFailing, 'ACME not read'),
-    section('issuers', data.issuers.state === 'read', 'Issuers broken', c.issuersBroken, 'Issuers not read'),
-    { key: 'month', level: 'warn', label: '< 30 days', count: c.month },
-    { key: 'overdue', level: 'warn', label: 'Renewal late', count: c.renewalOverdue },
-  ];
 }
 
 function Answer({

@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 
-import { shade } from './level';
+import { ink as levelInk, shade, type Level } from './level';
 
 /**
  * The extras' emblems: each the thing it is about, in the console's isometric
@@ -249,12 +249,15 @@ const BOARD_FRAME = '-23 -50 50 62';
  *  off, grayed where it is on and cannot open. The name beside it says it.
  *  `bare` is for under 40 px: no plinth, the object alone filling the box it
  *  is given, and gray rather than an outline while off, which is unreadable
- *  that small. */
-export function Emblem({ name, of, state = 'on', width = 132, bare = false }: { bare?: boolean; name?: EmblemName | undefined; /** Its key, which makes the drawing of one that names none. */ of: string; state?: 'on' | 'off' | 'unusable'; width?: number }): ReactNode {
+ *  that small. `level` draws it in a state's color, and not in the blue of what
+ *  is no state. */
+export function Emblem({ name, of, state = 'on', width = 132, bare = false, level }: { bare?: boolean; level?: Level | undefined; name?: EmblemName | undefined; /** Its key, which makes the drawing of one that names none. */ of: string; state?: 'on' | 'off' | 'unusable'; width?: number }): ReactNode {
   const lit = state !== 'off';
   if (bare) {
+    // Every shade of the drawing is mixed from this one color.
+    const tint = level === undefined ? undefined : ({ '--color-deck': levelInk(level) } as CSSProperties);
     return (
-      <svg aria-hidden="true" viewBox={name === undefined ? BOARD_FRAME : FRAME[name]} className={`size-full ${lit ? '' : 'opacity-60'} ${state === 'on' ? '' : 'grayscale'}`} data-emblem={state} data-emblem-name={name ?? 'made'}>
+      <svg style={tint} data-emblem-level={level} aria-hidden="true" viewBox={name === undefined ? BOARD_FRAME : FRAME[name]} className={`size-full ${lit ? '' : 'opacity-60'} ${state === 'on' ? '' : 'grayscale'}`} data-emblem={state} data-emblem-name={name ?? 'made'}>
         {(name === undefined ? board(of) : DRAWN[name])(kit(true))}
       </svg>
     );

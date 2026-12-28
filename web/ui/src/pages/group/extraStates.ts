@@ -1,0 +1,71 @@
+import { useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo } from 'react';
+
+import type { Extension, ExtensionState } from '../../extension';
+import type { Level } from '../../figures/level';
+import { useShell } from '../../shell/ShellContext';
+
+/** How long an extra's state is served before it is read again. */
+export const STATE_STALE_MS = 5 * 60_000;
+
+/** What an extra answered. Neither a state nor an error: it is being read, or waits for its turn. */
+export interface ExtraAnswer {
+  state?: ExtensionState;
+  error?: unknown;
+}
+
+type Asked = Extension & { home: NonNullable<Extension['home']> };
+
+/**
+ * The state of each of these extras that has one to give, by its key. Read one
+ * after another, never together, and not again before five minutes: opening the
+ * page costs a cluster no more than one extra's page at a time.
+ */
+export function useExtraStates(cluster: string, keys: readonly string[]): ReadonlyMap<string, ExtraAnswer> {
+  const { extensions } = useShell();
+  const client = useQueryClient();
+  const wanted = keys.join(',');
+  const asked = useMemo(
+    () => wanted.split(',').flatMap((key) => extensions.filter((one): one is Asked => one.key === key && one.home !== undefined)),
+    [wanted, extensions],
+  );
+  // Watched here and read below: a query left to start by itself starts with the others.
+  const answers = useQueries({ queries: asked.map((one) => ({ ...stateQuery(one, cluster), enabled: false })) });
+  useEffect(() => {
+    let here = true;
+    void readEach(client, asked, cluster, () => here);
+    return () => {
+      here = false;
+    };
+  }, [client, asked, cluster]);
+  return new Map(
+    asked.map((one, i) => {
+      const answer = answers[i];
+      // One whose refresh failed says so: its last answer may no longer hold.
+      if (answer?.isError === true) return [one.key, { error: answer.error }];
+      return [one.key, answer?.data === undefined ? {} : { state: answer.data }];
+    }),
+  );
+}
+
+/** How bad an answer is, or nothing while it is not known or has nothing to judge. */
+export function levelOfExtra(answer: ExtraAnswer | undefined): Level | undefined {
+  return answer?.error === undefined ? answer?.state?.level : 'unknown';
+}
+
+const stateQuery = (one: Asked, cluster: string) => ({
+  queryKey: ['extension-home', one.key, cluster] as const,
+  queryFn: ({ signal }: { signal: AbortSignal }) => one.home(cluster, signal),
+  retry: false,
+});
+
+async function readEach(client: QueryClient, asked: readonly Asked[], cluster: string, here: () => boolean): Promise<void> {
+  for (const one of asked) {
+    if (!here()) return;
+    const query = stateQuery(one, cluster);
+    const last = client.getQueryState(query.queryKey);
+    if (last?.fetchStatus !== 'fetching' && Date.now() - Math.max(last?.dataUpdatedAt ?? 0, last?.errorUpdatedAt ?? 0) < STATE_STALE_MS) continue;
+    // Its tile says a failure.
+    await client.fetchQuery({ ...query, staleTime: 0 }).catch(() => undefined);
+  }
+}

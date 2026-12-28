@@ -5,6 +5,7 @@ import { ListHead, OldAnswer, Pending, Pill, TILES, TileGrid, TowerTile, Windowe
 
 import { inventoryQuery, type Deployment, type Health, type Inventory } from './data';
 import { HEALTH_LEVEL, Modules, modules } from './figures';
+import { FILTERS, WORD, calm, matches, parts, type Filter } from './home';
 import { ExternalTile, ProblemNotice, instanceHref, inventoryHref, serviceHref } from './parts';
 import { mainMember, modeOf } from './tiles';
 
@@ -21,13 +22,7 @@ import { mainMember, modeOf } from './tiles';
  * page's, one click away.
  */
 
-/** The filters, as the tiles and the address name them. */
-export const FILTERS = ['all', 'degraded', 'down', 'unknown', 'redis', 'valkey'] as const;
-export type Filter = (typeof FILTERS)[number];
-
 export const REFRESH_MS = 30_000;
-
-const WORD: Readonly<Record<Health, string>> = { healthy: 'Healthy', degraded: 'Degraded', down: 'Down', unknown: 'Not read' };
 
 const HINT: Readonly<Record<Health, string>> = {
   healthy: 'Every server pod is ready',
@@ -35,21 +30,6 @@ const HINT: Readonly<Record<Health, string>> = {
   down: 'No server pod is ready',
   unknown: 'Its pods could not be read',
 };
-
-export function matches(d: Deployment, f: Filter): boolean {
-  switch (f) {
-    case 'degraded':
-    case 'down':
-    case 'unknown':
-      return d.health === f;
-    case 'redis':
-      return d.engine === 'Redis';
-    case 'valkey':
-      return d.engine === 'Valkey';
-    default:
-      return true;
-  }
-}
 
 export function RedisViewer(): ReactNode {
   const { cluster = '' } = useParams<{ cluster: string }>();
@@ -100,7 +80,7 @@ function Board({ cluster, data, old, stale }: { cluster: string; data: Inventory
   const filter: Filter = (FILTERS as readonly string[]).includes(raw) ? (raw as Filter) : 'all';
   const rows: Row[] = data.namespaces.flatMap((ns) => ns.deployments.map((d) => ({ namespace: ns.name, d })));
   const external = data.external ?? [];
-  const part = (key: Filter, label: string) => ({ key, label, count: rows.filter((r) => matches(r.d, key)).length });
+  const deployments = rows.map((r) => r.d);
   // The gravest first; as the route answered them, by namespace then by name, within a state.
   const list = rows.filter((r) => matches(r.d, filter)).sort((a, b) => rank(HEALTH_LEVEL[a.d.health]) - rank(HEALTH_LEVEL[b.d.health]));
 
@@ -112,14 +92,8 @@ function Board({ cluster, data, old, stale }: { cluster: string; data: Inventory
         one="deployment"
         total={rows.length}
         floor={!data.complete}
-        calm={rows.every((r) => r.d.health === 'healthy') ? 'healthy' : undefined}
-        parts={[
-          { ...part('down', WORD.down), level: 'bad' },
-          { ...part('degraded', WORD.degraded), level: 'warn' },
-          { ...part('unknown', WORD.unknown), level: 'unknown' },
-          part('redis', 'Redis'),
-          part('valkey', 'Valkey'),
-        ]}
+        calm={calm(deployments)}
+        parts={parts(deployments)}
         picked={filter === 'all' ? '' : filter}
         onPick={setShow}
       />

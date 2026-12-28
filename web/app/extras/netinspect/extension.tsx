@@ -22,6 +22,7 @@ export const netinspect: Extension = {
   key: KEY,
   icon: 'topology',
   emblem: 'nodes',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   nav: { label: 'Network Inspector', path: PAGE_PATH },
   routes: [

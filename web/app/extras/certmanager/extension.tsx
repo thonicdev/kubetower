@@ -29,6 +29,7 @@ export const certmanager: Extension = {
   key: KEY,
   icon: 'certificate',
   emblem: 'certificate',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   nav: { label: 'Cert Manager', path: PAGE_PATH },
   routes: [

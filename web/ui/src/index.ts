@@ -18,6 +18,7 @@ export type {
   ExtensionShortcut,
   ExtensionShortcutTarget,
   ExtensionOverviewTile,
+  ExtensionState,
   ExtensionStatus,
   ExtensionMeter,
   ExtensionMeterSegment,

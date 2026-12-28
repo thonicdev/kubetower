@@ -3,6 +3,7 @@ import type { RouteObject } from 'react-router';
 
 import type { IconName } from './components/Icon';
 import type { EmblemName } from './figures/Emblem';
+import type { Level } from './figures/level';
 
 /**
  * The TypeScript half of the extension contract. Its Go half is
@@ -119,6 +120,14 @@ export interface Extension {
    */
   overview?: ExtensionOverviewTile;
   /**
+   * How it is on a cluster, for its tile on the pages of the Extra heading and
+   * of the favorites. **Optional.** By the rules of its own page, from the
+   * reads that page makes: the tile and the page never disagree. Asked while
+   * one of the two pages is open, one extra after another, and not again before
+   * five minutes. A rejection is said on the tile, as refused or as not read.
+   */
+  home?: (cluster: string, signal: AbortSignal) => Promise<ExtensionState>;
+  /**
    * What Settings → Extra says about it before anyone turns it on: the
    * preview a click on its tile opens, beside the button that turns it on.
    *
@@ -151,6 +160,14 @@ export interface ExtensionActivity {
   /** Drawn with the object's identity. Wrap it in `lazy`; the panel provides
    *  the `Suspense`. */
   Component: ComponentType<ExtensionTabProps>;
+}
+
+/** How an extension is on a cluster; see `Extension.home`. */
+export interface ExtensionState {
+  /** Absent where there is nothing to judge. `ok` only over a whole read. */
+  level?: Level;
+  /** The first thing wrong, or what is fine: "2 not ready", "9 healthy". */
+  text: string;
 }
 
 /** An extension's tile on the Overview; see `Extension.overview`. */

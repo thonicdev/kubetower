@@ -17,6 +17,7 @@ export const storage: Extension = {
   key: KEY,
   icon: 'volume',
   emblem: 'disk',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   nav: { label: 'Storage Inspector', path: PAGE_PATH },
   routes: [

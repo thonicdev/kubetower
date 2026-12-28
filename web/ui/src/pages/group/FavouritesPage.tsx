@@ -1,13 +1,10 @@
 import { useEffect, type ReactNode } from 'react';
-import { Link } from 'react-router';
 
 import { useNamespaces, useNav, useNavGroupsInHand, type Ref } from '../../api';
-import { BreakableName } from '../../components/BreakableName';
 import { Icon } from '../../components/Icon';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { Pill } from '../../components/Pill';
 import { useUrlList } from '../../components/useUrlList';
-import { Emblem } from '../../figures/Emblem';
 import { focusRing } from '../../focus';
 import { extraKeyOfHref } from '../../shell/favouriteExtras';
 import { favouriteOf, favouriteRows } from '../../shell/favourites';
@@ -16,11 +13,12 @@ import { useKindsChoice } from '../../shell/kindsMemory';
 import { rememberNamespaces } from '../../shell/namespaceMemory';
 import { rememberedGroup } from '../../shell/navMemory';
 import { useDeclarePageFacts } from '../../shell/pageFacts';
-import { useShell } from '../../shell/ShellContext';
 import { kindSlugOf } from '../../shell/unusedKinds';
 import { ValueView } from '../../state/Result';
 import { useKindFigures, type KindFigures } from './data';
-import { KindTile, NAME, TILE, TILES } from './KindTile';
+import { ExtraTile } from './ExtraTile';
+import { useExtraStates } from './extraStates';
+import { KindTile, TILES } from './KindTile';
 
 /** A tile per favorite of the menu, in its order, kinds and extras together. */
 export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
@@ -38,6 +36,10 @@ export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
   );
   const rows = favouriteRows([...groups, ...inHand.flatMap((group) => group ?? [])], choice.favourites);
   const slugs = rows.flatMap((row) => kindSlugOf(row.href) ?? []);
+  const states = useExtraStates(
+    cluster,
+    rows.flatMap((row) => extraKeyOfHref(row.href) ?? []),
+  );
   const figures = useKindFigures(cluster, slugs, namespaces);
   const note = figures.data?.state === 'ok' ? figures.data.data.accessNote : undefined;
   useDeclarePageFacts({ title: 'Favorites' });
@@ -53,7 +55,7 @@ export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
         const slug = kindSlugOf(row.href);
         const star = <Star item={row} onPress={choice.toggleFavourite} />;
         return slug === undefined ? (
-          <ExtraTile key={row.href} item={row} end={star} />
+          <ExtraTile key={row.href} item={row} answer={states.get(extraKeyOfHref(row.href) ?? '')} end={star} />
         ) : (
           <KindTile
             key={row.href}
@@ -123,21 +125,5 @@ function Star({ item, onPress }: { item: Ref; onPress: (favourite: string) => vo
     >
       <Icon name="starred" />
     </button>
-  );
-}
-
-function ExtraTile({ item, end }: { item: Ref; end: ReactNode }): ReactNode {
-  const { extensions } = useShell();
-  const key = extraKeyOfHref(item.href) ?? '';
-  return (
-    <li data-extra-tile={key} className={TILE}>
-      <span className="grid size-9 shrink-0 place-items-center">
-        <Emblem bare name={extensions.find((one) => one.key === key)?.emblem} of={key} />
-      </span>
-      <Link to={item.href ?? ''} title={item.hint} className={NAME}>
-        <BreakableName name={item.text} />
-      </Link>
-      {end}
-    </li>
   );
 }

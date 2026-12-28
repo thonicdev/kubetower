@@ -17,6 +17,7 @@ export const dns: Extension = {
   key: KEY,
   icon: 'globe',
   emblem: 'signpost',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   nav: { label: 'DNS', path: PAGE_PATH },
   routes: [
