@@ -230,7 +230,8 @@ describe("the page of one of the menu's headings", () => {
     expect(tile(page, 'keda.sh')?.querySelector('a')?.getAttribute('href')).toBe('/c/prod/group/keda.sh');
     // Definitions are in no namespace: there is none to choose.
     expect(page.textContent).not.toContain('All namespaces');
-    expect(fine(page)).not.toBeNull();
+    // The objects are counted and not judged: only the definitions are well.
+    expect(fine(page)?.textContent).toContain('No definition in trouble');
   });
 
   it('breaks the long name of a definition after a dot on a phone, and cuts no other', async () => {
@@ -253,6 +254,7 @@ describe("the page of one of the menu's headings", () => {
     expect(page.querySelector('h1')?.textContent).toBe('keda.sh');
     expect(tile(page, 'scaledobjects.keda.sh')?.textContent).toBe('ScaledObjects7');
     expect(tile(page, 'certificates.cert-manager.io')).toBeNull();
+    expect(fine(page)?.textContent).toContain('No definition in trouble');
     expect(asked.filter((one) => one.includes('/groups/'))).toEqual(['/api/c/prod/groups/keda.sh']);
     const link = document.querySelector('#menu [data-group="custom-resources"] [data-group-link]');
     expect(link?.parentElement?.parentElement?.className).toContain('border-accent');
