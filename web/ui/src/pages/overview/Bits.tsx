@@ -146,8 +146,8 @@ export function PanelTable({
 }
 
 /**
- * A row of the two attention lists: one line, and below `md` two short ones that
- * never wrap, so ten rows are a screen of a phone and not three. The row names
+ * A row of the two attention lists: one line, and below `md` two short ones, of
+ * which only what is wrong may wrap. The row names
  * its columns and each cell its place in them; what is cut is whole on hover, and on the object's page.
  */
 export const LINE_ROW =

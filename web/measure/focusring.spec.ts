@@ -194,7 +194,7 @@ for (const scene of ['dialog', 'menu', 'list-controls', 'list-controls&compact=1
     // Each waits for the thing it is about, rather than measuring a scene
     // that has not drawn it yet.
     if (scene === 'dialog') await page.waitForSelector('[role="dialog"] ul');
-    if (scene === 'menu') await page.waitForSelector('#menu summary');
+    if (scene === 'menu') await page.waitForSelector('#menu [data-group-toggle]');
     if (scene.startsWith('list-controls')) await page.waitForSelector('[data-role="namespace"]');
 
     const walked = await walkRings(page, null);

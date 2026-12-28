@@ -497,8 +497,9 @@ function KindCell({ entry }: { entry: CountEntry }): ReactNode {
         <span className="font-semibold tabular-nums">{entry.count}</span>
       </p>
       {entry.note === undefined ? null : (
-        <p className="flex items-center gap-1.5 text-xs">
-          <ToneDot tone={entry.tone} small />
+        <p className={`flex items-center gap-1.5 text-xs ${entry.tone === 'muted' ? 'text-muted' : ''}`}>
+          {/* Gray is a decision and not a fault, a suspended CronJob: no dot. */}
+          {entry.tone === 'muted' ? null : <ToneDot tone={entry.tone} small />}
           <span className="truncate">{entry.note}</span>
         </p>
       )}
