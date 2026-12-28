@@ -572,10 +572,10 @@ describe('a cluster page', () => {
 describe("a cluster page's instances", () => {
   const GIB = 1024 ** 3;
   const disk = (usedBytes: number, over = {}) => ({ claim: 'c', usedBytes: usedBytes * GIB, capacityBytes: 100 * GIB, trustworthy: true, ...over });
-  const page = (members: object[], over: Partial<Summary> = {}) => {
+  const page = (members: object[], over: Partial<Summary> = {}, more: object = {}) => {
     stub({
       '/x/kind/cnpg/clusters/db/pg': {
-        body: { now: NOW, summary: summary('pg', over), members, conditions: [], events: [], backups: [], scheduled: [], poolers: [], declared: [], sources: [], commands: [] },
+        body: { now: NOW, summary: summary('pg', over), members, conditions: [], events: [], backups: [], scheduled: [], poolers: [], declared: [], sources: [], commands: [], ...more },
       },
     });
     mount('x/cnpg/clusters/db/pg');
@@ -588,6 +588,9 @@ describe("a cluster page's instances", () => {
       { name: 'pg-2', role: 'replica', state: 'healthy', timeline: 1, data: disk(85) },
       { name: 'pg-3', role: 'replica', state: 'healthy', timeline: 1, data: disk(10), wal: disk(95) },
     ]);
+    await screen.findByText('pg-3');
+    const bar = (name: string) => document.querySelector<HTMLElement>(`[data-member="${name}"] [data-meter] span > span`)?.style.background;
+    expect(['pg-1', 'pg-2'].map(bar)).toEqual(['var(--color-ok)', 'var(--color-warn)']);
     await screen.findByText('Instances');
     const drawn = Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-member]')].map((e) => [e.dataset['member'], [e.querySelector<HTMLElement>('[data-meter]')?.dataset['meter'], e.dataset['level']]]));
     expect(drawn).toEqual({ 'pg-1': ['24', 'ok'], 'pg-2': ['85', 'warn'], 'pg-3': ['10', 'bad'] });
@@ -644,6 +647,23 @@ describe("a cluster page's instances", () => {
     expect(document.querySelector('header [data-health="healthy"]')?.getAttribute('title')).toBe('Cluster in healthy state');
   });
 
+  it("gives the reason of a phase, and the cluster's two services", async () => {
+    page([], { health: 'degraded', phaseReason: 'pg-2 was evicted' }, { writeService: 'pg-rw', readService: 'pg-r' });
+    await screen.findByText('pg-2 was evicted');
+    expect(document.querySelector('header')?.textContent).toContain('write pg-rw');
+    expect(document.querySelector('header')?.textContent).toContain('read pg-r');
+  });
+
+  it('offers no lag to read where one instance is all there is', async () => {
+    page([], { expected: 1 });
+    await screen.findByText('Instances');
+    expect(document.querySelector('[data-lag-read]')).toBeNull();
+    cleanup();
+    page([], { expected: 2 });
+    await screen.findByText('Instances');
+    expect(document.querySelector('[data-lag-read]')).not.toBeNull();
+  });
+
   it('draws the primary at the top of the tower, wherever the operator names it', async () => {
     page([], {
       instances: [
@@ -679,6 +699,25 @@ describe("a cluster page's instances", () => {
     expect(slots.at(-1)?.getAttribute('title')).toBe('Last 24 h\nahead: running\nb1: completed');
     expect(slots.at(-2)?.getAttribute('title')).toBe('1 d ago\nb2: failed - no space left');
     expect(slots.at(-3)?.getAttribute('title')).toBe('2 d ago\nno backup');
+  });
+
+  it('draws a day of many backups as one plate for each level, a failure among them at the top', async () => {
+    const at = (h: number) => new Date(Date.parse(NOW) - h * 3_600_000).toISOString();
+    const hourly = Array.from({ length: 48 }, (_, h) => ({ name: `h${String(h)}`, phase: h === 30 ? 'failed' : 'completed', stoppedAt: at(h + 0.5) }));
+    const four = Array.from({ length: 4 }, (_, i) => ({ name: `q${String(i)}`, phase: 'completed', stoppedAt: at(49 + i) }));
+    stub({
+      '/x/kind/cnpg/clusters/db/pg': {
+        body: { now: NOW, summary: summary('pg'), members: [], conditions: [], events: [], scheduled: [], poolers: [], declared: [], sources: [], commands: [], backups: [...hourly, ...four] },
+      },
+    });
+    mount('x/cnpg/clusters/db/pg');
+    const slots = [...(await screen.findByRole('list', { name: '52 backups in the last 30 days' })).children];
+    const drawn = (slot: Element | undefined) => [...(slot?.querySelectorAll('[data-share]') ?? [])].map((e) => [e.getAttribute('data-level'), e.getAttribute('data-share')]);
+    expect(drawn(slots.at(-1))).toEqual([['ok', '24']]);
+    expect(drawn(slots.at(-2))).toEqual([['bad', '1'], ['ok', '23']]);
+    expect(slots.at(-2)?.getAttribute('title')).toContain('h30: failed');
+    // A few are still a plate each.
+    expect(slots.at(-3)?.querySelectorAll('[data-mark="completed"]')).toHaveLength(4);
   });
 });
 

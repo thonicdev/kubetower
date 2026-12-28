@@ -300,7 +300,8 @@ function Members({ members, s, note, highlight, lag }: { members: readonly Membe
   );
 }
 
-const ROW = 'grid grid-cols-[calc(var(--spacing)*6)_minmax(0,1fr)_calc(var(--spacing)*34)] items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-xs text-muted';
+/** On the narrowest phone, in the console, the disk goes under the name: beside it, the name had 15 px. */
+const ROW = 'grid grid-cols-[calc(var(--spacing)*6)_minmax(0,1fr)_calc(var(--spacing)*34)] items-center gap-x-3 gap-y-0.5 px-3 py-1.5 text-xs text-muted @max-3xs:grid-cols-[calc(var(--spacing)*6)_minmax(0,1fr)]';
 const WIDE = '@2xl:grid-cols-[calc(var(--spacing)*6)_minmax(0,1.4fr)_minmax(0,1.7fr)_minmax(0,0.9fr)_calc(var(--spacing)*22)_calc(var(--spacing)*34)]';
 
 function Row({ m, n, s, ringed, lag }: { m: Member; n: number; s: Summary; ringed: boolean; lag: Lag | undefined }): ReactNode {
@@ -315,7 +316,7 @@ function Row({ m, n, s, ringed, lag }: { m: Member; n: number; s: Summary; ringe
         {shortName(m, n)}
       </span>
       <span className="min-w-0 text-sm font-medium wrap-anywhere text-fg">{m.name}</span>
-      <span className="flex min-w-0 flex-col gap-0.5 @max-2xl:order-1 @max-2xl:col-span-2 @max-2xl:col-start-2">
+      <span className="flex min-w-0 flex-col gap-0.5 @max-2xl:order-1 @max-2xl:col-span-2 @max-2xl:col-start-2 @max-3xs:col-start-2 @max-3xs:col-end-3">
         <span className="flex min-w-0 items-start gap-1.5">
           {level === 'ok' ? null : (
             <span className="flex h-4 shrink-0 items-center">
@@ -352,7 +353,7 @@ function words(m: Member): string {
 function Meter({ data }: { data?: Disk | undefined }): ReactNode {
   const share = diskShare(data);
   return (
-    <span className="flex items-center gap-2" title={share === null ? 'Not measured' : 'Of its data disk'} data-meter={share === null ? 'unknown' : String(Math.round(share * 100))}>
+    <span className="flex items-center gap-2 @max-3xs:order-3 @max-3xs:col-start-2" title={share === null ? 'Not measured' : 'Of its data disk'} data-meter={share === null ? 'unknown' : String(Math.round(share * 100))}>
       <span className={`h-1.5 min-w-0 flex-1 overflow-hidden rounded-full ${share === null ? 'border border-dashed border-line' : 'bg-panel-2'}`} aria-hidden="true">
         {share === null ? null : <span className="block h-full rounded-full" style={{ width: `${String(share * 100)}%`, background: ink(diskLevel(data)) }} />}
       </span>
@@ -363,7 +364,7 @@ function Meter({ data }: { data?: Disk | undefined }): ReactNode {
 
 function Sizes({ data, wal }: { data?: Disk | undefined; wal?: Disk | undefined }): ReactNode {
   return (
-    <span className="flex min-w-0 flex-col items-end text-2xs tabular-nums @max-2xl:order-3">
+    <span className="flex min-w-0 flex-col items-end text-2xs tabular-nums @max-2xl:order-3 @max-3xs:col-start-2 @max-3xs:items-start">
       {data === undefined ? null : (
         <span title={data.trustworthy ? undefined : "The filesystem's capacity is not the claim's: a network share's whole size."} data-disk="data">
           {data.trustworthy ? `${bytes(data.usedBytes)} / ${bytes(data.capacityBytes)}` : bytes(data.usedBytes)}

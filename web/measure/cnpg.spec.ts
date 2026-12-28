@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
+import { brokenWords } from './words';
 
 /* `?scene=extra-cnpg-<page>`: nothing of the Postgres pages goes past their edge, their long names and the lag read included. The filters scroll in their own line on a phone (`list-head.spec.ts`). */
 
@@ -95,3 +96,32 @@ for (const [width, high] of [
     }
   });
 }
+
+/** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and a day of many backups is drawn. */
+for (const width of [320, 390]) {
+  for (const scene of ['cnpg', 'cnpg-cluster', 'cnpg-sick', 'cnpg-hourly']) {
+    test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-${scene}&welcome=off`);
+      await page.locator('[data-cluster-card], [data-member]').first().waitFor();
+      const lag = page.locator('[data-lag-read]');
+      if ((await lag.count()) > 0) {
+        await lag.click();
+        await page.locator('[data-lag-replica]').first().waitFor();
+      }
+      expect(await brokenWords(page)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+    });
+  }
+}
+
+test('a day of 24 backups is a full plate, and the failure among them is seen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/?scene=console-extra-cnpg-hourly&welcome=off');
+  await page.locator('[data-backup-days] [data-share]').first().waitFor();
+  const days = await page.locator('[data-backup-days] ol > li').evaluateAll((all) => all.map((day) => [...day.querySelectorAll('[data-share]')].map((e) => [e.getAttribute('data-level'), Math.round(e.getBoundingClientRect().height)] as const)).filter((day) => day.length > 0));
+  expect(days).toContainEqual([['ok', 16]]);
+  const failed = days.find((day) => day.length === 2);
+  expect(failed?.map(([level]) => level)).toEqual(['bad', 'ok']);
+  expect(Math.min(...(failed ?? []).map(([, height]) => height))).toBeGreaterThanOrEqual(3);
+});

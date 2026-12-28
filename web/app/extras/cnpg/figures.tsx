@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { MAX_PLATES, Mark, ink, worst, type Level } from '@kubetower/ui';
+import { MAX_PLATES, Mark, ink, rank, worst, type Level } from '@kubetower/ui';
 
 import type { BackupMark, Disk, Instance, Member, Summary } from './data';
 import { ago } from './parts';
@@ -83,6 +83,21 @@ function Plate({ b }: { b: BackupMark }): ReactNode {
   return <span className={`min-h-0 w-full flex-1 rounded-xs ${known ? '' : 'border border-dashed border-muted'}`} style={known ? { background: ink(level) } : undefined} data-mark={b.phase} data-level={level} />;
 }
 
+/** How many backups of one day are a plate each. Over it, one for each level, as tall as its share. */
+const PLATES_A_DAY = 4;
+
+/** A day of many backups, the gravest at the top. However few, a level keeps enough height to be seen. */
+function Levels({ backups }: { backups: readonly BackupMark[] }): ReactNode {
+  const levels = backups.map((b) => phaseLevel(b.phase));
+  return [...new Set(levels)]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((level) => {
+      const n = levels.filter((l) => l === level).length;
+      const known = level !== 'unknown';
+      return <span key={level} className={`w-full shrink-0 basis-0.75 rounded-xs ${known ? '' : 'border border-dashed border-muted'}`} style={{ flexGrow: n, ...(known ? { background: ink(level) } : {}) }} data-share={n} data-level={level} />;
+    });
+}
+
 /** Thirty times 24 h, the last at the right: a plate for each backup taken in
  *  them, and an outline where none was. Where they were not `read` whole, an
  *  outline says nothing. */
@@ -111,9 +126,7 @@ export function BackupDays({ backups, now, days = 30, old = false, read = true }
                 <span className="h-4 w-full rounded-xs border border-dashed border-line" />
               ) : (
                 <span className="flex h-4 w-full flex-col gap-px">
-                  {list.map((b) => (
-                    <Plate key={b.name} b={b} />
-                  ))}
+                  {list.length > PLATES_A_DAY ? <Levels backups={list} /> : list.map((b) => <Plate key={b.name} b={b} />)}
                 </span>
               )}
             </li>
