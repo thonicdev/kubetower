@@ -26,15 +26,17 @@ for (const width of [320, 390, 820, 1280]) {
   });
 }
 
-/** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and no table goes past its box. */
-for (const width of [320, 350, 360, 375, 390]) {
-  for (const scene of ['extra-argocd', 'extra-argocd-flux']) {
+/** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and no table goes past its box.
+ *  Nor on a tablet or a small window, where a table that keeps its columns squeezes them. The longest word of the
+ *  Flux table is a reason of 23 letters. */
+for (const width of [320, 350, 360, 375, 390, 640, 820, 1024, 1280]) {
+  for (const [scene, letters] of [['extra-argocd', 12], ['extra-argocd-flux', 24]] as const) {
     test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/?scene=console-${scene}&welcome=off`);
       await page.locator('main :is(h1, h2, h3, table, li, dl):visible').first().waitFor();
       await page.waitForLoadState('networkidle');
-      expect(await brokenWords(page)).toEqual([]);
+      expect(await brokenWords(page, letters)).toEqual([]);
       expect(await cutText(page)).toEqual([]);
       expect(await sideways(page)).toBe(0);
       const past = await page.locator('main table').evaluateAll((all) => all.map((t) => (t.parentElement?.scrollWidth ?? 0) - (t.parentElement?.clientWidth ?? 0)));

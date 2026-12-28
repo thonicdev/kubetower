@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Fragment, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import {
   Breakable,
@@ -758,8 +758,36 @@ const FLUX_COLUMNS: readonly GridColumn<FluxObject>[] = [
   },
 ];
 
-/** On a phone, two columns: the rest is under the name and under the state. */
-const FLUX_NARROW: readonly GridColumn<FluxObject>[] = [
+/** What a narrow table says under the name of an object. */
+function FluxIdentity({ row }: { row: FluxObject }): ReactNode {
+  return (
+    <>
+      <span className="block text-2xs text-muted">{row.namespace}</span>
+      <span className="block text-2xs text-muted">{row.kind}</span>
+      {row.revision === undefined ? null : (
+        <span className="block font-mono text-2xs text-muted">
+          <Breakable text={row.revision} />
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The state, with its reason under it. */
+function FluxState({ row }: { row: FluxObject }): ReactNode {
+  return (
+    <>
+      <Ready row={row} />
+      <span title={row.message} className="block text-2xs wrap-anywhere text-muted">
+        {row.reason}
+        {row.reconciling ? ' · reconciling' : ''}
+      </span>
+    </>
+  );
+}
+
+/** Where seven columns would break their words, two: the rest is under the name and under the state. */
+const fluxNarrow = (uiUrl: string | undefined): readonly GridColumn<FluxObject>[] => [
   {
     key: 'name',
     label: 'Name',
@@ -768,13 +796,7 @@ const FLUX_NARROW: readonly GridColumn<FluxObject>[] = [
     cell: (row) => (
       <span className="block wrap-anywhere" data-narrow="flux">
         {row.name}
-        <span className="block text-2xs text-muted">{row.namespace}</span>
-        <span className="block text-2xs text-muted">{row.kind}</span>
-        {row.revision === undefined ? null : (
-          <span className="block font-mono text-2xs text-muted">
-            <Breakable text={row.revision} />
-          </span>
-        )}
+        <FluxIdentity row={row} />
       </span>
     ),
   },
@@ -785,12 +807,29 @@ const FLUX_NARROW: readonly GridColumn<FluxObject>[] = [
     measure: (row) => row.reason ?? readyWords(row),
     cell: (row) => (
       <>
-        <Ready row={row} />
-        <span title={row.message} className="block text-2xs wrap-anywhere text-muted">
-          {row.reason}
-          {row.reconciling ? ' · reconciling' : ''}
-        </span>
+        <FluxState row={row} />
+        {uiUrl === undefined ? null : <FluxLink uiUrl={uiUrl} row={row} />}
       </>
+    ),
+  },
+];
+
+/** On the narrowest phones, one: the state is under the name. */
+const fluxSingle = (uiUrl: string | undefined): readonly GridColumn<FluxObject>[] => [
+  {
+    key: 'name',
+    label: 'Name',
+    wrap: 'prose',
+    measure: (row) => row.name,
+    cell: (row) => (
+      <span className="block wrap-anywhere" data-narrow="flux">
+        {row.name}
+        <span className="block py-1">
+          <FluxState row={row} />
+        </span>
+        <FluxIdentity row={row} />
+        {uiUrl === undefined ? null : <FluxLink uiUrl={uiUrl} row={row} />}
+      </span>
     ),
   },
 ];
@@ -816,16 +855,13 @@ function FluxObjects({
   /** The Weave GitOps UI, where one is set. */
   uiUrl: string | undefined;
 }): ReactNode {
-  const narrow = useMedia('(max-width: 639px)');
+  // The console's own menu takes a fifth of a window of 1280.
+  const narrow = useMedia('(max-width: 1279px)');
+  const single = useMedia('(max-width: 389px)');
   if (rows.length === 0) return <Filtered picked={picked} onClear={onClear} />;
-  const columns: readonly GridColumn<FluxObject>[] =
-    uiUrl === undefined
-      ? narrow
-        ? FLUX_NARROW
-        : FLUX_COLUMNS
-      : narrow
-        ? FLUX_NARROW.map((column) => (column.key === 'ready' ? { ...column, cell: (row) => [<Fragment key="ready">{column.cell(row)}</Fragment>, <FluxLink key="ui" uiUrl={uiUrl} row={row} />] } : column))
-        : [...FLUX_COLUMNS, { key: 'ui', label: 'UI', measure: () => 'Open in Flux', cell: (row) => <FluxLink uiUrl={uiUrl} row={row} /> }];
+  const wide: readonly GridColumn<FluxObject>[] =
+    uiUrl === undefined ? FLUX_COLUMNS : [...FLUX_COLUMNS, { key: 'ui', label: 'UI', measure: () => 'Open in Flux', cell: (row) => <FluxLink uiUrl={uiUrl} row={row} /> }];
+  const columns = single ? fluxSingle(uiUrl) : narrow ? fluxNarrow(uiUrl) : wide;
   return (
     <DataGrid
       columns={columns}
