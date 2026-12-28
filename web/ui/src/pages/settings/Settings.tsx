@@ -141,7 +141,7 @@ export function SettingsPage(): ReactNode {
     <div className="flex w-full min-w-0 flex-col gap-4 p-4">
       <header className="flex flex-wrap items-center gap-3">
         {way === undefined ? null : (
-          <BackArrow onClick={way.back} data-settings-back={way.origin.path} />
+          <BackArrow onClick={way.back} title={way.origin.path} data-settings-back={way.origin.path} />
         )}
         <h1 className="text-xl font-medium">Settings</h1>
       </header>

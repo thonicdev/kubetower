@@ -18,23 +18,26 @@ export function BackArrow({
   state,
   onClick,
   label = 'Back',
+  title = label,
   ...data
 }: {
   to?: LinkProps['to'];
   state?: unknown;
   onClick?: () => void;
   label?: string;
+  /** The tooltip, where it says more than the name: the address it leads to. */
+  title?: string;
   [attribute: `data-${string}`]: string | undefined;
 }): ReactNode {
   if (to === undefined) {
     return (
-      <button type="button" onClick={onClick} aria-label={label} title={label} className={arrow} {...data}>
+      <button type="button" onClick={onClick} aria-label={label} title={title} className={arrow} {...data}>
         <Icon name="back" />
       </button>
     );
   }
   return (
-    <Link to={to} state={state} aria-label={label} title={label} className={arrow} {...data}>
+    <Link to={to} state={state} aria-label={label} title={title} className={arrow} {...data}>
       <Icon name="back" />
     </Link>
   );
