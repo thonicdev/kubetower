@@ -44,7 +44,7 @@ async function expectTitled(page: string, segments: readonly string[] = page.spl
 
 describe('the title a page declares', () => {
   it.each([
-    ['the overview', `/c/${CLUSTER}`, 'Overview', undefined],
+    ['the overview', `/c/${CLUSTER}`, 'Cluster', undefined],
     ['the Helm list', `/c/${CLUSTER}/helm`, 'Helm releases', undefined],
     ['a Helm release', `/c/${CLUSTER}/helm/monitoring/grafana`, 'Helm releases / monitoring / grafana', undefined],
     // A plain title: one item.
