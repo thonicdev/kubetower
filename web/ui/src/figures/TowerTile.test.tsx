@@ -36,3 +36,15 @@ describe('TowerTile', () => {
     expect(troubles([])).toBeUndefined();
   });
 });
+
+describe('a tile with nothing to open', () => {
+  it('is no link, and says the same', () => {
+    render(
+      <MemoryRouter>
+        <TowerTile name="orders" sub="shop" drawing={null} troubles={[{ level: 'bad', word: 'Down' }]} facts={[]} title="shop/orders" />
+      </MemoryRouter>,
+    );
+    expect(document.querySelector('a')).toBeNull();
+    expect(document.querySelector('[title="shop/orders"]')?.textContent).toBe('ordersshopDown');
+  });
+});

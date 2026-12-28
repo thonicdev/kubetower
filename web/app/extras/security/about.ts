@@ -8,6 +8,7 @@ import screenshot from './assets/preview.png';
  * in step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['CVEs', 'Policies', 'Secrets'],
   description:
     "Shows what trivy-operator found, cluster-wide: CVEs by severity, the images and namespaces that carry them, the workloads " +
     'reachable from outside, failed config checks and secrets left in images, the RBAC and compliance reports, and which Kyverno or Gatekeeper policies fail and on what. Tiles filter the workloads, worst first; each opens ' +

@@ -47,7 +47,7 @@ import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, KUBECRON_JOB, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
-import { API_GROUP_ANSWERS, API_GROUP_AT, CUSTOM_AT, CUSTOM_BUSY_ANSWERS, STORAGE_AT, STORAGE_BUSY_ANSWERS, STORAGE_FINE_ANSWERS, ACCESS_AT, ACCESS_BUSY_ANSWERS, ACCESS_FINE_ANSWERS, CONFIGURATION_AT, CONFIGURATION_BUSY_ANSWERS, CONFIGURATION_FINE_ANSWERS, GROUP_AT, GROUP_BUSY_ANSWERS, GROUP_FINE_ANSWERS, NETWORK_AT, NETWORK_BUSY_ANSWERS, NETWORK_FINE_ANSWERS } from './group.fixture';
+import { API_GROUP_ANSWERS, API_GROUP_AT, CUSTOM_AT, CUSTOM_BUSY_ANSWERS, STORAGE_AT, STORAGE_BUSY_ANSWERS, STORAGE_FINE_ANSWERS, ACCESS_AT, ACCESS_BUSY_ANSWERS, ACCESS_FINE_ANSWERS, CONFIGURATION_AT, CONFIGURATION_BUSY_ANSWERS, CONFIGURATION_FINE_ANSWERS, GROUP_AT, GROUP_BUSY_ANSWERS, GROUP_FINE_ANSWERS, NETWORK_AT, NETWORK_BUSY_ANSWERS, NETWORK_FINE_ANSWERS, NETWORK_STOPPED_ANSWERS } from './group.fixture';
 import { underTheWholeMenu } from './menu.fixture';
 import { BARS_ONE_ANSWERS, BARS_THREE_ANSWERS, DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_LONG_ANSWERS, OVERVIEW_CALM_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_OPENED_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
@@ -1682,6 +1682,7 @@ const CONSOLES: Readonly<
   'group-workloads': { at: GROUP_AT, answers: GROUP_BUSY_ANSWERS },
   'group-workloads-fine': { at: GROUP_AT, answers: GROUP_FINE_ANSWERS },
   'group-network': { at: NETWORK_AT, answers: NETWORK_BUSY_ANSWERS },
+  'group-network-stopped': { at: NETWORK_AT, answers: NETWORK_STOPPED_ANSWERS },
   'group-network-fine': { at: NETWORK_AT, answers: NETWORK_FINE_ANSWERS },
   'group-configuration': { at: CONFIGURATION_AT, answers: CONFIGURATION_BUSY_ANSWERS },
   'group-configuration-fine': { at: CONFIGURATION_AT, answers: CONFIGURATION_FINE_ANSWERS },
@@ -2027,7 +2028,12 @@ function answerRedis(): void {
 
 function RedisScene(): ReactNode {
   const [router] = useState(() => createMemoryRouter([{ path: 'c/:cluster', children: redis.routes }], { initialEntries: [REDIS_AT] }));
-  return <RouterProvider router={router} />;
+  return (
+    <>
+      <RouterProvider router={router} />
+      <IconSprite />
+    </>
+  );
 }
 if (scene === 'redis-hash') answerRedis();
 if (scene === 'pvc-storage') answerFromFixture(STORAGE_ANSWERS);

@@ -5,10 +5,10 @@ import {
   Failure,
   HEAD_ROW,
   PageHeader,
-  BackArrow,
   Pending,
   ROW,
   TABLE,
+  WayBack,
   bodyCell,
   btnSecondary,
   focusRing,
@@ -60,7 +60,7 @@ export function WorkloadPage(): ReactNode {
     <div className="flex flex-col gap-4 p-4" data-security-workload="" aria-busy={query.isFetching}>
       <PageHeader
         heading="h1"
-        back={<BackArrow to={pageHref(cluster)} />}
+        back={<WayBack fallback={pageHref(cluster)} />}
         kind={kind}
         name={name}
         namespace={namespace}

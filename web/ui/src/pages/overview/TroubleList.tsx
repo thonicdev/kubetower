@@ -139,7 +139,7 @@ function TroubleRow({
       {/* What takes what the other columns leave, on one line, and is whole on
           hover. A phone has no hover, so there it wraps. */}
       <td className={`w-full max-w-0 ${inside === undefined ? 'max-md:col-span-3 max-md:col-start-2' : 'max-md:col-span-2 max-md:col-start-3'} max-md:row-start-2 max-md:max-w-none max-md:text-xs ${LINE_CELL} ${bodyCell(false, PAD)}`}>
-        <span className="block md:truncate max-md:whitespace-normal max-md:wrap-anywhere" title={row.detail} data-why="">
+        <span className={`block md:truncate max-md:whitespace-normal max-md:wrap-anywhere ${row.tone === 'muted' ? 'text-muted' : ''}`} title={row.detail} data-why="">
           {row.detail}
         </span>
       </td>
