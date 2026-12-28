@@ -1,19 +1,18 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { FilterTile, OldAnswer, Pending, Pill, Tile, TileGrid, focusRing, useDeclarePageFacts, type TileTone } from '@kubetower/ui';
+import { ListHead, OldAnswer, Pending, Pill, TILES, TileGrid, TowerTile, Windowed, focusRing, rank, useDeclarePageFacts, useUrlParameter, type TileFact, type Trouble } from '@kubetower/ui';
 
-import { ReadyRing, Topology } from '../cnpg/parts';
-import type { Instance } from '../cnpg/data';
-import { inventoryQuery, type Deployment, type Health, type Inventory, type PodNode } from './data';
+import { inventoryQuery, type Deployment, type Health, type Inventory } from './data';
+import { HEALTH_LEVEL, Modules, modules } from './figures';
 import { ExternalTile, ProblemNotice, instanceHref, inventoryHref, serviceHref } from './parts';
 import { mainMember, modeOf } from './tiles';
 
 /**
  * The Redis viewer's inventory, at `/c/:cluster/x/redis`, drawn as the
- * Postgres (CNPG) page is: a row of tiles that each filter, then **one tile
- * per Redis or Valkey deployment** with its health, its engine and version,
- * its ready ring and its topology.
+ * Postgres and Kafka lists are: a head whose counts filter, then **one tile per
+ * Redis or Valkey deployment**, those in trouble first, with a memory module for
+ * each server pod, what is wrong, its engine and version.
  *
  * **It opens no connection.** Everything here is read from the API server
  * through the route - Services, EndpointSlices, pods and their images - again
@@ -28,21 +27,9 @@ export type Filter = (typeof FILTERS)[number];
 
 export const REFRESH_MS = 30_000;
 
-export const HEALTH_LABEL: Readonly<Record<Health, string>> = {
-  healthy: 'Healthy',
-  degraded: 'Degraded',
-  down: 'Down',
-  unknown: 'Unknown',
-};
+const WORD: Readonly<Record<Health, string>> = { healthy: 'Healthy', degraded: 'Degraded', down: 'Down', unknown: 'Not read' };
 
-export const HEALTH_TONE: Readonly<Record<Health, TileTone | undefined>> = {
-  healthy: 'ok',
-  degraded: 'warn',
-  down: 'bad',
-  unknown: undefined,
-};
-
-const HEALTH_HINT: Readonly<Record<Health, string>> = {
+const HINT: Readonly<Record<Health, string>> = {
   healthy: 'Every server pod is ready',
   degraded: 'Some server pods are not ready',
   down: 'No server pod is ready',
@@ -73,98 +60,95 @@ export function RedisViewer(): ReactNode {
 
   return (
     <div className="flex flex-col gap-4 p-4" data-redis-page="" aria-busy={inventory.isFetching}>
-      <header className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-medium">Redis</h1>
-        {scope === '' ? null : (
-          <>
-            <Pill neutral="muted">{scope}</Pill>
-            <span className="flex-1" />
-            <Link to={inventoryHref(cluster, '')} className={`text-xs text-accent underline ${focusRing}`}>
-              All namespaces
-            </Link>
-          </>
-        )}
-      </header>
-      <OldAnswer query={inventory} />
       {inventory.data !== undefined ? (
-        <Board cluster={cluster} data={inventory.data} />
+        <Board cluster={cluster} data={inventory.data} old={inventory.isError} stale={<OldAnswer query={inventory} />} />
       ) : inventory.isError ? (
-        <ProblemNotice error={inventory.error} onRetry={() => void inventory.refetch()} />
+        <>
+          {TITLE}
+          <Scope cluster={cluster} scope={scope} />
+          <ProblemNotice error={inventory.error} onRetry={() => void inventory.refetch()} />
+        </>
       ) : (
-        <Pending what="the Redis and Valkey deployments" />
+        <>
+          {TITLE}
+          <Scope cluster={cluster} scope={scope} />
+          <Pending what="the Redis and Valkey deployments" />
+        </>
       )}
     </div>
   );
 }
 
+const TITLE = <h1 className="text-xl font-medium">Redis</h1>;
+
+/** The one namespace the page is about, and the way back to all of them. */
+function Scope({ cluster, scope }: { cluster: string; scope: string }): ReactNode {
+  return scope === '' ? null : (
+    <p className="flex flex-wrap items-center gap-2" data-scope={scope}>
+      <Pill neutral="muted">{scope}</Pill>
+      <Link to={inventoryHref(cluster, '')} className={`text-xs text-accent underline ${focusRing}`}>
+        All namespaces
+      </Link>
+    </p>
+  );
+}
+
 type Row = { namespace: string; d: Deployment };
 
-function Board({ cluster, data }: { cluster: string; data: Inventory }): ReactNode {
-  const [params, setParams] = useSearchParams();
-  const raw = params.get('show') ?? 'all';
+function Board({ cluster, data, old, stale }: { cluster: string; data: Inventory; old: boolean; stale: ReactNode }): ReactNode {
+  const [raw, setShow] = useUrlParameter('show');
   const filter: Filter = (FILTERS as readonly string[]).includes(raw) ? (raw as Filter) : 'all';
   const rows: Row[] = data.namespaces.flatMap((ns) => ns.deployments.map((d) => ({ namespace: ns.name, d })));
   const external = data.external ?? [];
-  const floor = data.complete ? '' : '≥ ';
-
-  if (rows.length === 0 && external.length === 0) {
-    return (
-      <section className="flex flex-col gap-2" data-state="empty">
-        <p className="rounded-lg border border-line bg-panel px-4 py-3 text-sm" title="Service ports named redis or valkey, or numbered 6379">
-          No Redis{data.scope === '' ? '' : ` in ${data.scope}`}
-          {data.complete ? '' : ' you may read'}.
-        </p>
-        <Notes data={data} />
-      </section>
-    );
-  }
-
-  const choose = (f: Filter) => () => {
-    const next = new URLSearchParams(params);
-    if (f === 'all' || f === filter) next.delete('show');
-    else next.set('show', f);
-    setParams(next, { replace: true });
-  };
-  const count = (f: Filter) => rows.filter((r) => matches(r.d, f)).length;
-  const tile = (f: Filter, label: string, tone: TileTone | undefined, hint: string) => {
-    const n = count(f);
-    return (
-      <FilterTile
-        key={f}
-        data-filter={f}
-        data-count={String(n)}
-        count={`${floor}${String(n)}`}
-        label={label}
-        tone={n === 0 && f !== 'all' ? undefined : tone}
-        pressed={filter === f}
-        onClick={choose(f)}
-        hint={hint}
-      />
-    );
-  };
-  const list = rows.filter((r) => matches(r.d, filter));
+  const part = (key: Filter, label: string) => ({ key, label, count: rows.filter((r) => matches(r.d, key)).length });
+  // The gravest first; as the route answered them, by namespace then by name, within a state.
+  const list = rows.filter((r) => matches(r.d, filter)).sort((a, b) => rank(HEALTH_LEVEL[a.d.health]) - rank(HEALTH_LEVEL[b.d.health]));
 
   return (
     <>
-      <TileGrid density="compact" label="Filter the deployments">
-        {tile('all', 'Deployments', undefined, 'Every Redis and Valkey deployment')}
-        {tile('degraded', 'Degraded', 'warn', HEALTH_HINT.degraded)}
-        {tile('down', 'Down', 'bad', HEALTH_HINT.down)}
-        {count('unknown') > 0 || filter === 'unknown' ? tile('unknown', 'Unknown', undefined, HEALTH_HINT.unknown) : null}
-        {count('redis') > 0 || filter === 'redis' ? tile('redis', 'Redis', undefined, 'Only Redis') : null}
-        {count('valkey') > 0 || filter === 'valkey' ? tile('valkey', 'Valkey', undefined, 'Only Valkey') : null}
-      </TileGrid>
+      <ListHead
+        title="Redis"
+        noun="deployments"
+        one="deployment"
+        total={rows.length}
+        floor={!data.complete}
+        calm={rows.every((r) => r.d.health === 'healthy') ? 'healthy' : undefined}
+        parts={[
+          { ...part('down', WORD.down), level: 'bad' },
+          { ...part('degraded', WORD.degraded), level: 'warn' },
+          { ...part('unknown', WORD.unknown), level: 'unknown' },
+          part('redis', 'Redis'),
+          part('valkey', 'Valkey'),
+        ]}
+        picked={filter === 'all' ? '' : filter}
+        onPick={setShow}
+      />
+      <Scope cluster={cluster} scope={data.scope} />
+      {stale}
       <Notes data={data} />
-      {list.length === 0 ? (
-        <p className="text-sm text-muted" data-none="">
-          No match.
+      {rows.length === 0 && external.length === 0 ? (
+        <p className="rounded-lg border border-line bg-panel px-4 py-3 text-sm" title="Service ports named redis or valkey, or numbered 6379" data-state="empty">
+          No Redis{data.scope === '' ? '' : ` in ${data.scope}`}
+          {data.complete ? '' : ' you may read'}.
         </p>
+      ) : list.length === 0 ? (
+        filter === 'all' ? null : (
+          <p className="text-sm text-muted" data-none="">
+            No match.
+          </p>
+        )
       ) : (
-        <TileGrid label="Redis deployments">
-          {list.map(({ namespace, d }) => (
-            <DeploymentTile key={d.key} cluster={cluster} scope={data.scope} namespace={namespace} deployment={d} />
-          ))}
-        </TileGrid>
+        <Windowed items={list} key={filter}>
+          {(shown) => (
+            <ul className={TILES} aria-label="Redis deployments">
+              {shown.map(({ namespace, d }) => (
+                <li key={d.key} className="min-w-0" data-deployment={d.key} data-health={d.health} data-engine={d.engine ?? ''}>
+                  <DeploymentTile cluster={cluster} scope={data.scope} namespace={namespace} deployment={d} old={old} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </Windowed>
       )}
       {external.length === 0 || filter !== 'all' ? null : (
         <TileGrid label="Outside the cluster">
@@ -193,85 +177,49 @@ function Notes({ data }: { data: Inventory }): ReactNode {
   );
 }
 
-const NODE_STATE: Readonly<Record<PodNode['state'], Instance['state']>> = {
-  ready: 'healthy',
-  notready: 'failed',
-  unknown: 'unknown',
-};
+/** How many pods a tile names. */
+const NAMED = 2;
 
-const NODE_WORD: Readonly<Record<PodNode['state'], string>> = {
-  ready: 'ready',
-  notready: 'not ready',
-  unknown: 'not read',
-};
-
-/** The topology's discs: the primary on top when a Service says which pod it
- *  is; a lone server drawn as one. */
-function instancesOf(d: Deployment): Instance[] {
-  const alone = d.nodes.length === 1;
-  return d.nodes.map((n) => ({ name: n.name, role: n.role === 'primary' || alone ? 'primary' : 'replica', state: NODE_STATE[n.state] }));
+function troubles(d: Deployment): Trouble[] {
+  if (d.health === 'healthy') return [];
+  const off = d.nodes.filter((n) => n.state === 'notready').map((n) => n.name);
+  const named = off.length > NAMED + 1 ? `${off.slice(0, NAMED).join(', ')} and ${String(off.length - NAMED)} more` : off.join(', ');
+  const more = d.health === 'unknown' ? undefined : d.total === 0 ? 'no pod' : named === '' ? undefined : `${named} not ready`;
+  return [{ level: HEALTH_LEVEL[d.health], word: WORD[d.health], more }];
 }
 
-function nodeWords(d: Deployment) {
-  return (i: Instance): string => {
-    const n = d.nodes.find((x) => x.name === i.name);
-    return `${n?.role ?? 'pod'}, ${NODE_WORD[n?.state ?? 'unknown']}`;
-  };
+const engineOf = (d: Deployment): string => [d.engine, d.version].filter((t) => t !== undefined && t !== '').join(' ');
+const primaryOf = (d: Deployment): string => (d.nodes.length > 1 ? (d.primary ?? '') : '');
+
+function facts(d: Deployment): TileFact[] {
+  // A pod not read has no readiness: how many there are, and no count of those ready.
+  const unread = d.health === 'unknown' || d.nodes.some((n) => n.state === 'unknown');
+  const mode = modeOf(d, {}).value;
+  return [
+    ...(d.total === 0 ? [] : [{ key: 'ready', text: unread ? `${String(d.total)} ${d.total === 1 ? 'pod' : 'pods'}` : `${String(d.ready)}/${String(d.total)} ready`, strong: true }]),
+    ...(engineOf(d) === '' ? [] : [{ key: 'engine', text: engineOf(d), title: d.engineFrom === 'chart' ? `Chart ${d.chart ?? ''}` : d.image }]),
+    ...(['replication', 'sentinel', 'cluster'].includes(mode) ? [{ key: 'mode', text: mode }] : []),
+    ...(primaryOf(d) === '' ? [] : [{ key: 'primary', text: `primary ${primaryOf(d)}` }]),
+  ];
 }
 
-/**
- * One deployment: its health and its engine and version as pills, the mode
- * when it is not a single server, the namespace and the primary; the ready
- * ring and the topology. The tile opens the member that answers for it.
- */
-export function DeploymentTile({
-  cluster,
-  scope,
-  namespace,
-  deployment: d,
-}: {
-  cluster: string;
-  scope: string;
-  namespace: string;
-  deployment: Deployment;
-}): ReactNode {
+/** The tooltip: all that the tile leaves out or cuts. */
+const about = (namespace: string, d: Deployment): string =>
+  [`${namespace}/${d.name}`, `${WORD[d.health]}: ${HINT[d.health].toLowerCase()}`, ...d.nodes.filter((n) => n.state !== 'ready').slice(0, 10).map((n) => `${n.name}: ${n.state === 'notready' ? 'not ready' : 'not read'}`)].join('\n');
+
+/** One deployment. The tile opens the member that answers for it, where one can be reached. */
+function DeploymentTile({ cluster, scope, namespace, deployment: d, old }: { cluster: string; scope: string; namespace: string; deployment: Deployment; old: boolean }): ReactNode {
   const main = mainMember(d);
   const door = main?.doors[0];
-  const mode = modeOf(d, {}).value;
-  const engine = d.engine === undefined || d.engine === '' ? undefined : d.version === undefined || d.version === '' ? d.engine : `${d.engine} ${d.version}`;
-  const detail = [namespace, d.primary === undefined || d.primary === '' ? '' : `primary ${d.primary}`].filter((p) => p !== '').join(' · ');
   return (
-    <Tile
-      data-deployment={d.key}
-      data-health={d.health}
-      data-engine={d.engine ?? ''}
-      title={d.name}
-      tone={HEALTH_TONE[d.health]}
-      {...(door === undefined || main?.reachable !== true
-        ? {}
-        : { to: instanceHref(cluster, door, scope), openLabel: `Open ${d.name} (${door.service}:${door.port})` })}
-      badges={
-        <>
-          <Pill tone={HEALTH_TONE[d.health]} neutral="muted" title={HEALTH_HINT[d.health]}>
-            {HEALTH_LABEL[d.health]}
-          </Pill>
-          {engine === undefined ? null : (
-            <Pill neutral="muted" title={d.engineFrom === 'chart' ? `Chart ${d.chart ?? ''}` : d.image}>
-              {engine}
-            </Pill>
-          )}
-          {mode === 'replication' || mode === 'sentinel' || mode === 'cluster' ? <Pill neutral="muted">{mode}</Pill> : null}
-        </>
-      }
-      detail={detail}
-    >
-      {d.total === 0 ? undefined : (
-        <div className="flex items-center gap-3">
-          {/* A pod not read has no readiness: no ready count drawn, only its grey disc. */}
-          {d.health === 'unknown' || d.nodes.some((n) => n.state === 'unknown') ? null : <ReadyRing ready={d.ready} expected={d.total} />}
-          <Topology instances={instancesOf(d)} describe={nodeWords(d)} />
-        </div>
-      )}
-    </Tile>
+    <TowerTile
+      to={door === undefined || main?.reachable !== true ? undefined : instanceHref(cluster, door, scope)}
+      name={d.name}
+      sub={namespace}
+      drawing={<Modules levels={modules(d)} old={old} />}
+      troubles={troubles(d)}
+      facts={facts(d)}
+      title={about(namespace, d)}
+    />
   );
 }

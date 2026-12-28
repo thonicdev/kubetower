@@ -192,7 +192,7 @@ function PatternBox({ match, onSend }: { match: string; onSend: (match: string) 
     onSend(value.trim());
   };
   return (
-    <form role="search" onSubmit={submit} className="flex items-center gap-1">
+    <form role="search" onSubmit={submit} className="flex max-w-full items-center gap-1">
       <input
         ref={box}
         type="search"
@@ -203,7 +203,7 @@ function PatternBox({ match, onSend }: { match: string; onSend: (match: string) 
         autoComplete="off"
         aria-label="Key pattern"
         title="A glob the server applies (SCAN MATCH). Sent on Enter: each send is one round trip."
-        className={`w-64 rounded-md border border-line bg-panel px-2 py-1 font-mono text-xs ${focusRing}`}
+        className={`w-64 min-w-0 rounded-md border border-line bg-panel px-2 py-1 font-mono text-xs ${focusRing}`}
       />
     </form>
   );
@@ -710,13 +710,13 @@ function KeyLine({
   const on = opened !== undefined && opened.name === row.name && opened.raw === row.raw;
   return (
     <tr data-key={row.name} className={`border-t border-line ${on ? 'bg-panel-2' : 'hover:bg-panel-2'}`}>
-      <td className={`py-0.5 pr-2 ${indent(depth)}`}>
+      <td className={`py-0.5 pr-2 max-sm:min-w-18 ${indent(depth)}`}>
         <button
           type="button"
           onClick={() => onOpen(row)}
           aria-pressed={on}
           title={`${row.name} - open this key: its value, bounded, through one more tunnel.`}
-          className={`text-left font-mono text-xs break-all underline-offset-2 hover:underline ${focusRing}`}
+          className={`text-left font-mono text-xs wrap-anywhere underline-offset-2 hover:underline ${focusRing}`}
         >
           {label}
         </button>
@@ -725,7 +725,7 @@ function KeyLine({
       <td className="px-1 py-0.5">
         <TypeBadge type={row.type} />
       </td>
-      <td className="px-1 py-0.5 font-mono text-2xs whitespace-nowrap text-muted">{row.ttl}</td>
+      <td className="px-1 py-0.5 font-mono text-2xs whitespace-nowrap text-muted max-sm:whitespace-normal">{row.ttl}</td>
       <td className="px-2 py-0.5 text-right font-mono text-2xs whitespace-nowrap text-muted">{bytes(row.memory)}</td>
     </tr>
   );
