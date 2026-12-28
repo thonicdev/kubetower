@@ -64,8 +64,8 @@ const TABLES = [
   { scene: 'kubeadjust', kept: ['Requests vs use', 'CPU idle', 'Memory idle', 'Findings'], wide: ['CPU requested', 'Memory requested'], under: true },
   { scene: 'runtime', kept: ['Memory: heap, room outside it, limit', 'Risk'], wide: ['Why Java'], under: true },
   { scene: 'certmanager', kept: ['Expires', 'Ready', 'Issuer'], wide: ['Names'], under: false },
-  { scene: 'storage', kept: ['Status', 'Used', 'Size', 'Last snapshot'], wide: ['Mounted by', 'Class', 'Age'], under: true },
-  { scene: 'storage-orphans', kept: ['Status', 'Size'], wide: [], under: false },
+  { scene: 'storage', kept: ['Used', 'Size', 'State', 'Last snapshot'], wide: ['Mounted by', 'Class', 'Age'], under: true },
+  { scene: 'storage-orphans', kept: ['State', 'Size'], wide: [], under: true },
   { scene: 'security', kept: ['Severity', 'C · H · M · L', 'Config', 'Secrets', 'Exposed'], wide: ['Signature', 'Components'], under: true },
 ];
 for (const { scene, kept, wide, under } of TABLES) {

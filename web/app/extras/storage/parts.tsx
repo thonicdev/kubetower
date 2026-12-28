@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import { Failure, NoMetrics, Pill, btnSecondary } from '@kubetower/ui';
+import { Failure, Mark, NoMetrics, Pill, btnSecondary, ink, rank, type Level } from '@kubetower/ui';
 
-import { ORPHAN_HINTS, ORPHAN_WORDS, StorageProblem, VIA_WORDS, bytes, type Fill, type FillSource, type Orphan, type Section, type SnapshotSection } from './data';
+import { ORPHAN_HINTS, ORPHAN_WORDS, StorageProblem, VIA_WORDS, bytes, type Claim, type Fill, type FillSource, type Orphan, type Section, type SnapshotSection } from './data';
 
 /** A level's fill, written out whole so Tailwind finds each class. */
 export const LEVEL_FILL = { ok: 'bg-ok', warn: 'bg-warn', bad: 'bg-bad' } as const;
@@ -69,17 +69,117 @@ export function OrphanPill({ orphan }: { orphan: Orphan | undefined }): ReactNod
   );
 }
 
-/** What gave the fill figures, as one badge: the metrics backend, the
+/** One thing wrong with an object: its word, and why on hover. */
+export interface Trouble {
+  key: string;
+  level: Level;
+  word: string;
+  hint?: string | undefined;
+}
+
+const PHASE_LEVEL: Readonly<Record<string, Level>> = { Bound: 'ok', Pending: 'warn', Lost: 'bad', Released: 'warn', Available: 'warn', Failed: 'bad' };
+
+/** A phase this page does not know is not taken for a good one. */
+export const phaseLevel = (phase: string): Level => PHASE_LEVEL[phase] ?? 'unknown';
+
+/** What a phase and an orphan say; of one that is bound and in use, nothing. */
+export function stateOf(phase: string | undefined, orphan: Orphan | undefined): Trouble[] {
+  return [
+    ...(phase === undefined || phaseLevel(phase) === 'ok' ? [] : [{ key: 'phase', level: phaseLevel(phase), word: phase }]),
+    ...(orphan === undefined ? [] : [{ key: orphan, level: 'warn' as const, word: ORPHAN_WORDS[orphan], hint: ORPHAN_HINTS[orphan] }]),
+  ];
+}
+
+/** What is wrong with a claim, its disk first. */
+export function troublesOf(c: Claim): Trouble[] {
+  return [
+    ...(c.fill.level === 'bad' ? [{ key: 'fill', level: 'bad' as const, word: 'Almost full' }] : c.fill.level === 'warn' ? [{ key: 'fill', level: 'warn' as const, word: 'Filling up' }] : []),
+    ...stateOf(c.phase, c.orphan),
+    ...(c.snapshot?.ready === false ? [{ key: 'snapshot', level: 'warn' as const, word: 'Snapshot not ready', hint: c.snapshot.name }] : []),
+    ...(c.fill.state === 'unread' ? [{ key: 'unread', level: 'unknown' as const, word: 'No metrics', hint: 'Neither the metrics backend nor the kubelet gave a figure for this claim' }] : []),
+    ...(c.mount === 'unknown' ? [{ key: 'mount', level: 'unknown' as const, word: 'Mount not read', hint: 'The pods could not all be read' }] : []),
+  ];
+}
+
+/** The words of what is wrong, after one mark: the gravest one's. */
+export function Troubles({ of }: { of: readonly Trouble[] }): ReactNode {
+  const worst = [...of].sort((a, b) => rank(a.level) - rank(b.level))[0];
+  if (worst === undefined) return null;
+  return (
+    <span className="flex items-start gap-1.5" data-troubles={worst.level}>
+      <span className="flex h-5 shrink-0 items-center">
+        <Mark level={worst.level} size={11} />
+      </span>
+      <span className="whitespace-normal">
+        {of.map((t, i) => (
+          <span key={t.key} data-trouble={t.key} title={t.hint}>
+            {i === 0 ? '' : ' · '}
+            {t.word}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+/** A claim's disk color: its fill's, unless the claim itself is not bound. */
+export const diskLevel = (c: Pick<Claim, 'phase' | 'fill'>): Level => (phaseLevel(c.phase) === 'ok' ? (c.fill.level ?? 'ok') : phaseLevel(c.phase));
+
+/** A claim as a disk filled to its share. With no share known it is dashes and holds nothing: an empty disk would read as 0 %. */
+export function Disk({ share, level }: { share: number | null; level: Level }): ReactNode {
+  const top = 5;
+  const bottom = 23;
+  const y = share === null ? bottom : bottom - (bottom - top) * Math.max(0.04, Math.min(1, share));
+  const color = ink(level);
+  return (
+    <svg aria-hidden="true" data-disk={share === null ? 'none' : level} data-share={share === null ? undefined : share.toFixed(2)} viewBox="0 0 24 28" width={22} height={26} className="shrink-0">
+      {share === null ? null : (
+        <>
+          <path d={`M3 ${String(y)} A9 3.2 0 0 0 21 ${String(y)} V${String(bottom)} A9 3.2 0 0 1 3 ${String(bottom)} Z`} fill={color} opacity={0.85} />
+          <ellipse cx={12} cy={y} rx={9} ry={3.2} fill={color} />
+        </>
+      )}
+      <g fill="none" stroke="var(--color-muted)" strokeWidth={1.2} strokeDasharray={share === null ? '2.5 2' : undefined}>
+        <ellipse cx={12} cy={top} rx={9} ry={3.2} />
+        <path d={`M3 ${String(top)} V${String(bottom)} A9 3.2 0 0 0 21 ${String(bottom)} V${String(top)}`} />
+      </g>
+    </svg>
+  );
+}
+
+/** A claim's fill in figures, the bytes on hover; a share has no percentage. */
+export function Used({ fill }: { fill: Fill }): ReactNode {
+  if (fill.state === 'shared') {
+    return (
+      <span data-fill="shared" title="Shared filesystem: the capacity is the whole share">
+        {bytes(fill.usedBytes ?? 0)}
+      </span>
+    );
+  }
+  if (fill.state !== 'measured') {
+    return (
+      <span data-fill={fill.state} className="text-muted" title={fill.state === 'unmounted' ? 'No running pod mounts it' : undefined}>
+        —
+      </span>
+    );
+  }
+  const level = fill.level ?? 'ok';
+  return (
+    <span data-fill="measured" data-level={level} className={level === 'ok' ? undefined : 'font-semibold'} title={`${bytes(fill.usedBytes ?? 0)} of ${bytes(fill.capacityBytes ?? 0)}`}>
+      {`${String(Math.round(Math.max(0, Math.min(100, fill.percent ?? 0))))}%`}
+    </span>
+  );
+}
+
+/** What gave the fill figures, in words: the metrics backend, the
  *  kubelets, or both (#91). Nothing when nothing gave one. */
 export function FillVia({ fill }: { fill: FillSource }): ReactNode {
   const via = fill.via ?? [];
   if (via.length === 0) return null;
   const words = via.map((one) => VIA_WORDS[one] ?? one);
   return (
-    <span data-fill-via={via.join(',')}>
-      <Pill neutral="muted" title={`Fill read from ${words.join(' and ')}`}>
-        {words.join(' + ')}
-      </Pill>
+    <span data-fill-via={via.join(',')} title={`Fill read from ${words.join(' and ')}`}>
+      {words.join(' + ')}
     </span>
   );
 }
