@@ -171,7 +171,7 @@ func TestTheStorageTilesSayWhatIsBoundAndItsRoom(t *testing.T) {
 // The class of each waits for a first pod, and no pod is there: only the volume
 // that was named says why the claim is stuck.
 func TestAClaimThatNamesItsVolumeSaysWhatIsWrongWithThatVolume(t *testing.T) {
-	later, block := "later", corev1.PersistentVolumeBlock
+	later, block, files := "later", corev1.PersistentVolumeBlock, corev1.PersistentVolumeFilesystem
 	var claims, volumes []metav1.Object
 	pair := func(name string, change func(*corev1.PersistentVolumeClaim, *corev1.PersistentVolume)) {
 		p, v := claim("shop", name, corev1.ClaimPending, &later), volume("pv-"+name, corev1.VolumeAvailable, corev1.PersistentVolumeReclaimRetain, "")
@@ -191,6 +191,19 @@ func TestAClaimThatNamesItsVolumeSaysWhatIsWrongWithThatVolume(t *testing.T) {
 	pair("again", func(_ *corev1.PersistentVolumeClaim, v *corev1.PersistentVolume) {
 		v.Spec.ClaimRef = kept("shop", "again", "before")
 	})
+	pair("elsewhere", func(_ *corev1.PersistentVolumeClaim, v *corev1.PersistentVolume) {
+		v.Spec.ClaimRef = kept("billing", "elsewhere", "")
+	})
+	pair("going", func(_ *corev1.PersistentVolumeClaim, v *corev1.PersistentVolume) {
+		at := metav1.Now()
+		v.DeletionTimestamp, v.Finalizers = &at, []string{"kubernetes.io/pv-protection"}
+	})
+	// The annotation is read before the field, on both sides.
+	pair("beta", func(p *corev1.PersistentVolumeClaim, _ *corev1.PersistentVolume) {
+		p.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: "now"}
+	})
+	// No mode is the mode of a file system.
+	pair("no-mode", func(p *corev1.PersistentVolumeClaim, _ *corev1.PersistentVolume) { p.Spec.VolumeMode = &files })
 	pair("small", func(_ *corev1.PersistentVolumeClaim, v *corev1.PersistentVolume) {
 		v.Spec.Capacity = list("storage", "99Gi")
 	})
@@ -211,6 +224,8 @@ func TestAClaimThatNamesItsVolumeSaysWhatIsWrongWithThatVolume(t *testing.T) {
 		"absent": " · volume pv-gone not found", "taken": " · volume pv-taken is kept for another claim", "again": " · volume pv-again is kept for another claim",
 		"small": " · volume pv-small is too small", "class": " · volume pv-class is of another class", "mode": " · volume pv-mode has another volume mode",
 		"access": " · volume pv-access lacks an access mode", "fits": "",
+		"elsewhere": " · volume pv-elsewhere is kept for another claim", "going": " · volume pv-going is being deleted",
+		"beta": " · volume pv-beta is of another class", "no-mode": "",
 	} {
 		want["PersistentVolumeClaim shop/"+name] = "Pending" + why
 	}
@@ -227,6 +242,32 @@ func TestAClaimThatNamesItsVolumeSaysWhatIsWrongWithThatVolume(t *testing.T) {
 	}
 	if tile := tileOf(t, refused, claimsSlug); tile.Unread != "volumes not read" {
 		t.Errorf("volumes refused: the claims' tile says %q was not read", tile.Unread)
+	}
+}
+
+func TestAPendingClaimIsJudgedByTheClassItGets(t *testing.T) {
+	later, none := "later", ""
+	annotated := func(name, beta string, class *string) *corev1.PersistentVolumeClaim {
+		out := claim("shop", name, corev1.ClaimPending, class)
+		out.Annotations = map[string]string{corev1.BetaStorageClassAnnotation: beta}
+		return out
+	}
+	got := pageFrom(t, StorageGroup, storageKinds, holding(map[string][]metav1.Object{
+		claimsSlug: {
+			claim("shop", "no-default", corev1.ClaimPending, nil),
+			annotated("beta-gone", "old", &later),
+			annotated("beta-waits", "later", &none),
+			annotated("beta-by-hand", "", &later),
+		},
+		classesSlug: {storageClassOf("later", storagev1.VolumeBindingWaitForFirstConsumer, false)},
+	}), anyone)
+	want := map[string]string{
+		"PersistentVolumeClaim shop/no-default":   "Pending · no default class",
+		"PersistentVolumeClaim shop/beta-gone":    "Pending · class old not found",
+		"PersistentVolumeClaim shop/beta-by-hand": "Pending",
+	}
+	if rows := details(got); !reflect.DeepEqual(rows, want) {
+		t.Errorf("rows: %v; want %v", rows, want)
 	}
 }
 

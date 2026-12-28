@@ -14,6 +14,8 @@ export interface ListPart {
   floor?: boolean;
   /** It holds for every one of them: said once, with no number. */
   all?: boolean;
+  /** What the word means, on hover. */
+  hint?: string;
 }
 
 const place = (p: ListPart): number => (p.level === undefined ? 99 : rank(p.level));
@@ -107,6 +109,7 @@ export function ListHead({
               <button
                 type="button"
                 data-part={p.key}
+                title={p.hint}
                 aria-pressed={picked === p.key}
                 onFocus={() => {
                   held.current = { key: p.key, at: chips.indexOf(p) };

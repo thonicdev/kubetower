@@ -2,13 +2,15 @@ package pending
 
 import (
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
 
 // Category is why a pod waits, as one word the page files it under. A pod may
 // carry several (the scheduler names every reason a node was refused for);
-// its main one is the reason that refused the most nodes.
+// its main one is the reason that refused the most nodes, the taint of the
+// control-plane nodes aside.
 type Category string
 
 const (
@@ -172,11 +174,23 @@ func categorise(text string) Category {
 	return CatOther
 }
 
+// controlPlane says that a reason is the taint of the control-plane nodes: it
+// refuses the same nodes to every pod, and says nothing about this one.
+func (r Reason) controlPlane() bool {
+	return r.Category == CatTaints &&
+		(strings.Contains(r.Text, "node-role.kubernetes.io/control-plane") || strings.Contains(r.Text, "node-role.kubernetes.io/master"))
+}
+
 // Main is the category that refused the most nodes: a reason with no count
-// refused them all.
+// refused them all. The taint of the control-plane nodes counts only where it
+// is the one reason there is.
 func (v Verdict) Main() Category {
+	alone := !slices.ContainsFunc(v.Reasons, func(r Reason) bool { return !r.controlPlane() })
 	best, most := CatOther, -2
 	for _, r := range v.Reasons {
+		if r.controlPlane() && !alone {
+			continue
+		}
 		n := r.Nodes
 		if n < 0 {
 			n = 1 << 30

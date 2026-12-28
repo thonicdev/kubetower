@@ -31,6 +31,9 @@ func customServer(lists *atomic.Int32) apiServer {
 			`{"type":"NamesAccepted","status":"False","reason":"ShortNamesConflict","lastTransitionTime":"2026-01-01T00:00:00Z"},{"type":"Established","status":"True"}`),
 		crdIn("kafka.strimzi.io", "KafkaRebalance", "kafkarebalances", "",
 			`{"type":"Established","status":"False","reason":"NotAccepted"},{"type":"NamesAccepted","status":"False","reason":"KindConflict","lastTransitionTime":"2026-01-01T00:00:00Z"}`),
+		// Its names are its own, and it is not served for all that.
+		crdIn("example.com", "Gadget", "gadgets", "",
+			`{"type":"NamesAccepted","status":"True"},{"type":"Established","status":"False","reason":"Installing","lastTransitionTime":"2026-01-01T00:00:00Z"}`),
 		crdIn("example.com", "Widget", "widgets", `,"deletionTimestamp":"2026-01-02T00:00:00Z","finalizers":["x"]`, established),
 	}}
 }
@@ -85,7 +88,7 @@ func TestTheCustomResourcesPageHasTheMenusGroupsAndListsTheDefinitionsOnce(t *te
 		}
 	}
 	rows := troubleOf(t, page)
-	if len(rows) != 3 || rows["scaledjobs.keda.sh"] != "NamesAccepted: ShortNamesConflict" || rows["kafkarebalances.kafka.strimzi.io"] != "NamesAccepted: KindConflict" || rows["widgets.example.com"] != "Deleting" {
+	if len(rows) != 4 || rows["gadgets.example.com"] != "Established: Installing" || rows["scaledjobs.keda.sh"] != "NamesAccepted: ShortNamesConflict" || rows["kafkarebalances.kafka.strimzi.io"] != "NamesAccepted: KindConflict" || rows["widgets.example.com"] != "Deleting" {
 		t.Errorf("rows: %v", rows)
 	}
 	if n := lists.Load(); n != 1 {

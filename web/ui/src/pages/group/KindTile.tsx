@@ -92,7 +92,7 @@ export function KindTile({
             ))}
           </span>
         ) : read.note === undefined || read.unread !== undefined ? null : (
-          <span className="text-xs text-muted">{read.note}</span>
+          <span className="text-xs wrap-anywhere text-muted">{read.note}</span>
         )}
         {/* Said beside what is wrong too: there may be more of it. */}
         {read?.unread === undefined ? null : (

@@ -362,6 +362,29 @@ export const API_GROUP_ANSWERS = wholeMenu('cert-manager.io', {
   trouble: { state: 'empty', items: [] },
 });
 
+/* The longest names a cluster gives these pages: a definition's, an API group's
+   and a default class's. */
+const LONG_GROUP = 'configuration.konghq.gateway-operator.example';
+export const LONG_GROUP_AT = at(`group/${LONG_GROUP}`);
+const longTrouble = {
+  state: 'ok',
+  items: [
+    row('CustomResourceDefinition', DEFINITIONS, '', 'ciliumclusterwidenetworkpolicies.cilium.io', 'NamesAccepted: ShortNamesConflict', 'warn', '2d'),
+    row('CustomResourceDefinition', DEFINITIONS, '', 'verylongclusterwideauthorizationpolicies.x', 'Deleting', 'warn', '360d'),
+  ],
+};
+export const LONG_GROUP_ANSWERS = wholeMenu(LONG_GROUP, { collectedAt: '2026-12-28T08:00:00Z', partial: false, kinds: {}, trouble: longTrouble });
+export const STORAGE_LONG_ANSWERS = wholeMenu('storage', {
+  collectedAt: '2026-12-28T08:00:00Z',
+  partial: false,
+  kinds: {
+    persistentvolumeclaims: kind(9, { note: '9 bound · 214 GiB' }),
+    persistentvolumes: kind(9, { wrong: [{ count: 1, word: 'released', tone: 'warn' }] }),
+    storageclasses: kind(2, { note: 'encrypted-replicated.eu-west-3.block-storage.csi.example.com by default' }),
+  },
+  trouble: { state: 'ok', items: [row('PersistentVolume', 'persistentvolumes', '', 'pv-9e02', 'Released · 20 GiB kept', 'warn', '40d')] },
+});
+
 /* The page of the favorites the whole menu starts with, two extras among them. */
 export const FAVOURITES_AT = at('group/favourites');
 export const FAVOURITES_ANSWERS: Readonly<Record<string, unknown>> = {

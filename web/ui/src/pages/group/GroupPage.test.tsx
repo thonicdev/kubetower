@@ -199,8 +199,8 @@ describe("the page of one of the menu's headings", () => {
     expect(phone.map((one) => [one.textContent, one.classList.contains('max-md:sr-only')])).toEqual([['—', true]]);
   });
 
-  const apiGroups = (page: string, data: unknown) => {
-    const base = cluster({ kinds: {} });
+  const apiGroups = (page: string, data: unknown, menu: Record<string, unknown> = {}, occupancy: Record<string, { state: string }> = {}) => {
+    const base = cluster({ kinds: {} }, occupancy);
     const custom = { key: 'custom-resources', label: 'Custom Resources', deferred: true, items: [] };
     return {
       ...base,
@@ -210,6 +210,7 @@ describe("the page of one of the menu's headings", () => {
           state: 'ok',
           data: {
             ...custom,
+            ...menu,
             deferred: false,
             groups: [
               { key: 'cert-manager.io', label: 'cert-manager.io', deferred: false, items: [entry('Certificates', 'certificates.cert-manager.io')] },
@@ -232,6 +233,31 @@ describe("the page of one of the menu's headings", () => {
     expect(page.textContent).not.toContain('All namespaces');
     // The objects are counted and not judged: only the definitions are well.
     expect(fine(page)?.textContent).toContain('No definition in trouble');
+  });
+
+  it('does not call the definitions well where kinds were left out, and says why some are', async () => {
+    const kinds = { 'cert-manager.io': kind(1), 'keda.sh': kind(2) };
+    const at = '/c/prod/group/custom-resources';
+    const short = await open(apiGroups('custom-resources', { ...fineTrouble, kinds }, { accessNote: 'Only the kinds you may list.' }), at);
+    expect(tile(short, 'keda.sh')).not.toBeNull();
+    expect(fine(short)).toBeNull();
+    document.body.replaceChildren();
+    const unread = await open(apiGroups('custom-resources', { ...fineTrouble, partial: true, kinds }), at);
+    expect(fine(unread)).toBeNull();
+    document.body.replaceChildren();
+    const noted = await open(apiGroups('custom-resources', { ...fineTrouble, kinds }, { note: 'Two groups did not answer.' }), at);
+    expect(noted.textContent).toContain('Two groups did not answer.');
+  });
+
+  it('leaves out the kinds and the groups the menu leaves out', async () => {
+    const none = { 'certificates.cert-manager.io': { state: 'none' }, 'scaledjobs.keda.sh': { state: 'none' }, 'scaledobjects.keda.sh': { state: 'some' } };
+    const groups = await open(apiGroups('custom-resources', { ...fineTrouble, kinds: { 'cert-manager.io': kind(1), 'keda.sh': kind(2) } }, {}, none), '/c/prod/group/custom-resources');
+    await waitFor(() => expect(tile(groups, 'cert-manager.io')).toBeNull());
+    expect(tile(groups, 'keda.sh')).not.toBeNull();
+    document.body.replaceChildren();
+    const kinds = await open(apiGroups('keda.sh', { ...fineTrouble, kinds: { 'scaledobjects.keda.sh': kind(7), 'scaledjobs.keda.sh': kind(0) } }, {}, none), '/c/prod/group/keda.sh');
+    await waitFor(() => expect(tile(kinds, 'scaledjobs.keda.sh')).toBeNull());
+    expect(tile(kinds, 'scaledobjects.keda.sh')).not.toBeNull();
   });
 
   it('breaks the long name of a definition after a dot on a phone, and cuts no other', async () => {

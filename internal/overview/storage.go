@@ -205,7 +205,10 @@ func (g *groupReading) unbound(p *corev1.PersistentVolumeClaim, volumes []corev1
 		}
 		return unfit(p, volumes), false
 	}
-	if p.Spec.StorageClassName != nil && *p.Spec.StorageClassName == "" {
+	_, beta := p.Annotations[corev1.BetaStorageClassAnnotation]
+	asked := classOf(p.Annotations, p.Spec.StorageClassName)
+	named := beta || p.Spec.StorageClassName != nil
+	if named && asked == "" {
 		// Bound by hand, to a volume that is not there.
 		return "", false
 	}
@@ -213,15 +216,15 @@ func (g *groupReading) unbound(p *corev1.PersistentVolumeClaim, volumes []corev1
 		return "", true
 	}
 	class := resources.DefaultStorageClass(classes)
-	if p.Spec.StorageClassName != nil {
+	if named {
 		class = nil
 		for i := range classes {
-			if classes[i].Name == *p.Spec.StorageClassName {
+			if classes[i].Name == asked {
 				class = &classes[i]
 			}
 		}
 		if class == nil {
-			return "class " + *p.Spec.StorageClassName + " not found", false
+			return "class " + asked + " not found", false
 		}
 	}
 	if class == nil {
@@ -239,6 +242,9 @@ func unfit(p *corev1.PersistentVolumeClaim, volumes []corev1.PersistentVolume) s
 		return name + " not found"
 	}
 	v := &volumes[i]
+	if v.DeletionTimestamp != nil {
+		return name + " is being deleted"
+	}
 	if of := v.Spec.ClaimRef; of != nil {
 		// A claim made again under the same name is another one.
 		if of.Namespace != p.Namespace || of.Name != p.Name || (of.UID != "" && of.UID != p.UID) {
