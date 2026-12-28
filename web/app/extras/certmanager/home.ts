@@ -24,5 +24,13 @@ export const home = async (cluster: string, signal: AbortSignal): Promise<Extens
 
 export const stateOf = (data: Overview): ExtensionState =>
   data.installed
-    ? summaryOf({ parts: parts(data), total: data.counts.total, floor: !data.complete, noun: 'certificates', one: 'certificate', calm: calm(data) })
+    ? summaryOf({
+        // After a number, "< 30 days" would read as a sum.
+        parts: parts(data).map((p) => ({ ...p, label: p.label.replace(/^< /, 'expiring within ') })),
+        total: data.counts.total,
+        floor: !data.complete,
+        noun: 'certificates',
+        one: 'certificate',
+        calm: calm(data),
+      })
     : { level: 'off', text: 'Not installed' };

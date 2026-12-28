@@ -106,7 +106,7 @@ it('Cert Manager says what expires, and what it could not read', () => {
     } as unknown as Certificates);
   expect(of({})).toEqual({ level: 'ok', text: '9 ready' });
   expect(of({ month: 3, expired: 1 })).toEqual({ level: 'bad', text: '1 expired' });
-  expect(of({ month: 3 })).toEqual({ level: 'warn', text: '3 < 30 days' });
+  expect(of({ month: 3 })).toEqual({ level: 'warn', text: '3 expiring within 30 days' });
   expect(of({}, { acme: { state: 'refused', items: [], inFlight: 0 } })).toEqual({ level: 'unknown', text: 'ACME not read' });
   expect(of({}, { complete: false })).toEqual({ level: 'unknown', text: '≥ 9 certificates' });
   expect(of({}, { installed: false })).toEqual({ level: 'off', text: 'Not installed' });

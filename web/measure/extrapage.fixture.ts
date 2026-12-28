@@ -42,6 +42,7 @@ const postgres = {
     staleAfterHours: 24,
     certWarnDays: 14,
     sources: [],
+    counts: {},
     clusters: many(3, (i) => ({ namespace: 'shop', name: `orders-${String(i)}`, health: i === 0 ? 'degraded' : 'healthy', archive: { state: 'ok' }, backup: { state: 'ok', late: false }, certs: { state: 'ok' } })),
   },
 };
