@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { BackArrow, Failure, ListHead, Mark, PageHeader, Pending as Waiting, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
+import { Breakable, BackArrow, Failure, ListHead, Mark, PageHeader, Pending as Waiting, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
 
 import {
   CATEGORIES,
@@ -252,7 +252,7 @@ function PodRow({ cluster, row: r, read, picked, onPick }: { cluster: string; ro
           </span>
           <span className="min-w-0 max-sm:wrap-anywhere sm:truncate">
             {CATEGORY_LABEL[r.main]}
-            {r.stage === 'gated' ? null : <span className="text-muted"> · {summary(r)}</span>}
+            {r.stage === 'gated' ? null : <span className="text-muted"> · <Breakable text={summary(r)} /></span>}
           </span>
         </span>
         {closest === null ? null : (
@@ -298,7 +298,9 @@ function Failures({ failures }: { failures: readonly FailureData[] }): ReactNode
               <span className="text-2xs">{f.category}</span>
               <span className="ml-auto text-2xs text-muted">×{f.count}</span>
             </div>
-            <p className="text-muted wrap-anywhere">{f.message}</p>
+            <p className="text-muted wrap-anywhere">
+              <Breakable text={f.message} />
+            </p>
             {f.quota?.hard === undefined || f.quota.used === undefined ? null : <QuotaBar quota={f.quota} />}
           </li>
         ))}

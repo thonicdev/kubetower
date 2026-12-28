@@ -98,7 +98,7 @@ describe('Pending', () => {
 
   it('draws the nodes its reason refused, and an outline where no node refused it', async () => {
     const said = (nodes: number, total = 12) => ({ verdict: { total, reasons: [{ text: 'no room', nodes, category: 'resources' as const }] } });
-    stub(page([row('ten', 'resources', said(10)), row('all', 'resources', said(-1)), row('one', 'resources', said(1, 1000)), row('most', 'resources', said(999, 1000)), row('unsaid', 'resources', said(-1, -1)), row('starts', 'starting')]));
+    stub(page([row('ten', 'resources', said(10)), row('all', 'resources', said(-1)), row('one', 'resources', said(1, 1000)), row('most', 'resources', said(999, 1000)), row('unsaid', 'resources', said(-1, -1)), row('starts', 'starting'), row('odd', 'other', said(12))]));
     mount();
     await drawn();
     const drawing = (name: string) => {
@@ -106,6 +106,9 @@ describe('Pending', () => {
       return svg?.dataset['slots'] ?? `outline ${svg?.dataset['outline'] ?? ''}`;
     };
     expect(['ten', 'all', 'one', 'most', 'unsaid', 'starts'].map(drawing)).toEqual(['10/12', '12/12', '1/12', '11/12', 'outline warn', 'outline busy']);
+    // A reason nobody sorted is not called a refusal.
+    const mark = (name: string) => document.querySelector(`[data-row="shop/${name}"] [data-mark]`)?.getAttribute('data-mark');
+    expect(['ten', 'odd'].map(mark)).toEqual(['warn', 'unknown']);
     expect(document.querySelector('[data-row="shop/ten"]')?.textContent).toContain('Resources · no room (10/12 nodes)');
     expect(document.querySelector('[data-row="shop/ten"]')?.textContent).toContain('closest node-1 · 1 failed');
   });
@@ -197,6 +200,16 @@ describe('Pending', () => {
     expect(await screen.findByText(/may not list pods here/)).toBeTruthy();
     expect((await screen.findByRole('alert')).getAttribute('data-refused')).toBe('list_forbidden');
     expect(document.querySelector('[data-nothing-pending]')).toBeNull();
+  });
+
+  it.each([
+    ['capped', { capped: true }],
+    ['narrowed', { pods: { state: 'read', complete: false, note: '' } }],
+  ] as const)('counts at least what it lists where the answer is %s', async (_, over) => {
+    stub(page([row('a', 'resources')], over));
+    mount();
+    await drawn();
+    expect(document.querySelector('[data-total]')?.textContent).toContain('≥');
   });
 
   it('says a narrowed answer is partial', async () => {
