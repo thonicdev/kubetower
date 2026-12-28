@@ -9,12 +9,14 @@ for (const width of [1280, 820, 390, 320]) {
       if (window.innerWidth < 700) localStorage.setItem('kubetower.menu.mode', 'hidden');
     });
     await page.goto('/?scene=group-workloads');
-    await page.waitForSelector('[data-group-trouble]');
+    await page.waitForSelector('[data-group-page] table');
     const reading = await page.evaluate(() => {
       const main = document.querySelector('main');
       return {
         sideways: main === null ? -1 : main.scrollWidth - main.clientWidth,
         cut: [...document.querySelectorAll<HTMLElement>('[data-kind-tile] *')]
+          // A word for a screen reader alone is a pixel wide.
+          .filter((one) => !one.classList.contains('sr-only'))
           .filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== 'inline')
           .map((one) => one.textContent),
       };

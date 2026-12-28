@@ -86,7 +86,7 @@ describe("the page of one of the menu's headings", () => {
         trouble: { state: 'ok', items: [down] },
       }),
     );
-    expect(tile(page, 'deployments')?.textContent).toBe('Deployments122 not ready');
+    expect(tile(page, 'deployments')?.textContent).toBe('Deployments12Failing2 not ready');
     expect(tile(page, 'pods')?.textContent).toBe('Pods≥ 1,500');
     expect(page.textContent).toContain('0 of 1 replicas ready · CrashLoopBackOff');
     expect(fine(page)).toBeNull();
