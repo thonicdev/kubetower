@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { createBrowserRouter, createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { kubecron, PAGE_PATH } from './index';
@@ -887,6 +887,52 @@ describe("the page's heatmap", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await screen.findByRole('region', { name: 'Heatmap' });
     expect(router.state.location.search).toBe('?ns=kc-test&state=failed');
+  });
+
+  it('leaves a CronJob at once, back from a log read full-page', async () => {
+    const DETAIL = '/x/docker-desktop/kubecron/cronjobs/kc-test/always-fails';
+    const run = { id: 'r1', pod: 'p-r1', trigger: 'scheduled', startedAt: `${today}T09:00:00Z`, status: 'failed', exitCode: 1, retryCount: 0, logSizeBytes: 4, durationMs: 1000 };
+    const detail = {
+      body: {
+        cronJob: cronJob(),
+        collector: { state: 'ok', where: 'kubecron/kubecron' },
+        daily: { windowDays: 90, observedSince: '2020-01-01T00:00:00Z', days: [{ day: today, total: 1, succeeded: 0, running: 0, failed: 1 }] },
+        runs: { runs: [run], nextCursor: '' },
+      },
+    };
+    stub({
+      [BOARD]: { body: twoCronJobs() },
+      [HEAT]: { body: heat() },
+      [DETAIL]: detail,
+      [`${DETAIL}?day=${today}`]: detail,
+      '/x/docker-desktop/kubecron/runs/r1': {
+        body: { run, namespace: 'kc-test', cronJob: 'always-fails', collector: { state: 'ok' }, log: { lines: [{ at: `${today}T09:00:01Z`, text: 'refused' }], sizeBytes: 4, expired: false, truncated: false, running: false } },
+      },
+    });
+    // The tab's own history: a memory router keeps no place in it.
+    const list = `/c/docker-desktop/${PAGE_PATH}?ns=kc-test`;
+    window.history.replaceState(null, '', list);
+    const router = createBrowserRouter([{ path: 'c/:cluster', children: kubecron.routes }]);
+    onTestFinished(() => {
+      router.dispose();
+      window.history.replaceState(null, '', '/');
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('link', { name: 'always-fails' }));
+    await screen.findByRole('region', { name: 'Runs' });
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Runs of ${today}:`) }));
+    await screen.findByText(`Runs of ${today} (UTC)`);
+    fireEvent.click(document.querySelector('[data-log-toggle="r1"]') as HTMLElement);
+    fireEvent.click(await screen.findByRole('link', { name: /Full page/ }));
+    await waitFor(() => expect(document.querySelector('[data-kubecron-log="r1"]')).not.toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    expect(await waitFor(() => document.querySelector('[data-inline-log="r1"]'))).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe(list));
   });
 
   it('returns only to an address inside the console', () => {

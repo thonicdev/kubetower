@@ -1,11 +1,11 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { Suspense } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PAGE_ROWS, type Category, type PageAnswer, type Preemption, type PodView, type Row } from './data';
-import { PendingPage } from './PendingPage';
+import { PendingPage, PodPage } from './PendingPage';
 import { PodBody } from './PodView';
 import { withinCeiling } from '../../../ui/src/testing/ceiling';
 
@@ -29,7 +29,10 @@ function stub(body: unknown, status = 200) {
 }
 
 function mount(entry = '/c/prod/x/pending') {
-  const router = createMemoryRouter([{ path: '/c/:cluster/x/pending', element: <Suspense><PendingPage /></Suspense> }], {
+  const router = createMemoryRouter([
+    { path: '/c/:cluster/x/pending', element: <Suspense><PendingPage /></Suspense> },
+    { path: '/c/:cluster/x/pending/:namespace/:name', element: <PodPage /> },
+  ], {
     initialEntries: [entry],
   });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -207,6 +210,17 @@ describe('one pod', () => {
     events: [{ type: 'Warning', reason: 'FailedScheduling', message: 'nope', first: '2026-11-11T14:01:00Z', last: '2026-11-11T14:29:00Z', count: 9, source: 'default-scheduler' }],
     eventsCapped: false,
   };
+
+  it('goes back to the list with its filter, or links to it from the first page of a tab', async () => {
+    stub({}, 500);
+    const router = mount('/c/prod/x/pending?q=api');
+    await act(() => router.navigate('/c/prod/x/pending/shop/a'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/c/prod/x/pending?q=api'));
+    cleanup();
+    mount('/c/prod/x/pending/shop/a');
+    expect((await screen.findByRole('link', { name: 'Back' })).getAttribute('href')).toBe('/c/prod/x/pending');
+  });
 
   it('draws a check nothing computes as unknown, never as a pass', () => {
     render(<PodBody view={view} />);

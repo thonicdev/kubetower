@@ -7,6 +7,7 @@ import {
   PageHeader,
   Pill,
   focusRing,
+  keepArrival,
   useDeclarePageFacts,
   btnSecondary,
   TABLE,
@@ -70,8 +71,9 @@ export function CronJobPage(): ReactNode {
         }
         return next;
       },
-      // The way back is kept through the page's own clicks.
-      { state: location.state },
+      // The way back is kept through the page's own clicks, and through a log
+      // read full-page in between.
+      { state: keepArrival(location) },
     );
   const set = (key: string, value: string | undefined) => setAll({ [key]: value });
 

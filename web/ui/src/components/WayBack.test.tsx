@@ -1,13 +1,28 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { RouterProvider, createBrowserRouter, createMemoryRouter } from 'react-router';
+import { RouterProvider, createBrowserRouter, createMemoryRouter, useLocation, useNavigate } from 'react-router';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { WayBack } from './WayBack';
+import { WayBack, keepArrival } from './WayBack';
+
+/** A page that pushes its own moves, as KubeCron's of a CronJob does. */
+function Pushing() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  return (
+    <>
+      <WayBack fallback="/list" />
+      <button type="button" onClick={() => void navigate(`?move=${String(location.search.length)}`, { state: keepArrival(location) })}>
+        Move
+      </button>
+    </>
+  );
+}
 
 const routes = [
   { path: '/list', element: <p>the list</p> },
   { path: '/elsewhere', element: <p>elsewhere</p> },
+  { path: '/pushing', element: <Pushing /> },
   { path: '/one', element: <WayBack fallback="/list" /> },
   { path: '/entry/:name', element: <WayBack fallback="/list" /> },
 ];
@@ -46,6 +61,39 @@ describe('the way back of a detail page', () => {
     await act(() => router.navigate('/one?tab=sbom'));
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(at()).toBe('/list'));
+    router.dispose();
+  });
+
+  it('still leaves at once a page come back to, or read again, after moves of its own', async () => {
+    let router = tab('/list?q=api');
+    await act(() => router.navigate('/pushing', { state: { mine: 1 } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(at()).toBe('/pushing?move=7'));
+    // What the page kept in its entry for itself is still there.
+    expect(router.state.location.state).toMatchObject({ mine: 1 });
+    await act(() => router.navigate('/one'));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(at()).toBe('/pushing?move=7'));
+    // The tab read again: the same history, and nothing of the page.
+    router.dispose();
+    cleanup();
+    router = createBrowserRouter(routes);
+    render(<RouterProvider router={router} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(at()).toBe('/list?q=api'));
+    router.dispose();
+  });
+
+  it('stays the link on the first page of a tab that is read again after a move of its own', async () => {
+    let router = tab('/pushing');
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }));
+    await waitFor(() => expect(at()).toBe('/pushing?move=0'));
+    router.dispose();
+    cleanup();
+    router = createBrowserRouter(routes);
+    render(<RouterProvider router={router} />);
+    expect((await screen.findByRole('link', { name: 'Back' })).getAttribute('href')).toBe('/list');
     router.dispose();
   });
 

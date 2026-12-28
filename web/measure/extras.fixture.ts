@@ -236,10 +236,13 @@ const ARGOCD_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
 
 /** One Application, with a long name: its page, where Argo CD's own is one press away. */
 const ARGOCD_APP = { namespace: 'argocd', name: 'storefront-checkout-europe-west' };
-const ARGOCD_APP_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+/** As long as a name made by a generator gets. */
+const ARGOCD_LONG = 'storefront-checkout-europe-west-payments-reconciliation-preview';
+const argocdApp = (name: string): Readonly<Record<string, ExtraAnswer>> => ({
   ...ARGOCD_ANSWERS,
-  [`${base('argocd')}applications/${ARGOCD_APP.namespace}/${ARGOCD_APP.name}`]: {
+  [`${base('argocd')}applications/${ARGOCD_APP.namespace}/${name}`]: {
     ...ARGOCD_APP,
+    name,
     project: 'shop',
     deleting: false,
     source: { repoURL: GIT, path: 'apps/checkout', targetRevision: 'main' },
@@ -255,7 +258,7 @@ const ARGOCD_APP_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
       { kind: 'Service', namespace: 'shop', name: 'checkout-api', status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'services' },
     ],
   } satisfies ApplicationDetail,
-};
+});
 
 /* -------------------------------------------------------------------------- */
 /* KubeCron                                                                    */
@@ -1891,7 +1894,8 @@ const ARGOCD_FLUX_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
 /** The scenes, by name: which extra, and what its routes answer. */
 export const EXTRA_SCENES = {
   'extra-argocd': { key: 'argocd', answers: ARGOCD_ANSWERS },
-  'extra-argocd-app': { key: 'argocd', answers: ARGOCD_APP_ANSWERS, at: `x/argocd/applications/${ARGOCD_APP.namespace}/${ARGOCD_APP.name}` },
+  'extra-argocd-app': { key: 'argocd', answers: argocdApp(ARGOCD_APP.name), at: `x/argocd/applications/${ARGOCD_APP.namespace}/${ARGOCD_APP.name}` },
+  'extra-argocd-app-long': { key: 'argocd', answers: argocdApp(ARGOCD_LONG), at: `x/argocd/applications/${ARGOCD_APP.namespace}/${ARGOCD_LONG}` },
   'extra-argocd-neither': { key: 'argocd', answers: ARGOCD_NEITHER_ANSWERS },
   'extra-argocd-flux': { key: 'argocd', answers: ARGOCD_FLUX_ANSWERS },
   'extra-kubecron': { key: 'kubecron', answers: KUBECRON_ANSWERS },

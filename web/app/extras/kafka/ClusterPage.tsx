@@ -36,10 +36,17 @@ export function ClusterPage(): ReactNode {
     <div className="flex flex-col gap-3 p-4" data-kafka-cluster="" aria-busy={query.isFetching}>
       {query.data !== undefined ? (
         <View detail={query.data} cluster={cluster} stale={<Stale query={query} />} />
-      ) : query.isError ? (
-        <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (
-        <Pending what="this Kafka cluster" />
+        <>
+          <header className="flex items-start gap-2.5">
+            <WayBack fallback={listHref(cluster)} />
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
+              <h1 className="min-w-0 text-xl font-medium wrap-anywhere text-fg">{name}</h1>
+              <span className="wrap-anywhere">{namespace}</span>
+            </div>
+          </header>
+          {query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this Kafka cluster" />}
+        </>
       )}
     </div>
   );

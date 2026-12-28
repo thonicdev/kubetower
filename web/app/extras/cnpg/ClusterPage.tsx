@@ -30,15 +30,23 @@ export function ClusterPage(): ReactNode {
   const { cluster = '', namespace = '', name = '' } = useParams<{ cluster: string; namespace: string; name: string }>();
   useDeclarePageFacts(trail({ label: 'Postgres (CNPG)', to: `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}` }, { label: namespace }, { label: name }));
   const query = useQuery(clusterQuery(cluster, namespace, name));
+  const back = <WayBack fallback={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} />;
   return (
     <div className="flex flex-col gap-3 p-4" data-cnpg-cluster="" aria-busy={query.isFetching}>
       <OldAnswer query={query} />
       {query.data !== undefined ? (
-        <ClusterView detail={query.data} cluster={cluster} back={<WayBack fallback={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} />} old={query.isError} />
-      ) : query.isError ? (
-        <Problem error={query.error} onRetry={() => void query.refetch()} />
+        <ClusterView detail={query.data} cluster={cluster} back={back} old={query.isError} />
       ) : (
-        <Pending what="this Postgres cluster" />
+        <>
+          <header className="flex items-start gap-2.5">
+            {back}
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
+              <h1 className="min-w-0 text-xl font-medium wrap-anywhere text-fg">{name}</h1>
+              <span className="wrap-anywhere">{namespace}</span>
+            </div>
+          </header>
+          {query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this Postgres cluster" />}
+        </>
       )}
     </div>
   );

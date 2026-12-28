@@ -40,3 +40,15 @@ for (const [what, hasTouch, side] of [['a mouse', false, 32], ['a finger', true,
     }
   });
 }
+
+/** The buttons at its right leave the name less room than it asks for. */
+for (const width of [320, 640, 820, 1280]) {
+  test(`a long application's name is whole at ${String(width)}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-argocd-app-long&welcome=off');
+    const title = page.locator('main h1');
+    await expect(title).toHaveText(/^storefront-.*-preview$/);
+    expect(await title.evaluate((one) => one.scrollWidth - one.clientWidth)).toBeLessThanOrEqual(0);
+    expect(await sideways(page)).toBe(0);
+  });
+}
