@@ -1,7 +1,8 @@
-import { Fragment, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import type { Ref, ValueResult } from '../../api';
+import { BreakableName } from '../../components/BreakableName';
 import { Icon, type IconName } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import { focusRingTight } from '../../focus';
@@ -14,17 +15,6 @@ export const TILES = 'grid grid-cols-1 gap-3 max-sm:gap-2 sm:grid-cols-[repeat(a
 export const TILE =
   'relative flex min-h-16 min-w-0 items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2 hover:bg-panel-2 max-sm:min-h-14 max-[359px]:gap-2 max-[359px]:px-2'; /* style-allow: the narrowest phones, where the longest kind's name was cut */
 export const NAME = `min-w-0 flex-1 truncate text-sm font-semibold after:absolute after:inset-0 max-[359px]:whitespace-normal ${focusRingTight}`; /* style-allow: the narrowest phone */
-
-/** A name, whose line may end between two words: `HorizontalPodAutoscalers` is one word
- *  to a browser, and too long for a tile on the narrowest phone. */
-export function Name({ of }: { of: string }): ReactNode {
-  return of.split(/(?=[A-Z][a-z])|(?<=\.)/).map((word, index) => (
-    <Fragment key={index}>
-      {index === 0 ? null : <wbr />}
-      {word}
-    </Fragment>
-  ));
-}
 
 /** A kind, how many there are, and what is wrong among them. */
 export function KindTile({
@@ -64,7 +54,7 @@ export function KindTile({
             title={item.hint}
             className={NAME}
           >
-            <Name of={item.text} />
+            <BreakableName name={item.text} />
           </Link>
           {read === undefined ? null : (
             <span className="shrink-0 text-sm font-semibold tabular-nums">

@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
-import { Failure, btnSecondary } from '@kubetower/ui';
+import { Failure, btnSecondary, ink, type Level } from '@kubetower/ui';
 
-import { CertManagerProblem, daysWord, plural, type Band, type Certificate } from './data';
+import { CertManagerProblem, plural, type Band, type Certificate } from './data';
 
 /**
- * The drawings of the Cert Manager page, hand-made: a heat strip, a ring and a
- * bar. Every color is a theme token through a utility, every number the
+ * The drawings of the Cert Manager page, hand-made: a heat strip and
+ * a seal. Every color is a theme token through a utility, every number the
  * server's.
  */
 
@@ -47,14 +47,14 @@ function weight(n: number, most: number): string {
 }
 
 function dayFill(day: number): string {
-  return day < 7 ? 'bg-bad' : day < 30 ? 'bg-warn' : 'bg-accent';
+  return day < 7 ? 'bg-bad' : day < 30 ? 'bg-warn' : 'bg-ok';
 }
 
 /**
  * The next 90 days, one cell a day, tinted by how many certificates expire on
- * it: red the first week, amber to 30 days, blue after. A day nothing expires
+ * it: red the first week, amber to 30 days, green after. A day nothing expires
  * on is an empty cell, never a zero drawn as a color. A reading, not a
- * control: the tiles above it filter.
+ * control: the counts above it filter.
  */
 export function ExpiryStrip({ strip, now }: { strip: readonly number[]; now: string }): ReactNode {
   const most = Math.max(0, ...strip);
@@ -99,97 +99,33 @@ export function ExpiryStrip({ strip, now }: { strip: readonly number[]; now: str
   );
 }
 
+/** One certificate's state: not ready, ended or in its last week, then in its last month or late to renew. */
+export const levelOf = (c: Pick<Certificate, 'ready' | 'band' | 'renewalOverdue'>): Level =>
+  c.ready !== 'True' || c.band === 'expired' || c.band === 'week' ? 'bad' : c.renewalOverdue || c.band === 'month' ? 'warn' : c.band === 'none' ? 'unknown' : 'ok';
+
 /**
- * The Ready states as a ring: ready, not ready, unknown, with the share of
- * ready in the middle. A cluster with no certificate draws an empty ring.
+ * A certificate as a seal: its ring empties with the days left, full at 90 or
+ * more. Of one never issued the ring is dashes and nothing is filled.
  */
-export function ReadyRing({ ready, notReady, unknown }: { ready: number; notReady: number; unknown: number }): ReactNode {
-  const total = ready + notReady + unknown;
-  const parts = [
-    { n: ready, stroke: 'stroke-ok', word: 'ready' },
-    { n: notReady, stroke: 'stroke-bad', word: 'not ready' },
-    { n: unknown, stroke: 'stroke-muted', word: 'unknown' },
-  ];
-  let offset = 25; // start at twelve o'clock
-  const share = total === 0 ? 0 : Math.round((ready / total) * 100);
-  const label = total === 0 ? 'No certificate' : parts.map((p) => `${String(p.n)} ${p.word}`).join(', ');
+export function Seal({ days, level }: { days: number | null; level: Level }): ReactNode {
+  const r = 8.2;
+  const around = 2 * Math.PI * r;
+  const share = days === null ? 0 : Math.max(0, Math.min(1, days / BAR_DAYS));
+  const color = ink(level);
   return (
-    <figure data-ring="" className="flex items-center gap-3">
-      <svg viewBox="0 0 36 36" role="img" aria-label={label} className="h-20 w-20 shrink-0">
-        <circle cx="18" cy="18" r="15.915" fill="none" strokeWidth="4" className="stroke-panel-2" />
-        {total === 0
-          ? null
-          : parts.map((p) => {
-              if (p.n === 0) return null;
-              const length = (p.n / total) * 100;
-              const dash = `${String(length)} ${String(100 - length)}`;
-              const at = offset;
-              offset = (offset - length + 100) % 100;
-              return (
-                <circle
-                  key={p.word}
-                  data-part={p.word}
-                  cx="18"
-                  cy="18"
-                  r="15.915"
-                  fill="none"
-                  strokeWidth="4"
-                  strokeDasharray={dash}
-                  strokeDashoffset={String(at)}
-                  className={p.stroke}
-                />
-              );
-            })}
-        <text x="18" y="20.5" textAnchor="middle" fontSize="8" className="fill-fg font-medium">
-          {total === 0 ? '–' : `${String(share)}%`}
-        </text>
-      </svg>
-      <figcaption className="flex flex-col gap-0.5 text-xs">
-        <span className="text-2xs text-muted">Ready</span>
-        <span>
-          <span className="text-ok">{String(ready)}</span> ready
-        </span>
-        <span>
-          <span className={notReady === 0 ? 'text-muted' : 'text-bad'}>{String(notReady)}</span> not ready
-        </span>
-        {unknown === 0 ? null : (
-          <span>
-            <span className="text-muted">{String(unknown)}</span> unknown
-          </span>
-        )}
-      </figcaption>
-    </figure>
+    <svg aria-hidden="true" data-seal={level} data-share={share.toFixed(2)} viewBox="0 0 22 26" width={22} height={26} className="shrink-0">
+      <path d="M7 17 L5.5 25 L11 22 L16.5 25 L15 17 Z" fill={days === null ? 'none' : color} stroke={color} strokeWidth={days === null ? 1 : 0} opacity={0.55} />
+      <circle cx={11} cy={10.5} r={r} fill="var(--color-panel)" stroke="var(--color-line)" strokeWidth={2.6} strokeDasharray={days === null ? '2.5 2' : undefined} />
+      {share === 0 ? null : <circle cx={11} cy={10.5} r={r} fill="none" stroke={color} strokeWidth={2.6} strokeDasharray={`${String(share * around)} ${String(around)}`} transform="rotate(-90 11 10.5)" />}
+      {level === 'unknown' ? null : (
+        <path d={level === 'bad' ? 'M8.3 7.8 L13.7 13.2 M13.7 7.8 L8.3 13.2' : 'M7.8 10.7 L10.2 13 L14.4 8.3'} fill="none" stroke={color} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" />
+      )}
+    </svg>
   );
 }
 
-/** How far ahead the bar's scale reaches: the strip's 90 days. */
+/** How far ahead the seal and the bar reach: the strip's 90 days. */
 export const BAR_DAYS = 90;
-
-/**
- * Days left as a bar over 90 days: full at 90 or more, empty at expiry; a
- * certificate never issued draws a dashed empty track. On a phone the words
- * alone, which the bar would push past the edge.
- */
-export function DaysBar({ c }: { c: Pick<Certificate, 'daysLeft' | 'band'> }): ReactNode {
-  const pct = c.daysLeft === null ? 0 : Math.max(0, Math.min(100, (c.daysLeft / BAR_DAYS) * 100));
-  return (
-    <div className="flex min-w-0 items-center gap-2" data-days={c.daysLeft === null ? 'none' : String(c.daysLeft)}>
-      <div
-        className={`relative hidden h-1.5 w-24 shrink-0 overflow-hidden rounded-full sm:block @max-3xl:w-12 ${
-          c.daysLeft === null ? 'border border-dashed border-line' : 'bg-panel-2'
-        }`}
-        aria-hidden="true"
-      >
-        {c.band === 'expired' ? (
-          <div className="absolute inset-0 bg-bad opacity-40" />
-        ) : (
-          <div className={`absolute inset-y-0 left-0 rounded-full ${BAND_FILL[c.band]}`} style={{ width: `${String(pct)}%` }} />
-        )}
-      </div>
-      <span className={`truncate text-xs @max-3xs:whitespace-normal ${BAND_TEXT[c.band]}`}>{daysWord(c)}</span>
-    </div>
-  );
-}
 
 /** A refusal is said as one, a failure as one; the gate's sentence as is. */
 export function ProblemNotice({ error, onRetry }: { error: unknown; onRetry?: () => void }): ReactNode {

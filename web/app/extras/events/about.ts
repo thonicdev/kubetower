@@ -10,6 +10,7 @@ import column from './assets/column.png';
  * `changes.go`): keep the two in step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Timeline', 'Causes', 'Changes'],
   description:
     'Makes Kubernetes Events readable. Repeats are counted once per object ("BackOff × 214"), grouped by cause across objects, and set on a timeline ' +
     'under what changed just before: a rollout of a Deployment, StatefulSet or DaemonSet with its revision, a ConfigMap edit, ' +

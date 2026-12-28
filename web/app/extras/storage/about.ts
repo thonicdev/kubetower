@@ -11,6 +11,7 @@ import screenshot from './assets/preview.png';
  * in step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Claims', 'Usage', 'Snapshots'],
   description:
     'Inventories the PersistentVolumes, PersistentVolumeClaims and StorageClasses, and flags the orphans: ' +
     'released or never-bound volumes, unmounted claims, claims whose StatefulSet is gone, unused classes. ' +

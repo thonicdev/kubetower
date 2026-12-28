@@ -21,7 +21,7 @@ import type { Application } from '../app/extras/argocd/data';
 import type { Detail as CnpgDetail, Overview as CnpgOverview, PodAnswer as CnpgPod, Summary as CnpgSummary } from '../app/extras/cnpg/data';
 import type { View as ArgoReport } from '../app/extras/argocd/report';
 import type { Board, CronJob, HeatmapAnswer } from '../app/extras/kubecron/data';
-import type { Bar as AdjustBar, Page as AdjustPage, Row as AdjustRow, WorkloadCard as AdjustWorkload } from '../app/extras/kubeadjust/data';
+import type { Applied, Bar as AdjustBar, Page as AdjustPage, Row as AdjustRow, WorkloadCard as AdjustWorkload } from '../app/extras/kubeadjust/data';
 import {
   CERTMANAGER_ISSUERS_AFTER,
   CERTMANAGER_ISSUERS_BEFORE,
@@ -652,6 +652,60 @@ export const KUBEADJUST_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('kubeadjust')}?ns=shop`]: ADJUST_NAMESPACE,
 };
 
+/** Every way a suggestion is applied or not, one workload each: checkout-api
+ *  is taken, storefront is Argo CD's, search-indexer is refused by the cluster,
+ *  image-resize changed after its preview, price-import is a CronJob. */
+const ADJUST_APPLY_ROWS: AdjustRow[] = [
+  ...ADJUST_SHOP_ROWS,
+  finding({ workload: 'image-resize', pod: 'image-resize-6c5b8d7f9-m2vkd', podCount: 2, container: 'worker', resource: 'CPU', current: '800m', suggested: '250m', kubectl: 'kubectl set resources deployment/image-resize -c worker --requests=cpu=250m -n shop' }),
+  finding({ workload: 'price-import', workloadKind: 'CronJob', podCount: 1, container: 'import', current: '1.00 GiB', suggested: '384 MiB', kubectl: 'kubectl set resources cronjob/price-import -c import --requests=memory=384Mi -n shop' }),
+  finding({ workload: 'cart-snapshots', workloadKind: 'Job', podCount: 1, container: 'dump', current: '1.00 GiB', suggested: '512 MiB' }),
+];
+
+const applied = (from: string, to: string, over: Partial<Applied> = {}): Applied => ({
+  changes: [{ field: 'request', from, to }],
+  restart: 'rolling',
+  pods: 3,
+  managedBy: '',
+  managerName: '',
+  pin: { uid: 'u', value: '4' },
+  applied: false,
+  ...over,
+});
+const applyAt = (kind: string, name: string, step: '/preview' | '?confirm=confirm'): string => `${base('kubeadjust')}workload/${kind}/shop/${name}/resources${step}`;
+
+const KUBEADJUST_APPLY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...KUBEADJUST_ANSWERS,
+  [`${base('kubeadjust')}?ns=shop`]: {
+    ...ADJUST_NAMESPACE,
+    groups: ADJUST_NAMESPACE.groups.map((g) => ({ ...g, rows: ADJUST_APPLY_ROWS.filter((row) => row.kind === g.kind) })),
+    commands: ADJUST_APPLY_ROWS.map((row) => row.kubectl).filter((command) => command !== ''),
+  },
+  [applyAt('deployments', 'checkout-api', '/preview')]: applied('2.00 GiB', '768 MiB'),
+  [applyAt('deployments', 'checkout-api', '?confirm=confirm')]: applied('2.00 GiB', '768 MiB', { applied: true }),
+  [applyAt('deployments', 'storefront', '/preview')]: applied('1.00 cores', '300m', { managedBy: 'Argo CD application', managerName: 'storefront' }),
+  // Sent, and a proxy answered in the route's place.
+  [applyAt('deployments', 'storefront', '?confirm=confirm')]: new ExtraProblem(504, {}),
+  [applyAt('statefulsets', 'search-indexer', '/preview')]: new ExtraProblem(422, {
+    code: 'apply_refused',
+    message: 'the cluster refused the change: statefulsets.apps "search-indexer" is forbidden: maximum cpu usage per Container is 500m, but request is 600m',
+  }),
+  [applyAt('deployments', 'image-resize', '/preview')]: applied('800m', '250m', { pods: 2 }),
+  [applyAt('deployments', 'image-resize', '?confirm=confirm')]: new ExtraProblem(409, { code: 'apply_changed', message: 'The workload changed in the meantime.' }),
+  [applyAt('cronjobs', 'price-import', '/preview')]: applied('1.00 GiB', '384 MiB', { restart: 'next-run', pods: 0 }),
+};
+
+/** The same, where one is already in place and one is a ReplicaSet its Deployment runs. */
+const KUBEADJUST_UNMADE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = (() => {
+  const rows = ADJUST_APPLY_ROWS.map((row) => (row.workload === 'image-resize' ? { ...row, workload: 'image-resize-7d9f6c', workloadKind: 'ReplicaSet', kubectl: row.kubectl.replace('deployment/image-resize', 'replicaset/image-resize-7d9f6c') } : row));
+  return {
+    ...KUBEADJUST_APPLY_ANSWERS,
+    [`${base('kubeadjust')}?ns=shop`]: { ...ADJUST_NAMESPACE, groups: ADJUST_NAMESPACE.groups.map((g) => ({ ...g, rows: rows.filter((row) => row.kind === g.kind) })), commands: rows.map((row) => row.kubectl).filter((command) => command !== '') },
+    [applyAt('deployments', 'storefront', '/preview')]: new ExtraProblem(409, { code: 'apply_no_change', message: 'Nothing to change' }),
+    [applyAt('replicasets', 'image-resize-7d9f6c', '/preview')]: new ExtraProblem(422, { code: 'apply_unmade', message: 'Deployment image-resize runs this ReplicaSet: change that one instead' }),
+  };
+})();
+
 /* -------------------------------------------------------------------------- */
 /* Redis viewer - the inventory                                                */
 /* -------------------------------------------------------------------------- */
@@ -809,6 +863,30 @@ const CART_PRIMARY: InstanceAnswer = {
 export const REDIS_INSTANCE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('redis')}instances/shop/cart-redis-master/6379`]: CART_PRIMARY,
   [`${base('redis')}services/shop/cart-redis-master`]: { namespace: 'shop', service: 'cart-redis-master', deployments: [CART] } satisfies ServiceAnswer,
+};
+
+/** One namespace, cut short: pods not read, nothing behind a Service, a Cluster of six, a name as long as they come, and one outside. */
+const REDIS_ODD: Inventory = {
+  scope: 'shop',
+  complete: false,
+  note: 'the Services in payments could not be listed (forbidden)',
+  podsNotes: ['pods in shop not read: forbidden'],
+  services: 6,
+  members: 6,
+  redises: 5,
+  namespaces: [
+    {
+      name: 'shop',
+      deployments: [
+        { ...CART, key: 'd:shop/unread', name: 'session-store', health: 'unknown', ready: 0, nodes: CART.nodes.map((n) => ({ ...n, name: n.name.replace('cart-redis', 'session-store'), state: 'unknown' as const })), primary: 'session-store-master-0' },
+        { ...single('shop', 'legacy-cache', 'StatefulSet/legacy-cache', 'Redis', '6.2', false), total: 0, ready: 0, nodes: [], members: CART.members.slice(0, 1).map((m) => ({ ...m, pods: [], ready: 0, reachable: false, endpointless: true })) },
+        { ...CART, key: 'd:shop/ring', name: 'catalog-cache', chart: 'valkey-cluster-1.0.0', engine: 'Valkey', version: '8.0', health: 'down', ready: 0, total: 6, nodes: Array.from({ length: 6 }, (_, i) => ({ name: `catalog-cache-${String(i)}`, state: 'notready' as const })), primary: '' },
+        CART,
+        single('shop', 'recommendations-personalization-feature-store-cache-europe-west', 'StatefulSet/x'),
+      ],
+    },
+  ],
+  external: [{ namespace: 'shop', service: 'sessions-managed', host: 'demo.abc123.cache.example.com', port: 6379, why: 'it is on 6379' }],
 };
 
 export const REDIS_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
@@ -1794,6 +1872,8 @@ export const EXTRA_SCENES = {
   'extra-kubecron': { key: 'kubecron', answers: KUBECRON_ANSWERS },
   'extra-kubeadjust': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS },
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },
+  'extra-kubeadjust-apply': { key: 'kubeadjust', answers: KUBEADJUST_APPLY_ANSWERS, at: 'x/kubeadjust?ns=shop' },
+  'extra-kubeadjust-unmade': { key: 'kubeadjust', answers: KUBEADJUST_UNMADE_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-events': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER) },
   'extra-events-namespace': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER), at: 'x/events?namespace=shop' },
   'extra-events-namespace-refused': {
@@ -1836,6 +1916,7 @@ export const EXTRA_SCENES = {
   'extra-dns-refused': { key: 'dns', answers: dnsStats(new ExtraProblem(DNS_REFUSED.status, DNS_REFUSED.body)) },
   'extra-dns-failed': { key: 'dns', answers: dnsStats(new ExtraProblem(DNS_FAILED.status, DNS_FAILED.body)) },
   'extra-redis': { key: 'redis', answers: REDIS_ANSWERS },
+  'extra-redis-odd': { key: 'redis', answers: { [`${base('redis')}?ns=shop`]: REDIS_ODD }, at: 'x/redis?ns=shop' },
   'extra-redis-instance': { key: 'redis', answers: REDIS_INSTANCE_ANSWERS, at: 'x/redis/shop/cart-redis-master/6379' },
   'extra-runtime': { key: 'runtime', answers: JVM_ANSWERS },
   'extra-netinspect': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.cluster },
@@ -2056,6 +2137,18 @@ export const EXTRA_SCENES = {
     at: 'x/cnpg/clusters/shop/orders',
   },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
+  // A backup every hour, and one of them failed.
+  'extra-cnpg-hourly': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders`]: {
+        ...CNPG_ORDERS,
+        backups: Array.from({ length: 24 * 12 }, (_, h) => ({ name: `orders-hourly-${String(h)}`, phase: h === 77 ? 'failed' : 'completed', stoppedAt: new Date(Date.parse(CNPG_ORDERS.now) - (h + 0.5) * 3_600_000).toISOString(), ...(h === 77 ? { error: 'connection reset by peer' } : {}) })),
+      } satisfies CnpgDetail,
+    },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
   // The table window: the owner's session and a page of orders.
   'extra-cnpg-window': {
     key: 'cnpg',
@@ -2190,6 +2283,8 @@ export const EXTRA_SCENES = {
     tab: { key: 'ingress', kind: 'ingresses', namespace: 'shop', name: 'front' },
   },
   'extra-storage': { key: 'storage', answers: { [base('storage')]: STORAGE_OVERVIEW } },
+  'extra-storage-volumes': { key: 'storage', at: 'x/storage?show=volumes', answers: { [base('storage')]: STORAGE_OVERVIEW } },
+  'extra-storage-classes': { key: 'storage', at: 'x/storage?show=classes', answers: { [base('storage')]: STORAGE_OVERVIEW } },
   'extra-storage-orphans': { key: 'storage', at: 'x/storage?show=orphans', answers: { [base('storage')]: STORAGE_OVERVIEW } },
   // No snapshot kinds installed, and no kubelet readable: two absences, said apart.
   'extra-storage-bare': { key: 'storage', answers: { [base('storage')]: STORAGE_BARE } },

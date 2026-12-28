@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, type ReactNode } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
-import { CloseButton, CopyButton, LogsButton, Pill, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
+import { BackArrow, CloseButton, CopyButton, LogsButton, Pill, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
 
 import { FROM_CONSOLE, cronJobPagePath, logPagePath, openedFromConsole, runQuery, type RunAnswer, type RunLog } from './data';
 import { dayOfInstant } from './calendar';
@@ -21,8 +21,8 @@ import { View } from './View';
  * console's live log is one button away in the dock.
  *
  * **Full-page is asked for, never the default**: a run's log opens in the page, beside or under
- * the runs (`InlineLog`), and only that panel's "Full page" leads here. The ×
- * at the top right returns to the view it was opened from, as it was.
+ * the runs (`InlineLog`), and only that panel's "Full page" leads here. Back
+ * returns to the view it was opened from, as it was.
  */
 export function LogPage(): ReactNode {
   const { cluster = '', id = '' } = useParams<{ cluster: string; id: string }>();
@@ -52,6 +52,7 @@ function Log({ cluster, answer }: { cluster: string; answer: RunAnswer }): React
   return (
     <>
       <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-sm">
+        {cameFrom ? <BackArrow onClick={() => void navigate(-1)} /> : <BackArrow to={cronJobRunsOfDay} />}
         <Link
           to={cronJobRunsOfDay}
           className={`font-mono text-accent hover:underline ${focusRing}`}
@@ -72,14 +73,6 @@ function Log({ cluster, answer }: { cluster: string; answer: RunAnswer }): React
         {log !== undefined && log.lines.length > 0 ? (
           <CopyButton value={log.lines.map((l) => l.text).join('\n')} label="Copy" />
         ) : null}
-        {/* Always a ×: back to where the log was opened when the console
-            opened it, to its CronJob's runs of that day otherwise (a pasted
-            link, a reload after signing in). */}
-        {cameFrom ? (
-          <CloseButton onClick={() => void navigate(-1)} label="Close the full page" />
-        ) : (
-          <CloseButton to={cronJobRunsOfDay} label="Close the full page" />
-        )}
       </header>
       <Body answer={answer} />
     </>
@@ -89,7 +82,7 @@ function Log({ cluster, answer }: { cluster: string; answer: RunAnswer }): React
 /**
  * A run's log inside the page it was asked from: beside the runs on a wide window, under them on
  * a narrow one or in a tab, with the code viewer's colors, scrolling inside
- * its own box. "Full page" at the top right opens `LogPage`, whose × comes
+ * its own box. "Full page" at the top right opens `LogPage`, whose Back comes
  * back here; Close folds it.
  */
 export function InlineLog({

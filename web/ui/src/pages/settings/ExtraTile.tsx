@@ -43,6 +43,8 @@ export interface ExtraTileProps {
   anyLength?: boolean;
   /** One line of purpose: the name's tooltip, and its description. */
   summary?: string | undefined;
+  /** What it shows, in a few words under the name; no line where there are none. */
+  keywords?: readonly string[] | undefined;
   onAbout: () => void;
   /** Asks for a look: suggested, or to review. */
   accent?: boolean;
@@ -57,16 +59,17 @@ export interface ExtraTileProps {
   below?: ReactNode;
 }
 
-export function ExtraTile({ data, emblem, of, state, name, anyLength = false, summary, onAbout, accent = false, dim = false, badges, presses, control, below }: ExtraTileProps): ReactNode {
+export function ExtraTile({ data, emblem, of, state, name, anyLength = false, summary, keywords = [], onAbout, accent = false, dim = false, badges, presses, control, below }: ExtraTileProps): ReactNode {
   const summaryId = useId();
+  const worded = keywords.length > 0;
   return (
     <li
       {...data}
-      className={`grid min-h-11 min-w-0 max-sm:relative max-sm:@max-3xs:px-2 max-sm:@max-3xs:py-1 grid-cols-[auto_minmax(0,1fr)_auto_auto] content-center items-center gap-x-2 px-3 sm:min-h-16 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-3 sm:gap-y-0.5 sm:rounded-lg sm:border sm:bg-panel sm:py-1.5 ${
+      className={`grid min-h-11 min-w-0 max-sm:relative max-sm:@max-3xs:px-2 grid-cols-[auto_minmax(0,1fr)_auto_auto] content-center items-center gap-x-2 px-3 sm:min-h-16 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-3 sm:gap-y-0.5 sm:rounded-lg sm:border sm:bg-panel sm:py-1.5 ${worded ? 'max-sm:py-1.25' : 'max-sm:@max-3xs:py-1'} ${
         accent ? 'sm:border-accent max-sm:before:absolute max-sm:before:inset-y-0 max-sm:before:left-0 max-sm:before:w-0.5 max-sm:before:bg-accent' : 'sm:border-line'
       } ${dim ? 'opacity-70' : ''}`}
     >
-      <span className="row-span-2 size-7 sm:size-9">
+      <span className={`size-7 sm:size-9 ${worded ? 'row-span-3' : 'row-span-2'}`}>
         <Emblem bare name={emblem} of={of} state={state} />
       </span>
       <h3 className="flex min-w-0 text-sm font-semibold text-fg max-sm:leading-tight">
@@ -87,11 +90,17 @@ export function ExtraTile({ data, emblem, of, state, name, anyLength = false, su
           </span>
         )}
       </h3>
-      <div className="col-start-2 row-start-2 flex min-w-0 items-center gap-1.5 text-xs text-muted *:flex *:shrink-0 max-sm:pointer-events-none max-sm:relative max-sm:flex-wrap max-sm:*:pointer-events-auto max-sm:@max-3xs:col-end-5" data-extra-badges="">
+      {/* On a phone the words run under the buttons, which keep to the name's line: beside them, half of the extras took two lines. */}
+      {worded ? (
+        <p data-extra-keywords="" className="col-start-2 row-start-2 text-xs leading-4 text-muted sm:whitespace-nowrap max-sm:col-end-5 sm:col-end-4">
+          {keywords.join(' · ')}
+        </p>
+      ) : null}
+      <div className={`col-start-2 ${worded ? 'row-start-3' : 'row-start-2'} flex min-w-0 items-center gap-1.5 text-xs text-muted *:flex *:shrink-0 max-sm:pointer-events-none max-sm:relative max-sm:flex-wrap max-sm:*:pointer-events-auto max-sm:@max-3xs:col-end-5`} data-extra-badges="">
         {badges}
       </div>
-      <div className="row-span-2 flex items-center gap-1 max-sm:relative max-sm:col-start-3 max-sm:row-start-1 max-sm:@max-3xs:row-end-2 sm:col-start-3 sm:row-span-1 sm:row-start-2 sm:justify-self-end">{presses}</div>
-      <div className="flex items-center justify-self-end max-sm:relative max-sm:col-start-4 max-sm:row-span-2 max-sm:row-start-1 max-sm:@max-3xs:row-end-2 sm:col-start-3 sm:row-start-1">{control}</div>
+      <div className={`row-span-2 flex items-center gap-1 max-sm:relative max-sm:col-start-3 max-sm:row-start-1 sm:col-start-3 sm:row-span-1 ${worded ? 'max-sm:row-end-2 sm:row-start-3' : 'max-sm:@max-3xs:row-end-2 sm:row-start-2'} sm:justify-self-end`}>{presses}</div>
+      <div className={`flex items-center justify-self-end max-sm:relative max-sm:col-start-4 max-sm:row-span-2 max-sm:row-start-1 ${worded ? 'max-sm:row-end-2' : 'max-sm:@max-3xs:row-end-2'} sm:col-start-3 sm:row-start-1`}>{control}</div>
       {below === undefined || below === null ? null : <div className="col-span-full pb-1 max-sm:relative">{below}</div>}
     </li>
   );

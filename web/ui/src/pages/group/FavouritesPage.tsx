@@ -2,6 +2,7 @@ import { useEffect, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { useNamespaces, useNav, useNavGroupsInHand, type Ref } from '../../api';
+import { BreakableName } from '../../components/BreakableName';
 import { Icon } from '../../components/Icon';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { Pill } from '../../components/Pill';
@@ -19,7 +20,7 @@ import { useShell } from '../../shell/ShellContext';
 import { kindSlugOf } from '../../shell/unusedKinds';
 import { ValueView } from '../../state/Result';
 import { useKindFigures, type KindFigures } from './data';
-import { KindTile, Name, NAME, TILE, TILES } from './KindTile';
+import { KindTile, NAME, TILE, TILES } from './KindTile';
 
 /** A tile per favorite of the menu, in its order, kinds and extras together. */
 export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
@@ -134,7 +135,7 @@ function ExtraTile({ item, end }: { item: Ref; end: ReactNode }): ReactNode {
         <Emblem bare name={extensions.find((one) => one.key === key)?.emblem} of={key} />
       </span>
       <Link to={item.href ?? ''} title={item.hint} className={NAME}>
-        <Name of={item.text} />
+        <BreakableName name={item.text} />
       </Link>
       {end}
     </li>

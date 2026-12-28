@@ -15,6 +15,7 @@ import { rememberedGroup } from '../../shell/navMemory';
 import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { kindSlugOf, unusedKind } from '../../shell/unusedKinds';
 import { ValueView } from '../../state/Result';
+import type { TroubleEntry } from '../overview/data';
 import { Panel } from '../overview/Panel';
 import { HeadState } from '../overview/Tiles';
 import { TroubleList } from '../overview/TroubleList';
@@ -113,7 +114,12 @@ const NOWHERE: readonly string[] = [];
 /** Said only of a page read whole: a kind that did not answer may be the one in
  *  trouble. */
 function nothingWrong(answer: GroupAnswer): boolean {
-  return whole(answer) && (answer.trouble.state === 'empty' || (answer.trouble.state === 'ok' && answer.trouble.items.length === 0));
+  return whole(answer) && (answer.trouble.state === 'empty' || (answer.trouble.state === 'ok' && faults(answer.trouble.items).length === 0));
+}
+
+/** What was stopped on purpose is in the list, in gray, and is no fault. */
+function faults(rows: readonly TroubleEntry[]): readonly TroubleEntry[] {
+  return rows.filter((row) => row.tone !== 'muted');
 }
 
 function whole(answer: GroupAnswer): boolean {
@@ -174,9 +180,14 @@ function Tiles({
 function Trouble({ answer, group }: { answer: GroupAnswer; group: string }): ReactNode {
   if (answer.trouble.state !== 'ok' || answer.trouble.items.length === 0) return null;
   const rows = answer.trouble.items;
+  const wrong = faults(rows).length;
   return (
-    <Panel title="Not in the state it should be in" note={`${answer.partial ? '≥ ' : ''}${String(rows.length)}`} flush>
-      <TroubleList rows={rows} columns {...(group === 'workloads' ? {} : { label: 'What is not in the state it should be in' })} />
+    <Panel
+      title={wrong === 0 ? 'Stopped' : 'Not in the state it should be in'}
+      note={wrong === 0 ? String(rows.length) : `${answer.partial ? '≥ ' : ''}${String(wrong)}`}
+      flush
+    >
+      <TroubleList rows={rows} columns {...(group === 'workloads' ? {} : { label: wrong === 0 ? 'What is stopped' : 'What is not in the state it should be in' })} />
     </Panel>
   );
 }

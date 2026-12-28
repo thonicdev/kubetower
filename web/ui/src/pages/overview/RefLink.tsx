@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import type { Ref } from '../../api';
+import { BreakableName } from '../../components/BreakableName';
 import { focusRing } from '../../focus';
 
 /**
@@ -25,6 +26,7 @@ export function RefLink({
   ring = focusRing,
   fill = false,
   wraps = false,
+  broken = false,
   quiet = false,
   title: said,
 }: {
@@ -40,6 +42,8 @@ export function RefLink({
   /** Whole, on as many lines as it needs, where a cut name has no room for a
    *  hover: a phone. */
   wraps?: boolean;
+  /** Cut as `fill` from `md` up, and whole on a phone, broken after a dot. */
+  broken?: boolean;
   /** Gray until it is pointed at: a namespace beside the name it follows. */
   quiet?: boolean;
   /** Which of `focus.ts`'s rings. `focusRing` wherever the link has room
@@ -52,13 +56,14 @@ export function RefLink({
 }): ReactNode {
   const href = reference.href;
   // `truncate` only cuts a box, so a filling reference is a block.
-  const shape = wraps ? 'wrap-anywhere' : fill ? 'block truncate' : 'truncate';
+  const shape = wraps ? 'wrap-anywhere' : broken ? 'block md:truncate max-md:wrap-anywhere' : fill ? 'block truncate' : 'truncate';
+  const text = broken ? <BreakableName name={reference.text} /> : reference.text;
   const title = said ?? (fill ? reference.text : reference.hint);
 
   if (href === undefined || !href.startsWith('/')) {
     return (
       <span title={title} className={quiet ? `${shape} text-muted` : shape}>
-        {reference.text}
+        {text}
       </span>
     );
   }
@@ -72,7 +77,7 @@ export function RefLink({
       aria-label={fill ? reference.hint : undefined}
       className={`${shape} rounded-xs ${quiet ? 'text-muted' : 'text-accent'} underline-offset-2 hover:underline ${ring}`}
     >
-      {reference.text}
+      {text}
     </Link>
   );
 }

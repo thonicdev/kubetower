@@ -175,6 +175,11 @@ func (h *recordingHost) RefreshApplication(*http.Request, string, string, string
 	return nil
 }
 
+func (h *recordingHost) SetResources(*http.Request, string, extension.ResourceChange) (extension.ResourceOutcome, error) {
+	h.note("SetResources")
+	return extension.ResourceOutcome{Restart: extension.RestartRolling, Pods: 3}, nil
+}
+
 func (h *recordingHost) ConfirmToken(r *http.Request) string {
 	h.note("ConfirmToken")
 	return "a-word"

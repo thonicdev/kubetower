@@ -141,6 +141,32 @@ func TestTheStoragePageSaysWhichClaimsAndVolumesAreStuck(t *testing.T) {
 	}
 }
 
+func TestTheStorageTilesSayWhatIsBoundAndItsRoom(t *testing.T) {
+	class := "now"
+	sized := func(name, size string, phase corev1.PersistentVolumeClaimPhase) *corev1.PersistentVolumeClaim {
+		out := claim("shop", name, phase, &class)
+		if size != "" {
+			out.Status.Capacity = list("storage", size)
+		}
+		return out
+	}
+	free := volume("pv-free", corev1.VolumeAvailable, corev1.PersistentVolumeReclaimRetain, "")
+	for want, held := range map[string][]metav1.Object{
+		"2 bound · 214 GiB": {sized("a", "200Gi", corev1.ClaimBound), sized("b", "14Gi", corev1.ClaimBound), sized("c", "50Gi", corev1.ClaimPending)},
+		"1 bound":           {sized("a", "", corev1.ClaimBound)},
+		"":                  {sized("a", "", corev1.ClaimPending)},
+	} {
+		got := pageFrom(t, StorageGroup, storageKinds, holding(map[string][]metav1.Object{claimsSlug: held,
+			"persistentvolumes": {free, volume("pv", corev1.VolumeBound, corev1.PersistentVolumeReclaimRetain, "")}}), anyone)
+		if note := tileOf(t, got, claimsSlug).Note; note != want {
+			t.Errorf("claims: %q; want %q", note, want)
+		}
+		if note := tileOf(t, got, "persistentvolumes").Note; note != "1 bound" {
+			t.Errorf("volumes: %q; want the one that is bound", note)
+		}
+	}
+}
+
 func TestPodsAndEventsAreReadOnlyForAClaimThatIsPending(t *testing.T) {
 	held := storage()
 	class := "now"

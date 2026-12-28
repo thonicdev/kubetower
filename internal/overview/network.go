@@ -6,11 +6,13 @@ import (
 	"strconv"
 	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"github.com/thonicdev/kubetower/internal/access"
@@ -116,8 +118,8 @@ func NetworkGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 		for i := range slices {
 			held[slices[i].Namespace] = true
 		}
-		found := serviceTrouble(services, slices, known("endpointslices", held))
-		t.Total, t.Wrong, t.Note = len(services), byWord(found, networkWord), serviceNote(services)
+		found := serviceTrouble(services, slices, known("endpointslices", held), stoppedOnPurpose(ctx, r, namespace))
+		t.Total, t.Wrong, t.Note = len(services), byWord(faults(found), networkWord), serviceNote(services)
 		if i, ok := at["endpointslices"]; !ok || out.Tiles[i].Err != nil {
 			t.Unread = "endpoints not read"
 		}
@@ -150,14 +152,94 @@ const (
 	wordNoAddress   = "no address"
 	wordNoBackend   = "no backend"
 	wordNotAccepted = "not accepted"
+	wordStopped     = "stopped"
 )
 
 func networkWord(row Trouble) string { return row.Word }
 
+// faults leaves out the rows that are said and are nobody's fault.
+func faults(rows []Trouble) []Trouble {
+	out := make([]Trouble, 0, len(rows))
+	for _, row := range rows {
+		if row.Class != ClassMuted {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// workload is what a Service's selector is held against.
+type workload struct {
+	labels  labels.Set
+	running bool
+}
+
+// stoppedOnPurpose tells a Service whose Deployments and StatefulSets are all
+// asked for no replica. They are read at the first question, so not at all where
+// every Service has a pod behind it. One of the two lists not read whole for the
+// Service's namespace may hold the workload that should be running, and then the
+// Service is not said to be stopped.
+func stoppedOnPurpose(ctx context.Context, r resources.Reader, namespace string) func(*corev1.Service) bool {
+	var (
+		asked                 bool
+		in                    = map[string][]workload{}
+		deploymentsOf, setsOf func(namespace string) bool
+	)
+	read := func() {
+		var (
+			deployments   []appsv1.Deployment
+			sets          []appsv1.StatefulSet
+			seen, seenSet access.Visible
+			err, errSet   error
+		)
+		gather(
+			guard(&err, "the Deployments behind the Services", func() { deployments, seen, err = listDeployments(ctx, r, namespace) }),
+			guard(&errSet, "the StatefulSets behind the Services", func() { sets, seenSet, errSet = listStatefulSets(ctx, r, namespace) }),
+		)
+		add := func(held map[string]bool, namespace string, labels map[string]string, replicas *int32) {
+			held[namespace] = true
+			// Unset is one replica, by the API's own default.
+			in[namespace] = append(in[namespace], workload{labels, replicas == nil || *replicas > 0})
+		}
+		whole := func(err error, seen access.Visible, held map[string]bool) func(string) bool {
+			return func(namespace string) bool { return err == nil && (!seen.Filtered() || held[namespace]) }
+		}
+		held, heldSet := map[string]bool{}, map[string]bool{}
+		for i := range deployments {
+			add(held, deployments[i].Namespace, deployments[i].Spec.Template.Labels, deployments[i].Spec.Replicas)
+		}
+		for i := range sets {
+			add(heldSet, sets[i].Namespace, sets[i].Spec.Template.Labels, sets[i].Spec.Replicas)
+		}
+		deploymentsOf, setsOf = whole(err, seen, held), whole(errSet, seenSet, heldSet)
+	}
+	return func(s *corev1.Service) bool {
+		if !asked {
+			asked = true
+			read()
+		}
+		if !deploymentsOf(s.Namespace) || !setsOf(s.Namespace) {
+			return false
+		}
+		selector, stopped := labels.SelectorFromSet(s.Spec.Selector), false
+		for _, one := range in[s.Namespace] {
+			if !selector.Matches(one.labels) {
+				continue
+			}
+			if one.running {
+				return false
+			}
+			stopped = true
+		}
+		return stopped
+	}
+}
+
 // serviceTrouble is the Services that select pods and have none ready, and the
 // load balancers still without an address. One with no selector is fed by hand
 // and an ExternalName by a DNS name: neither is wrong for having no endpoint.
-func serviceTrouble(services []corev1.Service, endpoints []discoveryv1.EndpointSlice, known func(namespace string) bool) []Trouble {
+// One whose workloads were stopped on purpose is said, and is no fault.
+func serviceTrouble(services []corev1.Service, endpoints []discoveryv1.EndpointSlice, known func(namespace string) bool, stopped func(*corev1.Service) bool) []Trouble {
 	type name struct{ namespace, service string }
 	ready := map[name]map[string]bool{}
 	for i := range endpoints {
@@ -193,6 +275,8 @@ func serviceTrouble(services []corev1.Service, endpoints []discoveryv1.EndpointS
 				row.Detail = "No pod selected"
 				if len(behind) > 0 {
 					row.Detail = fmt.Sprintf("No ready endpoint · 0 of %d", len(behind))
+				} else if stopped(s) {
+					row.Word, row.Class, row.Detail = wordStopped, ClassMuted, "Stopped"
 				}
 				out = append(out, row)
 				continue

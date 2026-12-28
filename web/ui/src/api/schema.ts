@@ -4650,7 +4650,10 @@ export interface components {
             since?: string;
             /** @description `since` in the server's own wording - "3d", "47m" - measured from the page's `collectedAt` like every other age on it, so that two panels dating the same object cannot spell it two ways. Absent with `since`. */
             age?: string;
-            /** @enum {string} */
+            /**
+             * @description `muted` is a row that is said and is no fault, such as a Service whose workloads are all scaled to zero: it is not one of the count.
+             * @enum {string}
+             */
             tone?: "normal" | "muted" | "ok" | "warn" | "bad";
         };
         TroublePanelEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ListArms"] & {

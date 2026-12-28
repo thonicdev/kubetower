@@ -137,7 +137,10 @@ describe("the page of one of the menu's headings", () => {
               kinds: { services: kind(3, { wrong: [{ count: 1, word: 'no endpoint', tone: 'bad' }] }), [routes]: kind(2) },
               trouble: {
                 state: 'ok',
-                items: [{ kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'checkout', href: '/c/prod/services/shop/checkout' }, detail: 'No pod selected', tone: 'bad' }],
+                items: [
+                  { kind: { text: 'HTTPRoute' }, scope: { text: 'media' }, object: { text: 'upload' }, detail: 'BackendNotFound', tone: 'bad', age: '4h', since: '2026-12-27T20:00:00Z' },
+                  { kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'checkout', href: '/c/prod/services/shop/checkout' }, detail: 'No pod selected', tone: 'bad' },
+                ],
               },
             },
           },
@@ -188,6 +191,12 @@ describe("the page of one of the menu's headings", () => {
     expect(page.querySelector('[data-kind-column]')?.textContent).toBe('ClusterRoleBinding');
     expect(page.querySelector('tbody a[href="/c/prod/clusterrolebindings/legacy"]')?.textContent).toBe('legacy');
     expect(page.querySelector('[data-why]')?.textContent).toBe('ClusterRole metrics-v1 not found');
+    // No row has a date nor a namespace, so there is no column of dashes for
+    // either; the first `Namespace` is a phone's.
+    expect([...page.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['State', 'Namespace', 'Name', 'Kind', 'What']);
+    // Nor a dash on a phone, before what is wrong: it is only heard.
+    const phone = [...page.querySelectorAll('tbody td.md\\:hidden')];
+    expect(phone.map((one) => [one.textContent, one.classList.contains('max-md:sr-only')])).toEqual([['—', true]]);
   });
 
   const apiGroups = (page: string, data: unknown) => {
@@ -222,6 +231,16 @@ describe("the page of one of the menu's headings", () => {
     // Definitions are in no namespace: there is none to choose.
     expect(page.textContent).not.toContain('All namespaces');
     expect(fine(page)).not.toBeNull();
+  });
+
+  it('breaks the long name of a definition after a dot on a phone, and cuts no other', async () => {
+    const row = (name: string) => ({ kind: { text: 'CustomResourceDefinition' }, scope: { text: '—' }, object: { text: name }, detail: 'Deleting', tone: 'warn', age: '6h' });
+    const trouble = { state: 'ok', items: [row('kafkarebalances.kafka.strimzi.io'), row('widgets.example.com')] };
+    const page = await open(apiGroups('custom-resources', { ...fineTrouble, trouble, kinds: { 'keda.sh': kind(2) } }), '/c/prod/group/custom-resources');
+    const names = [...page.querySelectorAll('tbody tr')].map((line) => line.querySelector('[title*="CustomResourceDefinition "]'));
+    expect(names.map((one) => one?.textContent)).toEqual(['kafkarebalances.kafka.strimzi.io', 'widgets.example.com']);
+    expect(names.map((one) => one?.querySelectorAll('wbr').length)).toEqual([3, 0]);
+    expect(names.map((one) => one?.classList.contains('truncate'))).toEqual([false, true]);
   });
 
   it('draws the kinds of one API group, under Custom Resources in the menu', async () => {
@@ -265,6 +284,43 @@ describe("the page of one of the menu's headings", () => {
     expect(tile(page, 'jobs')?.textContent).toBe('JobsNot read');
     expect(tile(page, 'jobs')?.querySelector('[title="no answer in 5s"]')).not.toBeNull();
     expect(fine(page)).toBeNull();
+  });
+
+  it('says in gray what was stopped on purpose, and does not count it', async () => {
+    const stopped = { ...down, detail: 'Stopped', tone: 'muted' };
+    const kinds = { deployments: kind(2), jobs: kind(0), pods: kind(4) };
+    const both = await open(cluster({ kinds, trouble: { state: 'ok', items: [down, stopped] } }));
+    expect(both.textContent).toMatch(/Not in the state it should be in\s*1(?!\d)/);
+    expect(fine(both)).toBeNull();
+    expect([...both.querySelectorAll('tbody [data-tone]')].map((one) => one.getAttribute('data-tone'))).toEqual(['bad', 'muted']);
+    expect([...both.querySelectorAll('[data-why]')].map((one) => one.classList.contains('text-muted'))).toEqual([false, true]);
+    document.body.replaceChildren();
+
+    const alone = await open(cluster({ kinds, trouble: { state: 'ok', items: [stopped, stopped] } }));
+    expect(alone.textContent).toMatch(/Stopped\s*2(?!\d)/);
+    expect(alone.textContent).not.toContain('Not in the state it should be in');
+    expect(fine(alone)).not.toBeNull();
+  });
+
+  it('names the list for who hears it, by what it holds', async () => {
+    const stopped = { kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'web' }, detail: 'Stopped', tone: 'muted' };
+    const base = cluster({ kinds: {} });
+    const named = async (items: unknown[]) => {
+      document.body.replaceChildren();
+      const page = await open(
+        {
+          ...base,
+          '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [{ key: 'network', label: 'Network', deferred: false, items: [entry('Services', 'services')] }] } } },
+          '/api/c/prod/groups/network': {
+            body: { state: 'ok', data: { collectedAt: '2026-12-28T00:00:00Z', partial: false, kinds: { services: kind(3) }, trouble: { state: 'ok', items } } },
+          },
+        } as unknown as ReturnType<typeof cluster>,
+        '/c/prod/group/network',
+      );
+      return page.querySelector('table')?.getAttribute('aria-label');
+    };
+    expect(await named([stopped])).toBe('What is stopped');
+    expect(await named([{ ...stopped, detail: 'No pod selected', tone: 'bad' }, stopped])).toBe('What is not in the state it should be in');
   });
 
   it('counts at least what is in trouble only where a kind it comes from is missing', async () => {
