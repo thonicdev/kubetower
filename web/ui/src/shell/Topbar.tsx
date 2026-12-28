@@ -293,8 +293,10 @@ function ArrangeInline(): ReactNode {
   const keeps = useKeepsPreferences();
   // Not before the capabilities have answered, for the reason `Rail.tsx` gives
   // for its own Arrange: unknown reads as "keeps", and that is
-  // right for drawing and wrong for a dialog of writes.
-  const decided = !useCapabilities().isPending;
+  // right for drawing and wrong for a dialog of writes. And not `!isPending`:
+  // a read that failed is pending again each time it is asked again, and the
+  // open dialog would close.
+  const decided = useCapabilities().isFetched;
   if (!keeps || !decided) return null;
   return (
     <>

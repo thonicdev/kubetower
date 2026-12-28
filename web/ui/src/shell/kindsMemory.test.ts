@@ -1,4 +1,10 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { createQueryClient } from '../query/client';
+import { stubFetch } from '../testing/harness';
 
 import {
   kindsMemory,
@@ -6,6 +12,7 @@ import {
   resetKindsMemory,
   setKindsMemory,
   subscribeToKindsMemory,
+  useKindsChoice,
   withFavourite,
   withFavouriteMoved,
   withShowUnused,
@@ -13,6 +20,7 @@ import {
 
 afterEach(() => {
   resetKindsMemory();
+  vi.unstubAllGlobals();
 });
 
 describe('what this browser keeps about the kinds column', () => {
@@ -111,5 +119,36 @@ describe('moving a favorite (#471)', () => {
     expect(withFavouriteMoved(choice, 'prod', 'nodes', 'jobs', 'before')).toBe(choice);
     expect(withFavouriteMoved(choice, 'prod', 'jobs', 'nodes', 'before')).toBe(choice);
     expect(withFavouriteMoved(choice, 'staging', 'jobs', 'pods', 'before')).toBe(choice);
+  });
+});
+
+describe('a read that failed, asked again', () => {
+  it.each([
+    ['the capabilities', {}],
+    ["the server's copy", { '/api/capabilities': { body: { kindPreferences: true } } }],
+  ])('leaves the choice known: %s', async (_, routes) => {
+    stubFetch(routes);
+    const client = createQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }): ReactNode =>
+      createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(() => useKindsChoice('prod'), { wrapper });
+    await waitFor(() => {
+      expect(result.current.ready).toBe(true);
+    });
+    const failed = client.getQueryCache().getAll().filter((query) => query.state.status === 'error');
+    expect(failed).toHaveLength(1);
+
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+    await act(async () => {
+      void client.refetchQueries({ predicate: (query) => query === failed[0] });
+      await Promise.resolve();
+    });
+    // Not vacuous: the query is pending again, as it is before a first answer.
+    expect(failed[0]?.state.status).toBe('pending');
+    expect(result.current.ready).toBe(true);
+    act(() => {
+      result.current.toggleFavourite('jobs');
+    });
+    expect(result.current.favourites).toEqual(['jobs']);
   });
 });
