@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
 
 /** The pages that show one thing out of a list, in the whole console: each has the one way back, before its title. */
-const PAGES = ['extra-cnpg-cluster', 'extra-kafka-cluster', 'extra-kafka-topic', 'extra-kafka-group', 'extra-argocd-app', 'extra-kubecron-job', 'extra-pending-pod'];
+const PAGES = ['extra-cnpg-cluster', 'extra-kafka-cluster', 'extra-kafka-topic', 'extra-kafka-group', 'extra-argocd-app', 'kubecron-job', 'extra-pending-pod'];
 
 for (const [what, hasTouch, side] of [['a mouse', false, 32], ['a finger', true, 44]] as const) {
   test.describe(`the way back, to ${what}`, () => {
