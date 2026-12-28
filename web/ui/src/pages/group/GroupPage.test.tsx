@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { setKindsMemory } from '../../shell/kindsMemory';
 import { resetNamespaceMemory } from '../../shell/namespaceMemory';
+import { resetNavMemory } from '../../shell/navMemory';
 import { mountApp, stubFetch } from '../../testing/harness';
 import type { GroupKind } from './data';
 
@@ -11,6 +12,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   resetKeyboardStack();
   resetNamespaceMemory();
+  resetNavMemory();
   setKindsMemory({ showUnused: false, favourites: {} });
   localStorage.clear();
 });
