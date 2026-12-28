@@ -6,12 +6,15 @@ import { Mark, SAID, rank, type Level } from './level';
 
 export interface ListPart {
   key: string;
-  level: Level;
+  /** Without one it is no state: a kind among them, and it has no mark. */
+  level?: Level;
   label: string;
   count: number;
   /** It holds for every one of them: said once, with no number. */
   all?: boolean;
 }
+
+const place = (p: ListPart): number => (p.level === undefined ? 99 : rank(p.level));
 
 /**
  * The head of a list: its name, how many there are, and what is not calm about
@@ -45,7 +48,7 @@ export function ListHead({
   calm?: string | undefined;
 }): ReactNode {
   // The part picked stays while it counts nothing: it is the way out of its filter. So does one no part answers to.
-  const known = parts.filter((p) => p.key === picked || (p.count > 0 && p.level !== 'ok')).sort((a, b) => rank(a.level) - rank(b.level));
+  const known = parts.filter((p) => p.key === picked || (p.count > 0 && p.level !== 'ok')).sort((a, b) => place(a) - place(b));
   const chips: readonly ListPart[] = picked === '' || parts.some((p) => p.key === picked) ? known : [...known, { key: picked, level: 'unknown', label: picked, count: 0 }];
   const ge = floor ? '≥ ' : '';
   const single = total === 1 && !floor;
@@ -108,7 +111,7 @@ export function ListHead({
                 onClick={() => onPick?.(ask((was) => (was === p.key ? '' : p.key)))}
                 className={`${chip} ${picked === p.key ? 'bg-panel-2 ring-1 ring-accent ring-inset' : 'hover:bg-panel-2'} ${focusRing}`}
               >
-                <Mark level={p.level} size={11} label={SAID[p.level]} />
+                {p.level === undefined ? null : <Mark level={p.level} size={11} label={SAID[p.level]} />}
                 {p.all === true ? null : (
                   <span className="font-semibold tabular-nums">
                     {ge}

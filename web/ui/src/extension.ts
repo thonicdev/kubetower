@@ -162,6 +162,9 @@ export interface ExtensionOverviewTile {
 
 /** What an extra's preview in Settings → Extra says about it. */
 export interface ExtensionAbout {
+  /** **Optional.** Two to four words for what it shows ("Topics", "Lag"), under
+   *  its name in the list. Short: the line is never cut. */
+  keywords?: readonly string[];
   /** What the extra does, three or four short sentences. */
   description: string;
   /** What it reads in the cluster, one item per kind of read. */

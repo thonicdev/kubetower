@@ -8,6 +8,7 @@ import screenshot from './assets/preview.png';
  * in step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Expiry', 'Issuers', 'ACME'],
   description:
     'Answers what expires in the next 30 days: every certificate cert-manager manages, with the days it has left, ' +
     'on a 90-day strip and in tiles that filter. Then what is failing: ACME orders and challenges with their reason, ' +

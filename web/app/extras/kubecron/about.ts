@@ -8,6 +8,7 @@ import screenshot from './assets/preview.png';
  * step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Schedules', 'Failures', 'Logs'],
   description:
     'Shows whether each CronJob runs when it should, on a board and a heatmap of the days. Each CronJob opens on ' +
     'its history: the outcome, duration, log and resource use of its past runs. CronJobs, Jobs and their Pods get a ' +

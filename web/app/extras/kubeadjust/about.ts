@@ -8,6 +8,7 @@ import screenshot from './assets/preview.png';
  * metrics reads it asks for: keep the two in step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['CPU', 'Memory', 'Requests'],
   description:
     "Says whether each workload's CPU and memory requests and limits are the right size, from what its containers " +
     'actually use, and grades how sure each recommendation is. It writes the kubectl commands that would fix them, ' +
