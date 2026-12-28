@@ -117,12 +117,16 @@ describe('in less room than a year', () => {
     expect(document.querySelector('[data-heatmap-weeks]')?.getAttribute('data-heatmap-weeks')).toBe('11');
     const newest = days();
     expect(newest.at(-1)).toBe('2026-10-21');
-    expect((screen.getByRole('button', { name: 'Later' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Later' }).getAttribute('aria-disabled')).toBe('true');
     press('Earlier');
     expect(days().at(-1)).toBe('2026-08-09');
+    screen.getByRole('button', { name: 'Earlier' }).focus();
     for (let i = 0; i < 5; i++) press('Earlier');
     expect(days()[0]).toBe(g.weeks.flat().find((c) => c !== null)?.day);
-    expect((screen.getByRole('button', { name: 'Earlier' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Earlier' }).getAttribute('aria-disabled')).toBe('true');
+    // At the end of the weeks the keyboard is still on the button.
+    expect((document.activeElement as HTMLButtonElement).textContent).toBe('Earlier');
+    expect((document.activeElement as HTMLButtonElement).disabled).toBe(false);
     for (let i = 0; i < 6; i++) press('Later');
     expect(days()).toEqual(newest);
   });

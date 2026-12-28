@@ -31,6 +31,9 @@ import type { Cell, Grid, Square, StateFilter } from './calendar';
 
 /** The square, and the legend's swatches: the one size token. */
 export const CELL = 'size-3';
+/** At the last week the step does nothing and keeps the focus, which `disabled` would drop. */
+const step = `${btnSecondary} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:text-muted`;
+
 /** Between two squares, across and down. */
 export const GAP = 'gap-0.75';
 
@@ -178,10 +181,10 @@ export function Heatmap({
       </div>
       {fit === weeks ? null : (
         <div className="flex gap-2" role="group" aria-label="Weeks shown">
-          <button type="button" disabled={from === 0} onClick={() => setAfter(Math.min(weeks - fit, past + fit))} className={btnSecondary}>
+          <button type="button" aria-disabled={from === 0} onClick={() => setAfter(Math.min(weeks - fit, past + fit))} className={step}>
             Earlier
           </button>
-          <button type="button" disabled={past === 0} onClick={() => setAfter(Math.max(0, past - fit))} className={btnSecondary}>
+          <button type="button" aria-disabled={past === 0} onClick={() => setAfter(Math.max(0, past - fit))} className={step}>
             Later
           </button>
         </div>
