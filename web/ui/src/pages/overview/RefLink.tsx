@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import type { Ref } from '../../api';
-import { Breakable } from '../../components/Breakable';
+import { BreakableName } from '../../components/BreakableName';
 import { focusRing } from '../../focus';
 
 /**
@@ -57,7 +57,7 @@ export function RefLink({
   const href = reference.href;
   // `truncate` only cuts a box, so a filling reference is a block.
   const shape = wraps ? 'wrap-anywhere' : broken ? 'block md:truncate max-md:wrap-anywhere' : fill ? 'block truncate' : 'truncate';
-  const text = broken ? <Breakable name={reference.text} /> : reference.text;
+  const text = broken ? <BreakableName name={reference.text} /> : reference.text;
   const title = said ?? (fill ? reference.text : reference.hint);
 
   if (href === undefined || !href.startsWith('/')) {

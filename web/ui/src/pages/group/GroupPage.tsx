@@ -3,7 +3,7 @@ import { Link, useParams } from 'react-router';
 
 import { useNamespaces, useNav, useNavGroup, useNavOccupancy, type NavGroup, type Ref, type ValueResult } from '../../api';
 import { clusterPath } from '../../clusters/clusterPath';
-import { Breakable } from '../../components/Breakable';
+import { BreakableName } from '../../components/BreakableName';
 import { Icon, type IconName } from '../../components/Icon';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { Pill } from '../../components/Pill';
@@ -208,7 +208,7 @@ function KindTile({
             title={item.hint}
             className={`min-w-0 flex-1 truncate text-sm font-semibold after:absolute after:inset-0 max-[359px]:whitespace-normal ${focusRingTight}`} /* style-allow: the narrowest phone */
           >
-            <Breakable name={item.text} />
+            <BreakableName name={item.text} />
           </Link>
           {read === undefined ? null : (
             <span className="shrink-0 text-sm font-semibold tabular-nums">
