@@ -27,19 +27,44 @@ export function diskShare(b: Broker): number | null {
   return part === null || total === null || total <= 0 ? null : part / total;
 }
 
+/** Its pod was read, and is not ready. Without a pod, nothing is said of one. */
+export const podDown = (b: Broker): boolean => b.pod !== undefined && !b.ready;
+
 export function brokerLevel(b: Broker): Level {
-  if (!b.registered) return 'bad';
-  if (b.unread !== undefined) return 'unknown';
+  if (!b.registered || podDown(b)) return 'bad';
+  return b.unread !== undefined ? 'unknown' : diskLevel(b);
+}
+
+/** The disk alone: a broker may be in trouble with room to spare. */
+function diskLevel(b: Broker): Level {
   const share = diskShare(b);
   return share === null || share <= 0.75 ? 'ok' : share > 0.9 ? 'bad' : 'warn';
 }
 
-/** A plate for each broker. Until the brokers answer, how many there are is all
- *  that is known of them, and none is blamed for the state of its cluster. */
+/** How many brokers the operator's reason names. Strimzi calls a pod by its
+ *  cluster, its pool and its number: any other name is not a broker's. */
+function named(s: Summary): number {
+  const pools = s.pools.filter((p) => p.roles.includes('broker')).map((p) => p.name);
+  const words = new Set((s.reason ?? '').split(/[^a-z0-9.-]+/).map((word) => word.replace(/\.+$/, '')));
+  return [...words].filter((word) => pools.some((pool) => word.startsWith(`${s.name}-${pool}-`) && /^\d+$/.test(word.slice(`${s.name}-${pool}-`.length)))).length;
+}
+
+/**
+ * A plate for each broker, green only where the operator says the cluster is
+ * ready. Of one that is not, those its reason names are red, first; nothing is
+ * known of the others, and no broker is blamed where none is named. Once the
+ * brokers answer, each is what it said; and where all are fine in a cluster that
+ * is not ready, none is green.
+ */
 export function plates(s: Summary, brokers?: readonly Broker[]): Level[] {
-  if (brokers !== undefined && brokers.length > 0) return brokers.map(brokerLevel);
+  if (brokers !== undefined && brokers.length > 0) {
+    const said = brokers.map(brokerLevel);
+    return s.health === 'notReady' && said.every((level) => level === 'ok') ? said.map(() => 'unknown') : said;
+  }
   if (s.brokers === null) return ['unknown'];
-  return Array.from({ length: s.brokers }, () => (s.health === 'paused' ? 'off' : 'ok'));
+  const bad = s.health === 'notReady' ? named(s) : 0;
+  const rest: Level = s.health === 'ready' ? 'ok' : s.health === 'paused' ? 'off' : 'unknown';
+  return Array.from({ length: s.brokers }, (_, i) => (i < bad ? 'bad' : rest));
 }
 
 /** Over this many brokers, one cell each, and their lines behind their tab. */
@@ -81,7 +106,7 @@ function percent(b: Broker): string {
   return share === null ? DASH : `${String(Math.round(share * 100))}%`;
 }
 
-const said = (b: Broker) => (!b.registered ? 'Not registered' : b.unread !== undefined ? 'Not read' : `disk ${percent(b)}`);
+const said = (b: Broker) => (!b.registered ? 'Not registered' : podDown(b) ? 'Pod not ready' : b.unread !== undefined ? 'Not read' : `disk ${percent(b)}`);
 
 export function BrokerLines({ state, brokers, old }: { state: State; brokers: readonly Broker[]; old: boolean }): ReactNode {
   const floor = state.hidden || state.totals.unread > 0 ? '≥ ' : '';
@@ -109,6 +134,7 @@ function Line({ b, floor, controller }: { b: Broker; floor: string; controller: 
         {level === 'ok' ? null : <Mark level={level} size={12} />}
         <span className="text-sm font-medium text-fg">Broker {b.id}</span>
         {b.registered ? null : <span className="font-semibold text-fg">Not registered</span>}
+        {b.registered && podDown(b) ? <span className="font-semibold text-fg">Pod not ready</span> : null}
         {b.unread === undefined || !b.registered ? null : (
           <span className="font-semibold text-fg" title={unreadHint(b.unread)}>
             Not read
@@ -126,7 +152,7 @@ function Line({ b, floor, controller }: { b: Broker; floor: string; controller: 
       </span>
       <span className="flex items-center gap-2" title="The disk of its log directories" data-meter={share === null ? 'unknown' : String(Math.round(share * 100))}>
         <span className={`h-1.5 min-w-0 flex-1 overflow-hidden rounded-full ${share === null ? 'border border-dashed border-line' : 'bg-panel-2'}`} aria-hidden="true">
-          {share === null ? null : <span className="block h-full rounded-full" style={{ width: `${String(share * 100)}%`, background: ink(level) }} />}
+          {share === null ? null : <span className="block h-full rounded-full" style={{ width: `${String(share * 100)}%`, background: ink(diskLevel(b)) }} />}
         </span>
         <span className="w-9 text-right text-fg tabular-nums">{percent(b)}</span>
       </span>
