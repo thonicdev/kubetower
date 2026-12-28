@@ -9,30 +9,23 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
-	"k8s.io/client-go/discovery"
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/resources"
 )
 
-// gatewayAPI is the version the Gateway API's kinds are read at.
-var gatewayAPI = schema.GroupVersion{Group: "gateway.networking.k8s.io", Version: "v1"}
-
-const (
-	gatewaysSlug   = "gateways.gateway.networking.k8s.io"
-	httpRoutesSlug = "httproutes.gateway.networking.k8s.io"
-)
+// httpRoutesSlug is the one kind of the Gateway API anything is graded in.
+const httpRoutesSlug = "httproutes.gateway.networking.k8s.io"
 
 // NetworkGroup reads the page of the menu's Network heading: a count of every
 // kind, and from the configuration alone, never by calling anything, the
 // Services with nothing behind them, the load balancers without an address, and
 // the Ingresses and HTTPRoutes that lead nowhere. The Gateway API's kinds are
-// read only where the cluster serves them.
+// among kinds only where the cluster serves them.
 func NetworkGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, namespaces []string, kinds []GroupKind) (Group, error) {
 	if client == nil || client.Clients == nil {
 		return Group{}, fmt.Errorf("no client for this cluster")
@@ -42,7 +35,6 @@ func NetworkGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 	if len(namespaces) == 1 {
 		namespace = namespaces[0]
 	}
-	kinds = append(kinds[:len(kinds):len(kinds)], gatewayKinds(ctx, client)...)
 	out := Group{Collected: time.Now(), Tiles: make([]GroupTile, len(kinds))}
 
 	var (
@@ -77,8 +69,9 @@ func NetworkGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 			}
 		case httpRoutesSlug:
 			read = func() {
-				routes, *visible, tile.Err = resources.Listed(ctx, r, resources.InNamespace(gatewayAPI.Group, gatewayAPI.Version, "httproutes", namespace), all(),
-					client.Dynamic.Resource(gatewayAPI.WithResource("httproutes")).Namespace(namespace).List,
+				at := kind.Question.Attrs
+				routes, *visible, tile.Err = resources.Listed(ctx, r, resources.InNamespace(at.Group, at.Version, at.Resource, namespace), all(),
+					client.Dynamic.Resource(schema.GroupVersionResource{Group: at.Group, Version: at.Version, Resource: at.Resource}).Namespace(namespace).List,
 					func(l *unstructured.UnstructuredList) []unstructured.Unstructured { return l.Items })
 			}
 		default:
@@ -147,33 +140,6 @@ func NetworkGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 	})
 	sortTrouble(out.Trouble)
 	return out, nil
-}
-
-// gatewayKinds are the Gateway API's kinds where the cluster serves them. A
-// discovery that failed is said on their tiles by the read itself: only a
-// cluster that answers it has none leaves them out.
-func gatewayKinds(ctx context.Context, client *cluster.Client) []GroupKind {
-	if client.Dynamic == nil {
-		return nil
-	}
-	served, err := discovery.ToDiscoveryInterfaceWithContext(client.Clients.Discovery()).
-		ServerResourcesForGroupVersionWithContext(ctx, gatewayAPI.String())
-	if apierrors.IsNotFound(err) {
-		return nil
-	}
-	has := map[string]bool{"gateways": err != nil, "httproutes": err != nil}
-	if served != nil {
-		for _, one := range served.APIResources {
-			has[one.Name] = true
-		}
-	}
-	var out []GroupKind
-	for _, one := range []struct{ resource, slug string }{{"gateways", gatewaysSlug}, {"httproutes", httpRoutesSlug}} {
-		if has[one.resource] {
-			out = append(out, GroupKind{Slug: one.slug, Question: resources.InNamespace(gatewayAPI.Group, gatewayAPI.Version, one.resource, "")})
-		}
-	}
-	return out
 }
 
 // The words a tile counts by. A row's own words are its Detail.

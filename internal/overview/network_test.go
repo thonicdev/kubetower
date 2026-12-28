@@ -17,15 +17,23 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/resources"
 )
 
 // The page of the Network heading.
 
 var networkKinds = []GroupKind{{Slug: "services"}, {Slug: "ingresses"}, {Slug: "endpointslices"}}
 
+var gatewayAPI = schema.GroupVersion{Group: "gateway.networking.k8s.io", Version: "v1"}
+
+// networkGroup reads the page, with HTTPRoutes where the client can read them.
 func networkGroup(t *testing.T, c *cluster.Client, namespaces ...string) Group {
 	t.Helper()
-	got, err := NetworkGroup(context.Background(), accesstest.Allow(), c, namespaces, networkKinds)
+	kinds := networkKinds
+	if c.Dynamic != nil {
+		kinds = append(kinds[:len(kinds):len(kinds)], GroupKind{Slug: httpRoutesSlug, Question: resources.InNamespace(gatewayAPI.Group, gatewayAPI.Version, "httproutes", "")})
+	}
+	got, err := NetworkGroup(context.Background(), accesstest.Allow(), c, namespaces, kinds)
 	if err != nil {
 		t.Fatalf("NetworkGroup: %v", err)
 	}
@@ -167,14 +175,12 @@ func TestARouteItsGatewayRefusedIsWrongInTheGatewaysWords(t *testing.T) {
 	routes := []*unstructured.Unstructured{route("refused", "Accepted", "False", "NotAllowedByListeners", 2),
 		route("backend", "ResolvedRefs", "False", "BackendNotFound", 2), route("fine", "Accepted", "True", "Accepted", 2),
 		route("stale", "Accepted", "False", "NoMatchingParent", 1), unanswered}
-	set := fake.NewClientset()
-	set.Resources = []*metav1.APIResourceList{{GroupVersion: gatewayAPI.String(), APIResources: []metav1.APIResource{{Name: "httproutes", Namespaced: true}}}}
 	kinds := map[schema.GroupVersionResource]string{gatewayAPI.WithResource("httproutes"): "HTTPRouteList"}
 	objects := make([]runtime.Object, len(routes))
 	for i := range routes {
 		objects[i] = routes[i]
 	}
-	got := networkGroup(t, &cluster.Client{Context: "test", Clients: set, Dynamic: dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), kinds, objects...)})
+	got := networkGroup(t, &cluster.Client{Context: "test", Clients: fake.NewClientset(), Dynamic: dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), kinds, objects...)})
 	want := map[string]string{"HTTPRoute media/refused": "NotAllowedByListeners", "HTTPRoute media/backend": "BackendNotFound"}
 	if rows := details(got); !reflect.DeepEqual(rows, want) {
 		t.Errorf("rows: %v; want %v", rows, want)
@@ -186,14 +192,5 @@ func TestARouteItsGatewayRefusedIsWrongInTheGatewaysWords(t *testing.T) {
 	}
 	if tile := tileOf(t, got, httpRoutesSlug); tile.Total != 5 || len(tile.Wrong) != 2 {
 		t.Errorf("routes: %+v", tile)
-	}
-}
-
-// Without the Gateway API nothing is asked of it, and no tile says zero.
-func TestAClusterWithoutTheGatewayAPIHasNoTileOfIt(t *testing.T) {
-	dynamic := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
-	got := networkGroup(t, &cluster.Client{Context: "test", Clients: fake.NewClientset(), Dynamic: dynamic})
-	if len(got.Tiles) != len(networkKinds) || len(dynamic.Actions()) != 0 {
-		t.Errorf("tiles %+v, %d reads; want the menu's own kinds and none", got.Tiles, len(dynamic.Actions()))
 	}
 }
