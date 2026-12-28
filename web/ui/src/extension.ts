@@ -127,6 +127,8 @@ export interface Extension {
    * five minutes. A rejection is said on the tile, as refused or as not read.
    */
   home?: (cluster: string, signal: AbortSignal) => Promise<ExtensionState>;
+  /** Its state is read from every pod of the cluster: it is asked after the others. */
+  homeIsHeavy?: boolean;
   /**
    * What Settings → Extra says about it before anyone turns it on: the
    * preview a click on its tile opens, beside the button that turns it on.

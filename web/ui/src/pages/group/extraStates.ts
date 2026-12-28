@@ -8,6 +8,9 @@ import { useShell } from '../../shell/ShellContext';
 /** How long an extra's state is served before it is read again. */
 export const STATE_STALE_MS = 5 * 60_000;
 
+/** How long an extra has to give its state. Past it the read is dropped and the next one starts. */
+export const STATE_LIMIT_MS = 30_000;
+
 /** What an extra answered. Neither a state nor an error: it is being read, or waits for its turn. */
 export interface ExtraAnswer {
   state?: ExtensionState;
@@ -19,14 +22,19 @@ type Asked = Extension & { home: NonNullable<Extension['home']> };
 /**
  * The state of each of these extras that has one to give, by its key. Read one
  * after another, never together, and not again before five minutes: opening the
- * page costs a cluster no more than one extra's page at a time.
+ * page costs a cluster no more than one extra's page at a time. Those that read
+ * the whole cluster come last, and none holds the next more than half a minute.
  */
 export function useExtraStates(cluster: string, keys: readonly string[]): ReadonlyMap<string, ExtraAnswer> {
   const { extensions } = useShell();
   const client = useQueryClient();
   const wanted = keys.join(',');
   const asked = useMemo(
-    () => wanted.split(',').flatMap((key) => extensions.filter((one): one is Asked => one.key === key && one.home !== undefined)),
+    () =>
+      wanted
+        .split(',')
+        .flatMap((key) => extensions.filter((one): one is Asked => one.key === key && one.home !== undefined))
+        .sort((a, b) => Number(a.homeIsHeavy === true) - Number(b.homeIsHeavy === true)),
     [wanted, extensions],
   );
   // Watched here and read below: a query left to start by itself starts with the others.
@@ -55,9 +63,31 @@ export function levelOfExtra(answer: ExtraAnswer | undefined): Level | undefined
 
 const stateQuery = (one: Asked, cluster: string) => ({
   queryKey: ['extension-home', one.key, cluster] as const,
-  queryFn: ({ signal }: { signal: AbortSignal }) => one.home(cluster, signal),
+  queryFn: ({ signal }: { signal: AbortSignal }) => inTime(one, cluster, signal),
   retry: false,
 });
+
+/** The extra's state, or an error once its time is up; its requests are dropped then. */
+async function inTime(one: Asked, cluster: string, signal: AbortSignal): Promise<ExtensionState> {
+  const reading = new AbortController();
+  const drop = (): void => {
+    reading.abort();
+  };
+  signal.addEventListener('abort', drop);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => {
+      reject(new Error(`No answer in ${String(STATE_LIMIT_MS / 1000)} seconds`));
+      drop();
+    }, STATE_LIMIT_MS);
+  });
+  try {
+    return await Promise.race([one.home(cluster, reading.signal), late]);
+  } finally {
+    clearTimeout(timer);
+    signal.removeEventListener('abort', drop);
+  }
+}
 
 async function readEach(client: QueryClient, asked: readonly Asked[], cluster: string, here: () => boolean): Promise<void> {
   for (const one of asked) {

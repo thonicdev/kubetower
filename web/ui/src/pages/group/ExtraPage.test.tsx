@@ -6,8 +6,10 @@ import type { Extension, ExtensionState } from '../../extension';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { setKindsMemory } from '../../shell/kindsMemory';
 import { mountApp, stubFetch, type MountedApp } from '../../testing/harness';
+import { STATE_LIMIT_MS } from './extraStates';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   resetKeyboardStack();
   setKindsMemory({ showUnused: false, favourites: {} });
@@ -110,6 +112,47 @@ describe('the page of the extras', () => {
       await Promise.resolve();
     });
     expect(asked).toEqual(['one', 'two']);
+  });
+
+  it('asks the heavy ones last, wherever they are in the menu', async () => {
+    const asked: string[] = [];
+    const noted = (key: string) =>
+      extra(key, () => {
+        asked.push(key);
+        return Promise.resolve({ level: 'ok', text: key });
+      });
+    await open([{ ...noted('pods'), homeIsHeavy: true }, noted('one'), noted('two')]);
+    await waitFor(() => {
+      expect(asked).toEqual(['one', 'two', 'pods']);
+    });
+  });
+
+  it('gives up on one that does not answer, and draws the waiting ones as neither fine nor failing', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let dropped = false;
+    const page = await open([
+      extra('stuck', (_, signal) => {
+        signal.addEventListener('abort', () => {
+          dropped = true;
+        });
+        return new Promise(() => undefined);
+      }),
+      extra('next', says({ level: 'ok', text: '9 healthy' })),
+    ]);
+    expect(tiles(page)).toEqual(['stuck…', 'next…']);
+    for (const tile of page.querySelectorAll('[data-extra-tile]')) {
+      expect(tile.getAttribute('data-level')).toBeNull();
+      expect(tile.querySelector<SVGElement>('svg[data-emblem]')?.style.getPropertyValue('--color-deck')).toBe('');
+    }
+    expect(fine(page)).toBe(false);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATE_LIMIT_MS);
+    });
+    await waitFor(() => {
+      expect(tiles(page)).toEqual(['stuckNot read', 'next9 healthy']);
+    });
+    expect(dropped).toBe(true);
+    expect(fine(page)).toBe(false);
   });
 
   it('gives a favorite the same state', async () => {
