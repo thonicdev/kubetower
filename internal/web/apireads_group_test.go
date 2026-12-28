@@ -37,7 +37,7 @@ func TestAGroupPageTellsRefusedFailedAndEmptyApart(t *testing.T) {
 		t.Fatalf("GroupPage: %+v", fail)
 	}
 	for slug, want := range map[string]string{
-		"daemonsets": `"state":"forbidden"`, "replicasets": `"total":1`, "replicationcontrollers": `"total":0`,
+		"daemonsets": `"state":"forbidden"`, "replicasets": `"total":1`, "replicationcontrollers": `"total":0,"more":false,"wrong":[]`,
 	} {
 		if got := groupJSON(t, page, slug); !strings.Contains(got, want) {
 			t.Errorf("%s: %s; want %s", slug, got, want)

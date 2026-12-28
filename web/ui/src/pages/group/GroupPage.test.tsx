@@ -1,0 +1,129 @@
+import { waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { resetKeyboardStack } from '../../keyboard/stack';
+import { resetNamespaceMemory } from '../../shell/namespaceMemory';
+import { mountApp, stubFetch } from '../../testing/harness';
+import type { GroupKind } from './data';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  resetKeyboardStack();
+  resetNamespaceMemory();
+  localStorage.clear();
+});
+
+const reason = (message: string) => ({ code: 'forbidden', message });
+const kind = (total: number, more: Partial<GroupKind> = {}) => ({
+  state: 'ok',
+  data: { total, more: false, wrong: [], ...more } satisfies GroupKind,
+});
+const entry = (text: string, slug: string) => ({ text, href: `/c/prod/${slug}`, namespaced: true });
+const down = {
+  kind: { text: 'Deployment' },
+  scope: { text: 'shop' },
+  object: { text: 'checkout', href: '/c/prod/deployments/shop/checkout' },
+  detail: '0 of 1 replicas ready · CrashLoopBackOff',
+  tone: 'bad',
+  age: '3d',
+};
+
+function cluster(page: Record<string, unknown>, occupancy: Record<string, { state: string }> = {}) {
+  return {
+    '/api/session': { body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' } },
+    '/api/clusters': { body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] } },
+    '/api/c/prod/extensions': { body: { state: 'empty', items: [] } },
+    '/api/c/prod/nav': {
+      body: {
+        state: 'ok',
+        data: {
+          groups: [
+            {
+              key: 'workloads',
+              label: 'Workloads',
+              deferred: false,
+              items: [entry('Deployments', 'deployments'), entry('Jobs', 'jobs'), entry('Pods', 'pods')],
+            },
+          ],
+        },
+      },
+    },
+    '/api/c/prod/nav/occupancy': { body: { state: 'ok', data: { kinds: occupancy } } },
+    '/api/c/prod/namespaces': { body: { state: 'ok', items: [{ name: 'shop' }, { name: 'web' }] } },
+    '/api/c/prod/groups/workloads': {
+      body: { state: 'ok', data: { collectedAt: '2026-12-28T00:00:00Z', trouble: { state: 'empty', items: [] }, ...page } },
+    },
+  };
+}
+
+async function open(
+  routes: ReturnType<typeof cluster>,
+  at = '/c/prod/group/workloads',
+  asked: string[] = [],
+): Promise<HTMLElement> {
+  stubFetch(routes);
+  const answer = globalThis.fetch;
+  vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+    asked.push(input);
+    return answer(input, init);
+  });
+  mountApp(at);
+  return waitFor(() => {
+    const page = document.querySelector<HTMLElement>('[data-group-page]');
+    if (page?.querySelector('[data-kind-tile]') == null) throw new Error('no tile yet');
+    return page;
+  });
+}
+
+const tile = (page: HTMLElement, slug: string) => page.querySelector(`[data-kind-tile="${slug}"]`);
+const fine = (page: HTMLElement) => page.querySelector('[data-group-fine]');
+
+describe("the page of one of the menu's headings", () => {
+  it('gives each kind its count and what is wrong with it', async () => {
+    const page = await open(
+      cluster({
+        kinds: { deployments: kind(12, { wrong: [{ count: 2, word: 'not ready', tone: 'bad' }] }), jobs: kind(3), pods: kind(1500, { more: true }) },
+        trouble: { state: 'ok', items: [down] },
+      }),
+    );
+    expect(tile(page, 'deployments')?.textContent).toBe('Deployments122 not ready');
+    expect(tile(page, 'pods')?.textContent).toBe('Pods≥ 1,500');
+    expect(page.textContent).toContain('0 of 1 replicas ready · CrashLoopBackOff');
+    expect(fine(page)).toBeNull();
+  });
+
+  it('says a refused kind is refused, never zero, and does not call the group well', async () => {
+    const page = await open(
+      cluster({ kinds: { deployments: { state: 'forbidden', reason: reason('no list on deployments') }, jobs: kind(0), pods: kind(4) } }),
+    );
+    expect(tile(page, 'deployments')?.textContent).toBe('DeploymentsRefused');
+    expect(tile(page, 'jobs')?.textContent).toBe('Jobs0');
+    expect(fine(page)).toBeNull();
+  });
+
+  it('says nothing is in trouble only of a page read whole', async () => {
+    const kinds = { deployments: kind(2), jobs: kind(0), pods: kind(4) };
+    expect(fine(await open(cluster({ kinds })))).not.toBeNull();
+    document.body.replaceChildren();
+    expect(fine(await open(cluster({ kinds, accessNote: 'Only the namespaces you may read.' })))).toBeNull();
+  });
+
+  it('leaves out the kinds the menu leaves out', async () => {
+    const page = await open(
+      cluster({ kinds: { deployments: kind(2), jobs: kind(0), pods: kind(4) } }, { jobs: { state: 'none' }, pods: { state: 'some' } }),
+    );
+    await waitFor(() => expect(tile(page, 'jobs')).toBeNull());
+    expect(tile(page, 'pods')).not.toBeNull();
+  });
+
+  it('asks for the namespaces of the address, and its tiles keep them', async () => {
+    const asked: string[] = [];
+    const page = await open(
+      cluster({ kinds: { deployments: kind(1), jobs: kind(0), pods: kind(1) } }),
+      '/c/prod/group/workloads?namespace=shop',
+      asked,
+    );
+    expect(asked.filter((one) => one.includes('/groups/'))).toEqual(['/api/c/prod/groups/workloads?namespace=shop']);
+    expect(tile(page, 'pods')?.querySelector('a')?.getAttribute('href')).toBe('/c/prod/pods?namespace=shop');
+  });
+});
