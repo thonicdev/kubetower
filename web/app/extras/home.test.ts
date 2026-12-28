@@ -293,7 +293,7 @@ it('Security Center calls clean only what was scanned', () => {
 describe('Security Center over the reports of the cluster itself', () => {
   const none = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
   const source = (of: object = {}) => ({ kind: 'clustervulnerabilityreports', state: 'read', complete: true, reports: 1, ...of });
-  const reports = (totals: object = {}, ...sources: object[]) => ({ sources, totals: { ...none, ...totals } }) as unknown as Parameters<typeof stateOfCluster>[0];
+  const reports = (totals: object = {}, ...sources: object[]) => ({ sources, rows: [], totals: { ...none, ...totals } }) as unknown as Parameters<typeof stateOfCluster>[0];
   it('says them in the colors of their rows, and what was not read of them', () => {
     expect(stateOfCluster(reports({ low: 7 }, source()))).toBeUndefined();
     expect(stateOfCluster(reports({}, source({ state: 'absent' }), source({ state: 'off' })))).toBeUndefined();
