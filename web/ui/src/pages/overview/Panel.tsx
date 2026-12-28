@@ -39,6 +39,8 @@ export interface PanelProps {
    *  heading; passing the entries rather than a boolean is what lets the mark
    *  carry the server's own sentence. */
   spoilt?: readonly SkippedPanel[] | undefined;
+  /** The body meets the frame: a list whose rows carry their own room. */
+  flush?: boolean;
   children: ReactNode;
 }
 
@@ -55,11 +57,11 @@ export interface PanelProps {
  * `ClusterHead` is not a `Panel` - it holds three
  * things - and takes the same three strings so it cannot drift from them.
  */
-export const PANEL_FRAME = 'rounded-2xl border border-line bg-panel';
-export const PANEL_HEAD = 'flex items-center gap-2 border-b border-line px-4 py-2.5';
-export const PANEL_TITLE = 'text-base font-semibold';
+export const PANEL_FRAME = 'min-w-0 rounded-lg border border-line bg-panel';
+export const PANEL_HEAD = 'flex items-center gap-2 border-b border-line px-3 py-2';
+export const PANEL_TITLE = 'text-sm font-semibold';
 
-export function Panel({ title, icon, note, id, spoilt, children }: PanelProps): ReactNode {
+export function Panel({ title, icon, note, id, spoilt, flush = false, children }: PanelProps): ReactNode {
   // `data-incomplete` is the panel-level fact, for the case where the body is
   // still a list - five workload tiles where six belong carry no notice at all,
   // so the section is where a test, or a stylesheet, can tell the three
@@ -70,10 +72,10 @@ export function Panel({ title, icon, note, id, spoilt, children }: PanelProps): 
       <div className={PANEL_HEAD}>
         {icon === undefined ? null : <Icon name={icon} className="text-muted" />}
         <h2 className={PANEL_TITLE}>{title}</h2>
-        {note !== undefined ? <span className="text-xs text-muted">{note}</span> : null}
+        {note !== undefined ? <span className="text-sm text-muted tabular-nums">{note}</span> : null}
         <PanelMark spoilt={spoilt} />
       </div>
-      <div className="p-4">{children}</div>
+      <div className={flush ? '@container' : 'p-3'}>{children}</div>
     </section>
   );
 }

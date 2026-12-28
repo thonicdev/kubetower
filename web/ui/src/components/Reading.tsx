@@ -6,7 +6,7 @@ import type { ReactNode } from 'react';
  * A **reading** is a measured quantity: a node's CPU, a cluster's requested
  * memory, a claim's disk. Several surfaces draw one — the resource grid
  * (`pages/resources/ResourceCell.tsx`), the overview's capacity tiles
- * (`pages/overview/Donut.tsx`, `pages/overview/Reading.tsx`) and the cluster
+ * (`pages/overview/Tiles.tsx`, `pages/overview/Reading.tsx`) and the cluster
  * chooser (`clusters/ClusterList.tsx`). Several answers is how a console ends
  * up looking like several consoles, so the answer is written down here and
  * they import it: *one style for a reading, decided once*. **Read it before
