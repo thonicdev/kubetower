@@ -32,6 +32,9 @@ const TITLE: Readonly<Record<string, string>> = {
   apply_unanswered: 'Result not known',
 };
 
+/** How long the dialog waits before it says the result is not known. A later answer is still drawn. */
+const PATIENCE_MS = 60_000;
+
 /** After these, the same dry run would answer the same. */
 const FINAL: ReadonlySet<string> = new Set(['apply_denied', 'apply_read_only', 'apply_refused', 'apply_unmade', 'apply_no_change', 'suggestion_gone']);
 
@@ -81,11 +84,16 @@ export function ApplySuggestion({ cluster, row, readOnly }: { cluster: string; r
   const apply = async (seen: Applied): Promise<void> => {
     const mine = ++turn.current;
     setStep({ at: 'sending', seen });
+    const late = setTimeout(() => {
+      if (mine === turn.current) failed(new Error('no answer'), seen);
+    }, PATIENCE_MS);
     try {
       const done = await applyChange(cluster, kind, row, seen.pin);
       if (mine === turn.current) setStep({ at: 'done', seen: done });
     } catch (error) {
       if (mine === turn.current) failed(error, seen);
+    } finally {
+      clearTimeout(late);
     }
   };
   const close = (): void => {

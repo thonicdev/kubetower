@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
 import { afterEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 
@@ -215,6 +215,28 @@ describe('Apply a suggestion', () => {
     expect(asked).toHaveLength(2);
     fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
     expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('says after a minute that the result is not known, and draws the answer if it still comes', async () => {
+    let answer: (r: Response) => void = () => {};
+    stub(
+      () => json(200, seen),
+      () => new Promise<Response>((done) => (answer = done)),
+    );
+    mount();
+    open();
+    const apply = await screen.findByRole('button', { name: 'Apply, restart 3 pods' });
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    fireEvent.click(apply);
+    await act(() => vi.advanceTimersByTimeAsync(59_000));
+    expect(document.querySelector('[data-apply-step="sending"]')).not.toBeNull();
+    await act(() => vi.advanceTimersByTimeAsync(2_000));
+    expect(screen.getByRole('heading', { name: 'Result not known' })).toBeTruthy();
+    expect(closeAll().length).toBeGreaterThan(0);
+    answer(json(200, { ...seen, applied: true }));
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(screen.getByRole('heading', { name: 'Applied' })).toBeTruthy();
   });
 
   it('draws no answer that arrives after its dialog was closed', async () => {
