@@ -246,6 +246,23 @@ describe('Apply a suggestion', () => {
     expect(screen.getByRole('heading', { name: 'Applied' })).toBeTruthy();
   });
 
+  it('still says it was applied a minute after the answer came', async () => {
+    stub(
+      () => json(200, seen),
+      () => json(200, { ...seen, applied: true }),
+    );
+    mount();
+    open();
+    const apply = await screen.findByRole('button', { name: 'Apply, restart 3 pods' });
+    vi.useFakeTimers();
+    onTestFinished(() => void vi.useRealTimers());
+    fireEvent.click(apply);
+    await act(() => vi.advanceTimersByTimeAsync(10));
+    expect(screen.getByRole('heading', { name: 'Applied' })).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(61_000));
+    expect(screen.getByRole('heading', { name: 'Applied' })).toBeTruthy();
+  });
+
   it('draws no answer that arrives after its dialog was closed', async () => {
     let answer: (r: Response) => void = () => {};
     stub(() => new Promise<Response>((done) => (answer = done)));
