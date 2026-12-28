@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -128,40 +130,30 @@ func WorkloadsGroup(ctx context.Context, gate *access.Gate, client *cluster.Clie
 	}
 	answered("deployments", func(t *GroupTile) {
 		found := deploymentTrouble(deployments, out.Collected)
-		t.Total, t.Wrong = len(deployments), shortfalls(found)
+		t.summed(deploymentSummary(deployments))
 		out.Trouble = append(out.Trouble, found...)
 	})
 	answered("statefulsets", func(t *GroupTile) {
 		found := statefulSetTrouble(statefulSets, pods, out.Collected)
-		t.Total, t.Wrong = len(statefulSets), shortfalls(found)
+		t.summed(statefulSetSummary(statefulSets))
 		out.Trouble = append(out.Trouble, found...)
 	})
 	answered("daemonsets", func(t *GroupTile) {
 		found := daemonSetTrouble(daemonSets, pods, out.Collected)
-		t.Total, t.Wrong = len(daemonSets), shortfalls(found)
+		t.summed(daemonSetSummary(daemonSets))
 		out.Trouble = append(out.Trouble, found...)
 	})
 	answered("jobs", func(t *GroupTile) {
 		found := jobTrouble(jobs, out.Collected)
-		t.Total = len(jobs)
-		t.Wrong = counted(found, func(Trouble) string { return "failed" })
+		t.summed(jobSummary(jobs))
 		out.Trouble = append(out.Trouble, found...)
 	})
 	answered("cronjobs", func(t *GroupTile) {
-		t.Total = len(cronJobs)
-		suspended := 0
-		for i := range cronJobs {
-			if s := cronJobs[i].Spec.Suspend; s != nil && *s {
-				suspended++
-			}
-		}
-		if suspended > 0 {
-			t.Note = fmt.Sprintf("%d suspended", suspended)
-		}
+		t.summed(cronJobSummary(cronJobs))
 	})
 	answered("pods", func(t *GroupTile) {
 		found := podTrouble(pods)
-		t.Total, t.Wrong, t.Note = len(pods), counted(found, podWord), podNote(pods)
+		t.Total, t.Wrong, t.Note = len(pods), byWord(found, podWord), podNote(pods)
 		out.Trouble = withPodReasons(out.Trouble, pods, found)
 	})
 	sortTrouble(out.Trouble)
@@ -180,19 +172,19 @@ func within[T any](items []T, namespaces []string, namespaceOf func(*T) string) 
 	return kept
 }
 
-// shortfalls counts rows graded by replicaClass: none ready, or some missing.
-func shortfalls(rows []Trouble) []WrongCount {
-	return counted(rows, func(row Trouble) string {
-		if row.Class == ClassBad {
-			return "unavailable"
-		}
-		return "degraded"
-	})
+// summed takes a kind's figures from the summary the cluster's page prints, so
+// the two pages say the same count in the same words.
+func (t *GroupTile) summed(s KindSummary) {
+	t.Total = s.Total
+	if count := s.Total - s.Healthy; count > 0 {
+		word := strings.TrimPrefix(s.Note, strconv.Itoa(count)+" ")
+		t.Wrong = []WrongCount{{Count: count, Word: word, Class: s.Class}}
+	}
 }
 
-// counted groups rows by a word, the worst class first, then the most, then by
+// byWord groups rows by a word, the worst class first, then the most, then by
 // the word, so two reads of the same cluster draw the same tile.
-func counted(rows []Trouble, word func(Trouble) string) []WrongCount {
+func byWord(rows []Trouble, word func(Trouble) string) []WrongCount {
 	var out []WrongCount
 	at := map[string]int{}
 	for _, row := range rows {

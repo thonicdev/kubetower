@@ -68,15 +68,15 @@ func TestTheWorkloadsPageCountsWhatIsWrongByWord(t *testing.T) {
 		&batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "nightly"}, Spec: batchv1.CronJobSpec{Suspend: &yes}},
 	))
 	d := tileOf(t, got, "deployments")
-	want := []WrongCount{{Count: 1, Word: "unavailable", Class: ClassBad}, {Count: 1, Word: "degraded", Class: ClassWarn}}
+	want := []WrongCount{{Count: 2, Word: "not ready", Class: ClassBad}}
 	if d.Total != 4 || !reflect.DeepEqual(d.Wrong, want) {
 		t.Errorf("deployments: %+v; want 4 and %+v", d, want)
 	}
-	if c := tileOf(t, got, "cronjobs"); c.Total != 1 || c.Note != "1 suspended" || len(c.Wrong) != 0 {
-		t.Errorf("cronjobs: %+v; suspended is a choice and not a fault", c)
+	if c := tileOf(t, got, "cronjobs"); c.Total != 1 || !reflect.DeepEqual(c.Wrong, []WrongCount{{Count: 1, Word: "suspended", Class: ClassWarn}}) {
+		t.Errorf("cronjobs: %+v; want 1 suspended, amber as on the cluster's page", c)
 	}
 	if len(got.Trouble) != 2 || got.Trouble[0].Name != "down" {
-		t.Errorf("trouble: %+v; want the unavailable one first, then the degraded one", got.Trouble)
+		t.Errorf("trouble: %+v; want the one with nothing ready first, and no row for a suspension", got.Trouble)
 	}
 }
 
@@ -133,5 +133,22 @@ func TestTheWorkloadsPageKeepsToTheNamespacesChosen(t *testing.T) {
 		if !slices.Equal(names, tc.want) {
 			t.Errorf("in %v: %v; want %v", tc.chosen, names, tc.want)
 		}
+	}
+}
+
+// The pods' tile says why, the cluster's page says how many: the same pods.
+func TestThePodsTileCountsThePodsTheClusterPageCounts(t *testing.T) {
+	pods := []corev1.Pod{
+		*crashing("shop", "a", "", "", nil), *crashing("shop", "b", "", "", nil),
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "waiting"}, Status: corev1.PodStatus{Phase: corev1.PodPending}},
+		{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "done"}, Status: corev1.PodStatus{Phase: corev1.PodSucceeded}},
+	}
+	got := workloadsGroup(t, client(&pods[0], &pods[1], &pods[2], &pods[3]))
+	wrong := 0
+	for _, one := range tileOf(t, got, "pods").Wrong {
+		wrong += one.Count
+	}
+	if s := podSummary(pods); wrong != 3 || wrong != s.Total-s.Healthy {
+		t.Errorf("the tile counts %d pods in trouble, the cluster's page %d; want 3 on both", wrong, s.Total-s.Healthy)
 	}
 }
