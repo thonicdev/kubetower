@@ -90,6 +90,7 @@ const brokenCluster = {
           ref: { text: 'Deployments', href: '/c/prod/deployments' },
         },
         { kind: 'daemonsets', label: 'DaemonSets', count: 4, healthy: 4, tone: 'ok' },
+        { kind: 'cronjobs', label: 'CronJobs', count: 5, healthy: 4, note: '1 suspended', tone: 'muted' },
       ],
     },
     capacity: {
@@ -1626,6 +1627,9 @@ describe('what a list or a tile must not leave unsaid', () => {
   it('says what is wrong with some of a kind', async () => {
     await at({});
     expect(page().querySelector('[data-kind="deployments"]')?.textContent).toContain('1 not ready');
+    // A suspension is a decision: said, with no dot.
+    expect(page().querySelector('[data-kind="cronjobs"]')?.textContent).toContain('1 suspended');
+    expect(page().querySelector('[data-kind="cronjobs"] [data-tone]')).toBeNull();
   });
 
   it('marks the workloads where a kind could not be counted', async () => {

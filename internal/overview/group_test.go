@@ -72,8 +72,11 @@ func TestTheWorkloadsPageCountsWhatIsWrongByWord(t *testing.T) {
 	if d.Total != 4 || !reflect.DeepEqual(d.Wrong, want) {
 		t.Errorf("deployments: %+v; want 4 and %+v", d, want)
 	}
-	if c := tileOf(t, got, "cronjobs"); c.Total != 1 || !reflect.DeepEqual(c.Wrong, []WrongCount{{Count: 1, Word: "suspended", Class: ClassWarn}}) {
-		t.Errorf("cronjobs: %+v; want 1 suspended, amber as on the cluster's page", c)
+	if c := tileOf(t, got, "cronjobs"); c.Total != 1 || len(c.Wrong) != 0 || c.Note != "1 suspended" {
+		t.Errorf("cronjobs: %+v; want 1 suspended as a note: a suspension is a decision", c)
+	}
+	if s := cronJobSummary([]batchv1.CronJob{{Spec: batchv1.CronJobSpec{Suspend: &yes}}}); s.Class != ClassMuted || s.Note != "1 suspended" {
+		t.Errorf("the cluster's page: %+v; want 1 suspended, in gray", s)
 	}
 	if len(got.Trouble) != 2 || got.Trouble[0].Name != "down" {
 		t.Errorf("trouble: %+v; want the one with nothing ready first, and no row for a suspension", got.Trouble)
