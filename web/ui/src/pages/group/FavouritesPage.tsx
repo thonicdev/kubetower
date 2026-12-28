@@ -36,7 +36,7 @@ export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
   );
   const rows = favouriteRows([...groups, ...inHand.flatMap((group) => group ?? [])], choice.favourites);
   const slugs = rows.flatMap((row) => kindSlugOf(row.href) ?? []);
-  const states = useExtraStates(
+  const { states } = useExtraStates(
     cluster,
     rows.flatMap((row) => extraKeyOfHref(row.href) ?? []),
   );

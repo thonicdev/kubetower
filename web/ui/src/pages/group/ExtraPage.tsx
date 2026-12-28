@@ -15,7 +15,7 @@ import { ValueView } from '../../state/Result';
 import { HeadState } from '../overview/Tiles';
 import { CLUSTER_PARAM, EXTRA_PARAM } from '../settings/data';
 import { ExtraTile } from './ExtraTile';
-import { levelOfExtra, useExtraStates } from './extraStates';
+import { levelOfExtra, useExtraStates, type ExtraAnswers } from './extraStates';
 import { NAME, TILE, TILES } from './KindTile';
 
 /** The extras of the menu, the worst first, then those that are off. */
@@ -26,7 +26,7 @@ export function ExtraPage({ cluster }: { cluster: string }): ReactNode {
   const groups = nav.data?.state === 'ok' ? nav.data.data.groups : [];
   const heading = withoutContextual(groups, extensions).find((group) => group.key === 'extra');
   const items = (heading?.items ?? []).map((item) => ({ item, key: extraKeyOfHref(item.href) ?? '' }));
-  const states = useExtraStates(
+  const { states, before } = useExtraStates(
     cluster,
     items.map((one) => one.key),
   );
@@ -35,14 +35,14 @@ export function ExtraPage({ cluster }: { cluster: string }): ReactNode {
 
   const answers = [...states.values()];
   const ready = answers.every((one) => one.state !== undefined || one.error !== undefined);
-  const levels = answers.map(levelOfExtra);
   // The order waits for every answer, so that no tile moves under the pointer.
   const place = (key: string): number => {
-    const level = levelOfExtra(states.get(key));
+    const level = levelOfExtra((before ?? states).get(key));
     return level === undefined ? rank('ok') : level === 'off' ? rank('ok') + 1 : rank(level);
   };
   const ordered = ready ? [...items].sort((a, b) => place(a.key) - place(b.key)) : items;
-  const fine = ready && levels.includes('ok') && levels.every((level) => level === undefined || level === 'ok' || level === 'off');
+  // Gone with the first answer that is not fine, and back only once a whole round is.
+  const fine = ready && nothingWrong(states) && (before === undefined || nothingWrong(before));
   // One that is not in the menu when it is on has no tile when it is off.
   const known = new Set([...items.map((one) => one.key), ...extensions.filter((one) => one.nav.menu === false).map((one) => one.key)]);
   const off = (listing?.state === 'ok' ? listing.items : [])
@@ -75,6 +75,11 @@ export function ExtraPage({ cluster }: { cluster: string }): ReactNode {
       </ValueView>
     </div>
   );
+}
+
+function nothingWrong(states: ExtraAnswers): boolean {
+  const levels = [...states.values()].map(levelOfExtra);
+  return levels.includes('ok') && levels.every((level) => level === undefined || level === 'ok' || level === 'off');
 }
 
 /** One that is off, or cannot open here: it leads to its switch. */

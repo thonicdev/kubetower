@@ -17,6 +17,8 @@ export interface ExtraAnswer {
   error?: unknown;
 }
 
+export type ExtraAnswers = ReadonlyMap<string, ExtraAnswer>;
+
 type Asked = Extension & { home: NonNullable<Extension['home']> };
 
 /** One round of reads. The first shows no answer already too old; `again` is one made while the page stays open. */
@@ -32,15 +34,16 @@ interface Round {
  * none holds the next more than half a minute.
  *
  * Read again five minutes after the last round ended, while the tab is seen.
- * The answers of the round before stand until that one ends, all together, so
- * that no tile moves and none contradicts another. A tab seen again after more
- * than that is as a page just opened: what it had is too old to be given.
+ * An answer stands until the next one comes, and `before` is what they all were
+ * as the round began: an order made from it moves no tile until the round ends.
+ * A tab seen again after more than that is as a page just opened: what it had is
+ * too old to be given.
  */
-export function useExtraStates(cluster: string, keys: readonly string[]): ReadonlyMap<string, ExtraAnswer> {
+export function useExtraStates(cluster: string, keys: readonly string[]): { states: ExtraAnswers; before: ExtraAnswers | undefined } {
   const { extensions } = useShell();
   const client = useQueryClient();
   const [round, setRound] = useState<Round>(() => ({ at: Date.now(), again: false }));
-  const [held, setHeld] = useState<ReadonlyMap<string, ExtraAnswer>>();
+  const [held, setHeld] = useState<ExtraAnswers>();
   const wanted = keys.join(',');
   const asked = useMemo(
     () =>
@@ -82,12 +85,15 @@ export function useExtraStates(cluster: string, keys: readonly string[]): Readon
       document.removeEventListener('visibilitychange', seen);
     };
   }, [client, asked, cluster, round]);
-  return new Map(
+  const states = new Map(
     asked.map((one, i): [string, ExtraAnswer] => {
       const answer = answers[i];
-      return [one.key, held?.get(one.key) ?? (answer === undefined || isOld(answer, round.at) ? {} : given(answer))];
+      const last = held?.get(one.key);
+      if (last !== undefined && (answer === undefined || readAt(answer) < round.at)) return [one.key, last];
+      return [one.key, answer === undefined || isOld(answer, round.at) ? {} : given(answer)];
     }),
   );
+  return { states, before: held };
 }
 
 /** What a read gave. One whose refresh failed says so: its last answer may no longer hold. */

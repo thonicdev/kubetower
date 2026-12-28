@@ -231,23 +231,26 @@ describe('the page of the extras', () => {
       vi.restoreAllMocks();
     });
 
-    /** Two extras, fine the first time; from the second on each answers once `answer` lets it. */
-    async function twice(): Promise<{ page: HTMLElement; asked: string[]; answer: () => Promise<void> }> {
+    const late: ExtensionState = { level: 'warn', text: 'late' };
+    const down: ExtensionState = { level: 'bad', text: 'down' };
+    const healthy: ExtensionState = { level: 'ok', text: 'healthy' };
+    /** Two extras, that answer `first`, then `then` once `answer` lets each. */
+    async function twice(first: readonly [ExtensionState, ExtensionState] = [healthy, healthy], then: readonly [ExtensionState, ExtensionState] = [late, down]): Promise<{ page: HTMLElement; asked: string[]; answer: () => Promise<void> }> {
       const asked: string[] = [];
       let release: (() => void) | undefined;
-      const one = (key: string, then: ExtensionState) =>
+      const one = (key: string, at: 0 | 1) =>
         extra(key, () => {
           asked.push(key);
-          if (asked.filter((each) => each === key).length === 1) return Promise.resolve({ level: 'ok', text: 'healthy' });
+          if (asked.filter((each) => each === key).length === 1) return Promise.resolve(first[at]);
           return new Promise((done) => {
             release = () => {
-              done(then);
+              done(then[at]);
             };
           });
         });
-      const page = await open([one('one', { level: 'warn', text: 'late' }), one('two', { level: 'bad', text: 'down' })]);
+      const page = await open([one('one', 0), one('two', 1)]);
       await waitFor(() => {
-        expect(fine(page)).toBe(true);
+        expect(page.querySelector('[aria-busy="false"]')).not.toBeNull();
       });
       const answer = async (): Promise<void> => {
         await act(async () => {
@@ -260,7 +263,7 @@ describe('the page of the extras', () => {
     const before = ['onehealthy', 'twohealthy'];
     const after = ['twoFailingdown', 'oneWarninglate'];
 
-    it('is read again after five minutes, one by one, and changes only once all have answered', async () => {
+    it('is read again after five minutes, one by one, and moves no tile until all have answered', async () => {
       const { page, asked, answer } = await twice();
       await wait(STATE_STALE_MS - 5000);
       expect(asked).toEqual(['one', 'two']);
@@ -269,13 +272,26 @@ describe('the page of the extras', () => {
       expect([tiles(page), fine(page)]).toEqual([before, true]);
       await answer();
       expect(asked).toEqual(['one', 'two', 'one', 'two']);
-      expect([tiles(page), fine(page)]).toEqual([before, true]);
+      // The first is late now: it says so where it is, and the page is no longer fine.
+      expect([tiles(page), fine(page)]).toEqual([['oneWarninglate', 'twohealthy'], false]);
       await answer();
       await waitFor(() => {
         expect([tiles(page), fine(page)]).toEqual([after, false]);
       });
       await wait(STATE_STALE_MS + 1000);
       expect(asked).toHaveLength(5);
+    });
+
+    it('says that nothing is in trouble again only once a whole round is fine', async () => {
+      const { page, answer } = await twice([down, healthy], [healthy, healthy]);
+      await wait(STATE_STALE_MS + 1000);
+      expect([tiles(page), fine(page)]).toEqual([['oneFailingdown', 'twohealthy'], false]);
+      await answer();
+      expect([tiles(page), fine(page)]).toEqual([before, false]);
+      await answer();
+      await waitFor(() => {
+        expect([tiles(page), fine(page)]).toEqual([before, true]);
+      });
     });
 
     it('is not read while the tab is hidden, and shows nothing old once it is seen again', async () => {
