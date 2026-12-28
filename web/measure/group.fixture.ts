@@ -384,3 +384,43 @@ export const STORAGE_LONG_ANSWERS = wholeMenu('storage', {
   },
   trouble: { state: 'ok', items: [row('PersistentVolume', 'persistentvolumes', '', 'pv-9e02', 'Released · 20 GiB kept', 'warn', '40d')] },
 });
+
+/* The page of the favorites the whole menu starts with, two extras among them. */
+export const FAVOURITES_AT = at('group/favourites');
+export const FAVOURITES_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...wholeMenu('favourites', {}),
+  [`/api/c/${CLUSTER}/figures`]: {
+    state: 'ok',
+    data: {
+      collectedAt: '2026-12-28T08:00:00Z',
+      kinds: {
+        pods: kind(1284, {
+          wrong: [
+            { count: 14, word: 'crash looping', tone: 'bad' },
+            { count: 9, word: 'pending', tone: 'warn' },
+          ],
+        }),
+        deployments: kind(212, {
+          wrong: [
+            { count: 3, word: 'unavailable', tone: 'bad' },
+            { count: 4, word: 'degraded', tone: 'warn' },
+          ],
+        }),
+        ingresses: kind(96, { wrong: [{ count: 2, word: 'no backend', tone: 'bad' }] }),
+        secrets: { state: 'forbidden', reason: { code: 'forbidden', message: 'You may not list secrets.' } },
+      },
+    },
+  },
+};
+
+/* The same favorites where nothing is wrong. */
+export const FAVOURITES_FINE_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...FAVOURITES_ANSWERS,
+  [`/api/c/${CLUSTER}/figures`]: {
+    state: 'ok',
+    data: {
+      collectedAt: '2026-12-28T08:00:00Z',
+      kinds: { pods: kind(38, { note: '35 running · 3 completed' }), deployments: kind(12), ingresses: kind(9, { note: '11 hosts' }), secrets: kind(41) },
+    },
+  },
+};

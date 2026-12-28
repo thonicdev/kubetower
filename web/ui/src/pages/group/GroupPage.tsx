@@ -1,33 +1,37 @@
 import { useEffect, type ReactNode } from 'react';
-import { Link, useParams } from 'react-router';
+import { useParams } from 'react-router';
 
-import { useNamespaces, useNav, useNavGroup, useNavOccupancy, type NavGroup, type Ref, type ValueResult } from '../../api';
+import { useNamespaces, useNav, useNavGroup, useNavOccupancy, type NavGroup, type Ref } from '../../api';
 import { clusterPath } from '../../clusters/clusterPath';
 import { BreakableName } from '../../components/BreakableName';
-import { Icon, type IconName } from '../../components/Icon';
+import { Icon } from '../../components/Icon';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { Pill } from '../../components/Pill';
 import { useUrlList } from '../../components/useUrlList';
-import { focusRingTight } from '../../focus';
-import { CUSTOM_HEADING, GROUP, isApiGroup } from '../../router/pages';
+import { CUSTOM_HEADING, FAVOURITES_PAGE, GROUP, isApiGroup } from '../../router/pages';
 import { glyphForEntry, glyphForGroup } from '../../shell/kindGlyph';
 import { useKindsChoice } from '../../shell/kindsMemory';
-import { rememberNamespaces, withNamespaces } from '../../shell/namespaceMemory';
+import { rememberNamespaces } from '../../shell/namespaceMemory';
 import { rememberedGroup } from '../../shell/navMemory';
 import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { kindSlugOf, unusedKind } from '../../shell/unusedKinds';
 import { ValueView } from '../../state/Result';
-import { ToneDot } from '../overview/Bits';
 import type { TroubleEntry } from '../overview/data';
 import { Panel } from '../overview/Panel';
 import { HeadState } from '../overview/Tiles';
 import { TroubleList } from '../overview/TroubleList';
-import { useGroupPage, type GroupAnswer, type GroupKind } from './data';
+import { useGroupPage, type GroupAnswer } from './data';
+import { FavouritesPage } from './FavouritesPage';
+import { KindTile, TILES } from './KindTile';
 
 /** The page of one of the menu's headings: a tile per kind the menu lists under
  *  it, and what is not in the state it should be in. */
 export function GroupPage(): ReactNode {
   const { cluster = '', group = '' } = useParams<{ cluster: string; group: string }>();
+  return group === FAVOURITES_PAGE ? <FavouritesPage key={cluster} cluster={cluster} /> : <HeadingPage cluster={cluster} group={group} />;
+}
+
+function HeadingPage({ cluster, group }: { cluster: string; group: string }): ReactNode {
   const [picked, setNamespaces] = useUrlList('namespace');
   // Custom Resources and its API groups are about definitions, which are in no
   // namespace, and their kinds are the ones the menu fetches apart.
@@ -149,7 +153,7 @@ function Tiles({
   return (
     <ul
       aria-label="Kinds"
-      className="grid grid-cols-1 gap-3 max-sm:gap-2 sm:grid-cols-[repeat(auto-fill,minmax(calc(var(--spacing)*72),1fr))]"
+      className={TILES}
     >
       {(heading.groups ?? [])
         .filter((sub) => drawn(sub.items).length > 0)
@@ -175,78 +179,6 @@ function Tiles({
         />
       ))}
     </ul>
-  );
-}
-
-function KindTile({
-  slug,
-  item,
-  glyph,
-  kind,
-  namespaces,
-  ofKinds = false,
-}: {
-  slug: string | undefined;
-  item: Ref;
-  glyph: IconName;
-  kind: ValueResult<GroupKind> | undefined;
-  namespaces: readonly string[];
-  /** The figure counts kinds, and not objects. */
-  ofKinds?: boolean;
-}): ReactNode {
-  const read = kind?.state === 'ok' ? kind.data : undefined;
-  return (
-    <li
-      data-kind-tile={slug}
-      className="relative flex min-h-16 min-w-0 items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2 hover:bg-panel-2 max-sm:min-h-14 max-[359px]:gap-2 max-[359px]:px-2" /* style-allow: the narrowest phones, where the longest kind's name was cut */
-    >
-      <span
-        className={`grid size-9 shrink-0 place-items-center rounded-lg bg-deck/15 text-deck [--icon:calc(var(--spacing)*5)] ${read === undefined ? 'opacity-70' : ''}`}
-      >
-        <Icon name={glyph} />
-      </span>
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="flex min-w-0 items-baseline gap-2">
-          <Link
-            to={withNamespaces(item.href ?? '', namespaces)}
-            title={item.hint}
-            className={`min-w-0 flex-1 text-sm font-semibold after:absolute after:inset-0 ${focusRingTight}`}
-          >
-            <BreakableName name={item.text} />
-          </Link>
-          {read === undefined ? null : (
-            <span className="shrink-0 text-sm font-semibold tabular-nums">
-              {read.more ? '≥ ' : ''}
-              {read.total.toLocaleString('en-US')}
-              {ofKinds ? ` ${read.total === 1 ? 'kind' : 'kinds'}` : null}
-            </span>
-          )}
-        </span>
-        {read === undefined ? (
-          <span className="relative z-10 flex">
-            <Pill
-              neutral="muted"
-              title={kind !== undefined && kind.state !== 'ok' ? kind.reason.message : 'This kind was not read.'}
-            >
-              {kind?.state === 'forbidden' ? 'Refused' : 'Not read'}
-            </Pill>
-          </span>
-        ) : read.wrong.length > 0 ? (
-          <span className="flex min-w-0 flex-wrap gap-x-3 text-xs">
-            {read.wrong.map((one) => (
-              <span key={one.word} className="flex min-w-0 items-center gap-1.5">
-                <ToneDot tone={one.tone} small />
-                <span className="wrap-anywhere">
-                  {one.count.toLocaleString('en-US')} {one.word}
-                </span>
-              </span>
-            ))}
-          </span>
-        ) : read.note === undefined ? null : (
-          <span className="text-xs wrap-anywhere text-muted">{read.note}</span>
-        )}
-      </span>
-    </li>
   );
 }
 

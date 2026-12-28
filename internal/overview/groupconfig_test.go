@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -336,10 +337,18 @@ func TestAnUnreadRoleOrAccountIsNotAMissingOne(t *testing.T) {
 		if !refusedTile(t, got, tc.refused) || !got.Partial {
 			t.Errorf("%s refused: its tile is %+v, partial %v", tc.refused, tileOf(t, got, tc.refused), got.Partial)
 		}
-		for _, slug := range []string{"rolebindings", "clusterrolebindings"} {
-			if tile := tileOf(t, got, slug); tile.Note != tc.note {
-				t.Errorf("%s refused: the note of %s is %q; want %q", tc.refused, slug, tile.Note, tc.note)
-			}
+		if tile := tileOf(t, got, "rolebindings"); tile.Unread != tc.note {
+			t.Errorf("%s refused: the tile says %q; want %q", tc.refused, tile.Unread, tc.note)
+		}
+		// A ClusterRoleBinding names no Role of a namespace.
+		everywhere := tc.note
+		if tc.refused == "roles" {
+			everywhere = ""
+		}
+		if tile := tileOf(t, got, "clusterrolebindings"); tile.Unread != everywhere {
+			t.Errorf("%s refused: the ClusterRoleBindings say %q; want %q", tc.refused, tile.Unread, everywhere)
+		} else if tile.Note != "1 to cluster-admin" {
+			t.Errorf("%s refused: the note is %q; who has cluster-admin is known all the same", tc.refused, tile.Note)
 		}
 	}
 	// Accounts seen in one namespace say nothing of the others.
@@ -372,6 +381,23 @@ func TestAKindTheseTwoPagesMayNotListIsRefusedAndNeverZero(t *testing.T) {
 				t.Errorf("in %v: partial %v, rows %v", chosen, got.Partial, details(got))
 			}
 		}
+	}
+}
+
+func TestAChosenNodesTileSaysWhichNodesAreNotWell(t *testing.T) {
+	node := func(name string, conditions ...corev1.NodeCondition) *corev1.Node {
+		return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name}, Status: corev1.NodeStatus{Conditions: conditions}}
+	}
+	ready := corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionTrue}
+	kinds := []GroupKind{{Slug: "nodes", Question: resources.ClusterScoped("", "v1", "nodes")}}
+	page := pageFrom(t, ClusterKinds, kinds, holding(map[string][]metav1.Object{"nodes": {
+		node("node-1", ready),
+		node("node-2", corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionFalse}),
+		node("node-3", ready, corev1.NodeCondition{Type: corev1.NodeMemoryPressure, Status: corev1.ConditionTrue}),
+	}}), anyone)
+	want := []WrongCount{{Count: 1, Word: "NotReady", Class: ClassBad}, {Count: 1, Word: "MemoryPressure", Class: ClassWarn}}
+	if tile := page.Tiles[0]; tile.Total != 3 || !slices.Equal(tile.Wrong, want) {
+		t.Errorf("%+v; want 3 nodes and %+v", tile, want)
 	}
 }
 

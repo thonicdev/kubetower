@@ -1191,6 +1191,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/figures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The figures of the kinds asked for.
+         * @description What the pages of the menu's headings say of each of these kinds, for a page of kinds chosen by the person. Read only while that page is open.
+         *     The kinds asked for are listed, and the few a verdict also rests on: an Ingress needs the Services. Those have no figure here. A kind the cluster does not serve is left out.
+         */
+        get: operations["getKindFigures"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/metrics": {
         parameters: {
             query?: never;
@@ -2731,6 +2752,8 @@ export interface components {
             wrong: components["schemas"]["WrongCount"][];
             /** @description What is worth a word when nothing is wrong. */
             note?: string;
+            /** @description A list the kind is also judged by, and that was refused or failed: there may be more wrong than `wrong` says. */
+            unread?: string;
         };
         GroupKindEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["GroupKind"];
@@ -2750,6 +2773,19 @@ export interface components {
         };
         GroupPageEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["GroupPage"];
+        };
+        KindFigures: {
+            /** Format: date-time */
+            collectedAt?: string;
+            /** @description Keyed by the kind's slug. One asked for and not named here is not served. */
+            kinds: {
+                [key: string]: components["schemas"]["GroupKindEnvelope"];
+            };
+            /** @description The figures hold only what the person may list. */
+            accessNote?: string;
+        };
+        KindFiguresEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
+            data?: components["schemas"]["KindFigures"];
         };
         Found: {
             items: components["schemas"]["FoundObject"][];
@@ -7506,6 +7542,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GroupPageEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getKindFigures: {
+        parameters: {
+            query: {
+                /** @description **Repeatable.** The kind's slug, the last path segment of its menu entry's `href`. */
+                kind: string[];
+                /**
+                 * @description **Repeatable.** `?namespace=kube-system&namespace=ingress` narrows to both.
+                 *
+                 *     The namespace selector is a multiple selection - "pick another to add it" -
+                 *     and a list narrowed to four namespaces is how a cluster with thirty is
+                 *     actually read, which a single string could not express.
+                 *
+                 *     Absent means every namespace the caller may read. That is not the same as
+                 *     `default`, and a client that substitutes one for the other shows a fraction
+                 *     of a cluster with no sign that it did.
+                 */
+                namespace?: components["parameters"]["Namespace"];
+            };
+            header?: never;
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The figures. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["KindFiguresEnvelope"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

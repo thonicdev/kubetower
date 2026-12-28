@@ -1060,6 +1060,11 @@ func (fakeReads) RevealHelmNotes(_ context.Context, q HelmRevealQuery) (HelmNote
 // rather than one member doing both jobs.
 const undecodableRelease = "undecodable"
 
+func (f fakeReads) KindFigures(ctx context.Context, _ string, _, _ []string) (KindFigures, *Failure) {
+	page, fail := f.GroupPage(ctx, "", "", nil)
+	return KindFigures{CollectedAt: page.CollectedAt, Kinds: page.Kinds, AccessNote: "You may not list every kind."}, fail
+}
+
 // GroupPage carries a kind that answered, one whose count stopped at its bound
 // and one refused, so each shape is validated.
 func (fakeReads) GroupPage(context.Context, string, string, []string) (GroupPage, *Failure) {
@@ -1069,7 +1074,7 @@ func (fakeReads) GroupPage(context.Context, string, string, []string) (GroupPage
 		Kinds: map[string]Value[GroupKind]{
 			"deployments": Data(GroupKind{Total: 3, Wrong: []WrongCount{{Count: 1, Word: "degraded", Tone: "warn"}}}),
 			"replicasets": Data(GroupKind{Total: 500, More: true, Wrong: []WrongCount{}}),
-			"cronjobs":    Data(GroupKind{Total: 4, Wrong: []WrongCount{}, Note: "1 suspended"}),
+			"cronjobs":    Data(GroupKind{Total: 4, Wrong: []WrongCount{}, Note: "1 suspended", Unread: "pods not read"}),
 			"jobs":        ValueFailed[GroupKind](StateForbidden, Because(CodeReadDenied, "you may not list jobs")),
 		},
 		Trouble: Items([]TroubleEntry{{

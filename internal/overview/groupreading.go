@@ -6,6 +6,8 @@ import (
 	"slices"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
+
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/resources"
@@ -73,6 +75,38 @@ func readGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, s
 	}
 	g.settle(ctx, g.r, scope, kinds, g.seen, held, nil)
 	return g, nil
+}
+
+// ClusterKinds is the figures of the Cluster heading's kinds, whose page is not a
+// group's: the Nodes graded as the cluster's page grades them, the others counted.
+func ClusterKinds(ctx context.Context, gate *access.Gate, client *cluster.Client, scope resources.Scope, kinds []GroupKind) (Group, error) {
+	var nodes []corev1.Node
+	g, err := readGroup(ctx, gate, client, scope, kinds, func(r resources.Reader, _ string) map[string]groupList {
+		return map[string]groupList{"nodes": shown(&nodes, scope, nil, func() (list []corev1.Node, _ access.Visible, err error) {
+			list, err = listNodes(ctx, r)
+			return list, access.Visible{}, err
+		})}
+	})
+	if err != nil {
+		return Group{}, err
+	}
+	g.answered("nodes", func(t *GroupTile) []Trouble {
+		var found []Trouble
+		for i := range nodes {
+			if nodeHealthy(&nodes[i]) {
+				continue
+			}
+			status, class := nodeStatus(&nodes[i])
+			if class == ClassOK {
+				// Ready, and under pressure: about to evict something.
+				status, class = notableConditions(&nodes[i])[0].Type, ClassWarn
+			}
+			found = append(found, Trouble{Kind: "Node", Name: nodes[i].Name, Detail: status, Word: status, Class: class})
+		}
+		t.Total, t.Wrong = len(nodes), byWord(found, rowWord)
+		return found
+	})
+	return g.done(), nil
 }
 
 // shown is a list of a page: read by list, kept to the namespaces chosen.

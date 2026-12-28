@@ -278,6 +278,7 @@ func (a *API) routes() {
 	// Panels.
 	m.HandleFunc("GET /api/c/{cluster}/overview", a.getOverview)
 	m.HandleFunc("GET /api/c/{cluster}/groups/{group}", a.getGroupPage)
+	m.HandleFunc("GET /api/c/{cluster}/figures", a.getKindFigures)
 	m.HandleFunc("GET /api/c/{cluster}/metrics", a.getMetricsPanel)
 	m.HandleFunc("GET /api/c/{cluster}/changes", a.getChangesPanel)
 	m.HandleFunc("GET /api/c/{cluster}/env", a.sameSite(a.revealEnvValue))

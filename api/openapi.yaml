@@ -2045,6 +2045,40 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/c/{cluster}/figures:
+    get:
+      operationId: getKindFigures
+      tags: [panels]
+      summary: The figures of the kinds asked for.
+      description: >-
+        What the pages of the menu's headings say of each of these kinds, for a
+        page of kinds chosen by the person. Read only while that page is open.
+
+        The kinds asked for are listed, and the few a verdict also rests on: an
+        Ingress needs the Services. Those have no figure here. A kind the
+        cluster does not serve is left out.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - name: kind
+          in: query
+          required: true
+          explode: true
+          description: "**Repeatable.** The kind's slug, the last path segment of its menu entry's `href`."
+          schema:
+            type: array
+            minItems: 1
+            items: { type: string, minLength: 1, maxLength: 253 }
+        - $ref: '#/components/parameters/Namespace'
+      responses:
+        '200':
+          description: The figures.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/KindFiguresEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/c/{cluster}/metrics:
     get:
       operationId: getMetricsPanel
@@ -4988,6 +5022,11 @@ components:
         note:
           type: string
           description: What is worth a word when nothing is wrong.
+        unread:
+          type: string
+          description: >-
+            A list the kind is also judged by, and that was refused or failed:
+            there may be more wrong than `wrong` says.
 
     GroupKindEnvelope:
       allOf:
@@ -5026,6 +5065,27 @@ components:
         - type: object
           properties:
             data: { $ref: '#/components/schemas/GroupPage' }
+
+    KindFigures:
+      type: object
+      required: [kinds]
+      properties:
+        collectedAt: { type: string, format: date-time }
+        kinds:
+          type: object
+          description: Keyed by the kind's slug. One asked for and not named here is not served.
+          additionalProperties: { $ref: '#/components/schemas/GroupKindEnvelope' }
+        accessNote:
+          type: string
+          description: The figures hold only what the person may list.
+
+    KindFiguresEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ValueArms'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/KindFigures' }
 
     Found:
       type: object

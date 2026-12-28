@@ -339,6 +339,20 @@ func (a *API) getGroupPage(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, valueOf(page, f))
 }
 
+// getKindFigures is the tiles of the kinds asked for.
+func (a *API) getKindFigures(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.cluster(w, r)
+	if !ok {
+		return
+	}
+	if a.deps.Reads == nil {
+		writeOK(w, ValueFailed[KindFigures](StateAbsent, absentReads("a cluster reader").Reason))
+		return
+	}
+	figures, f := a.deps.Reads.KindFigures(r.Context(), name, r.URL.Query()["kind"], r.URL.Query()["namespace"])
+	writeOK(w, valueOf(figures, f))
+}
+
 func (a *API) getMetricsPanel(w http.ResponseWriter, r *http.Request) {
 	name, ok := a.cluster(w, r)
 	if !ok {

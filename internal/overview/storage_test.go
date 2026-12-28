@@ -236,8 +236,12 @@ func TestAClaimThatNamesItsVolumeSaysWhatIsWrongWithThatVolume(t *testing.T) {
 	for row := range want {
 		want[row] = "Pending"
 	}
-	if rows := details(pageFrom(t, StorageGroup, storageKinds, held(), func(resource, _ string) bool { return resource != volumesSlug })); !reflect.DeepEqual(rows, want) {
+	refused := pageFrom(t, StorageGroup, storageKinds, held(), func(resource, _ string) bool { return resource != volumesSlug })
+	if rows := details(refused); !reflect.DeepEqual(rows, want) {
 		t.Errorf("volumes refused: %v; want %v", rows, want)
+	}
+	if tile := tileOf(t, refused, claimsSlug); tile.Unread != "volumes not read" {
+		t.Errorf("volumes refused: the claims' tile says %q was not read", tile.Unread)
 	}
 }
 
@@ -296,6 +300,10 @@ func TestAClaimIsNotAccusedOnWhatCouldNotBeRead(t *testing.T) {
 		got := pageFrom(t, StorageGroup, storageKinds, storage(), func(resource, _ string) bool { return resource != tc.refused })
 		if rows := details(got); !reflect.DeepEqual(rows, tc.want) || got.Partial != tc.partial {
 			t.Errorf("%s refused: %v, partial %v; want %v, %v", tc.refused, rows, got.Partial, tc.want, tc.partial)
+		}
+		said := map[string]string{"pods": "pods not read", classesSlug: "classes not read"}[tc.refused]
+		if tile := tileOf(t, got, claimsSlug); tile.Unread != said {
+			t.Errorf("%s refused: the claims say %q; want %q", tc.refused, tile.Unread, said)
 		}
 	}
 	// Without the events the reason is missing, and not the claim.

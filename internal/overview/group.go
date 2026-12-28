@@ -42,7 +42,10 @@ type GroupTile struct {
 	Wrong []WrongCount
 	// Note is what is worth a word when nothing is wrong.
 	Note string
-	Err  error
+	// Unread is a list the tile is also judged by, and that was not read or not
+	// whole: there may be more wrong than Wrong says.
+	Unread string
+	Err    error
 }
 
 // WrongCount is how many objects of a kind share one word.
