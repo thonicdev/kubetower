@@ -65,4 +65,12 @@ describe('ListHead', () => {
     rerender(head({ parts: [] }));
     expect(document.activeElement?.tagName).toBe('H1');
   });
+
+  it('gives it to the total where the head has no name of its own', () => {
+    const part = { key: 'late', level: 'warn', label: 'Late', count: 1 } as const;
+    const { rerender } = render(<ListHead total={3} noun="topics" one="topic" picked="" onPick={() => {}} parts={[part]} />);
+    screen.getByRole('button', { name: /Late/ }).focus();
+    rerender(<ListHead total={3} noun="topics" one="topic" picked="" onPick={() => {}} parts={[]} />);
+    expect(document.activeElement?.getAttribute('data-total')).toBe('3');
+  });
 });
