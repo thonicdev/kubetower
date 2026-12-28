@@ -667,6 +667,17 @@ function openedPage() {
           ...(first === undefined ? [] : [first]),
           ...rest.slice(0, 1),
           ...(first === undefined ? [] : [{ ...first, scope: ref('warehouse', `/c/${CLUSTER}/events?namespace=warehouse`), count: 3, age: '3m' }]),
+          ...(first === undefined
+            ? []
+            : [
+                {
+                  ...first,
+                  scope: ref('search-platform-observability-eu-west-3', `/c/${CLUSTER}/events?namespace=search-platform-observability-eu-west-3`),
+                  object: ref('Pod/search-indexer-shard-rebalancer-7d9f8b6c4-k8s2v', `/c/${CLUSTER}/pods/search-platform-observability-eu-west-3/search-indexer`),
+                  reason: 'FailedToUpdateEndpointSlices',
+                  count: 123456,
+                },
+              ]),
           {
             text: 'The certificate request has failed to complete',
             at: '2026-09-18T09:08:00Z',

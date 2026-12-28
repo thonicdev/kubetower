@@ -346,12 +346,23 @@ for (const width of [320, 390, 1280]) {
     await row.waitFor();
     const main = await page.locator('#page').evaluate((el) => ({ over: el.scrollWidth - el.clientWidth }));
     expect(main.over).toBeLessThanOrEqual(0);
+    const list = page.locator('table[aria-label="Recent warning events"]');
+    expect(await list.evaluate((el) => (el.parentElement?.scrollWidth ?? 0) - (el.parentElement?.clientWidth ?? 0))).toBeLessThanOrEqual(0);
+    // A count of six digits is whole beside a long namespace and a long reason.
+    const count = await list.getByText('123456', { exact: true }).evaluate((el) => {
+      const cell = el.closest('td')?.getBoundingClientRect();
+      const at = el.getBoundingClientRect();
+      const table = el.closest('table')?.getBoundingClientRect();
+      return { cell: at.right - (cell?.right ?? 0), table: at.right - (table?.right ?? 0) };
+    });
+    expect(count.cell).toBeLessThanOrEqual(0.5);
+    expect(count.table).toBeLessThanOrEqual(0.5);
     const said = row.getByText('order is in "invalid" state');
     const box = await said.evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, line: getComputedStyle(el).textOverflow }));
     expect(box.over).toBeLessThanOrEqual(0);
     expect(box.line).not.toBe('ellipsis');
     // Nothing of a kind's name is cut either.
-    const kinds = await page.locator('[data-kind] .truncate').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+    const kinds = await page.locator('#page [data-kind] .truncate').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
     expect(kinds).toEqual([]);
   });
 }
