@@ -2020,6 +2020,12 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
     expect(menu().querySelectorAll('[data-kind]')).toHaveLength(7);
   });
 
+  function group(key: string): HTMLElement {
+    const section = menu().querySelector<HTMLElement>(`[data-group="${key}"]`);
+    if (section === null) throw new Error(`no ${key} heading`);
+    return section;
+  }
+
   /** What the arrows walk: the kinds found, and the headings found. */
   const found = () => [...menu().querySelectorAll('[data-kind], [data-heading-found]')].map((one) => one.textContent);
 
