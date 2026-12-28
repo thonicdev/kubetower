@@ -1070,9 +1070,9 @@ describe("the page's heatmap", () => {
     // Full page only from the log's own button; its × lands on the view it
     // was opened from, as it was: the same day picked, the same log open.
     fireEvent.click(screen.getByRole('link', { name: /Full page/ }));
-    expect(await screen.findByRole('button', { name: 'Close the full page' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Back' })).toBeTruthy();
     expect(document.querySelector('[data-kubecron-log="r1"]')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close the full page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(await screen.findByRole('region', { name: `Runs of ${today}` })).toBeTruthy();
     expect(document.querySelector(`[data-day="${today}"] button`)?.getAttribute('aria-pressed')).toBe('true');
     expect(await waitFor(() => document.querySelector('[data-inline-log="r1"]'))).toBeTruthy();
@@ -1214,8 +1214,8 @@ describe("a run's log, full-page", () => {
     expect(screen.getByRole('link', { name: 'kc-test/always-fails' }).getAttribute('href')).toBe(
       '/c/docker-desktop/x/kubecron/kc-test/always-fails?day=2026-10-20',
     );
-    expect(screen.queryByRole('button', { name: 'Close the full page' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Close the full page' }).getAttribute('href')).toBe(
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Back' }).getAttribute('href')).toBe(
       '/c/docker-desktop/x/kubecron/kc-test/always-fails?day=2026-10-20',
     );
   });
@@ -1225,8 +1225,8 @@ describe("a run's log, full-page", () => {
     // An entry behind, with a key of its own, but not opened by the console.
     mount(`${PAGE_PATH}/runs/r1/log`, 'signin');
     await screen.findByText('done');
-    expect(screen.queryByRole('button', { name: 'Close the full page' })).toBeNull();
-    expect(screen.getByRole('link', { name: 'Close the full page' }).getAttribute('href')).toBe(
+    expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+    expect(screen.getByRole('link', { name: 'Back' }).getAttribute('href')).toBe(
       '/c/docker-desktop/x/kubecron/kc-test/always-fails?day=2026-10-20',
     );
   });

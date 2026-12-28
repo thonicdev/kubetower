@@ -8,6 +8,7 @@ import screenshot from './assets/preview.png';
  * step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Argo CD', 'Flux', 'Sync'],
   description:
     'Shows the Argo CD Applications and the Flux CD Kustomizations and HelmReleases of a cluster: whether each is ' +
     'synced and healthy, its history, and what it is deleting. One Application opens on its own page, with the ' +

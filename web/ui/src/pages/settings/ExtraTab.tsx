@@ -316,6 +316,7 @@ function ExtensionCard({
       state={!item.enabled ? 'off' : item.unavailable === undefined ? 'on' : 'unusable'}
       name={item.label}
       summary={summary}
+      keywords={own?.about?.keywords}
       onAbout={onAbout}
       accent={suggested !== undefined && !item.enabled}
       dim={absent !== undefined}
