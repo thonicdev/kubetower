@@ -16,7 +16,6 @@ import {
   trail,
   useDeclarePageFacts,
   useUrlParameter,
-  ink,
 } from '@kubetower/ui';
 
 import { askedAs, clusterQuery, listHref, stateQuery, topicHref, type Detail, type State, type Topic } from './data';

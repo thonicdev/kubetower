@@ -21,19 +21,6 @@ function named(s: Summary): number {
   return [...words].filter((word) => pools.some((pool) => word.startsWith(`${s.name}-${pool}-`) && /^\d+$/.test(word.slice(`${s.name}-${pool}-`.length)))).length;
 }
 
-/**
- * A plate for each broker, green only where the operator says the cluster is
- * ready. Of one that is not, those its reason names are red, first; nothing is
- * known of the others, and no broker is blamed where none is named.
- */
-export function plates(s: Summary): Level[] {
-  if (s.brokers === null) return ['unknown'];
-  const bad = s.health === 'notReady' ? named(s) : 0;
-  const rest: Level = s.health === 'ready' ? 'ok' : s.health === 'paused' ? 'off' : 'unknown';
-  // No more than a tower draws: how many there are is written beside it.
-  return Array.from({ length: Math.min(s.brokers, MAX_PLATES) }, (_, i) => (i < bad ? 'bad' : rest));
-}
-
 export const topicLevel = (t: Topic): Level =>
   t.unread !== undefined ? 'unknown' : t.offline > 0 ? 'bad' : t.under > 0 || t.declared?.ready === false ? 'warn' : 'ok';
 
