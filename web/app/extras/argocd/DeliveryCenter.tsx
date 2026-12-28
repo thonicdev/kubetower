@@ -193,8 +193,9 @@ export function DeliveryCenter(): ReactNode {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <div className="flex items-start gap-x-3">
-        <div className="flex min-w-0 flex-1 flex-col">
+      {/* On a phone the counts have the width, under the name and the button. */}
+      <div className="relative flex items-start gap-x-3">
+        <div className="flex min-w-0 flex-1 flex-col max-sm:[&_h1]:pr-22">
           {counted === undefined ? (
             <h1 className="text-xl font-medium">Delivery Center</h1>
           ) : (
@@ -220,7 +221,7 @@ export function DeliveryCenter(): ReactNode {
             if (delivery.data !== undefined && refusal === undefined) void report.refetch();
           }}
           disabled={fetching}
-          className={btnSecondary}
+          className={`${btnSecondary} max-sm:absolute max-sm:top-0 max-sm:right-0`}
         >
           <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-3.5 w-3.5 ${fetching ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.5">
             <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" strokeLinecap="round" strokeLinejoin="round" />
