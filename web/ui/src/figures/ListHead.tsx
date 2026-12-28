@@ -2,7 +2,6 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 import { useAsked } from '../components/useAsked';
 import { focusRing } from '../focus';
-import { ChipLine } from './ChipLine';
 import { Mark, SAID, rank, type Level } from './level';
 
 export interface ListPart {
@@ -18,10 +17,11 @@ export interface ListPart {
 const place = (p: ListPart): number => (p.level === undefined ? 99 : rank(p.level));
 
 /**
- * The head of a list in one line: its name, how many there are, and what is not
- * calm about them, the gravest first. Each part is a filter, and the total lets
- * go of it. What is fine is in the total and has no part of its own, except
- * while an address filters on it. A count over a list cut short is a floor.
+ * The head of a list: its name, how many there are, and what is not calm about
+ * them, the gravest first, on as many lines as they need. Each part is a
+ * filter, and the total lets go of it. What is fine is in the total and has no
+ * part of its own, except while an address filters on it. A count over a list
+ * cut short is a floor.
  */
 export function ListHead({
   title,
@@ -83,21 +83,21 @@ export function ListHead({
           Not read
         </p>
       ) : (
-        <ChipLine label={`Filter the ${noun}`} picked={picked}>
-          <li className="max-w-full max-sm:max-w-none max-sm:shrink-0">
+        <ul data-filters="" aria-label={`Filter the ${noun}`} className="flex min-w-0 flex-wrap gap-x-1 sm:gap-x-2">
+          <li className="max-w-full">
             <button type="button" data-total={total} aria-pressed={picked === ''} onClick={() => onPick?.(ask(() => ''))} className={`${chip} hover:bg-panel-2 ${focusRing}`}>
               <span className="font-semibold tabular-nums">
                 {ge}
                 {total}
               </span>
-              <span className="min-w-0 wrap-anywhere text-muted max-sm:whitespace-nowrap">
+              <span className="min-w-0 wrap-anywhere text-muted">
                 {single ? one : noun}
                 {calm === undefined || floor || total === 0 ? '' : single ? `, ${calm}` : `, all ${calm}`}
               </span>
             </button>
           </li>
           {chips.map((p) => (
-            <li key={p.key} className="max-w-full max-sm:max-w-none max-sm:shrink-0">
+            <li key={p.key} className="max-w-full">
               <button
                 type="button"
                 data-part={p.key}
@@ -118,11 +118,11 @@ export function ListHead({
                     {p.count}
                   </span>
                 )}
-                <span className="min-w-0 wrap-anywhere text-muted max-sm:whitespace-nowrap">{p.label}</span>
+                <span className="min-w-0 wrap-anywhere text-muted">{p.label}</span>
               </button>
             </li>
           ))}
-        </ChipLine>
+        </ul>
       )}
     </header>
   );
