@@ -19,13 +19,13 @@ const VAR: Readonly<Record<Level, string>> = {
   busy: 'var(--color-busy)',
   unknown: 'var(--color-muted)',
   off: 'var(--color-muted)',
-  ok: 'var(--color-deck)',
+  ok: 'var(--color-ok)',
 };
 
 /** A state said aloud, where only its shape is drawn. */
 export const SAID: Readonly<Record<Level, string>> = { bad: 'Failure', warn: 'Attention', busy: 'In progress', unknown: 'Unknown', off: 'Off', ok: 'Fine' };
 
-/** A state's color, for a drawing. What is fine is the logo's blue and not green. */
+/** A state's color, for a drawing: what is fine is green, here and nowhere else. The logo's blue is for what is not a state. */
 export const ink = (level: Level): string => VAR[level];
 
 /** `color` over a surface, opaque: a figure behind it does not show through. */

@@ -41,11 +41,17 @@ for (const width of [1280, 390]) {
 
     const proposal = page.locator('[data-custom-extra="node-pressure"]');
     await expect(proposal.locator('[data-custom-state]')).toHaveAttribute('data-custom-state', 'to review');
-    await expect(proposal.locator('[data-custom-origin]')).toHaveText('Claude');
     await expect(page.locator('[data-custom-extra="api-latency"] [data-custom-state]')).toHaveAttribute('data-custom-state', 'active');
     await noProse(page, '[data-custom-extras]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
-    await expect(proposal.locator('[data-custom-proposed]')).toHaveText(/^2026-12-14$/);
+    // Where it came from and when are in its About.
+    await proposal.locator('[data-extra-about]').click();
+    const about = page.locator('[data-custom-about="node-pressure"]');
+    await expect(about.locator('[data-custom-origin]')).toHaveText('Claude');
+    await expect(about.locator('[data-custom-proposed]')).toHaveText(/^2026-12-14$/);
+    expect(await sideways(page)).toBeLessThanOrEqual(0);
+    await page.keyboard.press('Escape');
+    await expect(about).toHaveCount(0);
     await shot(page, `${w}-custom-section-v2`);
 
     // Review, then install exactly what was reviewed.
@@ -76,11 +82,18 @@ for (const width of [1280, 390]) {
     await page.locator('a[href^="/settings/extra"]').first().click();
     await section.waitFor();
     const installed = page.locator('[data-custom-extra="node-pressure"]');
-    await installed.locator('[data-custom-disable]').click();
+    await installed.locator('[role="switch"]').click();
     await expect(installed.locator('[data-custom-state]')).toHaveAttribute('data-custom-state', 'disabled');
     await installed.scrollIntoViewIfNeeded();
     await shot(page, `${w}-custom-disabled`);
-    await installed.locator('[data-custom-remove]').click();
+    // On a phone Remove is in About.
+    if (width < 640) {
+      await expect(installed.locator('[data-custom-remove]')).toBeHidden();
+      await installed.locator('[data-extra-about]').click();
+      await page.locator('[data-custom-about-remove]').click();
+    } else {
+      await installed.locator('[data-custom-remove]').click();
+    }
     const remove = page.locator('[data-custom-remove-dialog]');
     expect(await sideways(page)).toBeLessThanOrEqual(0);
     await shot(page, `${w}-custom-remove`);

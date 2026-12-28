@@ -46,7 +46,10 @@ describe('Settings > Extra: one switch for every cluster, the picked cluster for
     const switches = tile('argocd').querySelectorAll('[role="switch"]');
     expect(switches).toHaveLength(1);
     expect(switches[0]?.getAttribute('aria-label')).toBe('Delivery Center');
-    expect(tile('argocd').querySelector('[data-extra-state="on"] [title]')?.getAttribute('title')).toBe('On for every cluster');
+    // On and unavailable here: the switch says On, the badge the rest.
+    expect(switches[0]?.getAttribute('aria-checked')).toBe('true');
+    expect(tile('argocd').querySelector('[data-extra-state]')).toBeNull();
+    expect(tile('quiet').querySelector('[data-extra-state="off"] [title]')?.getAttribute('title')).toBe('Off for every cluster');
   });
 
   it('badges an extension unavailable on the picked cluster, what is missing in its tooltip', () => {

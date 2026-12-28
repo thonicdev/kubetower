@@ -225,10 +225,40 @@ function board(key: string) {
   return ({ stand, spot, line }: Kit) => stand(0, 0, 0, slab(4.4, 3.6), 0.35, <>{line('M-1.7 -0.5 H1.7', 0.14)}{spot(bars.map((h, i) => `M${String(-1.5 + i * 0.85)} -0.65 v${String(-h)} h0.5 v${String(h)} Z`).join(' '))}</>);
 }
 
+/** Each drawing's own frame, without the plinth, as a `viewBox`
+ *  (`measure/extra-cards.spec.ts` checks that nothing sticks out of it). */
+const FRAME: Readonly<Record<EmblemName, string>> = {
+  certificate: '-26 -48 49 65',
+  delivery: '-46 -52 65 76',
+  replicas: '-31 -49 62 62',
+  signpost: '-28 -47 51 53',
+  timeline: '-39 -37 66 58',
+  messages: '-41 -33 84 55',
+  sliders: '-24 -52 52 65',
+  calendar: '-23 -54 46 71',
+  nodes: '-42 -24 79 47',
+  magnifier: '-21 -47 45 67',
+  memory: '-41 -55 82 76',
+  runtime: '-19 -55 49 73',
+  shield: '-23 -53 46 67',
+  disk: '-43 -33 86 55',
+};
+const BOARD_FRAME = '-23 -50 50 62';
+
 /** What an extra is about, drawn: lit while it is on, an outline while it is
- *  off, grayed where it is on and cannot open. The name beside it says it. */
-export function Emblem({ name, of, state = 'on', width = 132 }: { name?: EmblemName | undefined; /** Its key, which makes the drawing of one that names none. */ of: string; state?: 'on' | 'off' | 'unusable'; width?: number }): ReactNode {
+ *  off, grayed where it is on and cannot open. The name beside it says it.
+ *  `bare` is for under 40 px: no plinth, the object alone filling the box it
+ *  is given, and gray rather than an outline while off, which is unreadable
+ *  that small. */
+export function Emblem({ name, of, state = 'on', width = 132, bare = false }: { bare?: boolean; name?: EmblemName | undefined; /** Its key, which makes the drawing of one that names none. */ of: string; state?: 'on' | 'off' | 'unusable'; width?: number }): ReactNode {
   const lit = state !== 'off';
+  if (bare) {
+    return (
+      <svg aria-hidden="true" viewBox={name === undefined ? BOARD_FRAME : FRAME[name]} className={`size-full ${lit ? '' : 'opacity-60'} ${state === 'on' ? '' : 'grayscale'}`} data-emblem={state} data-emblem-name={name ?? 'made'}>
+        {(name === undefined ? board(of) : DRAWN[name])(kit(true))}
+      </svg>
+    );
+  }
   const rim = shade('var(--color-muted)', 30);
   return (
     <svg aria-hidden="true" viewBox="-51 -55 102 84" width={width} height={(width * 84) / 102} className={`max-h-full max-w-full shrink-0 ${state === 'unusable' ? 'opacity-60 grayscale' : ''}`} data-emblem={state} data-emblem-name={name ?? 'made'}>

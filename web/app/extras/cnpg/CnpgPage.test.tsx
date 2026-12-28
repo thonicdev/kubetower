@@ -402,6 +402,24 @@ describe('the Postgres (CNPG) page', () => {
     expect([...document.querySelectorAll('[data-plate]')].map((e) => e.getAttribute('data-plate'))).toEqual(['unknown', 'busy', 'bad', 'ok']);
   });
 
+  it('draws no cluster in trouble all in green', async () => {
+    const fine = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `pg-${String(i + 1)}`, role: i === 0 ? ('primary' as const) : ('replica' as const), state: 'healthy' as const }));
+    stub({
+      [OVERVIEW]: {
+        body: overview([
+          summary('stuck', { health: 'failing', instances: fine(3), expected: 3 }),
+          summary('short', { health: 'degraded', instances: fine(2), expected: 3, ready: 2 }),
+          summary('growing', { health: 'progressing', instances: fine(2), expected: 3, ready: 2 }),
+          summary('fine', { instances: fine(3), expected: 3 }),
+        ]),
+      },
+    });
+    mount();
+    await screen.findByText('stuck');
+    const plates = (name: string) => [...document.querySelectorAll(`[data-cluster-card="db/${name}"] [data-plate]`)].map((e) => e.getAttribute('data-plate')).reverse().join(' ');
+    expect(['stuck', 'short', 'growing', 'fine'].map(plates)).toEqual(['unknown unknown unknown', 'ok ok unknown', 'ok ok', 'ok ok ok']);
+  });
+
   it('says once that none is backed up, and gives the certificates their place', async () => {
     const two = [summary('a', { backup: none }), summary('b', { backup: none })];
     stub({ [OVERVIEW]: { body: overview(two) } });

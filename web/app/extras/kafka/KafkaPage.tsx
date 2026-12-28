@@ -103,7 +103,6 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
   );
 }
 
-/** A plate for each broker. How many there are is all the list knows, so no broker is blamed for the state of its cluster. */
 /** How many warnings a tile names. */
 const NAMED = 2;
 
