@@ -90,8 +90,8 @@ export function CronJobPage(): ReactNode {
         kind="CronJob"
         name={name}
         namespace={namespace}
-        // Under the name on a phone: beside it, they left it no room.
-        className="max-sm:flex-wrap"
+        // On a phone the whole name, on two lines where it needs them, and the buttons under it.
+        className="max-sm:flex-wrap max-sm:[&_:is(h1,[data-header-context])]:overflow-visible max-sm:[&_:is(h1,[data-header-context])]:whitespace-normal max-sm:[&_:is(h1,[data-header-context])]:wrap-anywhere"
         actions={
           <span className="flex flex-wrap items-center gap-1 max-sm:w-full">
         <ObjectVerbs
