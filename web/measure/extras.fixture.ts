@@ -811,6 +811,30 @@ export const REDIS_INSTANCE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('redis')}services/shop/cart-redis-master`]: { namespace: 'shop', service: 'cart-redis-master', deployments: [CART] } satisfies ServiceAnswer,
 };
 
+/** One namespace, cut short: pods not read, nothing behind a Service, a Cluster of six, a name as long as they come, and one outside. */
+const REDIS_ODD: Inventory = {
+  scope: 'shop',
+  complete: false,
+  note: 'the Services in payments could not be listed (forbidden)',
+  podsNotes: ['pods in shop not read: forbidden'],
+  services: 6,
+  members: 6,
+  redises: 5,
+  namespaces: [
+    {
+      name: 'shop',
+      deployments: [
+        { ...CART, key: 'd:shop/unread', name: 'session-store', health: 'unknown', ready: 0, nodes: CART.nodes.map((n) => ({ ...n, name: n.name.replace('cart-redis', 'session-store'), state: 'unknown' as const })), primary: 'session-store-master-0' },
+        { ...single('shop', 'legacy-cache', 'StatefulSet/legacy-cache', 'Redis', '6.2', false), total: 0, ready: 0, nodes: [], members: CART.members.slice(0, 1).map((m) => ({ ...m, pods: [], ready: 0, reachable: false, endpointless: true })) },
+        { ...CART, key: 'd:shop/ring', name: 'catalog-cache', chart: 'valkey-cluster-1.0.0', engine: 'Valkey', version: '8.0', health: 'down', ready: 0, total: 6, nodes: Array.from({ length: 6 }, (_, i) => ({ name: `catalog-cache-${String(i)}`, state: 'notready' as const })), primary: '' },
+        CART,
+        single('shop', 'recommendations-personalization-feature-store-cache-europe-west', 'StatefulSet/x'),
+      ],
+    },
+  ],
+  external: [{ namespace: 'shop', service: 'sessions-managed', host: 'demo.abc123.cache.example.com', port: 6379, why: 'it is on 6379' }],
+};
+
 export const REDIS_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('redis')]: REDIS_INVENTORY,
   ...Object.fromEntries(
@@ -1836,6 +1860,7 @@ export const EXTRA_SCENES = {
   'extra-dns-refused': { key: 'dns', answers: dnsStats(new ExtraProblem(DNS_REFUSED.status, DNS_REFUSED.body)) },
   'extra-dns-failed': { key: 'dns', answers: dnsStats(new ExtraProblem(DNS_FAILED.status, DNS_FAILED.body)) },
   'extra-redis': { key: 'redis', answers: REDIS_ANSWERS },
+  'extra-redis-odd': { key: 'redis', answers: { [`${base('redis')}?ns=shop`]: REDIS_ODD }, at: 'x/redis?ns=shop' },
   'extra-redis-instance': { key: 'redis', answers: REDIS_INSTANCE_ANSWERS, at: 'x/redis/shop/cart-redis-master/6379' },
   'extra-runtime': { key: 'runtime', answers: JVM_ANSWERS },
   'extra-netinspect': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.cluster },
