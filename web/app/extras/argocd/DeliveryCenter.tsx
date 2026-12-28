@@ -949,7 +949,8 @@ function SearchBox({ value, onChange }: { value: string; onChange: (next: string
         type="search"
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
-        placeholder="Search applications by name, project, namespace, repository…"
+        placeholder="Search applications"
+        title="Name, project, namespace or repository"
         aria-label="Search applications"
         data-argo-search=""
         className={`w-full rounded-lg border border-line bg-panel py-2 pr-3 pl-9 text-sm placeholder:text-muted ${focusRing}`}
