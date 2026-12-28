@@ -7,7 +7,8 @@ import {
   TABLE,
   bodyCell,
   headCell,
-  FilterTile,
+  ListHead,
+  Mark,
   OldAnswer,
   Pending,
   Pill,
@@ -16,13 +17,14 @@ import {
   btnSecondary,
   focusRing,
   useDeclarePageFacts,
-  type TileTone,
+  type Level,
+  type ListPart,
 } from '@kubetower/ui';
 
 import {
+  daysWord,
   overviewQuery,
   passes,
-  plural,
   reasonWords,
   showOf,
   type Acme,
@@ -31,7 +33,7 @@ import {
   type Overview,
   type Show,
 } from './data';
-import { DaysBar, ExpiryStrip, ProblemNotice, ReadyRing } from './parts';
+import { ExpiryStrip, ProblemNotice, Seal, levelOf } from './parts';
 
 /** Rows drawn at once; "Show more" adds as many again. */
 export const PAGE_ROWS = 100;
@@ -40,9 +42,9 @@ export const PAGE_ROWS = 100;
  * The Cert Manager page, at `/c/:cluster/x/certmanager`: **what expires in the
  * next 30 days**, then what is failing.
  *
- * Tiles that filter (the one pressed is `?show=` in the address), the next 90
- * days as a heat strip, the Ready states as a ring, then the list the tile
- * picked: certificates with a days-left bar, ACME orders and challenges in
+ * A head whose counts filter (the one pressed is `?show=` in the address), the
+ * next 90 days as a heat strip, then the list picked: certificates, each with a
+ * seal whose ring is the days left, ACME orders and challenges in
  * trouble with their reason, or the issuers that are not ready.
  *
  * One read per scope, no interval: the page reads again on Refresh, or when it
@@ -73,23 +75,48 @@ export function CertManager(): ReactNode {
   const data = overview.data;
   return (
     <div className="flex flex-col gap-4 p-4">
-      <header className="flex flex-wrap items-center gap-2">
-        <h1 className="text-xl font-medium">Cert Manager</h1>
-        <p className="text-xs text-muted" data-counts="">
-          {cluster}
-          {scope === '' ? null : <> · {scope}</>}
-          {data?.installed === true ? <> · {plural(data.counts.total, 'certificate')}</> : null}
-        </p>
-        <span className="flex-1" />
-        {scope === '' ? null : (
-          <Link to={`/c/${encodeURIComponent(cluster)}/x/certmanager`} className={`text-xs text-accent underline ${focusRing}`}>
-            All namespaces
-          </Link>
-        )}
+      <div className="flex items-start gap-2">
+        <div className="min-w-0 flex-1">
+          {data?.installed === true ? (
+            <ListHead
+              title="Cert Manager"
+              noun="certificates"
+              one="certificate"
+              total={data.counts.total}
+              floor={!data.complete}
+              calm={parts(data).every((p) => p.count === 0) ? 'ready' : undefined}
+              parts={parts(data)}
+              picked={show === 'all' ? '' : show}
+              onPick={(key) => pick(showOf(key))}
+            />
+          ) : (
+            <h1 className="text-xl font-medium">Cert Manager</h1>
+          )}
+        </div>
         <button type="button" onClick={() => void overview.refetch()} disabled={overview.isFetching} className={btnSecondary}>
           {overview.isFetching ? 'Reading…' : 'Refresh'}
         </button>
-      </header>
+      </div>
+      {scope === '' && focus === '' ? null : (
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
+          {scope === '' ? null : (
+            <>
+              <Pill neutral="muted">{scope}</Pill>
+              <Link to={`/c/${encodeURIComponent(cluster)}/x/certmanager`} className={`text-accent underline ${focusRing}`}>
+                All namespaces
+              </Link>
+            </>
+          )}
+          {focus === '' ? null : (
+            <>
+              <span data-focus={focus}>Certificate {focus}</span>
+              <button type="button" onClick={() => pick('all')} className={btnSecondary}>
+                All
+              </button>
+            </>
+          )}
+        </p>
+      )}
 
       <OldAnswer query={overview} />
       {data === undefined ? (
@@ -105,50 +132,25 @@ export function CertManager(): ReactNode {
           </p>
         </div>
       ) : (
-        <Answer cluster={cluster} data={data} show={show} focus={focus} pick={pick} />
+        <Answer cluster={cluster} data={data} show={show} focus={focus} />
       )}
     </div>
   );
 }
 
-interface TileSpec {
-  show: Show;
-  label: string;
-  count: number;
-  tone: TileTone;
-  hint: string;
-}
-
-function tiles(data: Overview): TileSpec[] {
+/** What is not calm, each a filter. A kind that was not read is said as one, never counted as none. */
+function parts(data: Overview): ListPart[] {
   const c = data.counts;
-  const issuersRead = data.issuers.state === 'read';
-  const acmeRead = data.acme.state === 'read';
+  const section = (key: Show, read: boolean, label: string, count: number, unread: string): ListPart =>
+    read ? { key, level: 'bad', label, count } : { key, level: 'unknown', label: unread, count: 1, all: true };
   return [
-    { show: 'expired', label: 'Expired', count: c.expired, tone: c.expired > 0 ? 'bad' : 'off', hint: 'Certificates past their notAfter.' },
-    { show: 'week', label: '< 7 days', count: c.week, tone: c.week > 0 ? 'bad' : 'off', hint: 'Expiring within a week.' },
-    { show: 'month', label: '< 30 days', count: c.month, tone: c.month > 0 ? 'warn' : 'off', hint: 'Expiring within 30 days, the week included.' },
-    { show: 'notready', label: 'Not ready', count: c.notReady, tone: c.notReady > 0 ? 'bad' : 'off', hint: 'Ready is not True: never issued, or failing.' },
-    {
-      show: 'overdue',
-      label: 'Renewal late',
-      count: c.renewalOverdue,
-      tone: c.renewalOverdue > 0 ? 'warn' : 'off',
-      hint: 'Past their renewal time and not renewed: a renewal that is failing, before the expiry.',
-    },
-    {
-      show: 'acme',
-      label: 'ACME failing',
-      count: acmeRead ? c.acmeFailing : -1,
-      tone: !acmeRead ? 'off' : c.acmeFailing > 0 ? 'bad' : 'off',
-      hint: 'Orders and challenges that failed or are stuck, with their reason.',
-    },
-    {
-      show: 'issuers',
-      label: 'Issuers broken',
-      count: issuersRead ? c.issuersBroken : -1,
-      tone: !issuersRead ? 'off' : c.issuersBroken > 0 ? 'bad' : 'off',
-      hint: 'Issuers and ClusterIssuers whose Ready is not True.',
-    },
+    { key: 'expired', level: 'bad', label: 'Expired', count: c.expired },
+    { key: 'week', level: 'bad', label: '< 7 days', count: c.week },
+    { key: 'notready', level: 'bad', label: 'Not ready', count: c.notReady },
+    section('acme', data.acme.state === 'read', 'ACME failing', c.acmeFailing, 'ACME not read'),
+    section('issuers', data.issuers.state === 'read', 'Issuers broken', c.issuersBroken, 'Issuers not read'),
+    { key: 'month', level: 'warn', label: '< 30 days', count: c.month },
+    { key: 'overdue', level: 'warn', label: 'Renewal late', count: c.renewalOverdue },
   ];
 }
 
@@ -157,13 +159,11 @@ function Answer({
   data,
   show,
   focus,
-  pick,
 }: {
   cluster: string;
   data: Overview;
   show: Show;
   focus: string;
-  pick: (s: Show) => void;
 }): ReactNode {
   return (
     <>
@@ -175,39 +175,8 @@ function Answer({
         </div>
       )}
 
-      <div role="group" aria-label="Filters" className="flex flex-wrap items-center gap-2">
-        <TileGrid density="compact" label="What to show">
-          {tiles(data).map((t) => (
-            <FilterTile
-              key={t.show}
-              data-filter={t.show}
-              data-count={String(t.count)}
-              count={t.count < 0 ? '–' : data.complete ? t.count : `${String(t.count)}+`}
-              label={t.label}
-              tone={t.tone}
-              pressed={show === t.show}
-              onClick={() => pick(show === t.show ? 'all' : t.show)}
-              hint={t.count < 0 ? 'Could not be read: see below.' : t.hint}
-            />
-          ))}
-        </TileGrid>
-        {focus === '' ? null : (
-          <span data-focus={focus} className="text-xs text-muted">
-            Certificate {focus}
-          </span>
-        )}
-        {show === 'all' && focus === '' ? null : (
-          <button type="button" onClick={() => pick('all')} className={btnSecondary}>
-            All
-          </button>
-        )}
-      </div>
-
-      <section aria-label="At a glance" className="flex flex-wrap items-center gap-6 rounded-lg border border-line bg-panel p-3">
-        <ReadyRing {...data.ring} />
-        <div className="min-w-0 flex-1 basis-64">
-          <ExpiryStrip strip={data.strip} now={data.now} />
-        </div>
+      <section aria-label="At a glance" className="rounded-lg border border-line bg-panel px-3 pt-2 pb-1">
+        <ExpiryStrip strip={data.strip} now={data.now} />
       </section>
 
       {show === 'acme' ? (
@@ -227,7 +196,7 @@ function objectHref(cluster: string, kind: string, namespace: string, name: stri
 
 const CERTIFICATES = 'certificates.cert-manager.io';
 
-/** The certificates the tile picked, soonest first, a page of rows at a time. */
+/** The certificates the filter picked, soonest first, a page of rows at a time. */
 export function Certificates({ cluster, data, show, focus }: { cluster: string; data: Overview; show: Show; focus: string }): ReactNode {
   const [limit, setLimit] = useState(PAGE_ROWS);
   const rows = data.certificates.filter((c) => passes(c, show) && (focus === '' || `${c.namespace}/${c.name}` === focus));
@@ -254,7 +223,7 @@ export function Certificates({ cluster, data, show, focus }: { cluster: string; 
             <tr className={HEAD_ROW}>
               <th className={`${headCell()} sm:max-w-0 sm:truncate`}>Certificate</th>
               <th className={headCell()}>Expires</th>
-              <th className={headCell()}>Ready</th>
+              <th className={`${headCell()} max-sm:hidden`}>State</th>
               <th className={headCell()}>Issuer</th>
               <th className={`${headCell()} ${ROOM} w-full`}>Names</th>
             </tr>
@@ -289,34 +258,35 @@ const ISSUER = 'block w-max max-w-36 whitespace-normal wrap-anywhere @wide:max-w
 
 function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
   const names = c.dnsNames.join(', ') + (c.moreNames > 0 ? ` +${String(c.moreNames)}` : '');
+  const level = levelOf(c);
   return (
-    <tr data-cert={`${c.namespace}/${c.name}`} data-band={c.band} className={ROW}>
+    <tr data-level={level} data-cert={`${c.namespace}/${c.name}`} data-band={c.band} className={ROW}>
       {/* The namespace goes under a name that may break, so that the columns beside
           it are on the screen, and its heading asks for no width; where the DNS
           names have no room of their own, they are on hover and on the
           certificate's page. */}
       <td className={`${bodyCell()} min-w-16 max-sm:min-w-32 @max-3xs:min-w-20 whitespace-normal wrap-anywhere`}>
-        <span className="block @wide:w-max @wide:max-w-56 @7xl:max-w-96">
-          <Link data-name="" to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} title={names === '' ? undefined : names} className={`text-fg hover:underline ${focusRing}`}>
-            {c.name}
-          </Link>
-          <span className="block text-muted @wide:ml-1.5 @wide:inline">{c.namespace}</span>
+        <span className="flex items-center gap-2.5">
+          <Seal days={c.daysLeft} level={level} />
+          <span className="block min-w-0 @wide:w-max @wide:max-w-56 @7xl:max-w-96">
+            <Link data-name="" to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} title={names === '' ? undefined : names} className={`text-fg hover:underline ${focusRing}`}>
+              {c.name}
+            </Link>
+            <span className="block text-muted @wide:ml-1.5 @wide:inline">{c.namespace}</span>
+            {/* On a phone the state is under the name, not past the edge. */}
+            <span className="block text-fg sm:hidden" data-narrow-state="">
+              <State c={c} level={level} />
+            </span>
+          </span>
         </span>
       </td>
       <td className={`${bodyCell()} @max-3xs:min-w-28`} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
-        <DaysBar c={c} />
+        <div data-days={c.daysLeft === null ? 'none' : String(c.daysLeft)}>
+          <span className={`block whitespace-nowrap tabular-nums ${level === 'ok' || c.daysLeft === null ? 'text-muted' : 'font-semibold'}`}>{daysWord(c)}</span>
+        </div>
       </td>
-      <td className={bodyCell()}>
-        <span className="flex items-center gap-1">
-          <Pill tone={c.ready === 'True' ? 'ok' : 'bad'} title={c.message === '' ? undefined : c.message}>
-            {c.ready === 'True' ? 'Ready' : c.reason === '' ? 'Not ready' : reasonWords(c.reason)}
-          </Pill>
-          {c.renewalOverdue ? (
-            <Pill tone="warn" title={`Renewal was due ${c.renewalTime}`}>
-              renewal late
-            </Pill>
-          ) : null}
-        </span>
+      <td className={`${bodyCell()} max-sm:hidden`}>
+        <State c={c} level={level} />
       </td>
       <td className={`${bodyCell()} text-muted`}>
         <span data-name="" className={ISSUER}>
@@ -328,6 +298,30 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
         {names}
       </td>
     </tr>
+  );
+}
+
+/** What is wrong with it, in words after one mark; of one that is ready and far from its end, nothing. */
+function State({ c, level }: { c: Certificate; level: Level }): ReactNode {
+  const said = [
+    ...(c.band === 'expired' ? [{ key: 'expired', word: 'Expired', title: c.message }] : c.ready === 'True' ? [] : [{ key: 'ready', word: c.reason === '' ? 'Not ready' : reasonWords(c.reason), title: c.message }]),
+    ...(c.renewalOverdue ? [{ key: 'late', word: 'Renewal late', title: `Renewal was due ${c.renewalTime}` }] : []),
+  ];
+  if (said.length === 0) return null;
+  return (
+    <span className="flex items-start gap-1.5" data-troubles={said.length}>
+      <span className="flex h-5 shrink-0 items-center">
+        <Mark level={level} size={11} />
+      </span>
+      <span>
+        {said.map((t, i) => (
+          <span key={t.key} title={t.title === '' ? undefined : t.title}>
+            {i === 0 ? '' : ' · '}
+            {t.word}
+          </span>
+        ))}
+      </span>
+    </span>
   );
 }
 

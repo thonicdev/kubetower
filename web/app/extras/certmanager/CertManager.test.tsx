@@ -52,6 +52,7 @@ function mount(path = 'x/certmanager') {
 }
 
 const ROUTE = '/x/prod/certmanager/';
+const part = (key: string) => document.querySelector(`[data-part="${key}"]`);
 
 function many(n: number): Overview {
   const base = CERTMANAGER_OVERVIEW.certificates[8] as Certificate;
@@ -60,28 +61,40 @@ function many(n: number): Overview {
 }
 
 describe('the Cert Manager page', () => {
-  it('draws the tiles, the strip, the ring and the soonest first', async () => {
+  it('draws the counts, the strip and the soonest first, each with its seal', async () => {
     stub({ [ROUTE]: { body: CERTMANAGER_OVERVIEW } });
     mount();
     await screen.findByRole('list', { name: 'Certificates expiring per day' });
     const c = CERTMANAGER_OVERVIEW.counts;
-    expect(document.querySelector('[data-filter="expired"]')?.getAttribute('data-count')).toBe(String(c.expired));
-    expect(document.querySelector('[data-filter="month"]')?.getAttribute('data-count')).toBe(String(c.month));
+    expect(part('expired')?.textContent).toBe(`${String(c.expired)}Expired`);
+    expect(part('month')?.textContent).toBe(`${String(c.month)}< 30 days`);
+    expect(part('notready')?.textContent).toBe(`${String(CERTMANAGER_OVERVIEW.ring.notReady)}Not ready`);
+    expect(document.querySelector('[data-total]')?.textContent).toBe(`${String(c.total)}certificates`);
     expect(document.querySelectorAll('[data-day]')).toHaveLength(90);
-    expect(document.querySelector('[data-ring] svg')?.getAttribute('aria-label')).toBe(
-      `${String(CERTMANAGER_OVERVIEW.ring.ready)} ready, ${String(CERTMANAGER_OVERVIEW.ring.notReady)} not ready, 0 unknown`,
-    );
     const rows = document.querySelectorAll('tbody tr');
     expect(rows[0]?.getAttribute('data-cert')).toBe('payments/checkout-api');
     expect(rows[0]?.textContent).toContain('expired 2 days ago');
+    const row = (name: string) => document.querySelector(`[data-cert="${name}"]`);
+    const drawn = (name: string) => [row(name)?.querySelector('[data-seal]')?.getAttribute('data-seal'), row(name)?.querySelector('[data-seal]')?.getAttribute('data-share'), row(name)?.querySelector('[data-troubles]')?.textContent];
+    expect(drawn('payments/checkout-api')).toEqual(['bad', '0.00', 'Expired']);
+    expect(drawn('shop/storefront')).toEqual(['bad', '0.03', 'Renewal late']);
+    expect(drawn('payments/invoices')).toEqual(['warn', '0.13', 'Renewal late']);
+    expect(drawn('identity/login')).toEqual(['warn', '0.20', undefined]);
+    expect(drawn('platform/grafana')).toEqual(['bad', '0.00', 'Does not exist']);
+    expect(drawn('shop/service-01')).toEqual(['ok', '0.38', undefined]);
+    // On a phone it is under the name, in the same words.
+    expect(row('platform/grafana')?.querySelector('[data-narrow-state]')?.textContent).toBe('Does not exist');
+    // An issuer of the whole cluster is told from one of the namespace.
+    expect(row('shop/storefront')?.textContent).toContain('cluster/letsencrypt');
   });
 
-  it('filters on a tile, and keeps the pressed tile in the address', async () => {
+  it('filters on a count, and keeps the one pressed in the address', async () => {
     stub({ [ROUTE]: { body: CERTMANAGER_OVERVIEW } });
     const router = mount();
     const tile = await screen.findByRole('button', { name: /< 7 days/i });
     fireEvent.click(tile);
     await waitFor(() => expect(router.state.location.search).toBe('?show=week'));
+    expect(part('week')?.getAttribute('aria-pressed')).toBe('true');
     const bands = [...document.querySelectorAll('tbody tr')].map((r) => r.getAttribute('data-band'));
     expect(bands.length).toBe(CERTMANAGER_OVERVIEW.counts.week);
     expect(new Set(bands)).toEqual(new Set(['week']));
@@ -144,7 +157,8 @@ describe('the Cert Manager page', () => {
     mount('x/certmanager?show=acme');
     const refused = await screen.findByText('Refused');
     expect(refused.getAttribute('title')).toBe('You may not list the Orders.');
-    expect(document.querySelector('[data-filter="acme"]')?.textContent).toContain('–');
+    expect(part('acme')?.textContent).toBe('ACME not read');
+    expect(part('acme')?.querySelector('[data-mark="unknown"]')).not.toBeNull();
     expect(document.querySelector('[data-strip]')).not.toBeNull();
   });
 
@@ -163,20 +177,42 @@ describe('the Cert Manager page', () => {
     });
     mount();
     await screen.findByText(note);
-    const tile = document.querySelector('[data-filter="issuers"]');
-    expect(tile?.getAttribute('data-count')).toBe('2');
-    expect(tile?.textContent).toContain('2+');
+    expect(part('issuers')?.textContent).toBe('≥ 2Issuers broken');
   });
 
-  it('draws the broken issuers tile as a dash only when no issuer could be read', async () => {
+  it('says that no issuer could be read, which is not none broken', async () => {
     stub({
       [ROUTE]: { body: { ...CERTMANAGER_OVERVIEW, issuers: { state: 'refused', message: 'You may not list the Issuers here.', items: [], total: 0 } } },
     });
     mount();
     await screen.findByRole('list', { name: 'Certificates expiring per day' });
-    const tile = document.querySelector('[data-filter="issuers"]');
-    expect(tile?.getAttribute('data-count')).toBe('-1');
-    expect(tile?.textContent).toContain('–');
+    expect(part('issuers')?.textContent).toBe('Issuers not read');
+  });
+
+  it('says once that all are ready, and never while something is wrong or was not read', async () => {
+    const good = CERTMANAGER_OVERVIEW.certificates.filter((c) => c.name === 'service-01');
+    const none = { total: 1, expired: 0, week: 0, month: 0, notReady: 0, renewalOverdue: 0, acmeFailing: 0, issuersBroken: 0 };
+    const calm = { ...CERTMANAGER_OVERVIEW, certificates: good, shown: 1, counts: none };
+    stub({ [ROUTE]: { body: calm } });
+    mount();
+    await screen.findByRole('list', { name: 'Certificates expiring per day' });
+    expect(document.querySelector('[data-total]')?.textContent).toBe('1certificate, ready');
+    expect(document.querySelector('[data-part]')).toBeNull();
+    cleanup();
+    stub({ [ROUTE]: { body: { ...calm, acme: { state: 'failed', items: [], inFlight: 0 } } } });
+    mount();
+    await screen.findByRole('list', { name: 'Certificates expiring per day' });
+    expect(document.querySelector('[data-total]')?.textContent).toBe('1certificate');
+  });
+
+  it('opens on one certificate from its address, and lets go of it', async () => {
+    stub({ [ROUTE]: { body: CERTMANAGER_OVERVIEW } });
+    const router = mount('x/certmanager?cert=shop/storefront');
+    await waitFor(() => expect(document.querySelectorAll('tbody tr')).toHaveLength(1));
+    expect(document.querySelector('[data-focus]')?.textContent).toBe('Certificate shop/storefront');
+    fireEvent.click(screen.getByRole('button', { name: 'All' }));
+    await waitFor(() => expect(router.state.location.search).toBe(''));
+    expect(document.querySelectorAll('tbody tr').length).toBeGreaterThan(1);
   });
 
   it('asks the server once, with the scope, and never on an interval', async () => {
@@ -187,6 +223,7 @@ describe('the Cert Manager page', () => {
       await screen.findByRole('list', { name: 'Certificates expiring per day' });
       await vi.advanceTimersByTimeAsync(10 * 60_000);
       expect(asked).toEqual([`${ROUTE}?ns=shop`]);
+      expect(screen.getByRole('link', { name: 'All namespaces' }).getAttribute('href')).toBe('/c/prod/x/certmanager');
     } finally {
       vi.useRealTimers();
     }
