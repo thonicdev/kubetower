@@ -29,14 +29,14 @@ const kind = (total: number, more: Partial<Schemas['GroupKind']> = {}) => ({
   state: 'ok',
   data: { total, more: false, wrong: [], ...more } satisfies Schemas['GroupKind'],
 });
-const row = (what: string, slug: string, scope: string, name: string, detail: string, tone: 'bad' | 'warn', age: string) => ({
+const row = (what: string, slug: string, scope: string, name: string, detail: string, tone: 'bad' | 'warn', age?: string) => ({
   kind: { text: what },
   scope: { text: scope, href: `${at('pods')}?namespace=${scope}` },
   object: { text: name, href: `${at(slug)}/${scope}/${name}`, hint: `Open ${name}` },
   detail,
   tone,
-  age,
-  since: '2026-12-24T08:00:00Z',
+  // Kubernetes dates neither a Service's trouble nor an Ingress's.
+  ...(age === undefined ? {} : { age, since: '2026-12-24T08:00:00Z' }),
 });
 
 const answers = (page: unknown): Readonly<Record<string, unknown>> => ({
@@ -97,10 +97,6 @@ export const GROUP_FINE_ANSWERS = answers({
 /* The page of the Network heading, invented: Services with nothing behind them,
    an Ingress and two routes that lead nowhere, a load balancer still waiting. */
 const GATEWAY = 'gateway.networking.k8s.io';
-const undated = (what: string, slug: string, scope: string, name: string, detail: string, tone: 'bad' | 'warn') => {
-  const { age: _age, since: _since, ...rest } = row(what, slug, scope, name, detail, tone, '');
-  return rest;
-};
 const network = (page: unknown): Readonly<Record<string, unknown>> =>
   underTheWholeMenu({
     ...OVERVIEW_ANSWERS,
@@ -136,13 +132,13 @@ export const NETWORK_BUSY_ANSWERS = network({
     items: [
       row('HTTPRoute', `httproutes.${GATEWAY}`, 'media', 'media-upload', 'NotAllowedByListeners', 'bad', '4h'),
       row('HTTPRoute', `httproutes.${GATEWAY}`, 'media', 'media-preview', 'BackendNotFound', 'bad', '4h'),
-      undated('Service', 'services', 'shop', 'checkout-api', 'No ready endpoint · 0 of 6', 'bad'),
-      undated('Service', 'services', 'billing', 'invoice-render-with-a-name-longer-than-its-column-has-room-for', 'No ready endpoint · 0 of 2', 'bad'),
-      undated('Service', 'services', 'catalog', 'search-indexer', 'No ready endpoint · 0 of 3', 'bad'),
-      undated('Service', 'services', 'billing', 'legacy-reports', 'No pod selected', 'bad'),
-      undated('Ingress', 'ingresses', 'billing', 'pay', 'Service payments-v1 not found', 'bad'),
-      undated('Ingress', 'ingresses', 'ops', 'status-page', 'Port 8081 not on Service status', 'bad'),
-      undated('Service', 'services', 'ingress', 'edge-public', 'Load balancer pending', 'warn'),
+      row('Service', 'services', 'shop', 'checkout-api', 'No ready endpoint · 0 of 6', 'bad'),
+      row('Service', 'services', 'billing', 'invoice-render-with-a-name-longer-than-its-column-has-room-for', 'No ready endpoint · 0 of 2', 'bad'),
+      row('Service', 'services', 'catalog', 'search-indexer', 'No ready endpoint · 0 of 3', 'bad'),
+      row('Service', 'services', 'billing', 'legacy-reports', 'No pod selected', 'bad'),
+      row('Ingress', 'ingresses', 'billing', 'pay', 'Service payments-v1 not found', 'bad'),
+      row('Ingress', 'ingresses', 'ops', 'status-page', 'Port 8081 not on Service status', 'bad'),
+      row('Service', 'services', 'ingress', 'edge-public', 'Load balancer pending', 'warn'),
     ],
   },
 });
