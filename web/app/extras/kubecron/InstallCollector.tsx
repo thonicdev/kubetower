@@ -172,6 +172,9 @@ export function collectorLabel(state: CollectorState): string {
   return 'Collector: not read';
 }
 
+/** A cluster that simply has no collector: the ordinary case, said in gray. */
+export const collectorIsMissed = (state: CollectorState): boolean => state.state !== 'ok' && !collectorLabel(state).startsWith('No collector');
+
 /** What stopped a collector whose label does not say it: the step, by what it
  *  looked for, or the route's own words where the step names nothing (the
  *  settings, the tunnel, the token) and where no step failed (a collector that
@@ -202,7 +205,7 @@ export function CollectorNotice({ cluster, state }: { cluster: string; state: Co
   const why = detail === undefined ? undefined : sentence(detail);
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm" data-collector={state.state}>
-      <span className={`min-w-0 break-words ${line.startsWith('No collector') ? 'text-muted' : 'text-warn'}`} title={why} data-collector-line="">
+      <span className={`min-w-0 break-words ${collectorIsMissed(state) ? 'text-warn' : 'text-muted'}`} title={why} data-collector-line="">
         {line}
         {why === undefined || reason === detail ? null : <span className="sr-only">: {why}</span>}
       </span>

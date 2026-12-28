@@ -19,6 +19,7 @@ export const security: Extension = {
   key: KEY,
   icon: 'shield',
   emblem: 'shield',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   nav: { label: 'Security Center', path: PAGE_PATH },
   routes: [

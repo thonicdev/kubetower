@@ -38,6 +38,7 @@ export const argocd: Extension = {
   key: KEY,
   icon: 'delivery',
   emblem: 'delivery',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   nav: { label: 'Delivery Center', path: PAGE_PATH },
   routes: [

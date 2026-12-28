@@ -14,13 +14,11 @@ import {
   focusRing,
   headCell,
   useDeclarePageFacts,
-  type ListPart,
 } from '@kubetower/ui';
 
 import {
   age,
   bytes,
-  fillKnown,
   objectHref,
   overviewQuery,
   passes,
@@ -31,6 +29,7 @@ import {
   type Show,
   type Volume,
 } from './data';
+import { parts } from './home';
 import { Disk, FillVia, ProblemNotice, SectionBadge, SnapshotBadge, SourceLine, Troubles, Used, diskLevel, stateOf, troublesOf } from './parts';
 
 /** Rows drawn at once; "Show more" adds as many again. */
@@ -108,24 +107,6 @@ export function Storage(): ReactNode {
       )}
     </div>
   );
-}
-
-/** What is not calm, each a filter. What was not read is said as such, never counted as none. */
-function parts(data: Overview): ListPart[] {
-  const c = data.counts;
-  return [
-    { key: 'lost', level: 'bad', label: 'Lost', count: c.lost },
-    { key: 'pending', level: 'warn', label: 'Pending', count: c.pending },
-    // No claim measured: how many are full is unknown, never 0, and "Unread" says so. Some unread: those may be full too.
-    fillKnown(data)
-      ? { key: 'full', level: c.bad > 0 ? 'bad' : 'warn', label: c.unread > 0 ? '≥ 80 %, some not read' : '≥ 80 %', count: c.warn + c.bad }
-      : { key: 'full', level: 'unknown', label: 'Fill not read', count: 0, all: true },
-    { key: 'orphans', level: 'warn', label: 'Orphans', count: c.orphans },
-    { key: 'unmeasured', level: 'warn', label: 'Unread', count: c.unread },
-    data.snapshots.state === 'read'
-      ? { key: 'unsnapshotted', level: 'off', label: 'No snapshot', count: c.claims - c.snapshotted }
-      : { key: 'unsnapshotted', level: 'unknown', label: 'Snapshots not read', count: data.snapshots.state === 'absent' ? 0 : 1, all: true },
-  ];
 }
 
 /** The three kinds, each with how many there are. */

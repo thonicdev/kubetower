@@ -2,6 +2,7 @@ export { Field, type FieldCell, type FieldGroup } from './Field';
 export { LEVELS, Mark, MarkShape, ink, rank, shade, worst, type Level } from './level';
 export { Emblem, type EmblemName } from './Emblem';
 export { ListHead, type ListPart } from './ListHead';
+export { graver, summaryOf } from './summary';
 export { MAX_PLATES, TILES, Tower, TowerTile, type TileFact, type Trouble } from './TowerTile';
 export { TimeBrush, type Span } from './TimeBrush';
 export { Treemap, squarify, type Area } from './Treemap';

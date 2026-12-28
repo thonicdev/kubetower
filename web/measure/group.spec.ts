@@ -10,6 +10,7 @@ for (const [scene, refused] of [
   ['group-storage', undefined],
   ['group-custom', undefined],
   ['group-favourites', 'Secrets'],
+  ['group-extra', undefined],
   ['group-custom-long', undefined],
   ['group-storage-long', undefined],
 ] as const)
@@ -20,7 +21,7 @@ for (const width of scene.endsWith('-long') ? [1280, 350, 320] : [1280, 820, 390
       if (window.innerWidth < 700) localStorage.setItem('kubetower.menu.mode', 'hidden');
     });
     await page.goto(`/?scene=${scene}`);
-    await page.waitForSelector(scene === 'group-favourites' ? '[data-kind-tile]' : '[data-group-page] table');
+    await page.waitForSelector(scene === 'group-favourites' ? '[data-kind-tile]' : scene === 'group-extra' ? '[data-extra-tile][data-level]' : '[data-group-page] table');
     const reading = await page.evaluate(() => {
       const main = document.querySelector('main');
       return {
@@ -28,6 +29,8 @@ for (const width of scene.endsWith('-long') ? [1280, 350, 320] : [1280, 820, 390
         cut: [...document.querySelectorAll<HTMLElement>('[data-kind-tile] *, [data-extra-tile] *')]
           // A word for a screen reader alone is a pixel wide.
           .filter((one) => !one.classList.contains('sr-only'))
+          // The words an emblem draws are part of its picture.
+          .filter((one) => one.closest('svg[data-emblem]') === null)
           .filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== 'inline')
           .map((one) => one.textContent),
       };

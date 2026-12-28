@@ -17,6 +17,8 @@ export interface Tile {
 export interface AreaView {
   name: string;
   kind: string;
+  /** The cluster serves this kind: one it does not has nothing to read. */
+  served?: boolean;
   unavailable?: string;
   count: number;
   summary?: string;

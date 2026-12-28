@@ -24,6 +24,8 @@ export const events: Extension = {
   key: KEY,
   icon: 'pulse',
   emblem: 'timeline',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
+  homeIsHeavy: true,
   about,
   nav: { label: 'Event Intelligence', path: PAGE_PATH },
   routes: [

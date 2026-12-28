@@ -17,7 +17,6 @@ import {
   rank,
   useDeclarePageFacts,
   type Level,
-  type ListPart,
 } from '@kubetower/ui';
 
 import { backHere, boardQuery, type BoardAnswer, type Board, type CronJob, type Outcome } from './data';
@@ -26,6 +25,7 @@ import { STATE_FILTERS, type StateFilter } from './calendar';
 import { Dial } from './Dial';
 import { CollectorNotice } from './InstallCollector';
 import { PageHeatmap, type Filters } from './PageHeatmap';
+import { SHOWS, parts } from './shows';
 
 /**
  * KubeCron, at `/c/:cluster/x/kubecron`: is anything failing to run that should
@@ -129,17 +129,6 @@ function listOf(answer: BoardAnswer): BoardAnswer['list'] {
 function narrowed(rows: readonly CronJob[], f: Filters): readonly CronJob[] {
   return rows.filter((r) => (f.ns === undefined || r.namespace === f.ns) && (f.cronJob === undefined || `${r.namespace}/${r.name}` === f.cronJob));
 }
-
-/** What the head counts, each a filter on the list. */
-const SHOWS: readonly { key: string; level: Level; label: string; of: (r: CronJob) => boolean }[] = [
-  { key: 'missed', level: 'bad', label: 'Missed', of: (r) => r.verdict === 'missed' },
-  { key: 'failing', level: 'bad', label: 'Failing', of: (r) => r.history?.failing === true },
-  { key: 'unknown', level: 'unknown', label: 'Cannot say', of: (r) => r.verdict === 'unknown' },
-  { key: 'active', level: 'busy', label: 'Running now', of: (r) => r.activeCount > 0 },
-  { key: 'suspended', level: 'off', label: 'Suspended', of: (r) => r.suspended },
-];
-
-const parts = (rows: readonly CronJob[]): ListPart[] => SHOWS.map(({ key, level, label, of }) => ({ key, level, label, count: rows.filter(of).length }));
 
 /** An address that asks for what this page does not know finds nothing, and the head has the way out. */
 const shown = (r: CronJob, show: string): boolean => show === '' || SHOWS.find((s) => s.key === show)?.of(r) === true;

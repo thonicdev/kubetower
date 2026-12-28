@@ -56,9 +56,11 @@ export const FORWARDS = 'port-forwards';
 /** The page of one of the menu's headings, `/c/:cluster/group/:group`. */
 export const GROUP = 'group';
 /** The headings that have a page. The others only fold. */
-export const GROUPS_WITH_A_PAGE: readonly string[] = ['workloads', 'network', 'configuration', 'access-control', 'storage', 'custom-resources'];
+export const GROUPS_WITH_A_PAGE: readonly string[] = ['workloads', 'network', 'configuration', 'access-control', 'storage', 'custom-resources', 'extra'];
 /** The page of the kinds and extras marked in the menu, among the headings' own. */
 export const FAVOURITES_PAGE = 'favourites';
+/** The page of the extras, at their own heading. */
+export const EXTRA_PAGE = 'extra';
 /** The heading whose kinds are filed by API group, each group with a page too. */
 export const CUSTOM_HEADING = 'custom-resources';
 /** Whether a group page is an API group's: a domain name, which no heading's key is. */

@@ -21,7 +21,6 @@ import {
   type ListPart,
   type TileFact,
   type TileTone,
-  type Trouble,
   btnSecondary,
   btnToggle,
 } from '@kubetower/ui';
@@ -29,13 +28,14 @@ import {
 import type { Destination } from './application';
 import { APPLICATION_KIND, deliveryQuery, type Application, type Delivery, type Refusal } from './data';
 import { ExternalArrow, ExternalLink } from './ExternalLink';
-import { GitToCluster, LINE, healthLevel, joinedOf } from './figures';
+import { GitToCluster, healthLevel, joinedOf } from './figures';
 import { ProjectsAndSets } from './ProjectsAndSets';
 import { fluxQuery, type Flux, type FluxObject } from './flux';
 import { GrantRead, Install, type EngineKey } from './NextSteps';
 import { reportQuery } from './report';
 import { argoLink, DEFAULT_SETTINGS, fluxLink, settingsQuery } from './settings';
 import { ago, sourceLine, shortRevision } from './summary';
+import { healthLabel, healthWord, syncLabel, syncLevel, syncWord, troublesOf } from './troubles';
 import {
   HEALTH_TONE,
   NOT_REPORTED,
@@ -44,7 +44,6 @@ import {
   TEXT,
   Word,
   severity,
-  spoken,
   tileToneOf,
   toneOf,
   worst,
@@ -401,23 +400,6 @@ function Code({ children }: { children: ReactNode }): ReactNode {
  */
 const SYNC_ORDER: readonly string[] = ['OutOfSync', 'Unknown', NOT_REPORTED];
 
-/** A word in plain words. `Unknown` and `not reported` say what they are
- *  about, because the sync and the health both have them. */
-const SYNC_LABEL: Readonly<Record<string, string>> = {
-  OutOfSync: 'Out of sync',
-  Synced: 'Synced',
-  Unknown: 'Sync unknown',
-  [NOT_REPORTED]: 'Sync not reported',
-};
-
-const HEALTH_LABEL: Readonly<Record<string, string>> = {
-  Unknown: 'Health unknown',
-  [NOT_REPORTED]: 'Health not reported',
-};
-
-const syncWord = (app: Application) => (app.sync === '' ? NOT_REPORTED : app.sync);
-const healthWord = (app: Application) => (app.health === '' ? NOT_REPORTED : app.health);
-
 function syncRank(word: string): number {
   if (word === 'Synced') return SYNC_ORDER.length + 1;
   const at = SYNC_ORDER.indexOf(word);
@@ -452,10 +434,6 @@ export function byWorst(a: Application, b: Application): number {
     a.namespace.localeCompare(b.namespace)
   );
 }
-
-const syncLabel = (word: string) => SYNC_LABEL[word] ?? spoken(word);
-const healthLabel = (word: string) => HEALTH_LABEL[word] ?? spoken(word);
-const syncLevel = (sync: string): Level => LINE[joinedOf(sync)];
 
 /** Synced and Healthy and staying. In progress or unknown needs nobody and is not that. */
 const isWell = (app: Application) => app.sync === 'Synced' && app.health === 'Healthy' && !app.deleting && app.condition === undefined;
@@ -624,31 +602,6 @@ function Chip({
       </button>
     </li>
   );
-}
-
-/** What a sync that did not succeed answered. */
-function failureOf(app: Application): string | undefined {
-  const last = app.lastSync;
-  if (last === undefined || (last.phase !== 'Failed' && last.phase !== 'Error')) return undefined;
-  return last.message === undefined || last.message === '' ? undefined : `sync ${last.phase.toLowerCase()}: ${last.message}`;
-}
-
-/**
- * What is off about an Application, each in a word, with Argo CD's own
- * sentence about it: an error condition's, a failed sync's, the health's, or
- * how many resources differ. Of one that is synced and healthy, nothing.
- */
-export function troublesOf(app: Application): Trouble[] {
-  const health = healthLevel(app.health);
-  const failure = failureOf(app);
-  const n = app.outOfSyncCount ?? 0;
-  const differ = n === 0 ? undefined : `${String(n)} ${n === 1 ? 'resource differs' : 'resources differ'} from git`;
-  return [
-    ...(app.condition === undefined ? [] : [{ level: 'bad' as const, word: spoken(app.condition.type), more: app.condition.message }]),
-    ...(health === 'ok' ? [] : [{ level: health, word: healthLabel(healthWord(app)), more: failure ?? app.healthMessage }]),
-    ...(app.sync === 'Synced' ? [] : [{ level: syncLevel(app.sync), word: syncLabel(syncWord(app)), more: failure ?? differ }]),
-    ...(app.deleting ? [{ level: 'warn' as const, word: 'Deleting' }] : []),
-  ];
 }
 
 /** The last sync, in a few words: what it did and how long ago. */

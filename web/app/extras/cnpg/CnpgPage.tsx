@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { ListHead, OldAnswer, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type Level, type TileFact, type Trouble } from '@kubetower/ui';
+import { ListHead, OldAnswer, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type TileFact, type Trouble } from '@kubetower/ui';
 
 import { CnpgProblem, clusterHref, overviewQuery, type Overview, type Summary } from './data';
 import { backupSays, clusterLevel, clusterSays, healthLevel, instances, plates } from './figures';
+import { FILTERS, calm, isBare, matches, parts, type Filter } from './home';
 import { HEALTH_LABEL, instanceWords, major, until } from './parts';
 import { Problem, Sources } from './states';
 
@@ -15,33 +16,6 @@ import { Problem, Sources } from './states';
  * Read from `GET /x/{cluster}/cnpg/`, again every 30 s while the page is open
  * and the browser tab visible.
  */
-
-/** The filters, as the head and the address name them. */
-export const FILTERS = ['degraded', 'switchover', 'progressing', 'healthy', 'archive', 'backupFailed', 'certExpired', 'backup', 'certs', 'none'] as const;
-export type Filter = '' | (typeof FILTERS)[number];
-
-export function matches(s: Summary, f: Filter): boolean {
-  switch (f) {
-    case 'degraded':
-      return s.health === 'degraded' || s.health === 'failing';
-    case 'archive':
-      return s.archive.state === 'failing';
-    case 'backupFailed':
-      return s.backup.state === 'failing';
-    case 'backup':
-      return s.backup.late;
-    case 'certExpired':
-      return s.certs.state === 'bad';
-    case 'certs':
-      return s.certs.state === 'warn' || s.certs.state === 'bad';
-    case 'none':
-      return s.backup.state === 'none';
-    case '':
-      return true;
-    default:
-      return s.health === f;
-  }
-}
 
 const TITLE = 'Postgres (CNPG)';
 
@@ -71,10 +45,9 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
   const [raw, setShow] = useUrlParameter('show');
   const filter: Filter = (FILTERS as readonly string[]).includes(raw) ? (raw as Filter) : '';
   const now = Date.parse(o.now);
-  const part = (key: Exclude<Filter, ''>, level: Level, label: string) => ({ key, level, label, count: o.clusters.filter((s) => matches(s, key)).length });
   // As bad as each other, the one whose instances fail comes before the one whose archive does: it is what the head counts.
   const list = o.clusters.filter((s) => matches(s, filter)).sort((a, b) => rank(clusterLevel(a)) - rank(clusterLevel(b)) || rank(healthLevel(a)) - rank(healthLevel(b)) || keyOf(a).localeCompare(keyOf(b)));
-  const bare = o.complete && o.clusters.length > 1 && o.clusters.every((s) => s.backup.state === 'none');
+  const bare = isBare(o);
   return (
     <>
       <ListHead
@@ -83,19 +56,8 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
         one="cluster"
         total={o.clusters.length}
         floor={!o.complete}
-        calm={o.clusters.every((s) => clusterLevel(s) === 'ok') ? 'healthy' : undefined}
-        parts={[
-          part('degraded', 'bad', 'Degraded'),
-          part('archive', 'bad', 'Archive failing'),
-          part('backupFailed', 'bad', 'Backup failed'),
-          part('certExpired', 'bad', 'Cert expired'),
-          part('backup', 'warn', `Backup > ${o.staleAfterHours === 24 ? '1 day' : `${String(o.staleAfterHours)} h`}`),
-          part('certs', 'warn', `Certs < ${String(o.certWarnDays)} days`),
-          part('switchover', 'busy', 'Switchover'),
-          part('progressing', 'busy', 'In progress'),
-          part('healthy', 'ok', 'Healthy'),
-          { ...part('none', 'off', bare ? 'None backed up' : 'Not backed up'), all: bare },
-        ]}
+        calm={calm(o)}
+        parts={parts(o)}
         picked={filter}
         onPick={setShow}
       />

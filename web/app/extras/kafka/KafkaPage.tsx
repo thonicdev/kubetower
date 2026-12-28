@@ -1,22 +1,16 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { ListHead, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type Level, type TileFact, type Trouble } from '@kubetower/ui';
+import { ListHead, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type TileFact, type Trouble } from '@kubetower/ui';
 
 import { KafkaProblem, clusterHref, overviewQuery, type Overview, type Summary } from './data';
 import { clusterLevel, plates } from './figures';
+import { FILTERS, calm, matches, parts, type Filter } from './home';
 import { HEALTH_LABEL, count } from './parts';
 import { Notes, Problem, Stale, cutNote, noteOf } from './states';
 
 /** The Kafka Explorer: each Kafka cluster as a small tile, a plate for each of
  *  its brokers, the ones that need a look first. */
-
-const FILTERS = ['notReady', 'paused', 'unknown', 'ready', 'warnings'] as const;
-type Filter = '' | (typeof FILTERS)[number];
-
-export function matches(s: Summary, f: Filter): boolean {
-  return f === '' || (f === 'warnings' ? s.warnings.length > 0 : s.health === f);
-}
 
 const keyOf = (s: Summary) => `${s.namespace}/${s.name}`;
 
@@ -55,7 +49,6 @@ export function KafkaPage(): ReactNode {
 function Board({ overview: o, cluster, old, stale }: { overview: Overview; cluster: string; old: boolean; stale: ReactNode }): ReactNode {
   const [raw, setShow] = useUrlParameter('show');
   const filter: Filter = (FILTERS as readonly string[]).includes(raw) ? (raw as Filter) : '';
-  const part = (key: Exclude<Filter, ''>, level: Level, label: string) => ({ key, level, label, count: o.clusters.filter((s) => matches(s, key)).length });
   const list = o.clusters
     .filter((s) => matches(s, filter))
     .sort((a, b) => rank(clusterLevel(a)) - rank(clusterLevel(b)) || keyOf(a).localeCompare(keyOf(b)));
@@ -67,14 +60,8 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
         one="cluster"
         total={o.clusters.length}
         floor={!o.complete}
-        calm={o.clusters.every((s) => clusterLevel(s) === 'ok') ? 'ready' : undefined}
-        parts={[
-          part('notReady', 'bad', HEALTH_LABEL.notReady),
-          part('warnings', 'warn', 'With warnings'),
-          part('unknown', 'unknown', HEALTH_LABEL.unknown),
-          part('paused', 'off', HEALTH_LABEL.paused),
-          part('ready', 'ok', HEALTH_LABEL.ready),
-        ]}
+        calm={calm(o)}
+        parts={parts(o)}
         picked={filter}
         onPick={setShow}
       />

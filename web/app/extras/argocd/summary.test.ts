@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Application } from './data';
-import { troublesOf } from './DeliveryCenter';
+import { troublesOf } from './troubles';
 import { ago, shortRevision, sourceLine } from './summary';
 
 const app = (over: Partial<Application>): Application => ({

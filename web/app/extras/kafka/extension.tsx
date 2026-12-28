@@ -18,6 +18,7 @@ export const kafka: Extension = {
   key: KEY,
   icon: 'stream',
   emblem: 'messages',
+  home: async (cluster, signal) => (await import('./home')).home(cluster, signal),
   about,
   nav: { label: 'Kafka Explorer', path: PAGE_PATH },
   routes: [

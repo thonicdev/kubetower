@@ -178,6 +178,13 @@ func TestAFailingApplicationSetIsListedAndAHealthyOneIsNot(t *testing.T) {
 	if v.SetTotal != 2 || v.SetFailing != 1 || len(v.Sets) != 1 || v.Sets[0].Name != "broken-generator" {
 		t.Errorf("sets %+v total %d failing %d", v.Sets, v.SetTotal, v.SetFailing)
 	}
+	// A kind the cluster does not serve is told from one that was not read.
+	v = ViewOf(Build("c", now, served("applications"), Kind{Plural: "applicationsets"}, served("appprojects"), Install{}), now)
+	for _, area := range v.Areas {
+		if want := area.Kind != ApplicationSetKind; area.Served != want {
+			t.Errorf("%s: served %v, want %v", area.Kind, area.Served, want)
+		}
+	}
 }
 
 func TestNoArgoKindIsAbsentAndOffersTheInstall(t *testing.T) {
