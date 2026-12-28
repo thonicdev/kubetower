@@ -40,7 +40,7 @@ test('a heading with a page has two controls, each a finger wide', async ({ brow
     localStorage.setItem('kubetower.menu.mode', 'shown');
   });
   await page.goto('/?scene=group-workloads');
-  await page.waitForSelector('[data-group-trouble]');
+  await page.waitForSelector('[data-group-page] table');
   if (!(await page.locator('#menu').isVisible())) await page.keyboard.press('Control+b');
   const head = page.locator('#menu [data-group="workloads"]');
   const boxes = await Promise.all(['[data-group-toggle]', '[data-group-link]'].map((one) => head.locator(one).boundingBox()));
