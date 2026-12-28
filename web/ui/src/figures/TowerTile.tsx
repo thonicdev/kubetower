@@ -55,17 +55,19 @@ const short = (text: string): string => (text.length > LONG ? `${text.slice(0, L
  * One of a list, small: its drawing, its name, what is wrong with it if
  * anything is, and a line of facts. Every trouble is named, the worst with what
  * was answered about it: none is cut. With nothing to open it is no link.
+ * `corner` is a control of its own, beside the tile's link and never in it.
  */
-export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { to?: string | undefined; name: string; sub: string; drawing: ReactNode; troubles: readonly Trouble[]; facts: readonly TileFact[]; title: string }): ReactNode {
+export function TowerTile({ to, name, sub, drawing, troubles, facts, title, corner }: { to?: string | undefined; name: string; sub: string; drawing: ReactNode; troubles: readonly Trouble[]; facts: readonly TileFact[]; title: string; corner?: ReactNode }): ReactNode {
   const [first, ...rest] = [...troubles].sort((a, b) => rank(a.level) - rank(b.level));
   const box = 'flex h-full flex-col gap-2 rounded-lg border border-line bg-panel p-3';
   const inside = (
     <>
       <span className="flex items-center gap-2.5">
         {drawing}
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm leading-5 font-semibold">{name}</span>
-          <span className="block truncate text-2xs leading-3.5 text-muted">{sub}</span>
+        <span className={`min-w-0 flex-1 ${corner === undefined ? '' : 'pr-6'}`}>
+          {/* The control takes room from the name, which then goes on two lines before it is cut. */}
+          <span className={`text-sm leading-5 font-semibold ${corner === undefined ? 'block max-sm:wrap-anywhere sm:truncate' : 'wrap-anywhere max-sm:block sm:line-clamp-2'}`}>{name}</span>
+          <span className="block text-2xs leading-3.5 max-sm:wrap-anywhere sm:truncate text-muted">{sub}</span>
         </span>
       </span>
       {first === undefined ? null : (
@@ -84,14 +86,14 @@ export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { 
       )}
       <span className="mt-auto flex flex-wrap gap-x-3 text-xs text-muted tabular-nums" data-facts="">
         {facts.map((f) => (
-          <span key={f.key} title={f.title} className={f.strong === true ? 'text-fg' : undefined}>
+          <span key={f.key} title={f.title} className={`min-w-0 wrap-anywhere ${f.strong === true ? 'text-fg' : ''}`}>
             {f.text}
           </span>
         ))}
       </span>
     </>
   );
-  return to === undefined ? (
+  const tile = to === undefined ? (
     <div title={title} className={box}>
       {inside}
     </div>
@@ -99,6 +101,14 @@ export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { 
     <Link to={to} title={title} className={`${box} hover:bg-panel-2 ${focusRing}`}>
       {inside}
     </Link>
+  );
+  return corner === undefined ? (
+    tile
+  ) : (
+    <div className="relative h-full">
+      {tile}
+      <span className="absolute top-1.5 right-1.5 flex">{corner}</span>
+    </div>
   );
 }
 

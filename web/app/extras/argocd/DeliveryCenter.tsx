@@ -1,27 +1,35 @@
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import {
+  Breakable,
   DataGrid,
   Failure,
+  ListHead,
   ListView,
-  Pill,
   StateNotice,
-  Tile,
-  TileGrid,
+  TILES,
+  TowerTile,
   focusRing,
   formatClock,
   formatInstant,
   useDeclarePageFacts,
+  useMedia,
   Windowed,
   type GridColumn,
+  type Level,
+  type ListPart,
+  type TileFact,
   type TileTone,
+  type Trouble,
   btnSecondary,
   btnToggle,
 } from '@kubetower/ui';
 
 import type { Destination } from './application';
 import { APPLICATION_KIND, deliveryQuery, type Application, type Delivery, type Refusal } from './data';
+import { ExternalArrow, ExternalLink } from './ExternalLink';
+import { GitToCluster, LINE, healthLevel, joinedOf } from './figures';
 import { ProjectsAndSets } from './ProjectsAndSets';
 import { fluxQuery, type Flux, type FluxObject } from './flux';
 import { GrantRead, Install, type EngineKey } from './NextSteps';
@@ -29,11 +37,9 @@ import { reportQuery } from './report';
 import { argoLink, DEFAULT_SETTINGS, fluxLink, settingsQuery } from './settings';
 import { ago, sourceLine, shortRevision } from './summary';
 import {
-  HEALTH,
   HEALTH_TONE,
   NOT_REPORTED,
   READY,
-  SYNC,
   SYNC_TONE,
   TEXT,
   Word,
@@ -51,34 +57,18 @@ import {
  * that never answer for each other. An
  * Application's name opens its own page (`ApplicationPage.tsx`).
  *
- * ## Synced or not, first
+ * ## What is not well, first
  *
- * What is synced and what is out of sync is seen precisely, with little text,
- * and one Application per tile, as Argo CD's own UI draws them (the core's
- * `Tile`). So the Argo CD section opens
- * on compact filter tiles - all, the sync words, the health words present -
- * and the Applications as tiles under them, worst first: name, health and sync
- * as two chips, project and destination in one line. A tile opens its
- * Application's page, where each out-of-sync resource opens on its Argo CD
- * tab and the drift is.
+ * The head counts the Applications and what is off about them, each count a
+ * filter (`?status=`). Under it a search box (`?q=`) over name, namespace,
+ * project, destination and source, for both engines, and the projects
+ * (`?project=`). Then one tile per Application, worst first: Git and the
+ * cluster joined or apart, what is wrong in words with the sentence that says
+ * why, and the last sync, the revision and the source. A tile opens its
+ * Application's page, where the drift is.
  *
- * ## Closer to Argo CD's own UI
- *
- * The tiles carry a little more detail, a search bar sits at the top as in
- * Argo CD, and the projects and ApplicationSets are part of the page, split by
- * project. So:
- *
- * - a search box (`?q=`) over name, namespace, project, destination and
- *   source, for both engines;
- * - a project filter (`?project=`) beside the sync and health ones;
- * - **Needs attention** first: every Application whose tile is warn or bad,
- *   worst first, each with the one sentence that says why;
- * - then one section per project, worst project first;
- * - each tile adds the source, the revision, auto-sync and the last sync;
- * - under them, the AppProjects and the failing ApplicationSets as tiles,
- *   from the report route, read with the page. The report's tables - worst
- *   offenders, conditions by cause, what was read - are gone: Needs
- *   attention and the tiles say what they said.
+ * Under them, the AppProjects and the failing ApplicationSets, from the report
+ * route, read with the page.
  *
  * ## Every other answer drawn as itself
  *
@@ -152,6 +142,14 @@ export function DeliveryCenter(): ReactNode {
       else out.set(FILTER_PARAMETER, filterValue(next));
       return out;
     });
+  // The head says which filter it wants, and none for its total.
+  const choose = (key: string) =>
+    setParams((p) => {
+      const out = new URLSearchParams(p);
+      if (key === '') out.delete(FILTER_PARAMETER);
+      else out.set(FILTER_PARAMETER, key);
+      return out;
+    });
   const pickProject = (next: string | undefined) =>
     setParams((p) => {
       const out = new URLSearchParams(p);
@@ -187,14 +185,33 @@ export function DeliveryCenter(): ReactNode {
   const argoApps = delivery.data?.list.state === 'ok' ? delivery.data.list.items : undefined;
   useDeclarePageFacts({ title: 'Delivery Center' });
 
+  // A count is what pressing it would show: what the project and the search leave.
+  const counted = argoApps?.filter((row) => projectMatches(row, project) && searchMatches(row, search));
+  const argoFilter = filter?.engine === 'argo' ? filter : undefined;
+
   const fetching = delivery.isFetching || flux.isFetching || report.isFetching;
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <header className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <div className="flex min-w-0 flex-1 flex-col">
-          <h1 className="text-xl font-medium">Delivery Center</h1>
-          <Summary apps={argoApps} complete={incomplete === undefined} at={delivery.dataUpdatedAt} />
+      {/* On a phone the counts have the width, under the name and the button. */}
+      <div className="relative flex items-start gap-x-3">
+        <div className="flex min-w-0 flex-1 flex-col max-sm:[&_h1]:pr-22">
+          {counted === undefined ? (
+            <h1 className="text-xl font-medium">Delivery Center</h1>
+          ) : (
+            <ListHead
+              title="Delivery Center"
+              noun="applications"
+              one="application"
+              total={counted.length}
+              floor={incomplete !== undefined}
+              calm={counted.every(isWell) ? 'synced and healthy' : undefined}
+              parts={headParts(counted, argoFilter)}
+              picked={argoFilter === undefined ? '' : filterValue(argoFilter)}
+              onPick={choose}
+            />
+          )}
+          <Summary apps={argoApps} at={delivery.dataUpdatedAt} />
         </div>
         <button
           type="button"
@@ -204,14 +221,14 @@ export function DeliveryCenter(): ReactNode {
             if (delivery.data !== undefined && refusal === undefined) void report.refetch();
           }}
           disabled={fetching}
-          className={btnSecondary}
+          className={`${btnSecondary} max-sm:absolute max-sm:top-0 max-sm:right-0`}
         >
           <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-3.5 w-3.5 ${fetching ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.5">
             <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" strokeLinecap="round" strokeLinejoin="round" />
           </svg>
           {fetching ? 'Reading…' : 'Refresh'}
         </button>
-      </header>
+      </div>
 
       {unknown !== undefined && unknown.state !== 'ok' && unknown.state !== 'empty' ? (
         <div data-refusal="cluster_unknown">
@@ -223,7 +240,7 @@ export function DeliveryCenter(): ReactNode {
 
           {showArgo ? (
             <section aria-labelledby="engine-argocd" className="flex flex-col gap-3">
-              <h2 id="engine-argocd" className="text-sm font-medium">
+              <h2 id="engine-argocd" className={showFlux ? 'text-sm font-medium' : 'sr-only'}>
                 Argo CD
               </h2>
               {incomplete === undefined ? null : <Incomplete note={incomplete} />}
@@ -232,14 +249,13 @@ export function DeliveryCenter(): ReactNode {
                   <ArgoBoard
                     cluster={cluster}
                     apps={items}
-                    filter={filter?.engine === 'argo' ? filter : undefined}
+                    filter={argoFilter}
                     project={project}
                     search={search}
                     hidden={filter?.engine === 'flux'}
-                    onPick={pick}
+                    argoUrl={settings.argoUrl}
                     onProject={pickProject}
                     onClear={clearFilters}
-                    argoUrl={settings.argoUrl}
                   />
                 )}
               </ListView>
@@ -376,7 +392,7 @@ function Code({ children }: { children: ReactNode }): ReactNode {
   return <code className="rounded-sm bg-panel-2 px-1 font-mono">{children}</code>;
 }
 
-// --- Argo CD: the filters and the tiles ---------------------------------------
+// --- Argo CD: the head and the tiles ---------------------------------------
 
 /**
  * The sync words, in the order they are read: what needs a look first, then
@@ -385,8 +401,8 @@ function Code({ children }: { children: ReactNode }): ReactNode {
  */
 const SYNC_ORDER: readonly string[] = ['OutOfSync', 'Unknown', NOT_REPORTED];
 
-/** A filter's word, in plain words; the tiles keep Argo's spelling. `Unknown`
- *  and `not reported` say what they are about, because both rows carry them. */
+/** A word in plain words. `Unknown` and `not reported` say what they are
+ *  about, because the sync and the health both have them. */
 const SYNC_LABEL: Readonly<Record<string, string>> = {
   OutOfSync: 'Out of sync',
   Synced: 'Synced',
@@ -437,6 +453,32 @@ export function byWorst(a: Application, b: Application): number {
   );
 }
 
+const syncLabel = (word: string) => SYNC_LABEL[word] ?? spoken(word);
+const healthLabel = (word: string) => HEALTH_LABEL[word] ?? spoken(word);
+const syncLevel = (sync: string): Level => LINE[joinedOf(sync)];
+
+/** Synced and Healthy and staying. In progress or unknown needs nobody and is not that. */
+const isWell = (app: Application) => app.sync === 'Synced' && app.health === 'Healthy' && !app.deleting && app.condition === undefined;
+
+/** Every word present, each a filter. The head draws those that are not fine, and the one picked at any count. */
+export function headParts(apps: readonly Application[], picked: StatusFilter | undefined): ListPart[] {
+  const words = (field: string, of: (app: Application) => string, level: (word: string) => Level, label: (word: string) => string) => {
+    const counts = new Map(grouped(apps, of).map(([word, rows]) => [word, rows.length]));
+    if (picked?.field === field && !counts.has(picked.value)) counts.set(picked.value, 0);
+    return [...counts].map(([word, count]) => ({
+      key: filterValue({ engine: 'argo', field, value: word }),
+      level: level(word === NOT_REPORTED ? '' : word),
+      label: label(word),
+      count,
+    }));
+  };
+  return [
+    ...words('health', healthWord, healthLevel, healthLabel),
+    ...words('sync', syncWord, syncLevel, syncLabel),
+    { key: filterValue({ engine: 'argo', field: 'deleting', value: 'Deleting' }), level: 'warn', label: 'Deleting', count: apps.filter((a) => a.deleting).length },
+  ];
+}
+
 /** How Argo CD names the cluster it runs in. */
 const IN_CLUSTER_SERVER = 'https://kubernetes.default.svc';
 
@@ -454,12 +496,12 @@ function remoteOf(d: Destination): string | undefined {
  * The tile's one line: the project and where Argo CD applies it - the
  * namespace, behind its cluster when that is not the one Argo CD runs in.
  */
-export function placeOf(app: Application, withProject = true): string | undefined {
+export function placeOf(app: Application): string | undefined {
   const d = app.destination ?? {};
   const remote = remoteOf(d);
   const ns = d.namespace === undefined || d.namespace === '' ? undefined : d.namespace;
   const where = remote !== undefined && ns !== undefined ? `${remote}/${ns}` : (remote ?? ns);
-  const parts = [withProject ? app.project : undefined, where].filter((p): p is string => p !== undefined && p !== '');
+  const parts = [app.project, where].filter((p): p is string => p !== undefined && p !== '');
   return parts.length === 0 ? undefined : parts.join(' · ');
 }
 
@@ -470,10 +512,9 @@ function ArgoBoard({
   project,
   search,
   hidden,
-  onPick,
+  argoUrl,
   onProject,
   onClear,
-  argoUrl,
 }: {
   cluster: string;
   apps: readonly Application[];
@@ -482,133 +523,32 @@ function ArgoBoard({
   search: string;
   /** A Flux status is picked: no Application matches it. */
   hidden: boolean;
-  onPick: (f: StatusFilter | undefined) => void;
+  /** Argo CD's own UI, where one is set. */
+  argoUrl: string | undefined;
   onProject: (p: string | undefined) => void;
   /** Lets go of the status and the project at once. */
   onClear: () => void;
-  /** Argo CD's own UI, where one is set: each Application links to it. */
-  argoUrl: string | undefined;
 }): ReactNode {
-  // Each row of filters counts what the others and the search leave, so a
-  // count is what pressing it would show.
-  const searched = apps.filter((row) => searchMatches(row, search));
-  const inProject = searched.filter((row) => projectMatches(row, project));
-  const shown = hidden ? [] : inProject.filter((row) => argoMatches(row, filter)).sort(byWorst);
-  const attention = shown.filter(needsAttention);
-  // One project, or one picked: its heading would only repeat the filter, and
-  // under no heading a tile already drawn under Needs attention would be
-  // drawn twice in a row. Under project headings each project stays whole.
-  const headed = byProject(shown).length > 1;
-  const sections = byProject(headed ? shown : shown.filter((app) => !needsAttention(app)));
+  const searched = apps.filter((row) => searchMatches(row, search) && argoMatches(row, filter));
+  const shown = hidden ? [] : searched.filter((row) => projectMatches(row, project)).sort(byWorst);
   return (
     <div className="flex flex-col gap-4">
-      <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel px-3 py-2.5">
-        <ArgoFilters apps={inProject} active={filter} onPick={onPick} />
-        <ProjectFilter
-          apps={searched.filter((row) => argoMatches(row, filter))}
-          active={project}
-          onProject={onProject}
-        />
-      </div>
+      <ProjectFilter apps={searched} active={project} onProject={onProject} />
       {shown.length === 0 ? (
         <Filtered picked={filter !== undefined || hidden || project !== undefined} onClear={onClear} />
       ) : (
-        <>
-          {attention.length === 0 ? null : (
-            <section aria-labelledby="argo-attention" data-argo-attention="" className="flex flex-col gap-2">
-              <h3 id="argo-attention" className="text-sm font-medium">
-                Needs attention <span className="font-normal text-muted tabular-nums">{attention.length}</span>
-              </h3>
-              <TileGrid label="Applications that need attention">
-                <Windowed items={attention} more={(button) => <div className="col-span-full text-center">{button}</div>}>
-                  {(page) =>
-                    page.map((app) => (
-                      <AppTile key={`${app.namespace}/${app.name}`} cluster={cluster} app={app} argoUrl={argoUrl} why />
-                    ))
-                  }
-                </Windowed>
-              </TileGrid>
-            </section>
-          )}
-          {sections.map(([name, rows]) => (
-            <section
-              key={name}
-              aria-label={headed ? `Project ${name}` : 'Applications'}
-              data-argo-project={name}
-              className="flex flex-col gap-2"
-            >
-              {headed ? <ProjectHeading name={name} rows={rows} onProject={onProject} /> : null}
-              <TileGrid label={`Applications of project ${name}`}>
-                <Windowed items={rows} more={(button) => <div className="col-span-full text-center">{button}</div>}>
-                  {(page) =>
-                    page.map((app) => (
-                      <AppTile key={`${app.namespace}/${app.name}`} cluster={cluster} app={app} argoUrl={argoUrl} inProject />
-                    ))
-                  }
-                </Windowed>
-              </TileGrid>
-            </section>
-          ))}
-        </>
+        <ul aria-label="Applications" className={TILES}>
+          <Windowed items={shown} more={(button) => <li className="col-span-full text-center">{button}</li>}>
+            {(page) => page.map((app) => <AppTile key={`${app.namespace}/${app.name}`} cluster={cluster} app={app} argoUrl={argoUrl} />)}
+          </Windowed>
+        </ul>
       )}
     </div>
   );
 }
 
-/** A tile that is warn or bad: out of sync, degraded, missing, failing,
- *  being deleted. Progressing and Unknown health are not on their own. */
-export function needsAttention(app: Application): boolean {
-  const tone = appTone(app);
-  return tone === 'bad' || tone === 'warn';
-}
-
 const NO_PROJECT = '(no project)';
 const projectOf = (app: Application) => (app.project === undefined || app.project === '' ? NO_PROJECT : app.project);
-
-/** The Applications by project, worst project first, then by name. */
-export function byProject(rows: readonly Application[]): [string, Application[]][] {
-  const worstOf = (apps: readonly Application[]) => Math.max(...apps.map((a) => severity(appTone(a))));
-  return grouped(rows, projectOf).sort(
-    ([a, ra], [b, rb]) => worstOf(rb) - worstOf(ra) || a.localeCompare(b),
-  );
-}
-
-function ProjectHeading({
-  name,
-  rows,
-  onProject,
-}: {
-  name: string;
-  rows: readonly Application[];
-  onProject: (p: string | undefined) => void;
-}): ReactNode {
-  const attention = rows.filter(needsAttention).length;
-  return (
-    <h3 className="flex items-baseline gap-2 border-b border-line pb-1 text-sm">
-      {name === NO_PROJECT ? (
-        <span className="font-medium text-muted">{name}</span>
-      ) : (
-        <button
-          type="button"
-          onClick={() => onProject(name)}
-          title={`Show project ${name} only`}
-          className={`font-medium hover:underline ${focusRing}`}
-        >
-          {name}
-        </button>
-      )}
-      <span className="text-xs text-muted tabular-nums">
-        {rows.length} {rows.length === 1 ? 'application' : 'applications'}
-        {attention === 0 ? null : (
-          <span className="text-warn">
-            {' '}
-            · {attention} {attention === 1 ? 'needs' : 'need'} attention
-          </span>
-        )}
-      </span>
-    </h3>
-  );
-}
 
 /** The projects present, each a filter, most Applications first. Drawn only
  *  where there is more than one, or one is picked. */
@@ -635,7 +575,6 @@ function ProjectFilter({
             data-project-filter={name}
             count={n}
             label={name}
-            tone={n === 0 ? 'off' : 'info'}
             pressed={active === name}
             onClick={() => onProject(name)}
           />
@@ -644,90 +583,6 @@ function ProjectFilter({
     </div>
   );
 }
-
-/**
- * The summary, as filters: all of them, then sync - out of sync and synced
- * always, zero included, since "0 out of sync" is the reassurance the page
- * exists to give - then the health words present, worst first. A picked word
- * stays drawn at 0, so a link sent before it cleared can be un-picked where it
- * was picked.
- */
-function ArgoFilters({
-  apps,
-  active,
-  onPick,
-}: {
-  apps: readonly Application[];
-  active: StatusFilter | undefined;
-  onPick: (f: StatusFilter | undefined) => void;
-}): ReactNode {
-  const counted = (key: (app: Application) => string, field: string, always: readonly string[]) => {
-    const counts = new Map<string, number>(always.map((w) => [w, 0]));
-    for (const [word, rows] of grouped(apps, key)) counts.set(word, rows.length);
-    if (active?.engine === 'argo' && active.field === field && !counts.has(active.value)) counts.set(active.value, 0);
-    return [...counts.entries()];
-  };
-  const tile = (f: StatusFilter, n: number, label: string, tone: TileTone) => (
-    <Chip
-      key={filterValue(f)}
-      data-filter={filterValue(f)}
-      count={n}
-      label={label}
-      tone={n === 0 ? 'off' : tone}
-      pressed={active !== undefined && filterValue(active) === filterValue(f)}
-      onClick={() => onPick(f)}
-    />
-  );
-
-  const sync = counted(syncWord, 'sync', ['OutOfSync', 'Synced']).sort(
-    ([a], [b]) => syncRank(a) - syncRank(b) || a.localeCompare(b),
-  );
-  const health = counted(healthWord, 'health', []).sort(
-    ([a], [b]) =>
-      severity(tileToneOf(b, HEALTH_TONE)) - severity(tileToneOf(a, HEALTH_TONE)) || a.localeCompare(b),
-  );
-  const deleting = apps.filter((a) => a.deleting).length;
-  const deletingPicked = active?.engine === 'argo' && active.field === 'deleting';
-
-  return (
-    <div className="flex flex-col gap-2" data-argo-filters="">
-      <ChipRow title="Sync" label="Applications by sync">
-        <Chip
-          data-filter="all"
-          count={apps.length}
-          label="All"
-          tone="info"
-          pressed={active === undefined}
-          onClick={() => onPick(undefined)}
-        />
-        {sync.map(([word, n]) =>
-          tile({ engine: 'argo', field: 'sync', value: word }, n, SYNC_LABEL[word] ?? spoken(word), tileToneOf(word, SYNC_TONE)),
-        )}
-      </ChipRow>
-      <ChipRow title="Health" label="Applications by health">
-        {health.map(([word, n]) =>
-          tile(
-            { engine: 'argo', field: 'health', value: word },
-            n,
-            HEALTH_LABEL[word] ?? spoken(word),
-            tileToneOf(word, HEALTH_TONE),
-          ),
-        )}
-        {deleting === 0 && !deletingPicked
-          ? null
-          : tile({ engine: 'argo', field: 'deleting', value: 'Deleting' }, deleting, 'Deleting', 'warn')}
-      </ChipRow>
-    </div>
-  );
-}
-
-const DOT: Readonly<Record<TileTone, string>> = {
-  ok: 'bg-ok',
-  warn: 'bg-warn',
-  bad: 'bg-bad',
-  info: 'bg-accent',
-  off: 'bg-line',
-};
 
 /** One row of filter chips under its name. */
 function ChipRow({ title, label, children }: { title: string; label: string; children: ReactNode }): ReactNode {
@@ -741,21 +596,16 @@ function ChipRow({ title, label, children }: { title: string; label: string; chi
   );
 }
 
-/**
- * A filter, as a chip: a dot in the status's color, the word, the count. A
- * pressed chip is the accent's; a word at 0 keeps a gray dot.
- */
+/** A filter, as a chip: the word and the count. A pressed chip is the accent's. */
 function Chip({
   label,
   count,
-  tone,
   pressed,
   onClick,
   ...data
 }: {
   label: string;
   count: number;
-  tone: TileTone;
   pressed: boolean;
   onClick: () => void;
 } & { readonly [key: `data-${string}`]: string | undefined }): ReactNode {
@@ -769,164 +619,75 @@ function Chip({
           pressed ? 'border-accent bg-accent/15 text-fg' : 'border-line bg-panel-2 text-fg hover:border-muted'
         } ${focusRing}`}
       >
-        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${DOT[tone]}`} />
+        <span aria-hidden="true" className={`h-2 w-2 rounded-full ${count === 0 ? 'bg-line' : 'bg-accent'}`} />
         {label} <span className={`tabular-nums ${count === 0 ? 'text-muted' : 'font-medium'}`}>{count}</span>
       </button>
     </li>
   );
 }
 
-/** The sync chip's hover: what is behind the word. */
-function syncHint(app: Application): string {
-  if (app.sync === '') return 'Argo CD has not reported a sync status yet.';
-  const n = app.outOfSyncCount ?? 0;
-  return n === 0 ? 'Sync status' : `${n} ${n === 1 ? 'resource' : 'resources'} out of sync`;
+/** What a sync that did not succeed answered. */
+function failureOf(app: Application): string | undefined {
+  const last = app.lastSync;
+  if (last === undefined || (last.phase !== 'Failed' && last.phase !== 'Error')) return undefined;
+  return last.message === undefined || last.message === '' ? undefined : `sync ${last.phase.toLowerCase()}: ${last.message}`;
 }
 
 /**
- * Why a tile needs attention, in Argo CD's own sentence: the error condition,
- * else a sync that did not succeed, else the health's reason.
+ * What is off about an Application, each in a word, with Argo CD's own
+ * sentence about it: an error condition's, a failed sync's, the health's, or
+ * how many resources differ. Of one that is synced and healthy, nothing.
  */
-export function whyOf(app: Application): string | undefined {
-  if (app.condition !== undefined) {
-    return app.condition.message === undefined ? app.condition.type : `${app.condition.type}: ${app.condition.message}`;
-  }
-  const last = app.lastSync;
-  if (last !== undefined && (last.phase === 'Failed' || last.phase === 'Error') && last.message !== undefined) {
-    return `Sync ${last.phase.toLowerCase()}: ${last.message}`;
-  }
-  if (app.healthMessage !== undefined && app.healthMessage !== '') return app.healthMessage;
-  if (app.sync === 'OutOfSync') {
-    const n = app.outOfSyncCount ?? 0;
-    return n === 0 ? 'Out of sync with git.' : `${n} ${n === 1 ? 'resource differs' : 'resources differ'} from git.`;
-  }
-  return undefined;
+export function troublesOf(app: Application): Trouble[] {
+  const health = healthLevel(app.health);
+  const failure = failureOf(app);
+  const n = app.outOfSyncCount ?? 0;
+  const differ = n === 0 ? undefined : `${String(n)} ${n === 1 ? 'resource differs' : 'resources differ'} from git`;
+  return [
+    ...(app.condition === undefined ? [] : [{ level: 'bad' as const, word: spoken(app.condition.type), more: app.condition.message }]),
+    ...(health === 'ok' ? [] : [{ level: health, word: healthLabel(healthWord(app)), more: failure ?? app.healthMessage }]),
+    ...(app.sync === 'Synced' ? [] : [{ level: syncLevel(app.sync), word: syncLabel(syncWord(app)), more: failure ?? differ }]),
+    ...(app.deleting ? [{ level: 'warn' as const, word: 'Deleting' }] : []),
+  ];
 }
-
-const SYNC_PHASE_TONE: Readonly<Record<string, string>> = {
-  Succeeded: 'text-muted',
-  Running: 'text-accent',
-  Terminating: 'text-warn',
-  Failed: 'text-bad',
-  Error: 'text-bad',
-};
 
 /** The last sync, in a few words: what it did and how long ago. */
-function LastSyncLine({ app }: { app: Application }): ReactNode {
+function lastSyncFact(app: Application): TileFact {
   const last = app.lastSync;
-  if (last === undefined) return <span className="text-muted">no sync recorded</span>;
+  if (last === undefined) return { key: 'sync', text: 'no sync recorded' };
   const at = last.finishedAt ?? last.startedAt;
   const when = at === undefined ? '' : ` ${ago(at)}`;
-  const words =
-    last.phase === 'Succeeded'
-      ? `synced${when}`
-      : last.phase === 'Running'
-        ? 'syncing…'
-        : `sync ${last.phase.toLowerCase()}${when}`;
-  return (
-    <span
-      data-last-sync={last.phase}
-      className={SYNC_PHASE_TONE[last.phase] ?? 'text-muted'}
-      title={at === undefined ? last.phase : `${last.phase}, ${formatInstant(at, { seconds: true })}`}
-    >
-      {words}
-    </span>
-  );
+  return {
+    key: 'sync',
+    text: last.phase === 'Succeeded' ? `synced${when}` : last.phase === 'Running' ? 'syncing…' : `sync ${last.phase.toLowerCase()}${when}`,
+    title: at === undefined ? last.phase : `${last.phase}, ${formatInstant(at, { seconds: true })}`,
+    strong: last.phase !== 'Succeeded',
+  };
 }
 
-/**
- * One Application, one tile, as Argo CD draws it: the name, health and sync as
- * two chips, the project and destination in one line, the worst of it as the
- * bar - then the source, the revision, auto-sync and the last sync. Under
- * Needs attention (`why`) it also says why. The whole tile opens the
- * Application's page, where the drift is.
- */
-function AppTile({
-  cluster,
-  app,
-  why = false,
-  inProject = false,
-  argoUrl,
-}: {
-  cluster: string;
-  app: Application;
-  argoUrl?: string | undefined;
-  why?: boolean;
-  /** Drawn under its project's heading: the project is not repeated. */
-  inProject?: boolean;
-}): ReactNode {
-  const place = placeOf(app, !inProject);
+/** One Application. The whole tile opens its page, where the drift is. */
+function AppTile({ cluster, app, argoUrl }: { cluster: string; app: Application; argoUrl: string | undefined }): ReactNode {
   const source = sourceLine(app);
-  const reason = why ? whyOf(app) : undefined;
+  const troubles = troublesOf(app);
+  const facts: TileFact[] = [
+    lastSyncFact(app),
+    ...(app.revision === undefined || app.revision === '' ? [] : [{ key: 'revision', text: shortRevision(app.revision), title: app.revision }]),
+    ...(app.automatedSync === true ? [{ key: 'auto', text: 'auto-sync', title: 'The sync policy is automated: Argo CD syncs it on its own.' }] : []),
+    ...(source === undefined ? [] : [{ key: 'source', text: source.text, title: source.title }]),
+  ];
   return (
-    <Tile
-      data-app={`${app.namespace}/${app.name}`}
-      title={app.name}
-      tone={appTone(app)}
-      to={applicationPath(cluster, app.namespace, app.name)}
-      openLabel={`Open Application ${app.name}`}
-      action={
-        argoUrl === undefined ? undefined : (
-          <ExternalLink href={argoLink(argoUrl, app.namespace, app.name)} label={`Open ${app.name} in Argo CD`}>
-            Open in Argo CD
-          </ExternalLink>
-        )
-      }
-      badges={
-        <>
-          <Word
-            word={app.health}
-            grades={HEALTH}
-            title={app.health === '' ? 'Argo CD has not reported a health yet.' : (app.healthMessage ?? 'Health')}
-          />
-          <Word word={app.sync} grades={SYNC} title={syncHint(app)} />
-          {app.deleting ? (
-            <span data-deleting="true" title="Being deleted: a finalizer holds it while it stays here.">
-              <Pill tone="warn">Deleting</Pill>
-            </span>
-          ) : null}
-          {app.condition === undefined ? null : (
-            <span
-              data-condition={app.condition.type}
-              title={
-                app.condition.message === undefined
-                  ? app.condition.type
-                  : `${app.condition.type}: ${app.condition.message}`
-              }
-            >
-              <Pill tone="bad">Error</Pill>
-            </span>
-          )}
-        </>
-      }
-      detail={place === undefined ? undefined : <span title={place}>{place}</span>}
-    >
-      <div className="flex min-w-0 flex-col gap-0.5 text-xs" data-app-facts="">
-        {source === undefined ? null : (
-          <span className="truncate text-muted" title={source.title} data-app-source="">
-            {source.text}
-          </span>
-        )}
-        <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-          {app.revision === undefined || app.revision === '' ? null : (
-            <span className="font-mono text-muted" title={app.revision} data-app-revision="">
-              {shortRevision(app.revision)}
-            </span>
-          )}
-          <LastSyncLine app={app} />
-          {app.automatedSync === true ? (
-            <span className="text-muted" title="The sync policy is automated: Argo CD syncs it on its own.">
-              auto-sync
-            </span>
-          ) : null}
-        </span>
-        {reason === undefined ? null : (
-          <span className="line-clamp-2 text-fg [overflow-wrap:anywhere]" title={reason} data-app-why="">
-            {reason}
-          </span>
-        )}
-      </div>
-    </Tile>
+    <li className="min-w-0" data-app={`${app.namespace}/${app.name}`}>
+      <TowerTile
+        to={applicationPath(cluster, app.namespace, app.name)}
+        name={app.name}
+        sub={placeOf(app) ?? ''}
+        title={[`${app.namespace}/${app.name}`, ...troubles.map((t) => (t.more === undefined ? t.word : `${t.word}: ${t.more}`))].join('\n')}
+        troubles={troubles}
+        drawing={<GitToCluster joined={joinedOf(app.sync)} health={healthLevel(app.health)} />}
+        facts={facts}
+        corner={argoUrl === undefined ? undefined : <ExternalArrow href={argoLink(argoUrl, app.namespace, app.name)} label={`Open ${app.name} in Argo CD`} />}
+      />
+    </li>
   );
 }
 
@@ -935,6 +696,31 @@ export function applicationPath(cluster: string, namespace: string, name: string
 }
 
 // --- Flux CD -------------------------------------------------------------------
+
+function Ready({ row }: { row: FluxObject }): ReactNode {
+  return (
+    <span className="flex flex-wrap gap-1">
+      {row.deleting ? (
+        <span data-deleting="true" title="metadata.deletionTimestamp is set.">
+          <Word word="Deleting" grades={{ Deleting: 'warn' }} />
+        </span>
+      ) : null}
+      {row.suspended ? (
+        <span data-suspended="true" title="spec.suspend is true: Flux will not reconcile this until it is resumed.">
+          <Word word="Suspended" grades={{ Suspended: 'warn' }} />
+        </span>
+      ) : null}
+      {row.stalled ? (
+        <span data-stalled="true" title="Flux's Stalled condition: it stopped trying until something changes.">
+          <Word word="Stalled" grades={{ Stalled: 'bad' }} />
+        </span>
+      ) : null}
+      <Word word={row.ready} grades={READY} />
+    </span>
+  );
+}
+
+const readyWords = (row: FluxObject): string => `${row.deleting ? 'Deleting  ' : ''}${row.suspended ? 'Suspended  ' : ''}${row.stalled ? 'Stalled  ' : ''}${row.ready || NOT_REPORTED}`;
 
 const FLUX_COLUMNS: readonly GridColumn<FluxObject>[] = [
   {
@@ -953,28 +739,8 @@ const FLUX_COLUMNS: readonly GridColumn<FluxObject>[] = [
   {
     key: 'ready',
     label: 'Ready',
-    measure: (row) =>
-      `${row.deleting ? 'Deleting  ' : ''}${row.suspended ? 'Suspended  ' : ''}${row.stalled ? 'Stalled  ' : ''}${row.ready || NOT_REPORTED}`,
-    cell: (row) => (
-      <span className="flex flex-wrap gap-1">
-        {row.deleting ? (
-          <span data-deleting="true" title="metadata.deletionTimestamp is set.">
-            <Word word="Deleting" grades={{ Deleting: 'warn' }} />
-          </span>
-        ) : null}
-        {row.suspended ? (
-          <span data-suspended="true" title="spec.suspend is true: Flux will not reconcile this until it is resumed.">
-            <Word word="Suspended" grades={{ Suspended: 'warn' }} />
-          </span>
-        ) : null}
-        {row.stalled ? (
-          <span data-stalled="true" title="Flux's Stalled condition: it stopped trying until something changes.">
-            <Word word="Stalled" grades={{ Stalled: 'bad' }} />
-          </span>
-        ) : null}
-        <Word word={row.ready} grades={READY} />
-      </span>
-    ),
+    measure: readyWords,
+    cell: (row) => <Ready row={row} />,
   },
   {
     key: 'reason',
@@ -997,20 +763,88 @@ const FLUX_COLUMNS: readonly GridColumn<FluxObject>[] = [
   },
 ];
 
-/** A link that leaves the console, for a tool's own UI. */
-function ExternalLink({ href, label, children }: { href: string; label: string; children: ReactNode }): ReactNode {
+/** What a narrow table says under the name of an object. */
+function FluxIdentity({ row }: { row: FluxObject }): ReactNode {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noreferrer"
-      aria-label={label}
-      title={label}
-      data-external=""
-      className={`text-xs text-accent hover:underline ${focusRing}`}
-    >
-      {children}
-    </a>
+    <>
+      <span className="block text-2xs text-muted">{row.namespace}</span>
+      <span className="block text-2xs text-muted">{row.kind}</span>
+      {row.revision === undefined ? null : (
+        <span className="block font-mono text-2xs text-muted">
+          <Breakable text={row.revision} />
+        </span>
+      )}
+    </>
+  );
+}
+
+/** The state, with its reason under it. */
+function FluxState({ row }: { row: FluxObject }): ReactNode {
+  return (
+    <>
+      <Ready row={row} />
+      <span title={row.message} className="block text-2xs wrap-anywhere text-muted">
+        {row.reason}
+        {row.reconciling ? ' · reconciling' : ''}
+      </span>
+    </>
+  );
+}
+
+/** Where seven columns would break their words, two: the rest is under the name and under the state. */
+const fluxNarrow = (uiUrl: string | undefined): readonly GridColumn<FluxObject>[] => [
+  {
+    key: 'name',
+    label: 'Name',
+    wrap: 'prose',
+    measure: (row) => row.name,
+    cell: (row) => (
+      <span className="block wrap-anywhere" data-narrow="flux">
+        {row.name}
+        <FluxIdentity row={row} />
+      </span>
+    ),
+  },
+  {
+    key: 'ready',
+    label: 'Ready',
+    wrap: 'prose',
+    measure: (row) => row.reason ?? readyWords(row),
+    cell: (row) => (
+      <>
+        <FluxState row={row} />
+        {uiUrl === undefined ? null : <FluxLink uiUrl={uiUrl} row={row} />}
+      </>
+    ),
+  },
+];
+
+/** On the narrowest phones, one: the state is under the name. */
+const fluxSingle = (uiUrl: string | undefined): readonly GridColumn<FluxObject>[] => [
+  {
+    key: 'name',
+    label: 'Name',
+    wrap: 'prose',
+    measure: (row) => row.name,
+    cell: (row) => (
+      <span className="block wrap-anywhere" data-narrow="flux">
+        {row.name}
+        <span className="block py-1">
+          <FluxState row={row} />
+        </span>
+        <FluxIdentity row={row} />
+        {uiUrl === undefined ? null : <FluxLink uiUrl={uiUrl} row={row} />}
+      </span>
+    ),
+  },
+];
+
+function FluxLink({ uiUrl, row }: { uiUrl: string; row: FluxObject }): ReactNode {
+  const href = fluxLink(uiUrl, row.kind, row.namespace, row.name);
+  return href === undefined ? null : (
+    <ExternalLink href={href} label={`Open ${row.name} in Flux`}>
+      Open in Flux
+    </ExternalLink>
   );
 }
 
@@ -1026,26 +860,13 @@ function FluxObjects({
   /** The Weave GitOps UI, where one is set. */
   uiUrl: string | undefined;
 }): ReactNode {
+  // The console's own menu takes a fifth of a window of 1280.
+  const narrow = useMedia('(max-width: 1279px)');
+  const single = useMedia('(max-width: 389px)');
   if (rows.length === 0) return <Filtered picked={picked} onClear={onClear} />;
-  const columns: readonly GridColumn<FluxObject>[] =
-    uiUrl === undefined
-      ? FLUX_COLUMNS
-      : [
-          ...FLUX_COLUMNS,
-          {
-            key: 'ui',
-            label: 'UI',
-            measure: () => 'Open in Flux',
-            cell: (row) => {
-              const href = fluxLink(uiUrl, row.kind, row.namespace, row.name);
-              return href === undefined ? null : (
-                <ExternalLink href={href} label={`Open ${row.name} in Flux`}>
-                  Open in Flux
-                </ExternalLink>
-              );
-            },
-          },
-        ];
+  const wide: readonly GridColumn<FluxObject>[] =
+    uiUrl === undefined ? FLUX_COLUMNS : [...FLUX_COLUMNS, { key: 'ui', label: 'UI', measure: () => 'Open in Flux', cell: (row) => <FluxLink uiUrl={uiUrl} row={row} /> }];
+  const columns = single ? fluxSingle(uiUrl) : narrow ? fluxNarrow(uiUrl) : wide;
   return (
     <DataGrid
       columns={columns}
@@ -1140,49 +961,13 @@ function fluxSearched(row: FluxObject, search: string): boolean {
   return words.every((w) => hay.includes(w));
 }
 
-/**
- * The page's answer in one line under its title: how many Applications, how
- * many need attention, how many projects, and when it was read. Nothing while
- * the list is not read: a count is never drawn for a list that was not.
- */
-function Summary({
-  apps,
-  complete,
-  at,
-}: {
-  apps: readonly Application[] | undefined;
-  /** The list is all of them: "all synced and healthy" is a claim about all. */
-  complete: boolean;
-  at: number;
-}): ReactNode {
-  if (apps === undefined) return null;
-  const attention = apps.filter(needsAttention).length;
-  // Green only for what it says: every one Synced and Healthy, none being
-  // deleted, over the whole list. Progressing or Unknown needs no attention
-  // and is not that.
-  const allWell =
-    complete && apps.length > 0 && apps.every((a) => a.sync === 'Synced' && a.health === 'Healthy' && !a.deleting);
+/** How many projects, and when the page was read. Nothing while it is not. */
+function Summary({ apps, at }: { apps: readonly Application[] | undefined; at: number }): ReactNode {
+  if (apps === undefined || at === 0) return null;
   const projects = new Set(apps.map(projectOf)).size;
   return (
-    <p className="flex flex-wrap items-baseline gap-x-2 text-xs text-muted" data-argo-summary="">
-      <span>
-        Argo CD · <span className="text-fg tabular-nums">{apps.length}</span> {apps.length === 1 ? 'application' : 'applications'}
-      </span>
-      {allWell ? (
-        <span className="text-ok" data-all-well="">
-          · all synced and healthy
-        </span>
-      ) : attention === 0 ? (
-        <span>· none needs attention</span>
-      ) : (
-        <span className="text-warn">
-          · <span className="tabular-nums">{attention}</span> {attention === 1 ? 'needs' : 'need'} attention
-        </span>
-      )}
-      <span>
-        · <span className="tabular-nums">{projects}</span> {projects === 1 ? 'project' : 'projects'}
-      </span>
-      {at === 0 ? null : <span>· read at {formatClock(new Date(at))}</span>}
+    <p className="text-xs text-muted tabular-nums" data-argo-summary="">
+      {projects} {projects === 1 ? 'project' : 'projects'} · read at {formatClock(new Date(at))}
     </p>
   );
 }
@@ -1206,7 +991,8 @@ function SearchBox({ value, onChange }: { value: string; onChange: (next: string
         type="search"
         value={value}
         onChange={(event) => onChange(event.currentTarget.value)}
-        placeholder="Search applications by name, project, namespace, repository…"
+        placeholder="Search applications"
+        title="Name, project, namespace or repository"
         aria-label="Search applications"
         data-argo-search=""
         className={`w-full rounded-lg border border-line bg-panel py-2 pr-3 pl-9 text-sm placeholder:text-muted ${focusRing}`}
