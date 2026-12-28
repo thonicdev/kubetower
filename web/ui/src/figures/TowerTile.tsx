@@ -5,7 +5,7 @@ import { focusRing } from '../focus';
 import { Mark, ink, rank, shade, type Level } from './level';
 
 /** The plates a tower of 36 px still tells apart. */
-const MAX_PLATES = 5;
+export const MAX_PLATES = 5;
 
 /** A small tower: a plate for each member, the first at the top. Of more than
  *  it can hold, the first stays and those in the worst state are drawn. */

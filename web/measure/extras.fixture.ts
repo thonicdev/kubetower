@@ -2046,6 +2046,15 @@ export const EXTRA_SCENES = {
         replicas: CNPG_SICK.members.slice(2).map((m, i) => ({ name: m.name, state: i === 0 ? 'catchup' : 'streaming', sync: 'async', ...(i === 0 ? { write: 41.2, flush: 58, replay: 312 } : { write: 0.0012 }) })),
       } satisfies Lag,
     }, at: 'x/cnpg/clusters/shop/orders' },
+  // Failing before its operator named an instance.
+  'extra-cnpg-none': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders`]: { ...CNPG_SICK, members: [], summary: { ...CNPG_SICK.summary, health: 'failing' as const, phase: 'Unable to create required cluster objects', instances: [], ready: 0 } },
+    },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
   // The table window: the owner's session and a page of orders.
   'extra-cnpg-window': {

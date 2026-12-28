@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Field, Mark, ink, type Level } from '@kubetower/ui';
+import { Field, MAX_PLATES, Mark, ink, type Level } from '@kubetower/ui';
 
 import type { Broker, State, Summary, Topic } from './data';
 import { DASH, bytes, count } from './parts';
@@ -64,7 +64,8 @@ export function plates(s: Summary, brokers?: readonly Broker[]): Level[] {
   if (s.brokers === null) return ['unknown'];
   const bad = s.health === 'notReady' ? named(s) : 0;
   const rest: Level = s.health === 'ready' ? 'ok' : s.health === 'paused' ? 'off' : 'unknown';
-  return Array.from({ length: s.brokers }, (_, i) => (i < bad ? 'bad' : rest));
+  // No more than a tower draws: how many there are is written beside it.
+  return Array.from({ length: Math.min(s.brokers, MAX_PLATES) }, (_, i) => (i < bad ? 'bad' : rest));
 }
 
 /** Over this many brokers, one cell each, and their lines behind their tab. */
