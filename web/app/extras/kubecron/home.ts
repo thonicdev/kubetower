@@ -2,6 +2,7 @@ import { summaryOf, type ExtensionState } from '@kubetower/ui';
 
 import { getBoard, type Board, type BoardAnswer } from './data';
 import { collectorIsMissed } from './InstallCollector';
+import { parts } from './shows';
 
 export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getBoard(cluster, signal));
 
@@ -15,10 +16,10 @@ export function stateOf({ board, list }: BoardAnswer): ExtensionState {
   const count = (of: (row: (typeof rows)[number]) => boolean): number => rows.filter(of).length;
   return summaryOf({
     parts: [
-      { key: 'missed', level: 'bad', label: 'Missed', count: count((r) => r.verdict === 'missed') },
-      { key: 'failing', level: 'bad', label: 'Failing', count: count((r) => r.history !== undefined && (r.history.failing === true || (r.history.runs > 0 && r.history.failed === r.history.runs))) },
+      ...parts(rows).filter((part) => part.level !== 'busy'),
+      // What a row draws in amber beside what the head counts.
+      { key: 'allfailed', level: 'warn', label: 'With every run failed', count: count((r) => r.history !== undefined && r.history.failing !== true && r.history.runs > 0 && r.history.failed === r.history.runs) },
       { key: 'overlapping', level: 'warn', label: 'Overlapping', count: count((r) => r.activeCount > 1) },
-      { key: 'unknown', level: 'unknown', label: 'Cannot say', count: count((r) => r.verdict === 'unknown') },
     ],
     total: rows.length,
     floor: !board.complete,

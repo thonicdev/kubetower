@@ -26,7 +26,8 @@ export function stateOf(data: Overview): ExtensionState {
   // With no claim measured, one may be full: that is not fine.
   const blind = data.counts.claims > 0 && !fillKnown(data);
   return summaryOf({
-    parts: parts(data).map((p) => (p.key === 'full' && blind ? { ...p, count: 1 } : p)),
+    // After a number, "≥ 80 %" would read as one more.
+    parts: parts(data).map((p) => (p.key !== 'full' ? p : blind ? { ...p, count: 1 } : { ...p, label: p.label.replace('≥ 80 %', 'at 80 % or more') })),
     total: data.counts.claims,
     floor: !data.complete,
     noun: 'claims',

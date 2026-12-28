@@ -39,5 +39,6 @@ export function stateOf(stats: Stats): ExtensionState {
     if (row !== undefined) return { level: tone, text: row };
   }
   const whole = now !== undefined && now.servfail !== null && now.p99 !== null && (stats.partial ?? '') === '' && (stats.zonesFailed ?? '') === '' && (stats.zonesLeftOut ?? 0) === 0 && stats.pods.every((pod) => pod.figures !== null);
-  return { level: whole ? 'ok' : 'unknown', text: now === undefined ? 'Not read' : `${rate(now.qps)} QPS` };
+  if (now === undefined) return { level: 'unknown', text: 'Not read' };
+  return whole ? { level: 'ok', text: `${rate(now.qps)} QPS` } : { level: 'unknown', text: 'Partial' };
 }

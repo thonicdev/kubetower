@@ -1,14 +1,37 @@
-import { summaryOf, type ExtensionState } from '@kubetower/ui';
+import { graver, summaryOf, type ExtensionState } from '@kubetower/ui';
 
-import { getOverview, type Counts, type Overview, type Workload } from './data';
+import { getCluster, getOverview, type Counts, type Findings, type Overview, type Source, type Workload } from './data';
 import { supplySources } from './SbomCells';
 
-export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getOverview(cluster, '', signal));
+/** The page draws the reports of the cluster itself under the workloads: they
+ *  are read too, but where the workloads are in red already. */
+export async function home(cluster: string, signal: AbortSignal): Promise<ExtensionState> {
+  const state = stateOf(await getOverview(cluster, '', signal));
+  if (state.level === 'off' || state.level === 'bad') return state;
+  const reports = await getCluster(cluster, signal).catch((error: unknown) => {
+    if (signal.aborted) throw error;
+    return undefined;
+  });
+  return graver(state, stateOfCluster(reports));
+}
+
+const notRead = (s: Source): boolean => s.state === 'denied' || s.state === 'unreadable' || (s.state === 'read' && !s.complete);
+
+/** What the cluster's own reports add, in the colors their rows have, or nothing. */
+export function stateOfCluster(reports: Pick<Findings, 'sources' | 'totals'> | undefined): ExtensionState | undefined {
+  if (reports === undefined) return { level: 'unknown', text: 'Cluster reports not read' };
+  const { sources, totals } = reports;
+  const ge = sources.some(notRead) ? '≥ ' : '';
+  for (const [key, level] of [['critical', 'bad'], ['high', 'warn'], ['medium', 'warn']] as const) {
+    if (totals[key] > 0) return { level, text: `${ge}${totals[key].toLocaleString('en-US')} ${key} in the cluster` };
+  }
+  return ge === '' ? undefined : { level: 'unknown', text: 'Cluster reports not read' };
+}
 
 /** The page's tiles by the colors it gives them. A workload no report covers is not scanned, and never clean. */
 export function stateOf(o: Overview): ExtensionState {
   if (!o.operator) return { level: 'off', text: 'trivy-operator absent' };
-  const unread = [...o.sources, ...supplySources(o)].some((s) => s.state === 'denied' || s.state === 'unreadable' || (s.state === 'read' && !s.complete));
+  const unread = [...o.sources, ...supplySources(o)].some(notRead);
   const scanner = o.sources.find((s) => s.kind === 'vulnerabilityreports');
   // The checks a row counts in red, or in amber.
   const checks = (of: (c: Counts) => boolean): number => o.workloads.filter((w: Workload) => w.config !== null && of(w.config)).length;

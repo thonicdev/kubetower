@@ -1,4 +1,4 @@
-import { ApiError, summaryOf, type ExtensionState, type Level, type ListPart } from '@kubetower/ui';
+import { ApiError, graver, summaryOf, type ExtensionState, type Level, type ListPart } from '@kubetower/ui';
 
 import { getDelivery, type Application, type Refusal } from './data';
 import { getFlux, type FluxObject } from './flux';
@@ -32,16 +32,16 @@ export async function home(cluster: string, signal: AbortSignal): Promise<Extens
   }
   const state = stateOf(engines);
   // The ApplicationSets are in the report alone, which lists the cluster again:
-  // it is asked for only where all the rest is fine.
-  if (tool === 'flux' || engines[0]?.absent === true || (state.level !== undefined && state.level !== 'ok')) return state;
+  // it is asked for only where the rest is not in red already.
+  if (tool === 'flux' || engines[0]?.absent === true || state.level === 'bad') return state;
   const report = await getReport(cluster, signal).catch((error: unknown) => {
     if (signal.aborted) throw error;
     return undefined;
   });
-  return stateOfReport(report) ?? state;
+  return graver(state, stateOfReport(report));
 }
 
-/** What the report adds to Applications that are all fine, or nothing. */
+/** What the report adds to the Applications, or nothing. */
 export function stateOfReport(answer: ReportAnswer | undefined): ExtensionState | undefined {
   const view = answer?.view;
   if (view === undefined) return { level: 'unknown', text: 'ApplicationSets not read' };

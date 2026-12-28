@@ -21,16 +21,21 @@ type Home = NonNullable<Extension['home']>;
 const extra = (key: string, home?: Home, menu?: false): Extension => ({ key, nav: { label: key, path: `x/${key}`, ...(menu === false ? { menu } : {}) }, routes: [], ...(home === undefined ? {} : { home }) });
 const says = (state: ExtensionState): Home => () => Promise.resolve(state);
 
+const ofCluster = (name: string, extensions: Extension[], off: unknown[]): Parameters<typeof stubFetch>[0] => ({
+  [`/api/c/${name}/extensions`]: { body: { state: 'ok', items: off } },
+  [`/api/c/${name}/nav`]: {
+    body: { state: 'ok', data: { groups: [{ key: 'extra', label: 'Extra', deferred: false, items: extensions.map((one) => ({ text: one.key, href: `/c/${name}/x/${one.key}` })) }] } },
+  },
+  [`/api/c/${name}/nav/occupancy`]: { body: { state: 'ok', data: { kinds: {} } } },
+  [`/api/c/${name}/namespaces`]: { body: { state: 'ok', items: [] } },
+});
+
 async function open(extensions: Extension[], off: unknown[] = [], at = '/c/prod/group/extra'): Promise<HTMLElement> {
   stubFetch({
     '/api/session': { body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' } },
-    '/api/clusters': { body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] } },
-    '/api/c/prod/extensions': { body: { state: 'ok', items: off } },
-    '/api/c/prod/nav': {
-      body: { state: 'ok', data: { groups: [{ key: 'extra', label: 'Extra', deferred: false, items: extensions.map((one) => ({ text: one.key, href: `/c/prod/x/${one.key}` })) }] } },
-    },
-    '/api/c/prod/nav/occupancy': { body: { state: 'ok', data: { kinds: {} } } },
-    '/api/c/prod/namespaces': { body: { state: 'ok', items: [] } },
+    '/api/clusters': { body: { state: 'ok', items: ['prod', 'lab'].map((name) => ({ name, label: name, state: 'ok' })) } },
+    ...ofCluster('prod', extensions, off),
+    ...ofCluster('lab', extensions, off),
   });
   app = mountApp(at, extensions);
   return waitFor(() => {
@@ -75,6 +80,82 @@ describe('the page of the extras', () => {
     const page = await open([extra('plain'), extra('calm', says({ level: 'ok', text: '9 healthy' })), extra('gone', says({ level: 'off', text: 'Not installed' }))]);
     await waitFor(() => {
       expect(fine(page)).toBe(true);
+    });
+  });
+
+  it('does not say it where no extra has said that it is fine', async () => {
+    const page = await open([extra('plain'), extra('empty', says({ text: 'No clusters' })), extra('gone', says({ level: 'off', text: 'Not installed' }))]);
+    await waitFor(() => {
+      expect(tiles(page)).toEqual(['plain', 'emptyNo clusters', 'goneNot installed']);
+    });
+    expect(fine(page)).toBe(false);
+  });
+
+  it('neither says it nor sorts before the last one has answered', async () => {
+    let answer: (() => void) | undefined;
+    const slow = extra(
+      'slow',
+      () =>
+        new Promise((done) => {
+          answer = () => {
+            done({ level: 'ok', text: '3 ready' });
+          };
+        }),
+    );
+    for (const [first, last, calm] of [
+      [{ level: 'ok', text: 'healthy' }, ['firsthealthy', 'worsehealthy', 'slow3 ready'], true],
+      [{ level: 'bad', text: 'down' }, ['worseFailingdown', 'firsthealthy', 'slow3 ready'], false],
+    ] as const) {
+      const page = await open([extra('first', says({ level: 'ok', text: 'healthy' })), extra('worse', says(first)), slow]);
+      const waiting = ['firsthealthy', calm ? 'worsehealthy' : 'worseFailingdown', 'slow…'];
+      await waitFor(() => {
+        expect(tiles(page)).toEqual(waiting);
+      });
+      expect(fine(page)).toBe(false);
+      await act(async () => {
+        answer?.();
+        await Promise.resolve();
+      });
+      await waitFor(() => {
+        expect([tiles(page), fine(page)]).toEqual([last, calm]);
+      });
+      app.view.unmount();
+    }
+  });
+
+  it('says that one is on and cannot open here', async () => {
+    const page = await open([extra('calm', says({ level: 'ok', text: '9 healthy' }))], [{ key: 'spare', label: 'Spare', enabled: true, unavailable: { reason: 'It needs a newer cluster.' } }]);
+    await waitFor(() => {
+      expect(tiles(page)).toEqual(['calm9 healthy', 'SpareUnavailable']);
+    });
+    expect(page.querySelector('[data-extra-off] a')?.getAttribute('title')).toBe('It needs a newer cluster.');
+  });
+
+  it('keeps the answers of each cluster apart', async () => {
+    const page = await open([extra('one', (cluster) => Promise.resolve({ level: 'ok', text: `of ${cluster}` }))]);
+    await waitFor(() => {
+      expect(tiles(page)).toEqual(['oneof prod']);
+    });
+    await act(() => app.router.navigate('/c/lab/group/extra'));
+    await waitFor(() => {
+      expect([...document.querySelectorAll('[data-extra-tile]')].map((one) => one.textContent)).toEqual(['oneof lab']);
+    });
+  });
+
+  it('drops the read under way once it is closed', async () => {
+    let dropped = false;
+    await open([
+      extra('stuck', (_, signal) => {
+        signal.addEventListener('abort', () => {
+          dropped = true;
+        });
+        return new Promise(() => undefined);
+      }),
+    ]);
+    expect(dropped).toBe(false);
+    await act(() => app.router.navigate('/c/prod/group/favourites'));
+    await waitFor(() => {
+      expect(dropped).toBe(true);
     });
   });
 

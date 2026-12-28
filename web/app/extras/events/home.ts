@@ -13,7 +13,7 @@ const FIGURES = [
 
 export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getPage(cluster, DEFAULT_WINDOW, signal));
 
-/** None counted is calm, and never the proof that all is well: it has no level. */
+/** Fine only where every event and every pod was read. */
 export function stateOf({ tiles, sources }: Pick<Answer, 'tiles' | 'sources'>): ExtensionState {
   for (const [key, level] of FIGURES) {
     const { state, count } = tiles[key];
@@ -22,7 +22,7 @@ export function stateOf({ tiles, sources }: Pick<Answer, 'tiles' | 'sources'>): 
     return { level, text: `${sourceOf(key, sources).complete ? '' : '≥ '}${figure(count)} ${label}` };
   }
   const states = FIGURES.map(([key]) => tiles[key].state);
-  if (states.every((state) => state === 'read') && FIGURES.every(([key]) => sourceOf(key, sources).complete)) return { text: 'No warnings' };
+  if (states.every((state) => state === 'read') && FIGURES.every(([key]) => sourceOf(key, sources).complete)) return { level: 'ok', text: 'No warnings' };
   if (states.includes('read')) return { level: 'unknown', text: 'Partly read' };
   return { level: 'unknown', text: states.every((state) => state === 'denied') ? 'Refused' : 'Not read' };
 }

@@ -23,7 +23,7 @@ import { stateOf as netinspect } from './netinspect/home';
 import type { Overview as Network } from './netinspect/data';
 import { stateOf as redis } from './redis/home';
 import type { Inventory } from './redis/data';
-import { stateOf as security } from './security/home';
+import { home as securityHome, stateOf as security, stateOfCluster } from './security/home';
 import type { Overview as Security } from './security/data';
 import { stateOf as storage } from './storage/home';
 import type { Overview as Storage } from './storage/data';
@@ -71,7 +71,7 @@ describe('Delivery Center', () => {
     expect(stateOfReport(view({ areas: [sets({ served: false, unavailable: 'not served' })] }))).toBeUndefined();
   });
 
-  it('asks for the report only where all the rest is fine', async () => {
+  it('asks for the report unless the rest is in red, and says the graver of the two', async () => {
     const read = async (apps: Application[], report: { status: number; body: unknown }) => {
       const asked: string[] = [];
       vi.stubGlobal('fetch', (input: string) => {
@@ -87,7 +87,10 @@ describe('Delivery Center', () => {
     expect(await read([app()], { status: 200, body: view().view })).toEqual({ state: { level: 'ok', text: '1 synced' }, report: 1 });
     expect(await read([], { status: 200, body: view({ setFailing: 2 }).view })).toEqual({ state: { level: 'bad', text: '2 ApplicationSets failing' }, report: 1 });
     expect(await read([app()], { status: 502, body: { code: 'kind_unresolved', message: 'no' } })).toEqual({ state: { level: 'unknown', text: 'ApplicationSets not read' }, report: 1 });
-    expect(await read([app({ sync: 'OutOfSync' })], { status: 200, body: view().view })).toEqual({ state: { level: 'warn', text: '1 out of sync' }, report: 0 });
+    expect(await read([app({ sync: 'OutOfSync' })], { status: 200, body: view().view })).toEqual({ state: { level: 'warn', text: '1 out of sync' }, report: 1 });
+    expect(await read([app({ sync: 'OutOfSync' })], { status: 200, body: view({ setFailing: 2 }).view })).toEqual({ state: { level: 'bad', text: '2 ApplicationSets failing' }, report: 1 });
+    expect(await read([app({ sync: 'OutOfSync' })], { status: 502, body: { code: 'kind_unresolved', message: 'no' } })).toEqual({ state: { level: 'warn', text: '1 out of sync' }, report: 1 });
+    expect(await read([app({ health: 'Degraded' })], { status: 200, body: view().view })).toEqual({ state: { level: 'bad', text: '1 degraded' }, report: 0 });
   });
 });
 
@@ -155,7 +158,8 @@ it('Storage is fine only once a claim was measured', () => {
     storage({ complete, ...read, ...more, counts: { claims: 9, volumes: 9, bound: 9, pending: 0, lost: 0, orphans: 0, warn: 0, bad: 0, unread: 0, measured: 9, shared: 0, snapshotted: 0, ...counts }, snapshots: { state: 'absent' } } as unknown as Storage);
   expect(of({})).toEqual({ level: 'ok', text: '9 claims' });
   expect(of({ lost: 1, bad: 2 })).toEqual({ level: 'bad', text: '1 lost' });
-  expect(of({ warn: 2 })).toEqual({ level: 'warn', text: '2 ≥ 80 %' });
+  expect(of({ warn: 2 })).toEqual({ level: 'warn', text: '2 at 80 % or more' });
+  expect(of({ warn: 2 }, false)).toEqual({ level: 'warn', text: '≥ 2 at 80 % or more' });
   expect(of({ measured: 0 })).toEqual({ level: 'unknown', text: 'Fill not read' });
   expect(of({}, false)).toEqual({ level: 'unknown', text: '≥ 9 claims' });
   expect(of({ claims: 0, measured: 0 })).toEqual({ text: 'No claims' });
@@ -178,7 +182,9 @@ it('KubeCron says what was missed, and nothing of a run in flight', () => {
   expect(of([one()], true, { collector: { state: 'absent', configured: 'tools/collector' } })).toEqual(unread);
   expect(of([one()], true, { history: { ok: false } })).toEqual(unread);
   expect(of([one()], true, { retained: { ok: false } })).toEqual({ level: 'unknown', text: 'Runs not read' });
-  expect(of([one({ history: { runs: 2, failed: 2 } })])).toEqual({ level: 'bad', text: '1 failing' });
+  // Failing is said by the collector, whatever the share: the page counts it the same way.
+  expect(of([one({ history: { runs: 9, failed: 3, failing: true } })])).toEqual({ level: 'bad', text: '1 failing' });
+  expect(of([one({ history: { runs: 1, failed: 1, failing: false } })])).toEqual({ level: 'warn', text: '1 with every run failed' });
   // A few failures are noise, as its page says: what is said is that they fire on time.
   expect(of([one({ history: { runs: 4609, failed: 4, failing: false } })])).toEqual({ level: 'ok', text: '1 on time' });
   // No collector is the ordinary case, and with no CronJob it is asked nothing.
@@ -193,26 +199,26 @@ it('DNS says the figure past its threshold', () => {
   expect(of({ now: { ...now, servfail: 0.02, p99: 2 } })).toEqual({ level: 'bad', text: 'p99 2 s' });
   expect(of({ now: { ...now, servfail: 0.02 } })).toEqual({ level: 'warn', text: 'SERVFAIL 2 %' });
   expect(of({ upstreams: [{ to: '10.0.0.2', qps: 0, errQps: 0, p99: null, healthFailPs: 1, answers: false }] })).toEqual({ level: 'bad', text: '1 upstream not answering' });
-  expect(of({ partial: 'one pod left out' })).toEqual({ level: 'unknown', text: '120 QPS' });
-  expect(of({ now: { ...now, servfail: null } })).toEqual({ level: 'unknown', text: '120 QPS' });
+  expect(of({ partial: 'one pod left out' })).toEqual({ level: 'unknown', text: 'Partial' });
+  expect(of({ now: { ...now, servfail: null } })).toEqual({ level: 'unknown', text: 'Partial' });
   const upstream = (errQps: number) => ({ to: '10.0.0.2', qps: 100, errQps, p99: null, healthFailPs: 0, answers: true });
   expect(of({ upstreams: [upstream(6)] })).toEqual({ level: 'bad', text: 'Errors > 5 %: 1 upstream' });
   expect(of({ upstreams: [upstream(2)] })).toEqual({ level: 'warn', text: 'Errors > 1 %: 1 upstream' });
   const pod = (figures: Partial<typeof now> | null) => ({ pod: 'coredns-1', figures: figures === null ? null : { ...now, ...figures } });
   expect(of({ pods: [pod({ servfail: 0.06 }), pod({})] })).toEqual({ level: 'bad', text: 'SERVFAIL > 5 %: 1 pod' });
   expect(of({ pods: [pod({ p99: 0.2 }), pod({ p99: 0.3 })] })).toEqual({ level: 'warn', text: 'p99 > 100 ms: 2 pods' });
-  expect(of({ pods: [pod(null)] })).toEqual({ level: 'unknown', text: '120 QPS' });
+  expect(of({ pods: [pod(null)] })).toEqual({ level: 'unknown', text: 'Partial' });
   const zone = { zone: 'example.com.', qps: 1, servfail: 0, p99: 0.01 };
   expect(of({ zones: [{ ...zone, p99: 2 }] })).toEqual({ level: 'bad', text: 'p99 > 1 s: 1 zone' });
   expect(of({ zones: [{ ...zone, servfail: 0.02 }] })).toEqual({ level: 'warn', text: 'SERVFAIL > 1 %: 1 zone' });
-  expect(of({ zones: [zone], zonesLeftOut: 3 })).toEqual({ level: 'unknown', text: '120 QPS' });
-  expect(of({ zones: [], zonesFailed: 'timed out' })).toEqual({ level: 'unknown', text: '120 QPS' });
+  expect(of({ zones: [zone], zonesLeftOut: 3 })).toEqual({ level: 'unknown', text: 'Partial' });
+  expect(of({ zones: [], zonesFailed: 'timed out' })).toEqual({ level: 'unknown', text: 'Partial' });
   expect(of({ pods: [pod({})], zones: [zone], upstreams: [upstream(0)] })).toEqual({ level: 'ok', text: '120 QPS' });
   expect(of({ state: 'no-prometheus' })).toEqual({ level: 'off', text: 'Prometheus absent' });
   expect(of({ state: 'unreadable' })).toEqual({ level: 'unknown', text: 'Unreadable' });
 });
 
-it('Event Intelligence calls no figure fine', () => {
+it('Event Intelligence is fine only over all the events and the pods', () => {
   const of = (counts: Record<string, number>, states: { events?: SourceState; pods?: SourceState; complete?: boolean } = {}) => {
     const { events: e = 'read', pods = 'read', complete = true } = states;
     const tile = (key: string, state: SourceState) => ({ count: counts[key] ?? 0, state });
@@ -221,7 +227,7 @@ it('Event Intelligence calls no figure fine', () => {
       sources: { events: { state: e, complete }, pods: { state: pods, complete: true } } as unknown as Answer['sources'],
     });
   };
-  expect(of({})).toEqual({ text: 'No warnings' });
+  expect(of({})).toEqual({ level: 'ok', text: 'No warnings' });
   expect(of({ warnings: 502, crashLoop: 3 })).toEqual({ level: 'bad', text: '3 CrashLoop' });
   expect(of({ warnings: 1 })).toEqual({ level: 'warn', text: '1 warning' });
   expect(of({ warnings: 500 }, { complete: false })).toEqual({ level: 'warn', text: '≥ 500 warnings' });
@@ -239,6 +245,7 @@ it('Network Inspector says what is not enforced', () => {
   expect(of({}, { cni: { name: 'other', enforces: 'unknown', detail: '' } })).toEqual({ level: 'unknown', text: '12 policies' });
   expect(of({}, { complete: false })).toEqual({ level: 'unknown', text: '≥ 12 policies' });
   expect(of({ policies: 0 })).toEqual({ text: 'No policies' });
+  expect(of({ policies: 0 }, { cni: { name: 'flannel', enforces: 'no', detail: '' } })).toEqual({ level: 'bad', text: 'Not enforced: flannel' });
   expect(of({}, { notes: ['Calico policies were not read.'] })).toEqual({ level: 'unknown', text: 'Partly read' });
   expect(of({}, { cilium: { notEvaluated: ['L7 rules'] } as unknown as NonNullable<Network['cilium']> })).toEqual({ level: 'unknown', text: 'Partly read' });
 });
@@ -278,7 +285,48 @@ it('Security Center calls clean only what was scanned', () => {
   expect(of({ signatures: { kind: 'signatures', state: 'denied', complete: false, reports: 0 } })).toEqual({ level: 'unknown', text: '≥ 2 workloads' });
   expect(of({ sources: [{ kind: 'vulnerabilityreports', state: 'denied', complete: false, reports: 0 }] })).toEqual({ level: 'unknown', text: '≥ 2 workloads' });
   expect(of({ sources: [{ kind: 'vulnerabilityreports', state: 'off', complete: true, reports: 0 }] })).toEqual({ level: 'unknown', text: 'Not scanned' });
+  // Read, and cut short: what was left out may be critical.
+  expect(of({ sources: [{ kind: 'vulnerabilityreports', state: 'read', complete: false, reports: 2 }] })).toEqual({ level: 'unknown', text: '≥ 2 workloads' });
   expect(of({ operator: false })).toEqual({ level: 'off', text: 'trivy-operator absent' });
+});
+
+describe('Security Center over the reports of the cluster itself', () => {
+  const none = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
+  const source = (of: object = {}) => ({ kind: 'clustervulnerabilityreports', state: 'read', complete: true, reports: 1, ...of });
+  const reports = (totals: object = {}, ...sources: object[]) => ({ sources, totals: { ...none, ...totals } }) as unknown as Parameters<typeof stateOfCluster>[0];
+  it('says them in the colors of their rows, and what was not read of them', () => {
+    expect(stateOfCluster(reports({ low: 7 }, source()))).toBeUndefined();
+    expect(stateOfCluster(reports({}, source({ state: 'absent' }), source({ state: 'off' })))).toBeUndefined();
+    expect(stateOfCluster(reports({ critical: 4, high: 9 }, source()))).toEqual({ level: 'bad', text: '4 critical in the cluster' });
+    expect(stateOfCluster(reports({ high: 9 }, source(), source({ state: 'denied', complete: false })))).toEqual({ level: 'warn', text: '≥ 9 high in the cluster' });
+    expect(stateOfCluster(reports({ medium: 2 }, source()))).toEqual({ level: 'warn', text: '2 medium in the cluster' });
+    const unread = { level: 'unknown', text: 'Cluster reports not read' };
+    for (const cut of [{ state: 'denied', complete: false }, { state: 'unreadable', complete: false }, { complete: false }]) expect(stateOfCluster(reports({}, source(), source(cut)))).toEqual(unread);
+    expect(stateOfCluster(undefined)).toEqual(unread);
+  });
+
+  it('reads them unless the workloads are in red, and says the graver of the two', async () => {
+    const read = async (totals: object, cluster: { status: number; body: unknown }) => {
+      const asked: string[] = [];
+      const scanned = { scanned: '2026-12-01T00:00:00Z', config: null };
+      const overview = { operator: true, sources: [source({ kind: 'vulnerabilityreports' })], totals: { ...none, ...totals }, exposedCount: 0, secretCount: 0, workloads: [scanned, scanned], total: 2 };
+      vi.stubGlobal('fetch', (input: string) => {
+        const path = input.replace('/x/prod/security/', '');
+        asked.push(path);
+        const { status, body } = path === 'cluster' ? cluster : { status: 200, body: overview };
+        return Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+      });
+      const state = await securityHome('prod', new AbortController().signal);
+      return { state, cluster: asked.filter((path) => path === 'cluster').length };
+    };
+    const refused = { status: 403, body: { code: 'list_forbidden', message: 'no' } };
+    expect(await read({}, { status: 200, body: reports({}, source()) })).toEqual({ state: { level: 'ok', text: '2 clean' }, cluster: 1 });
+    expect(await read({}, { status: 200, body: reports({ critical: 4 }, source()) })).toEqual({ state: { level: 'bad', text: '4 critical in the cluster' }, cluster: 1 });
+    expect(await read({}, refused)).toEqual({ state: { level: 'unknown', text: 'Cluster reports not read' }, cluster: 1 });
+    expect(await read({ high: 3 }, { status: 200, body: reports({ critical: 4 }, source()) })).toEqual({ state: { level: 'bad', text: '4 critical in the cluster' }, cluster: 1 });
+    expect(await read({ high: 3 }, refused)).toEqual({ state: { level: 'warn', text: '3 high' }, cluster: 1 });
+    expect(await read({ critical: 1 }, { status: 200, body: reports({}, source()) })).toEqual({ state: { level: 'bad', text: '1 critical' }, cluster: 0 });
+  });
 });
 
 describe('a list the person may not read', () => {

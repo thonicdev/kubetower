@@ -36,6 +36,11 @@ export function summaryOf({
   return { level: 'ok', text: calm === undefined ? all : `${figure(total)} ${calm}` };
 }
 
+/** The graver of two states of one extra, the first where neither is. */
+export function graver(state: ExtensionState, beside: ExtensionState | undefined): ExtensionState {
+  return beside !== undefined && rank(beside.level ?? 'ok') < rank(state.level ?? 'ok') ? beside : state;
+}
+
 const figure = (n: number): string => n.toLocaleString('en-US');
 
 /** A label after its number: "Not ready" is "not ready", and a name keeps its capitals. */
