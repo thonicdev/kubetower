@@ -41,7 +41,7 @@ import type { Deployment as RedisDeployment, InstanceAnswer, Inventory } from '.
 import { configKey, configPath } from '../app/extras/security/data';
 import { BADGE_ANSWERS, CASES as BADGE_CASES } from './netinspect-badges.fixture';
 import { NETINSPECT_ANSWERS, NETINSPECT_AT, NETINSPECT_MANY_ANSWERS, NETINSPECT_MANY_FOLDED_ANSWERS, NETINSPECT_NEW_ANSWERS, NETINSPECT_NEW_AT } from './netinspect.fixture';
-import { PENDING_ANSWERS, PENDING_CHECKOUT, PENDING_NOMINATED_ANSWERS, PENDING_NOMINATED_AT, PENDING_POD, PENDING_POD_AT, PENDING_REFUSED, PENDING_WORKLOAD_ANSWERS } from './pending.fixture';
+import { PENDING_ANSWERS, PENDING_CHECKOUT, PENDING_CHECKS_ANSWERS, PENDING_LONG_ANSWERS, PENDING_NOMINATED_ANSWERS, PENDING_NOMINATED_AT, PENDING_POD, PENDING_POD_AT, PENDING_REFUSED, PENDING_WORKLOAD_ANSWERS } from './pending.fixture';
 import { SECURITY_POLICIES, SECURITY_POLICY } from './policies.fixture';
 import { STORAGE_BARE, STORAGE_CLAIM, STORAGE_OVERVIEW, STORAGE_POD } from './storageinspector.fixture';
 import {
@@ -1870,6 +1870,22 @@ export const EXTRA_SCENES = {
   'extra-argocd-neither': { key: 'argocd', answers: ARGOCD_NEITHER_ANSWERS },
   'extra-argocd-flux': { key: 'argocd', answers: ARGOCD_FLUX_ANSWERS },
   'extra-kubecron': { key: 'kubecron', answers: KUBECRON_ANSWERS },
+  // What the ordinary cluster does not have: a firing missed, a schedule nobody can read, runs in flight at once.
+  'extra-kubecron-odd': {
+    key: 'kubecron',
+    answers: {
+      ...KUBECRON_ANSWERS,
+      [base('kubecron')]: {
+        ...CRON_BOARD,
+        cronJobs: [
+          ...CRONJOBS,
+          cron('data', 'nightly-snapshot-of-the-orders-warehouse', '0 1 * * *', { ago: 32 * HOUR, ahead: 16 * HOUR }, { runs: 6, failed: 0, avg: 61_000, max: 90_000 }, { verdict: 'missed', lateMs: 8 * HOUR }),
+          cron('shop', 'price-refresh', '*/5 * * * *', { ago: MINUTE, ahead: 4 * MINUTE }, { runs: 2016, failed: 4, avg: 301_000, max: 640_000 }, { activeCount: 3 }),
+          { namespace: 'platform', name: 'audit-export', schedule: '0 4 * * *', timeZone: 'Mars/Olympus', suspended: false, verdict: 'unknown', unresolved: 'spec.timeZone is "Mars/Olympus", which is not an IANA zone name', activeCount: 0, runs: [{ name: 'audit-export-1', status: 'Failed', class: 'bad', durationMs: 4_000 }] },
+        ],
+      } satisfies Board & { cronJobs: CronJob[] },
+    },
+  },
   'extra-kubeadjust': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS },
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-kubeadjust-apply': { key: 'kubeadjust', answers: KUBEADJUST_APPLY_ANSWERS, at: 'x/kubeadjust?ns=shop' },
@@ -1960,6 +1976,8 @@ export const EXTRA_SCENES = {
   'extra-netinspect-pod': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.pod },
   'extra-pending': { key: 'pending', answers: PENDING_ANSWERS(EXTRA_CLUSTER) },
   'extra-pending-pod': { key: 'pending', answers: PENDING_ANSWERS(EXTRA_CLUSTER), at: PENDING_POD_AT },
+  'extra-pending-long': { key: 'pending', answers: PENDING_LONG_ANSWERS(EXTRA_CLUSTER) },
+  'extra-pending-checks': { key: 'pending', answers: PENDING_CHECKS_ANSWERS(EXTRA_CLUSTER), at: PENDING_POD_AT },
   // A pod the scheduler nominated a node for, after evicting lower-priority pods there.
   'extra-pending-nominated': { key: 'pending', answers: PENDING_NOMINATED_ANSWERS(EXTRA_CLUSTER), at: PENDING_NOMINATED_AT },
   // Not a page: the tile on a Pending pod's panel, which opens the debug window.
