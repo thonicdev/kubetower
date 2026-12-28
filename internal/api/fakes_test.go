@@ -1060,15 +1060,6 @@ func (fakeReads) RevealHelmNotes(_ context.Context, q HelmRevealQuery) (HelmNote
 // rather than one member doing both jobs.
 const undecodableRelease = "undecodable"
 
-// The dashboard, with **every member of every panel schema carried at least
-// once**.
-//
-// That is not decoration: `TestTheDashboardCarriesEveryMemberTheContractDeclares`
-// drives this and asserts both directions against `api/openapi.yaml`, so a panel
-// entry here that leaves a declared member out fails the test rather than
-// passing quietly. An absent optional member conforms to the response-conformance
-// test, which is exactly why that test cannot see this class of defect and this
-// fake has to be generous.
 // GroupPage carries a kind that answered, one whose count stopped at its bound
 // and one refused, so each shape is validated.
 func (fakeReads) GroupPage(context.Context, string, string, []string) (GroupPage, *Failure) {
@@ -1089,6 +1080,15 @@ func (fakeReads) GroupPage(context.Context, string, string, []string) (GroupPage
 	}, nil
 }
 
+// The dashboard, with **every member of every panel schema carried at least
+// once**.
+//
+// That is not decoration: `TestTheDashboardCarriesEveryMemberTheContractDeclares`
+// drives this and asserts both directions against `api/openapi.yaml`, so a panel
+// entry here that leaves a declared member out fails the test rather than
+// passing quietly. An absent optional member conforms to the response-conformance
+// test, which is exactly why that test cannot see this class of defect and this
+// fake has to be generous.
 func (fakeReads) Overview(context.Context, string) (Overview, *Failure) {
 	collected := testMoment
 	// The trouble row's own record of leaving its state - three days before the

@@ -2,6 +2,8 @@ package overview
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"testing"
@@ -11,8 +13,10 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/resources"
 )
 
 // The page of the Workloads heading.
@@ -22,7 +26,7 @@ var gradedKinds = []GroupKind{{Slug: "pods"}, {Slug: "deployments"}, {Slug: "sta
 
 func workloadsGroup(t *testing.T, c *cluster.Client, namespaces ...string) Group {
 	t.Helper()
-	got, err := WorkloadsGroup(context.Background(), accesstest.Allow(), c, namespaces, gradedKinds)
+	got, err := WorkloadsGroup(context.Background(), accesstest.Allow(), c, resources.Scope{Chosen: namespaces}, gradedKinds)
 	if err != nil {
 		t.Fatalf("WorkloadsGroup: %v", err)
 	}
@@ -153,5 +157,102 @@ func TestThePodsTileCountsThePodsTheClusterPageCounts(t *testing.T) {
 	}
 	if s := podSummary(pods); wrong != 3 || wrong != s.Total-s.Healthy {
 		t.Errorf("the tile counts %d pods in trouble, the cluster's page %d; want 3 on both", wrong, s.Total-s.Healthy)
+	}
+}
+
+// limited is alice, who may list only in the namespaces named.
+func limited(t *testing.T, c *cluster.Client, scope resources.Scope, may ...string) Group {
+	t.Helper()
+	gate := (&accesstest.Reviews{Answer: func(q accesstest.Question) (bool, error) {
+		return slices.Contains(may, q.Attributes.Namespace), nil
+	}}).Gate()
+	var kinds []GroupKind
+	for _, d := range resources.Kinds() {
+		if q, ok := d.ListQuestion(); ok && slices.ContainsFunc(gradedKinds, func(k GroupKind) bool { return k.Slug == d.Kind }) {
+			kinds = append(kinds, GroupKind{Slug: d.Kind, Question: q})
+		}
+	}
+	got, err := WorkloadsGroup(context.Background(), gate, c, scope, kinds)
+	if err != nil {
+		t.Fatalf("WorkloadsGroup: %v", err)
+	}
+	return got
+}
+
+// A list narrowed to nothing is not an empty one.
+func TestAKindThePersonMayListNowhereIsRefusedAndNotZero(t *testing.T) {
+	all := func() []string { return []string{"a", "b", "c"} }
+	for _, chosen := range [][]string{nil, {"a"}, {"a", "b"}} {
+		c := client(deployment("a", "one", 1, 0), deployment("b", "two", 1, 0))
+		got := limited(t, c, resources.Scope{Chosen: chosen, All: all}, "elsewhere")
+		for _, tile := range got.Tiles {
+			var refused *access.Refused
+			if !errors.As(tile.Err, &refused) {
+				t.Errorf("in %v, %s: total %d, error %v; want the refusal", chosen, tile.Slug, tile.Total, tile.Err)
+			}
+		}
+		if !got.Partial || len(got.Trouble) != 0 {
+			t.Errorf("in %v: partial %v, trouble %+v", chosen, got.Partial, got.Trouble)
+		}
+	}
+	// Where the person may list, and there is nothing, zero is the answer.
+	got := limited(t, client(deployment("a", "one", 1, 0)), resources.Scope{All: all}, "c")
+	if d := tileOf(t, got, "deployments"); d.Err != nil || d.Total != 0 || !got.Access.Narrowed || !got.Partial {
+		t.Errorf("nothing where alice may look: %+v, access %+v, partial %v", d, got.Access, got.Partial)
+	}
+}
+
+func TestOnlyAKindTheListComesFromMakesItPartial(t *testing.T) {
+	for slug, want := range map[string]bool{"pods": true, "deployments": true, "jobs": true, "cronjobs": false} {
+		if got := workloadsGroup(t, refuses(slug)); got.Partial != want {
+			t.Errorf("%s refused: partial %v, want %v", slug, got.Partial, want)
+		}
+	}
+	if workloadsGroup(t, client()).Partial {
+		t.Error("everything was read, and the page is partial")
+	}
+}
+
+// A pod folded into its workload is as bad as it was alone.
+func TestAFoldedPodKeepsItsGradeAndItsPlace(t *testing.T) {
+	got := workloadsGroup(t, client(
+		deployment("shop", "zz-half", 3, 2), crashing("shop", "zz-half-7d9f-x", "ReplicaSet", "zz-half-7d9f", hash),
+		deployment("shop", "aa-half", 3, 2),
+		&appsv1.StatefulSet{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: "zz-db"},
+			Spec: appsv1.StatefulSetSpec{Replicas: ptr(3)}, Status: appsv1.StatefulSetStatus{ReadyReplicas: 2}},
+		crashing("shop", "zz-db-0", "StatefulSet", "zz-db", nil),
+	))
+	var rows []string
+	for _, row := range got.Trouble {
+		rows = append(rows, row.Name+" "+row.Class)
+	}
+	want := []string{"zz-db " + ClassBad, "zz-half " + ClassBad, "aa-half " + ClassWarn}
+	slices.Sort(rows[:min(2, len(rows))])
+	if !slices.Equal(rows, want) {
+		t.Errorf("rows %q; want %q, the red ones first", rows, want)
+	}
+}
+
+func ptr(n int32) *int32 { return &n }
+
+func TestThePodsTileSaysTheWorstFirstAndHowTheOthersDivide(t *testing.T) {
+	pod := func(name string, phase corev1.PodPhase, ready bool) *corev1.Pod {
+		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: "shop", Name: name},
+			Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app"}}},
+			Status: corev1.PodStatus{Phase: phase, ContainerStatuses: []corev1.ContainerStatus{{Name: "app", Ready: ready,
+				State: corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}}}}}
+	}
+	got := tileOf(t, workloadsGroup(t, client(
+		pod("p1", corev1.PodPending, false), pod("p2", corev1.PodPending, false),
+		pod("n1", corev1.PodRunning, false), pod("r1", corev1.PodRunning, true), pod("r2", corev1.PodRunning, true),
+		pod("d1", corev1.PodSucceeded, false), crashing("shop", "c1", "", "", nil),
+	)), "pods")
+	var words []string
+	for _, one := range got.Wrong {
+		words = append(words, fmt.Sprintf("%d %s %s", one.Count, one.Word, one.Class))
+	}
+	want := []string{"1 crash looping " + ClassBad, "2 pending " + ClassWarn, "1 not ready " + ClassWarn}
+	if !slices.Equal(words, want) || got.Note != "2 running · 1 completed" {
+		t.Errorf("%q, note %q; want %q", words, got.Note, want)
 	}
 }

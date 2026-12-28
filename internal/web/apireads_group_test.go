@@ -57,12 +57,36 @@ func TestAGroupPageTellsRefusedFailedAndEmptyApart(t *testing.T) {
 func TestAGroupPageIsReviewedForThePerson(t *testing.T) {
 	objects := &fakeObjects{count: map[string]int{"/apis/apps/v1/replicasets": 1}}
 	s, _, _ := occupancyServer(t, true, objects, []string{"default"}, consoleAllowed(func(accesstest.Question) (bool, error) { return false, nil }))
+	for _, chosen := range [][]string{nil, {"default"}, {"default", "shop"}} {
+		page, fail := apiReads{s: s}.GroupPage(asAlice(), "prod", "workloads", chosen)
+		if fail != nil {
+			t.Fatalf("GroupPage: %+v", fail)
+		}
+		for slug := range page.Kinds {
+			if got := groupJSON(t, page, slug); !strings.Contains(got, `"state":"forbidden"`) || strings.Contains(got, `"total"`) {
+				t.Errorf("in %v, %s: %s; the person may list none", chosen, slug, got)
+			}
+		}
+		if !page.Partial {
+			t.Errorf("in %v: nothing was read and the list is not partial", chosen)
+		}
+	}
+}
+
+func TestAGroupPageSaysItHoldsOnlyWhatThePersonMayList(t *testing.T) {
+	objects := &fakeObjects{count: map[string]int{"/apis/apps/v1/namespaces/default/replicasets": 1}}
+	s, _, _ := occupancyServer(t, true, objects, []string{"default", "shop"}, consoleAllowed(func(q accesstest.Question) (bool, error) {
+		return q.Attributes.Namespace == "default", nil
+	}))
 	page, fail := apiReads{s: s}.GroupPage(asAlice(), "prod", "workloads", nil)
 	if fail != nil {
 		t.Fatalf("GroupPage: %+v", fail)
 	}
-	if got := groupJSON(t, page, "replicasets"); strings.Contains(got, `"total":1`) {
-		t.Errorf("replicasets: %s; the person may list none", got)
+	if got := groupJSON(t, page, "replicasets"); !strings.Contains(got, `"total":1`) {
+		t.Errorf("replicasets: %s; one is in the namespace alice may list", got)
+	}
+	if page.AccessNote == "" || strings.Contains(page.AccessNote, "events") || strings.Contains(page.AccessNote, "node") {
+		t.Errorf("access note %q; want one, about counts only", page.AccessNote)
 	}
 }
 

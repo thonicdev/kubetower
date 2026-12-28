@@ -25,7 +25,10 @@ type Group struct {
 	Collected time.Time
 	Tiles     []GroupTile
 	Trouble   []Trouble
-	Access    access.Visible
+	// Partial is a kind Trouble comes from that was not read, or that the person
+	// may not list everywhere: there may be more than Trouble says.
+	Partial bool
+	Access  access.Visible
 }
 
 // GroupTile is one kind's reading. Err is a list that could not be read: the
@@ -60,14 +63,14 @@ type GroupKind struct {
 // cluster's page grades, graded by the same functions, and a count of every
 // other kind. No metrics backend is asked, and no list takes another's tile
 // with it, the pods' included.
-func WorkloadsGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, namespaces []string, kinds []GroupKind) (Group, error) {
+func WorkloadsGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, scope resources.Scope, kinds []GroupKind) (Group, error) {
 	if client == nil || client.Clients == nil {
 		return Group{}, fmt.Errorf("no client for this cluster")
 	}
 	r := resources.ReaderFor(gate, client)
 	// One namespace is asked of the cluster; several are kept out of one list of
 	// every namespace, rather than read one after the other.
-	namespace := ""
+	namespaces, namespace := scope.Chosen, ""
 	if len(namespaces) == 1 {
 		namespace = namespaces[0]
 	}
@@ -104,15 +107,12 @@ func WorkloadsGroup(ctx context.Context, gate *access.Gate, client *cluster.Clie
 			read = func() { cronJobs, *visible, tile.Err = listCronJobs(ctx, r, namespace) }
 		default:
 			read = func() {
-				tile.Total, tile.More, *visible, tile.Err = resources.CountObjects(ctx, r, kind.Question, namespaces)
+				tile.Total, tile.More, *visible, tile.Err = resources.CountObjects(ctx, r, kind.Question, scope)
 			}
 		}
 		tasks = append(tasks, guard(&tile.Err, "the list of "+kind.Slug, read))
 	}
 	gather(tasks...)
-	for _, v := range seen {
-		out.Access = out.Access.Merge(v)
-	}
 	if len(namespaces) > 1 {
 		pods = within(pods, namespaces, podNamespace)
 		deployments = within(deployments, namespaces, func(d *appsv1.Deployment) string { return d.Namespace })
@@ -121,6 +121,10 @@ func WorkloadsGroup(ctx context.Context, gate *access.Gate, client *cluster.Clie
 		jobs = within(jobs, namespaces, func(j *batchv1.Job) string { return j.Namespace })
 		cronJobs = within(cronJobs, namespaces, func(c *batchv1.CronJob) string { return c.Namespace })
 	}
+	out.settle(ctx, r, scope, kinds, seen, map[string]int{
+		"pods": len(pods), "deployments": len(deployments), "statefulsets": len(statefulSets),
+		"daemonsets": len(daemonSets), "jobs": len(jobs),
+	}, map[string]int{"cronjobs": len(cronJobs)})
 
 	// answered runs fill for a kind that is on the page and was read.
 	answered := func(slug string, fill func(*GroupTile)) {
@@ -158,6 +162,35 @@ func WorkloadsGroup(ctx context.Context, gate *access.Gate, client *cluster.Clie
 	})
 	sortTrouble(out.Trouble)
 	return out, nil
+}
+
+// settle closes the reading. A list narrowed to nothing is a refusal where the
+// person may list the kind in none of the namespaces shown, and never a zero.
+// graded and others are how many of each whole list the page holds, by slug:
+// graded where Trouble comes from it.
+func (g *Group) settle(ctx context.Context, r resources.Reader, scope resources.Scope, kinds []GroupKind,
+	seen []access.Visible, graded, others map[string]int) {
+	tasks := make([]task, 0, len(kinds))
+	for i, kind := range kinds {
+		held, listed := graded[kind.Slug]
+		if !listed {
+			held, listed = others[kind.Slug]
+		}
+		tile := &g.Tiles[i]
+		if !listed || held > 0 || tile.Err != nil || !seen[i].Narrowed {
+			continue
+		}
+		tasks = append(tasks, guard(&tile.Err, "where "+kind.Slug+" may be listed", func() {
+			_, _, tile.Err = resources.Listable(ctx, r, kind.Question, scope)
+		}))
+	}
+	gather(tasks...)
+	for i, kind := range kinds {
+		g.Access = g.Access.Merge(seen[i])
+		if _, ok := graded[kind.Slug]; ok && (g.Tiles[i].Err != nil || seen[i].Filtered()) {
+			g.Partial = true
+		}
+	}
 }
 
 // within keeps the items of some namespaces. A new slice: the pods are shared
@@ -259,7 +292,8 @@ func podNote(pods []corev1.Pod) string {
 
 // withPodReasons folds the pods' rows into their workload's: a workload already
 // listed says why its pods are down, and those pods have no row of their own. A
-// pod whose workload is not listed, or that has none, keeps its row.
+// pod whose workload is not listed, or that has none, keeps its row. The row
+// takes the worse of the two grades: a pod that loops is as red folded as alone.
 func withPodReasons(rows []Trouble, pods []corev1.Pod, found []Trouble) []Trouble {
 	type key struct{ kind, namespace, name string }
 	listed := make(map[key]int, len(rows))
@@ -284,6 +318,9 @@ func withPodReasons(rows []Trouble, pods []corev1.Pod, found []Trouble) []Troubl
 		}
 	}
 	for i, pod := range worst {
+		if rank(pod.Class) < rank(rows[i].Class) {
+			rows[i].Class = pod.Class
+		}
 		// A Job already says why it failed, and "not ready" repeats the count.
 		if rows[i].Kind != "Job" && pod.Detail != notReadyStatus {
 			rows[i].Detail += " · " + pod.Detail
