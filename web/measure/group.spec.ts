@@ -75,6 +75,21 @@ for (const width of [1280, 820, 390, 350, 320]) {
   });
 }
 
+test('a name with no place to break stays out of the figure beside it', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem('kubetower.menu.mode', 'hidden');
+  });
+  await page.goto('/?scene=group-favourites');
+  const past = await page.locator('[data-kind-tile="pods"] a').evaluate((one) => {
+    one.textContent = 'kafkamirrormakerconnectors';
+    const text = document.createRange();
+    text.selectNodeContents(one);
+    return text.getBoundingClientRect().right - (one.nextElementSibling?.getBoundingClientRect().left ?? 0);
+  });
+  expect(past).toBeLessThanOrEqual(0);
+});
+
 /** The menu's headings: the name opens the page, the chevron folds, and both can
  *  be touched on a phone. */
 test('a heading with a page has two controls, each a finger wide', async ({ browser }) => {
