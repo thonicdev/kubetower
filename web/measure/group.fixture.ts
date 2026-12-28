@@ -141,6 +141,7 @@ export const NETWORK_BUSY_ANSWERS = network({
       row('Ingress', 'ingresses', 'billing', 'pay', 'Service payments-v1 not found', 'bad'),
       row('Ingress', 'ingresses', 'ops', 'status-page', 'Port 8081 not on Service status', 'bad'),
       row('Service', 'services', 'ingress', 'edge-public', 'Load balancer pending', 'warn'),
+      row('Service', 'services', 'reports', 'nightly-export', 'Stopped', 'muted'),
     ],
   },
 });
@@ -157,4 +158,22 @@ export const NETWORK_FINE_ANSWERS = network({
     [`httproutes.${GATEWAY}`]: kind(4),
   },
   trouble: { state: 'empty', items: [] },
+});
+
+/* Nothing wrong, and two Services whose workloads were scaled to zero. */
+export const NETWORK_STOPPED_ANSWERS = network({
+  collectedAt: '2026-12-28T08:00:00Z',
+  kinds: {
+    services: kind(24, { note: '2 load balancers' }),
+    ingresses: kind(9, { note: '11 hosts' }),
+    endpointslices: kind(26),
+    ingressclasses: kind(1),
+    networkpolicies: kind(3),
+    [`gateways.${GATEWAY}`]: kind(1),
+    [`httproutes.${GATEWAY}`]: kind(4),
+  },
+  trouble: {
+    state: 'ok',
+    items: [row('Service', 'services', 'reports', 'nightly-export', 'Stopped', 'muted'), row('Service', 'services', 'shop', 'summer-sale', 'Stopped', 'muted')],
+  },
 });

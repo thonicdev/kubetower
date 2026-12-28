@@ -198,3 +198,11 @@ func TestTheRowOfAKindTheConsoleDoesNotShipOpensItsObject(t *testing.T) {
 		t.Errorf("the row opens %q; want %q", got, want)
 	}
 }
+
+// The page counts by the tone: a row that is no fault must say that it is not.
+func TestARowThatIsNoFaultSaysSoByItsTone(t *testing.T) {
+	rows := troubleEntries("prod", []overview.Trouble{{Kind: "Service", Name: "a", Class: overview.ClassBad}, {Kind: "Service", Name: "b", Class: overview.ClassMuted}})
+	if rows[0].Tone != "bad" || rows[1].Tone != "muted" {
+		t.Errorf("tones %q and %q; want bad and muted", rows[0].Tone, rows[1].Tone)
+	}
+}
