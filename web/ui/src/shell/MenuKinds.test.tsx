@@ -429,14 +429,14 @@ describe('a favorite is listed whatever it holds', () => {
     fireEvent.click(section()?.querySelector('button[data-favourite="jobs"]') as Element);
     await waitFor(() => {
       expect(section()?.querySelectorAll('a').length).toBe(1);
-  
+    });
+
     // It folds, and stays folded.
     const toggle = section()?.querySelector('[data-group-toggle]');
     if (toggle == null) throw new Error('Favorites cannot be folded');
     fireEvent.click(toggle);
     expect(toggle.getAttribute('aria-expanded')).toBe('false');
     expect(localStorage.getItem('kubetower.menu.favourites')).toBe('folded');
-  });
     fireEvent.click(section()?.querySelector('button[data-favourite="pods"]') as Element);
     await waitFor(() => {
       expect(section()).toBeNull();
