@@ -13,14 +13,6 @@ const HEALTH_LEVEL: Readonly<Record<Summary['health'], Level>> = { ready: 'ok', 
 /** What a cluster has to say: its health, and a ready one's warnings. */
 export const clusterLevel = (s: Summary): Level => (s.health === 'ready' && s.warnings.length > 0 ? 'warn' : HEALTH_LEVEL[s.health]);
 
-/** How many brokers the operator's reason names. Strimzi calls a pod by its
- *  cluster, its pool and its number: any other name is not a broker's. */
-function named(s: Summary): number {
-  const pools = s.pools.filter((p) => p.roles.includes('broker')).map((p) => p.name);
-  const words = new Set((s.reason ?? '').split(/[^a-z0-9.-]+/).map((word) => word.replace(/\.+$/, '')));
-  return [...words].filter((word) => pools.some((pool) => word.startsWith(`${s.name}-${pool}-`) && /^\d+$/.test(word.slice(`${s.name}-${pool}-`.length)))).length;
-}
-
 export const topicLevel = (t: Topic): Level =>
   t.unread !== undefined ? 'unknown' : t.offline > 0 ? 'bad' : t.under > 0 || t.declared?.ready === false ? 'warn' : 'ok';
 
