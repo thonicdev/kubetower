@@ -31,5 +31,6 @@ export function stateOf(data: Overview): ExtensionState {
     floor: !data.complete,
     noun: 'claims',
     one: 'claim',
+    unread: data.volumesRead.state !== 'read' ? 'Volumes not read' : data.classesRead.state !== 'read' ? 'Classes not read' : undefined,
   });
 }

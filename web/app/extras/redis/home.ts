@@ -41,5 +41,5 @@ export const home = async (cluster: string, signal: AbortSignal): Promise<Extens
 
 export function stateOf(data: Inventory): ExtensionState {
   const all = data.namespaces.flatMap((ns) => ns.deployments);
-  return summaryOf({ parts: parts(all), total: all.length, floor: !data.complete, noun: 'deployments', one: 'deployment', calm: calm(all) });
+  return summaryOf({ parts: parts(all), total: all.length, floor: !data.complete, noun: 'deployments', one: 'deployment', calm: calm(all), unread: (data.podsNotes ?? []).length > 0 || (data.slicesNote ?? '') !== '' ? 'Partly read' : undefined });
 }

@@ -6,7 +6,7 @@ import type { Extension, ExtensionState } from '../../extension';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { setKindsMemory } from '../../shell/kindsMemory';
 import { mountApp, stubFetch, type MountedApp } from '../../testing/harness';
-import { STATE_LIMIT_MS } from './extraStates';
+import { STATE_LIMIT_MS, STATE_STALE_MS } from './extraStates';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -47,7 +47,7 @@ describe('the page of the extras', () => {
   it('has the worst first, what is off last, and each emblem in the color of its state', async () => {
     const page = await open(
       [extra('plain'), extra('calm', says({ level: 'ok', text: '9 healthy' })), extra('late', says({ level: 'warn', text: '1 late' })), extra('broken', says({ level: 'bad', text: '2 down' })), extra('inside', undefined, false)],
-      [{ key: 'spare', label: 'Spare', enabled: false }, { key: 'inside', label: 'Inside', enabled: true }],
+      [{ key: 'spare', label: 'Spare', enabled: false }, { key: 'inside', label: 'Inside', enabled: false }],
     );
     await waitFor(() => {
       expect(tiles(page)).toEqual(['brokenFailing2 down', 'lateWarning1 late', 'plain', 'calm9 healthy', 'SpareOff']);
@@ -153,6 +153,60 @@ describe('the page of the extras', () => {
     });
     expect(dropped).toBe(true);
     expect(fine(page)).toBe(false);
+  });
+
+  it('does not count an answer of more than five minutes ago, and reads it again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const waiting: (() => void)[] = [];
+    let asked = 0;
+    const page = await open([
+      extra('one', () => {
+        asked += 1;
+        if (asked === 1) return Promise.resolve({ level: 'ok', text: '9 healthy' });
+        return new Promise((done) => {
+          waiting.push(() => {
+            done({ level: 'bad', text: '1 down' });
+          });
+        });
+      }),
+    ]);
+    await waitFor(() => {
+      expect(fine(page)).toBe(true);
+    });
+    const back = async (after: number): Promise<HTMLElement> => {
+      await act(() => app.router.navigate('/c/prod/group/favourites'));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(after);
+      });
+      await act(() => app.router.navigate('/c/prod/group/extra'));
+      return waitFor(() => {
+        const now = document.querySelector<HTMLElement>('[data-group-page="extra"]');
+        if (now === null) throw new Error('no page yet');
+        return now;
+      });
+    };
+    // A recent one is served as it is.
+    const recent = await back(1000);
+    expect(tiles(recent)).toEqual(['one9 healthy']);
+    expect(asked).toBe(1);
+
+    // Left before the five minutes and opened after them, the answer is still held.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(STATE_STALE_MS / 2);
+    });
+    const later = await back(STATE_STALE_MS / 2);
+    await waitFor(() => {
+      expect(asked).toBe(2);
+    });
+    expect(tiles(later)).toEqual(['one…']);
+    expect(fine(later)).toBe(false);
+    await act(async () => {
+      waiting[0]?.();
+      await Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(tiles(later)).toEqual(['oneFailing1 down']);
+    });
   });
 
   it('gives a favorite the same state', async () => {

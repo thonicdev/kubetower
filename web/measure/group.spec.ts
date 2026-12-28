@@ -27,6 +27,8 @@ for (const width of [1280, 820, 390, 320]) {
         cut: [...document.querySelectorAll<HTMLElement>('[data-kind-tile] *, [data-extra-tile] *')]
           // A word for a screen reader alone is a pixel wide.
           .filter((one) => !one.classList.contains('sr-only'))
+          // The words an emblem draws are part of its picture.
+          .filter((one) => one.closest('svg[data-emblem]') === null)
           .filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== 'inline')
           .map((one) => one.textContent),
       };

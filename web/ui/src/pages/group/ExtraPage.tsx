@@ -43,7 +43,8 @@ export function ExtraPage({ cluster }: { cluster: string }): ReactNode {
   };
   const ordered = ready ? [...items].sort((a, b) => place(a.key) - place(b.key)) : items;
   const fine = ready && levels.includes('ok') && levels.every((level) => level === undefined || level === 'ok' || level === 'off');
-  const known = new Set(items.map((one) => one.key));
+  // One that is not in the menu when it is on has no tile when it is off.
+  const known = new Set([...items.map((one) => one.key), ...extensions.filter((one) => one.nav.menu === false).map((one) => one.key)]);
   const off = (listing?.state === 'ok' ? listing.items : [])
     .filter((one) => !known.has(one.key) && (!one.enabled || one.unavailable !== undefined))
     .sort((a, b) => a.label.localeCompare(b.label));

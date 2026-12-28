@@ -1,5 +1,5 @@
 import { useQueries, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 
 import type { Extension, ExtensionState } from '../../extension';
 import type { Level } from '../../figures/level';
@@ -24,10 +24,12 @@ type Asked = Extension & { home: NonNullable<Extension['home']> };
  * after another, never together, and not again before five minutes: opening the
  * page costs a cluster no more than one extra's page at a time. Those that read
  * the whole cluster come last, and none holds the next more than half a minute.
+ * An answer already too old as the page opens is not given: it is being read again.
  */
 export function useExtraStates(cluster: string, keys: readonly string[]): ReadonlyMap<string, ExtraAnswer> {
   const { extensions } = useShell();
   const client = useQueryClient();
+  const [opened] = useState(() => Date.now());
   const wanted = keys.join(',');
   const asked = useMemo(
     () =>
@@ -41,17 +43,18 @@ export function useExtraStates(cluster: string, keys: readonly string[]): Readon
   const answers = useQueries({ queries: asked.map((one) => ({ ...stateQuery(one, cluster), enabled: false })) });
   useEffect(() => {
     let here = true;
-    void readEach(client, asked, cluster, () => here);
+    void readEach(client, asked, cluster, opened, () => here);
     return () => {
       here = false;
     };
-  }, [client, asked, cluster]);
+  }, [client, asked, cluster, opened]);
   return new Map(
     asked.map((one, i): [string, ExtraAnswer] => {
       const answer = answers[i];
+      if (answer === undefined || isOld(answer, opened)) return [one.key, {}];
       // One whose refresh failed says so: its last answer may no longer hold.
-      if (answer?.isError === true) return [one.key, { error: answer.error }];
-      return [one.key, answer?.data === undefined ? {} : { state: answer.data }];
+      if (answer.isError) return [one.key, { error: answer.error }];
+      return [one.key, answer.data === undefined ? {} : { state: answer.data }];
     }),
   );
 }
@@ -89,12 +92,15 @@ async function inTime(one: Asked, cluster: string, signal: AbortSignal): Promise
   }
 }
 
-async function readEach(client: QueryClient, asked: readonly Asked[], cluster: string, here: () => boolean): Promise<void> {
+/** Whether an answer was already too old when the page opened. */
+const isOld = (last: { dataUpdatedAt: number; errorUpdatedAt: number }, opened: number): boolean => opened - Math.max(last.dataUpdatedAt, last.errorUpdatedAt) >= STATE_STALE_MS;
+
+async function readEach(client: QueryClient, asked: readonly Asked[], cluster: string, opened: number, here: () => boolean): Promise<void> {
   for (const one of asked) {
     if (!here()) return;
     const query = stateQuery(one, cluster);
     const last = client.getQueryState(query.queryKey);
-    if (last?.fetchStatus !== 'fetching' && Date.now() - Math.max(last?.dataUpdatedAt ?? 0, last?.errorUpdatedAt ?? 0) < STATE_STALE_MS) continue;
+    if (last !== undefined && last.fetchStatus !== 'fetching' && !isOld(last, opened)) continue;
     // Its tile says a failure.
     await client.fetchQuery({ ...query, staleTime: 0 }).catch(() => undefined);
   }

@@ -3,6 +3,7 @@ import { summaryOf, type ExtensionState, type Level, type ListPart } from '@kube
 import { KafkaProblem, getOverview, type Overview, type Summary } from './data';
 import { clusterLevel } from './figures';
 import { HEALTH_LABEL } from './parts';
+import { cutNote, noteOf } from './states';
 
 /** The filters, as the head and the address name them. */
 export const FILTERS = ['notReady', 'paused', 'unknown', 'ready', 'warnings'] as const;
@@ -35,4 +36,9 @@ export async function home(cluster: string, signal: AbortSignal): Promise<Extens
   }
 }
 
-export const stateOf = (o: Overview): ExtensionState => summaryOf({ parts: parts(o), total: o.clusters.length, floor: !o.complete, noun: 'clusters', one: 'cluster', calm: calm(o) });
+/** What its page notes under the head, or on a cluster's tile. */
+const unread = (o: Overview): string | undefined =>
+  noteOf('Node pools', o.pools) !== undefined ? 'Node pools not read' : o.clusters.some((s) => cutNote(s) !== undefined) ? 'Partly read' : undefined;
+
+export const stateOf = (o: Overview): ExtensionState =>
+  summaryOf({ parts: parts(o), total: o.clusters.length, floor: !o.complete, noun: 'clusters', one: 'cluster', calm: calm(o), unread: unread(o) });

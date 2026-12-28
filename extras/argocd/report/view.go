@@ -68,6 +68,7 @@ type Tile struct {
 type AreaView struct {
 	Name        string `json:"name"`
 	Kind        string `json:"kind"`
+	Served      bool   `json:"served"`
 	Unavailable string `json:"unavailable,omitempty"`
 	Count       int    `json:"count"`
 	Summary     string `json:"summary,omitempty"`
@@ -202,7 +203,7 @@ func ViewOf(report Report, now time.Time) View {
 	v.AllWell = v.State == "present" && report.Offending == 0 && report.Deleting == 0 && v.Headline == ""
 
 	for _, a := range report.Areas {
-		area := AreaView{Name: a.Name, Kind: a.Kind, Unavailable: a.Unavailable, Count: a.Objects, Note: a.Note}
+		area := AreaView{Name: a.Name, Kind: a.Kind, Served: a.Served, Unavailable: a.Unavailable, Count: a.Objects, Note: a.Note}
 		if a.Unavailable == "" {
 			area.Summary = plural(a.Objects, "object", "objects") + " read"
 		}

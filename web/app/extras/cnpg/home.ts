@@ -1,6 +1,6 @@
 import { summaryOf, type ExtensionState, type Level, type ListPart } from '@kubetower/ui';
 
-import { CnpgProblem, getOverview, type Overview, type Summary } from './data';
+import { CnpgProblem, backupsRead, getOverview, type Overview, type Summary } from './data';
 import { clusterLevel } from './figures';
 
 /** The filters, as the head and the address name them. */
@@ -63,4 +63,18 @@ export async function home(cluster: string, signal: AbortSignal): Promise<Extens
   }
 }
 
-export const stateOf = (o: Overview): ExtensionState => summaryOf({ parts: parts(o), total: o.clusters.length, floor: !o.complete, noun: 'clusters', one: 'cluster', calm: calm(o) });
+/** What its page notes under the head: a kind that is not served says nothing. */
+const unread = ({ sources }: Overview): string | undefined =>
+  !backupsRead(sources) ? 'Backups not read' : sources.some((s) => s.state === 'refused' || s.state === 'failed' || (s.state === 'read' && !s.complete)) ? 'Partly read' : undefined;
+
+export const stateOf = (o: Overview): ExtensionState =>
+  summaryOf({
+    // The head has no filter for it, and the tile of such a cluster is amber.
+    parts: [...parts(o), { key: 'never', level: 'warn', label: 'Never backed up', count: o.clusters.filter((s) => s.backup.state === 'never').length }],
+    total: o.clusters.length,
+    floor: !o.complete,
+    noun: 'clusters',
+    one: 'cluster',
+    calm: calm(o),
+    unread: unread(o),
+  });

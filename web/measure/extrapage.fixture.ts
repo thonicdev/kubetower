@@ -30,6 +30,7 @@ const argocd = (n: number) => ({
   [x('argocd/')]: { applications: many(n, application), complete: true },
   [x('argocd/flux')]: { objects: [], complete: true, absent: 'kind_unknown', message: 'Flux CD is not installed.' },
   [x('argocd/settings')]: { tool: 'auto' },
+  [x('argocd/report')]: { state: 'present', allWell: true, areas: [], sets: [], setTotal: 2, setFailing: 0, projects: [], projectTotal: 1 },
 });
 const kafka = (warnings: string[]) => ({
   [x('kafka/')]: { complete: true, pools: { state: 'read', complete: true }, clusters: many(2, (i) => ({ namespace: 'shop', name: `events-${String(i)}`, health: 'ready', warnings: i === 0 ? warnings : [], listeners: [], pools: [], brokers: 3, controllers: 3 })) },
@@ -83,6 +84,8 @@ const storage = {
     volumes: [],
     classes: [],
     snapshots: { state: 'absent' },
+    volumesRead: { state: 'read' },
+    classesRead: { state: 'read' },
   },
 };
 const security = {

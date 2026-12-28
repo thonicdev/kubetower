@@ -12,6 +12,7 @@ export function summaryOf({
   noun,
   one,
   calm,
+  unread,
 }: {
   parts: readonly ListPart[];
   total: number;
@@ -20,9 +21,12 @@ export function summaryOf({
   one: string;
   /** What is true of each of them where nothing is wrong: "healthy". */
   calm?: string | undefined;
+  /** What the page says it could not read, beside the list: "Backups not read". Nothing is fine over it. */
+  unread?: string | undefined;
 }): ExtensionState {
   const ge = floor ? '≥ ' : '';
-  const wrong = parts
+  const missing: ListPart[] = unread === undefined ? [] : [{ key: 'unread', level: 'unknown', label: unread, count: 1, all: true }];
+  const wrong = [...parts, ...missing]
     .flatMap((p) => (p.count > 0 && p.level !== undefined && p.level !== 'ok' && p.level !== 'off' ? [{ ...p, level: p.level }] : []))
     .sort((a, b) => rank(a.level) - rank(b.level))[0];
   if (wrong !== undefined) return { level: wrong.level, text: wrong.all === true ? wrong.label : `${ge}${figure(wrong.count)} ${inLine(wrong.label)}` };

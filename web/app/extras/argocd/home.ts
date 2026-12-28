@@ -2,6 +2,7 @@ import { ApiError, summaryOf, type ExtensionState, type Level, type ListPart } f
 
 import { getDelivery, type Application, type Refusal } from './data';
 import { getFlux, type FluxObject } from './flux';
+import { getReport, type ReportAnswer } from './report';
 import { DEFAULT_SETTINGS, getSettings } from './settings';
 import { HEALTH_TONE, spoken, tileToneOf } from './words';
 
@@ -29,7 +30,26 @@ export async function home(cluster: string, signal: AbortSignal): Promise<Extens
     const objects = list.state === 'ok' ? list.items : [];
     engines.push({ absent: refusal === 'kind_unknown', wrong: objects.flatMap(wrongOfFlux), total: objects.length, floor: cut === true });
   }
-  return stateOf(engines);
+  const state = stateOf(engines);
+  // The ApplicationSets are in the report alone, which lists the cluster again:
+  // it is asked for only where all the rest is fine.
+  if (tool === 'flux' || engines[0]?.absent === true || (state.level !== undefined && state.level !== 'ok')) return state;
+  const report = await getReport(cluster, signal).catch((error: unknown) => {
+    if (signal.aborted) throw error;
+    return undefined;
+  });
+  return stateOfReport(report) ?? state;
+}
+
+/** What the report adds to Applications that are all fine, or nothing. */
+export function stateOfReport(answer: ReportAnswer | undefined): ExtensionState | undefined {
+  const view = answer?.view;
+  if (view === undefined) return { level: 'unknown', text: 'ApplicationSets not read' };
+  if (view.setFailing > 0) return { level: 'bad', text: `${view.setFailing.toLocaleString('en-US')} ${view.setFailing === 1 ? 'ApplicationSet' : 'ApplicationSets'} failing` };
+  const areas = view.areas.filter((area) => area.served !== false);
+  const unread = areas.find((area) => area.unavailable !== undefined);
+  if (unread !== undefined) return { level: 'unknown', text: `${unread.name} not read` };
+  return areas.some((area) => area.note !== undefined) ? { level: 'unknown', text: 'Partly read' } : undefined;
 }
 
 export function stateOf(engines: readonly Engine[]): ExtensionState {
