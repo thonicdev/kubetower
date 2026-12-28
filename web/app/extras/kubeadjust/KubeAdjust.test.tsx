@@ -37,6 +37,10 @@ function stub(replies: Replies): { fetch: ReturnType<typeof vi.fn>; signals: Map
   return { fetch, signals };
 }
 
+/** What the page asked KubeAdjust's own route: whether the cluster is
+ *  read-only is the console's to answer. */
+const readsOf = (fetch: ReturnType<typeof vi.fn>): string[] => fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/x/'));
+
 function mount(path: string): ReturnType<typeof createMemoryRouter> {
   const router = createMemoryRouter([{ path: 'c/:cluster', children: kubeadjust.routes }], {
     initialEntries: [`/c/docker-desktop/${path}`],
@@ -787,7 +791,7 @@ describe('KubeAdjust', () => {
     expect(drawn()).toEqual(['danger:1', 'overkill:3']);
     expect(block()).toBe(`${finding.kubectl}\n${cpu.kubectl}`);
     // Three chips, one read: a filter is the page's, never the cluster's.
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(readsOf(fetch)).toHaveLength(1);
   });
 
   it('says a filter left nothing, apart from a namespace with nothing to change', async () => {
@@ -897,7 +901,7 @@ describe('KubeAdjust', () => {
     mount(`${PAGE_PATH}?ns=shop&view=nodes&cat=memory`);
     await screen.findByRole('heading', { name: 'api' });
     expect(document.getElementById('kubeadjust')?.getAttribute('data-view')).toBe('namespace');
-    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([`${ROUTE}?ns=shop`]);
+    expect(readsOf(fetch)).toEqual([`${ROUTE}?ns=shop`]);
   });
 
   it('aborts the read in flight when another namespace is asked for', async () => {

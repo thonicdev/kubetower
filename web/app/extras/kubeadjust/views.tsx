@@ -687,7 +687,7 @@ function Suggestions({ cluster, page, asked, onCategory }: { cluster: string; pa
                 </pre>
                 <div className="mt-2 flex items-center gap-2">
                   <CopyButton value={text} label="Copy all" selectRef={block} />
-                  <span data-restarts="" className="text-2xs text-warn" title="Each of these restarts every pod of its workload. ">
+                  <span data-restarts="" className="text-2xs text-warn" title="Each of these restarts every pod of its workload.">
                     Restarts pods
                   </span>
                 </div>

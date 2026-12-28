@@ -596,7 +596,7 @@ const CONFIRM_WORD = 'confirm';
 async function change(path: string, body: unknown): Promise<Applied> {
   let answer: Applied;
   try {
-    answer = await request<Applied>(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    answer = await request<Applied>(path, { method: 'POST', body });
   } catch (error) {
     throw said(error);
   }

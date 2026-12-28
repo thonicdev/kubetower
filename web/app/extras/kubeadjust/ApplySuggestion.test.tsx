@@ -56,14 +56,14 @@ function stub(...replies: (() => Response | Promise<Response>)[]): { url: string
   return asked;
 }
 
-function mount(over: Partial<Row> = {}, readOnly: boolean | undefined = false): { invalidated: ReturnType<typeof vi.fn> } {
+function mount(over: Partial<Row> = {}, readOnly: boolean | 'not known' = false): { invalidated: ReturnType<typeof vi.fn> } {
   const client = new QueryClient();
   const invalidated = vi.fn(() => Promise.resolve());
   client.invalidateQueries = invalidated as never;
   render(
     <QueryClientProvider client={client}>
       <MemoryRouter>
-        <ApplySuggestion cluster="kind" row={{ ...row, ...over }} readOnly={readOnly} />
+        <ApplySuggestion cluster="kind" row={{ ...row, ...over }} readOnly={readOnly === 'not known' ? undefined : readOnly} />
       </MemoryRouter>
     </QueryClientProvider>,
   );
@@ -175,7 +175,7 @@ describe('Apply a suggestion', () => {
     expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy command' })).toBeTruthy();
     cleanup();
-    mount({}, undefined);
+    mount({}, 'not known');
     expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull();
     cleanup();
     mount({ workloadKind: 'Job', kubectl: '' });
