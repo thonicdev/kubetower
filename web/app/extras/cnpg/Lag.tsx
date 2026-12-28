@@ -1,6 +1,6 @@
 import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
-import { OldAnswer, Pending, Pill, btnSecondary } from '@kubetower/ui';
+import { Mark, OldAnswer, Pending, Pill, btnSecondary } from '@kubetower/ui';
 
 import { CnpgProblem, type Lag, type ReplicaLag } from './data';
 import { seconds } from './parts';
@@ -13,39 +13,36 @@ import { Problem } from './states';
  * refusal, a missing psql, a timeout, a cut or unreadable answer - and none is
  * drawn as 0 s; a lag Postgres did not report is a dash.
  */
-export function LagBar({ lag, started, onRead }: { lag: UseQueryResult<Lag>; started: boolean; onRead: () => void }): ReactNode {
+export function LagButton({ lag, started, onRead }: { lag: UseQueryResult<Lag>; started: boolean; onRead: () => void }): ReactNode {
   return (
-    <div className="flex flex-col gap-2" data-lag={started ? (lag.isError ? 'failed' : lag.data !== undefined ? 'read' : 'reading') : 'off'}>
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          className={btnSecondary}
-          onClick={onRead}
-          disabled={lag.isFetching}
-          data-lag-read=""
-          title="Run one fixed read-only psql query in the primary's postgres container, as you (create pods/exec)"
-        >
-          {lag.isFetching ? 'Reading…' : started ? 'Read again' : 'Read lag'}
-        </button>
-        {lag.data !== undefined && lag.data.replicas.length === 0 ? (
-          <Pill neutral="muted" title="The primary streams to no standby">
-            no standby streaming
-          </Pill>
-        ) : null}
-      </div>
+    <button
+      type="button"
+      className={btnSecondary}
+      onClick={onRead}
+      disabled={lag.isFetching}
+      data-lag-read=""
+      title="Run one fixed read-only psql query in the primary's postgres container, as you (create pods/exec)"
+    >
+      {lag.isFetching ? 'Reading…' : started ? 'Read again' : 'Read lag'}
+    </button>
+  );
+}
+
+/** What the read is at, over the instances: old, refused, failed, or of nobody. */
+export function LagState({ lag }: { lag: UseQueryResult<Lag> }): ReactNode {
+  return (
+    <div className="flex flex-col gap-1 px-3 not-empty:py-1.5">
       <OldAnswer query={lag} />
-      {lag.data === undefined ? (
-        lag.isError ? (
-          <LagProblem error={lag.error} />
-        ) : lag.isFetching ? (
-          <Pending what="the lag" />
+      {lag.data !== undefined ? (
+        lag.data.replicas.length === 0 ? (
+          <p className="text-xs text-muted" title="The primary streams to no standby">
+            no standby streaming
+          </p>
         ) : null
-      ) : lag.data.replicas.length === 0 ? null : (
-        <ul className="flex flex-col divide-y divide-line" aria-label="Replication lag" data-lag-table="">
-          {lag.data.replicas.map((r) => (
-            <Row key={r.name} r={r} />
-          ))}
-        </ul>
+      ) : lag.isError ? (
+        <LagProblem error={lag.error} />
+      ) : (
+        <Pending what="the lag" compact />
       )}
     </div>
   );
@@ -54,30 +51,27 @@ export function LagBar({ lag, started, onRead }: { lag: UseQueryResult<Lag>; sta
 function Figure({ label, hint, v }: { label: string; hint: string; v: number | undefined }): ReactNode {
   return (
     <span className="flex items-baseline gap-1" title={v === undefined ? 'Not measured: Postgres reported no lag, nothing was replayed lately' : hint}>
-      <span className={v === undefined ? 'text-muted' : 'text-sm font-semibold'}>{v === undefined ? '—' : seconds(v)}</span>
+      <span className={v === undefined ? 'text-muted' : 'text-fg'}>{v === undefined ? '—' : seconds(v)}</span>
       <span className="text-2xs text-muted">{label}</span>
     </span>
   );
 }
 
-/** One standby: the figures go under its name where the card is narrow. */
-function Row({ r }: { r: ReplicaLag }): ReactNode {
+/** One standby's three lags, and what it does where it does not stream or is waited for. */
+export function LagFigures({ r }: { r: ReplicaLag }): ReactNode {
+  const said = [...(r.state === 'streaming' ? [] : [r.state]), ...(r.sync === '' || r.sync === 'async' ? [] : [r.sync])].join(' · ');
   return (
-    <li className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1.5 text-sm" data-lag-replica={r.name}>
-      <span className="flex max-w-full min-w-0 flex-wrap items-center gap-2">
-        <span className="max-w-full truncate font-medium" title={r.name}>
-          {r.name}
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-0.5 tabular-nums" data-lag-replica={r.name}>
+      {said === '' ? null : (
+        <span className="flex items-center gap-1.5 text-fg">
+          {r.state === 'streaming' ? null : <Mark level="warn" size={11} />}
+          {said}
         </span>
-        <Pill tone={r.state === 'streaming' ? undefined : 'warn'} title={r.sync === '' ? undefined : r.sync}>
-          {r.sync === '' || r.sync === 'async' ? r.state : `${r.state} · ${r.sync}`}
-        </Pill>
-      </span>
-      <span className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums">
-        <Figure label="write" hint="Primary flushed WAL until the standby wrote it" v={r.write} />
-        <Figure label="flush" hint="Until the standby flushed it to disk" v={r.flush} />
-        <Figure label="replay" hint="Until the standby replayed it" v={r.replay} />
-      </span>
-    </li>
+      )}
+      <Figure label="replay" hint="Primary flushed WAL until the standby replayed it" v={r.replay} />
+      <Figure label="flush" hint="Until the standby flushed it to disk" v={r.flush} />
+      <Figure label="write" hint="Until the standby wrote it" v={r.write} />
+    </span>
   );
 }
 

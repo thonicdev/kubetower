@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 import type { NavGroup } from '../api';
+import { GROUP } from '../router/pages';
 
 /**
  * Which left-menu groups a person opened, remembered across navigations.
@@ -242,6 +243,32 @@ export function groupIsOpen(
   return arrangement === null ? defaultOpen(group) : arrangement.includes(group.key);
 }
 
+const FAVOURITES_KEY = 'kubetower.menu.favourites';
+let favourites: boolean | undefined;
+
+/** Whether the Favorites are open: they are until a person folds them. Told
+ *  through `subscribeToOpenGroups`, as the groups are. */
+export function favouritesOpen(): boolean {
+  if (favourites === undefined) {
+    try {
+      favourites = localStorage.getItem(FAVOURITES_KEY) !== 'folded';
+    } catch {
+      favourites = true;
+    }
+  }
+  return favourites;
+}
+
+export function setFavouritesOpen(open: boolean): void {
+  favourites = open;
+  try {
+    localStorage.setItem(FAVOURITES_KEY, open ? 'open' : 'folded');
+  } catch {
+    // As `commit`: it then lasts as long as the window.
+  }
+  notify();
+}
+
 function commit(keys: readonly string[]): void {
   snapshot = keys;
   try {
@@ -285,6 +312,7 @@ function parseStored(raw: string | null): readonly string[] | null {
  *  included, or one test's arrangement is still in memory for the next. */
 export function resetOpenGroups(): void {
   snapshot = undefined;
+  favourites = undefined;
   visiting = undefined;
   listeners.clear();
 }
@@ -323,6 +351,8 @@ export function resetOpenGroups(): void {
  */
 export function groupHoldsPath(group: NavGroup, pathname: string): boolean {
   const here = underCluster(pathname);
+  // Its own page.
+  if (here === underCluster(`/c/x/${GROUP}/${group.key}`)) return true;
   const held = group.items.some((item) => {
     const href = pathOf(item.href);
     if (href === '') return false;

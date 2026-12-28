@@ -9,7 +9,7 @@ import { OneClusterLanding } from '../clusters/OneClusterLanding';
 import type { Extension } from '../extension';
 import { Shell } from '../shell/Shell';
 import { Pending } from '../state/StateNotice';
-import { APPS, CUSTOM, EXTENSION, FORWARDS, HELM, loadPage, type PageKey } from './pages';
+import { APPS, CUSTOM, EXTENSION, FORWARDS, GROUP, HELM, loadPage, type PageKey } from './pages';
 import { RouteError } from './RouteError';
 
 /**
@@ -39,7 +39,7 @@ import { RouteError } from './RouteError';
  * import this file back without a cycle; the export below is unchanged for the
  * menu.
  */
-export const NON_KIND_SEGMENTS: readonly string[] = [APPS, HELM, FORWARDS, EXTENSION];
+export const NON_KIND_SEGMENTS: readonly string[] = [APPS, HELM, FORWARDS, EXTENSION, GROUP];
 
 /**
  * The route tree.
@@ -180,6 +180,8 @@ export function buildRoutes(extensions: readonly Extension[]): RouteObject[] {
             // not a kind, so a page of its own beside Helm and with Helm's
             // hazard - a kind literally named `port-forwards` is shadowed here.
             { path: FORWARDS, ...page('forwards') },
+            // The page of one of the menu's headings.
+            { path: `${GROUP}/:group`, ...page('group') },
             // One kind, listed. `/c/:cluster/pods`, `/c/:cluster/nodes`, …
             { path: ':kind', ...page('resourceList') },
             // **One object, at an address of its own.** Two routes, and which
