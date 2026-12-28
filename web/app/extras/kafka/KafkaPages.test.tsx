@@ -365,6 +365,14 @@ describe('one Kafka cluster', () => {
     expect(document.querySelector('[data-topic="denied"] [title="KafkaTopic denied-topic"]')?.textContent).toBe('KafkaTopic not ready');
   });
 
+  it('says on the map too that a topic was not read and that its KafkaTopic is not ready', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const one = { ...(s.topics[0] as State['topics'][number]), name: 'denied', internal: false, offline: 0, under: 0, bytes: null, declared: { name: 'denied-topic', ready: false }, unread: { code: 'denied', message: 'no' } };
+    draw('/clusters/shop/events?as=map', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one] } });
+    await drawn('[data-topic-flat="denied"]');
+    expect(document.querySelector('[data-topic-flat="denied"] a')?.getAttribute('title')).toMatch(/^Not read: .+ · KafkaTopic not ready$/);
+  });
+
   it('draws the state of its cluster, each broker once they answer, and every listener', async () => {
     const d = kafkaAnswers('demo')[EVENTS] as Detail;
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
