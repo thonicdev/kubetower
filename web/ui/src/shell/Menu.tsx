@@ -57,6 +57,7 @@ import {
 } from './menuMemory';
 import { FoundObjects, useFoundObjects } from './FoundObjects';
 import { glyphForEntry, glyphForGroup, kindOfHref } from './kindGlyph';
+import { kindSlugOf, unusedKind } from './unusedKinds';
 import { useChosenNamespaces, withNamespaces } from './namespaceMemory';
 import { rememberGroup, rememberedGroup } from './navMemory';
 import { KindsToggle } from './KindsToggle';
@@ -397,16 +398,6 @@ const Sieve = createContext<SieveValue>({
   canMark: false,
 });
 
-/** The kind a menu row opens, or `undefined` where it is not a kind: Overview
- *  (no segment), and Helm, port-forwards and an extension's pages, which the
- *  route table mounts under the cluster (`NON_KIND_SEGMENTS`). Only a kind has
- *  an occupancy. An extension's page can be a favorite too, kept beside the
- *  kinds (`favouriteExtras.ts`). */
-function kindSlugOf(href: string | undefined): string | undefined {
-  const slug = kindOfHref(href);
-  return slug === undefined || NON_KIND_SEGMENTS.includes(slug) ? undefined : slug;
-}
-
 function sieveFor(
   kinds: Readonly<Record<string, { state: string }>> | undefined,
   choice: ReturnType<typeof useKindsChoice>,
@@ -417,9 +408,7 @@ function sieveFor(
     hide: hiding
       ? (item) => {
           const slug = kindSlugOf(item.href);
-          return (
-            slug !== undefined && slug !== here && kinds[slug]?.state === 'none' && !choice.isFavourite(slug)
-          );
+          return slug !== here && unusedKind(slug, kinds, choice.isFavourite);
         }
       : undefined,
     favourites: choice.favourites,
