@@ -14,6 +14,15 @@ const broker = (over: Partial<Broker>): Broker => ({ id: 1, ready: true, registe
 afterEach(cleanup);
 
 describe("a broker's state", () => {
+  it('draws what each broker said, and none in green where all are fine in a cluster that is not ready', () => {
+    const of = (health: Summary['health']): Summary => ({ namespace: 'shop', name: 'events', health, warnings: [], listeners: [], pools: [], brokers: 2, controllers: 2 });
+    const fine = [broker({ id: 0 }), broker({ id: 1 })];
+    expect(plates(of('ready'), fine)).toEqual(['ok', 'ok']);
+    expect(plates(of('notReady'), fine)).toEqual(['unknown', 'unknown']);
+    expect(plates(of('notReady'), [broker({ id: 0 }), broker({ id: 1, registered: false })])).toEqual(['ok', 'bad']);
+    expect(plates(of('ready'), [])).toEqual(['ok', 'ok']);
+  });
+
   it('is not calm where it was not read, was not registered or is filling up', () => {
     expect(brokerLevel(broker({}))).toBe('ok');
     expect(brokerLevel(broker({ unread: { code: 'timeout', message: 'No answer.' } }))).toBe('unknown');
@@ -38,16 +47,18 @@ describe("a broker's state", () => {
     const down = card(broker({ pod: 'events-main-1', ready: false }));
     expect(down?.getAttribute('data-level')).toBe('bad');
     expect(down?.textContent).toContain('Pod not ready');
-    expect(down?.querySelector('svg')?.getAttribute('aria-label')).toBe('Broker 1: Pod not ready');
-    expect(down?.querySelector('[data-deck]')?.getAttribute('data-deck')).toBe('bad');
-    // Ten percent of a disk is no trouble: no mark beside it.
-    expect(down?.querySelector('.text-3xl svg')).toBeNull();
+    expect(down?.querySelector('[data-mark="bad"]')).not.toBeNull();
+    // Ten percent of a disk is no trouble: its bar stays green.
+    const bar = (li: Element | null) => li?.querySelector<HTMLElement>('[data-meter] .h-full')?.style.background;
+    expect(bar(down)).toBe('var(--color-ok)');
     cleanup();
-    expect(card(broker({ pod: 'events-main-1', disk: disk(80) }))?.querySelector('.text-3xl [data-mark="warn"]')).not.toBeNull();
+    const full = card(broker({ pod: 'events-main-1', disk: disk(80) }));
+    expect(full?.querySelector('[data-mark="warn"]')).not.toBeNull();
+    expect(bar(full)).toBe('var(--color-warn)');
     cleanup();
     const up = card(broker({ pod: 'events-main-1' }));
     expect(up?.textContent).not.toContain('Pod not ready');
-    expect(up?.querySelector('[data-deck]')?.getAttribute('data-deck')).toBe('ok');
+    expect(up?.querySelector('[data-mark]')).toBeNull();
   });
 
   it('makes no more plates than a tower draws, however many brokers are declared', () => {
@@ -64,14 +75,14 @@ describe("a broker's state", () => {
           <Brokers state={{ ...state, brokers: [b] }} old={false} href="/" />
         </MemoryRouter>,
       );
-      const { innerHTML, textContent } = container;
+      const [meter, textContent] = [container.querySelector('[data-meter]')?.getAttribute('data-meter'), container.textContent];
       cleanup();
-      return { innerHTML, textContent };
+      return { meter, textContent };
     };
     const unknown = draw(broker({ disk: null }));
     expect(unknown.textContent).toContain('—');
     expect(unknown.textContent).not.toContain('0%');
-    const picture = (html: string) => /<svg.*?<\/svg>/s.exec(html)?.[0].replace(/aria-label="[^"]*"/, '');
-    expect(picture(unknown.innerHTML)).not.toBe(picture(draw(broker({ disk: disk(0) })).innerHTML));
+    expect(unknown.meter).toBe('unknown');
+    expect(draw(broker({ disk: disk(0) }))).toEqual({ meter: '0', textContent: expect.stringContaining('0%') as string });
   });
 });

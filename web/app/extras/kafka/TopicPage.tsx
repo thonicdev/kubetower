@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { FilterBox, Pending, Pill, WayBack, Windowed, btnSecondary, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
+import { Breakable, FilterBox, Pending, Pill, WayBack, Windowed, btnSecondary, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
 import { as, clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
 import { GroupsView } from './GroupsView';
@@ -22,7 +22,9 @@ export function TopicPage(): ReactNode {
       <header className="flex items-start gap-3">
         <WayBack fallback={up} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <h1 className="text-xl font-medium break-all">{topic}</h1>
+          <h1 className="text-xl font-medium wrap-anywhere">
+            <Breakable text={topic} />
+          </h1>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
             {d === undefined ? null : <ViaPill via={d.via} named />}
             {d?.internal === true ? <Pill neutral="muted">Internal</Pill> : null}
@@ -160,7 +162,9 @@ function Setting({ c }: { c: Config }): ReactNode {
       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 border-b border-line px-3 py-2 last:border-b-0 md:grid-cols-[20rem_minmax(0,1fr)_auto]" // style-allow: columns that line up from one row to the next
       data-setting={c.name}
     >
-      <dt className={`break-all ${c.own ? 'font-medium' : 'text-muted'}`}>{c.name}</dt>
+      <dt className={`wrap-anywhere ${c.own ? 'font-medium' : 'text-muted'}`}>
+        <Breakable text={c.name} />
+      </dt>
       <dd className="order-3 col-span-2 font-mono text-xs break-all md:order-none md:col-span-1">
         {c.sensitive ? <Pill neutral="muted">Hidden</Pill> : c.value === null || c.value === '' ? <span className="text-muted">{DASH}</span> : c.value}
         {c.cut === true ? <Pill tone="warn">Cut</Pill> : null}

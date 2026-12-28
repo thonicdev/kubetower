@@ -21,14 +21,6 @@ export function bytes(n: number | null): string {
 
 export const count = (n: number | null): string => (n === null ? DASH : n.toLocaleString('en-US'));
 
-export function HealthPill({ health, reason }: { health: Health; reason?: string | undefined }): ReactNode {
-  return (
-    <Pill tone={health === 'notReady' ? 'bad' : undefined} title={reason}>
-      {HEALTH_LABEL[health]}
-    </Pill>
-  );
-}
-
 /** Why a listener's credentials are not sent. */
 const REFUSED: Readonly<Record<NonNullable<Listener['refused']>, string>> = {
   unencrypted: 'Not encrypted: no credentials are sent',
@@ -38,18 +30,15 @@ const REFUSED: Readonly<Record<NonNullable<Listener['refused']>, string>> = {
 };
 
 /** How one listener is reached: its name, whether it is encrypted, and what it asks for. */
-export function ListenerPill({ listener: l, used }: { listener: Listener; used: boolean }): ReactNode {
+export function ListenerWords({ listener: l, used }: { listener: Listener; used: boolean }): ReactNode {
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs ${used ? 'border-accent text-fg' : 'border-line text-muted'}`}
+      className={`flex gap-1 tabular-nums ${used ? 'font-medium text-fg' : ''}`}
       data-listener={l.name}
       data-used={used ? '' : undefined}
       title={used ? 'The listener this page reads through' : l.refused === undefined ? undefined : REFUSED[l.refused]}
     >
-      <span className="font-medium">{l.name}</span>
-      <span className="tabular-nums">{l.port}</span>
-      {l.tls ? <span>TLS</span> : null}
-      {l.auth === undefined ? null : <span className="text-warn">{l.auth}</span>}
+      {[l.name, l.port, ...(l.tls ? ['TLS'] : []), ...(l.auth === undefined ? [] : [l.auth])].join(' ')}
     </span>
   );
 }
@@ -60,7 +49,7 @@ export function ViaPill({ via, named = false }: { via: Via; named?: boolean }): 
     <>
       {named && via.user !== undefined ? (
         <Pill neutral="muted" title={`Read as this KafkaUser, on the listener ${via.listener}`}>
-          <span className="break-all" data-as={via.user}>
+          <span className="wrap-anywhere" data-as={via.user}>
             {via.user}
           </span>
         </Pill>
@@ -95,19 +84,19 @@ export function UserPick({ users, value, open, onPick }: { users: readonly User[
   );
 }
 
-/** A thin bar, `part` of `whole`; empty when either is unknown. One that says a state takes its `color`. */
-export function Bar({ part, whole, tone = 'bg-accent', color, label }: { part: number | null; whole: number | null; tone?: string; color?: string; label?: string }): ReactNode {
+/** A thin bar, `part` of `whole`; empty when either is unknown. */
+export function Bar({ part, whole, tone = 'bg-accent', label }: { part: number | null; whole: number | null; tone?: string; label?: string }): ReactNode {
   const share = part === null || whole === null || whole <= 0 ? 0 : Math.min(1, part / whole);
   return (
     <span className="flex h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/5" title={label}>
-      <span className={`h-full rounded-full ${color === undefined ? tone : ''}`} style={{ width: `${String(share === 0 ? 0 : Math.max(2, share * 100))}%`, background: color }} />
+      <span className={`h-full rounded-full ${tone}`} style={{ width: `${String(share === 0 ? 0 : Math.max(2, share * 100))}%` }} />
     </span>
   );
 }
 
 export function Tabs<T extends string>({ tabs, value, onPick, label }: { tabs: readonly { key: T; label: string; count?: number | string | undefined }[]; value: T; onPick: (t: T) => void; label: string }): ReactNode {
   return (
-    <div role="tablist" aria-label={label} className="flex overflow-x-auto overflow-y-hidden border-b border-line md:gap-1">
+    <div role="tablist" aria-label={label} className="flex overflow-x-auto overflow-y-hidden border-b border-line max-sm:flex-wrap md:gap-1">
       {tabs.map((t) => (
         <button
           key={t.key}
