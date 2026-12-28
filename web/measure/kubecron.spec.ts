@@ -63,3 +63,25 @@ for (const width of [320, 350, 360, 375, 390]) {
     });
   }
 }
+
+for (const [width, lines] of [[320, 3], [390, 2]] as const) {
+  test(`at ${String(width)} in the console, the counts have the width, and the button leaves the name alone`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-kubecron&welcome=off');
+    await page.locator('main [data-filters]').waitFor();
+    const drawn = await page.evaluate(() => {
+      const name = document.querySelector('main h1') as Element;
+      const letters = document.createRange();
+      letters.selectNodeContents(name);
+      const button = [...document.querySelectorAll('main button')].find((b) => /Refresh|Reading/.test(b.textContent)) as Element;
+      return {
+        lines: new Set([...document.querySelectorAll('main [data-filters] li')].map((e) => Math.round(e.getBoundingClientRect().top))).size,
+        apart: button.getBoundingClientRect().left - letters.getBoundingClientRect().right,
+        below: (document.querySelector('main [data-filters]') as Element).getBoundingClientRect().top - button.getBoundingClientRect().bottom,
+      };
+    });
+    expect(drawn.lines).toBeLessThanOrEqual(lines);
+    expect(drawn.apart).toBeGreaterThan(0);
+    expect(drawn.below).toBeGreaterThanOrEqual(-4);
+  });
+}

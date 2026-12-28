@@ -80,8 +80,9 @@ export function KubeCron(): ReactNode {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <div className="flex items-start gap-2">
-        <div className="min-w-0 flex-1">
+      {/* On a phone the counts have the width, under the name and the button. */}
+      <div className="relative flex items-start gap-2">
+        <div className="min-w-0 flex-1 max-sm:[&_h1]:pr-22">
           {rows === undefined ? (
             <h1 className="text-xl font-medium">KubeCron</h1>
           ) : (
@@ -102,7 +103,7 @@ export function KubeCron(): ReactNode {
           type="button"
           onClick={() => void answer.refetch()}
           disabled={answer.isFetching}
-          className={btnSecondary}
+          className={`${btnSecondary} max-sm:absolute max-sm:top-0 max-sm:right-0`}
         >
           {answer.isFetching ? 'Reading…' : 'Refresh'}
         </button>
