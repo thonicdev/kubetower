@@ -126,6 +126,13 @@ type Definition struct {
 	// Refresh is how often this kind's list is worth re-reading, where known
 	// (native project kinds); zero for a CRD.
 	Refresh time.Duration
+	// Unready is why the API server does not serve the kind, as
+	// `NamesAccepted: KindConflict`; empty where it does, or says nothing.
+	Unready string
+	// Deleting is a definition being deleted, its objects with it.
+	Deleting bool
+	// Since is when either began.
+	Since time.Time
 	// native marks a project kind the API server serves itself (native.go):
 	// no CRD defines it, so it resolves through discovery alone.
 	native bool

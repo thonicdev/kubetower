@@ -6,6 +6,7 @@ package customresources
 
 import (
 	"strings"
+	"time"
 	"unicode"
 
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -49,7 +50,33 @@ func definitionFrom(object *unstructured.Unstructured) (Definition, bool) {
 		// Unserved, but a version still lets an error name the kind fully.
 		definition.Version = versions[0].name
 	}
+	definition.Unready, definition.Since = unready(object)
+	if at := object.GetDeletionTimestamp(); at != nil {
+		definition.Deleting, definition.Since = true, at.Time
+	}
 	return definition, true
+}
+
+// unready is why a CRD is not established, in the condition that says it: a
+// refused name before the Established that follows from it. A CRD the API server
+// has written no condition on yet says nothing.
+func unready(object *unstructured.Unstructured) (why string, since time.Time) {
+	conditions, _, _ := unstructured.NestedSlice(object.Object, "status", "conditions")
+	for _, want := range []string{"NamesAccepted", "Established"} {
+		for _, one := range conditions {
+			condition, _ := one.(map[string]any)
+			if nestedString(condition, "type") != want || nestedString(condition, "status") != "False" {
+				continue
+			}
+			since, _ = time.Parse(time.RFC3339, nestedString(condition, "lastTransitionTime"))
+			reason := nestedString(condition, "reason")
+			if reason == "" {
+				reason = "False"
+			}
+			return want + ": " + reason, since
+		}
+	}
+	return "", time.Time{}
 }
 
 // version is one entry of spec.versions. There is no `storage` field: the API
