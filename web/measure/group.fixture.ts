@@ -290,7 +290,7 @@ export const STORAGE_BUSY_ANSWERS = wholeMenu('storage', {
     persistentvolumeclaims: kind(214, {
       wrong: [
         { count: 1, word: 'lost', tone: 'bad' },
-        { count: 3, word: 'pending', tone: 'warn' },
+        { count: 4, word: 'pending', tone: 'warn' },
       ],
     }),
     persistentvolumes: kind(221, {
@@ -309,6 +309,7 @@ export const STORAGE_BUSY_ANSWERS = wholeMenu('storage', {
       row('PersistentVolume', 'persistentvolumes', '', 'pv-9e02', 'Released · 20 GiB kept', 'warn', '40d'),
       row('PersistentVolume', 'persistentvolumes', '', 'pv-4c17', 'Released · 100 GiB kept', 'warn', '12d'),
       row('PersistentVolumeClaim', 'persistentvolumeclaims', 'media', 'thumbnails-scratch', 'Pending · class fast-nvme not found', 'warn', '5h'),
+      row('PersistentVolumeClaim', 'persistentvolumeclaims', 'billing', 'archive-2025', 'Pending · volume pv-archive-2025 is kept for another claim', 'warn', '2h'),
       row('PersistentVolumeClaim', 'persistentvolumeclaims', 'catalog', 'search-index-3', 'Pending · WaitForFirstConsumer', 'warn', '1h'),
       row('PersistentVolumeClaim', 'persistentvolumeclaims', 'shop', 'data-orders-db-2', 'Pending · ProvisioningFailed', 'warn', '9m'),
     ],
