@@ -8,7 +8,7 @@ import type { Application } from './argocd/data';
 import type { FluxObject } from './argocd/flux';
 import { stateOf as certmanager } from './certmanager/home';
 import type { Counts, Overview as Certificates } from './certmanager/data';
-import { stateOf as cnpg } from './cnpg/home';
+import { home as postgres, stateOf as cnpg } from './cnpg/home';
 import type { Overview as Postgres, Summary as PostgresCluster } from './cnpg/data';
 import { stateOf as dns } from './dns/home';
 import type { Stats } from './dns/data';
@@ -33,6 +33,29 @@ import type { Overview as Storage } from './storage/data';
  *  answers hold what the rules read, and no more. */
 
 afterEach(() => vi.unstubAllGlobals());
+
+/** An extra's requests answered by their path after its own: what it asked, in order. */
+function answering(key: string, bodies: Readonly<Record<string, unknown>>): string[] {
+  const asked: string[] = [];
+  vi.stubGlobal('fetch', (input: string) => {
+    const path = input.replace(`/x/prod/${key}/`, '');
+    asked.push(path);
+    const body = bodies[path];
+    if (typeof body === 'function') return (body as () => Promise<Response>)();
+    return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  });
+  return asked;
+}
+
+/** The page is left while an answer is on its way. */
+function leaving(): { signal: AbortSignal; left: () => Promise<Response> } {
+  const reading = new AbortController();
+  const left = () => {
+    reading.abort();
+    return Promise.reject(new DOMException('The page was left.', 'AbortError'));
+  };
+  return { signal: reading.signal, left };
+}
 
 it('is given by every extra of the menu', () => {
   expect(extras.filter((one) => one.nav.menu !== false && one.home === undefined).map((one) => one.key)).toEqual([]);
@@ -93,6 +116,30 @@ describe('Delivery Center', () => {
     expect(await read([app({ sync: 'OutOfSync' })], { status: 502, body: { code: 'kind_unresolved', message: 'no' } })).toEqual({ state: { level: 'warn', text: '1 out of sync' }, report: 1 });
     expect(await read([app({ health: 'Degraded' })], { status: 200, body: view().view })).toEqual({ state: { level: 'bad', text: '1 degraded' }, report: 0 });
   });
+
+  const applications = { applications: [app()], complete: true };
+  const objects = (complete: boolean) => ({ objects: [flux()], complete });
+  it('asks for the engine that was set, and no other', async () => {
+    const { signal } = new AbortController();
+    const ofFlux = answering('argocd', { settings: { tool: 'flux' }, '': applications, flux: objects(true), report: view().view });
+    expect(await delivery('prod', signal)).toEqual({ level: 'ok', text: '1 synced' });
+    expect(ofFlux).toEqual(['settings', 'flux']);
+    const ofArgo = answering('argocd', { settings: { tool: 'argocd' }, '': applications, flux: objects(true), report: view().view });
+    expect(await delivery('prod', signal)).toEqual({ level: 'ok', text: '1 synced' });
+    expect(ofArgo).toEqual(['settings', '', 'report']);
+  });
+
+  it('is not fine over a Flux list cut short', async () => {
+    answering('argocd', { settings: { tool: 'flux' }, flux: objects(false) });
+    expect(await delivery('prod', new AbortController().signal)).toEqual({ level: 'unknown', text: '≥ 1 applications' });
+  });
+
+  it('gives no state where the page was left before the report answered', async () => {
+    const { signal, left } = leaving();
+    const asked = answering('argocd', { settings: { tool: 'argocd' }, '': applications, report: left });
+    await expect(delivery('prod', signal)).rejects.toThrow();
+    expect(asked).toContain('report');
+  });
 });
 
 it('Cert Manager says what expires, and what it could not read', () => {
@@ -128,6 +175,11 @@ it('Postgres says what fails before what is late', () => {
   expect(of([one()], true, [source('poolers', 'refused')])).toEqual({ level: 'unknown', text: 'Partly read' });
   expect(of([one()], true, [source('poolers', 'absent'), source('backups', 'read')])).toEqual({ level: 'ok', text: '1 healthy' });
   expect(of([one({ backup: { state: 'never', late: false } }), one()])).toEqual({ level: 'warn', text: '1 never backed up' });
+});
+
+it('Postgres is off, and no failure, where its operator is not installed', async () => {
+  answering('cnpg', { '': () => Promise.resolve(new Response(JSON.stringify({ code: 'kind_unknown', message: 'no' }), { status: 404, headers: { 'Content-Type': 'application/json' } })) });
+  expect(await postgres('prod', new AbortController().signal)).toEqual({ level: 'off', text: 'Not installed' });
 });
 
 it('Kafka says what is not ready before the warnings', () => {
@@ -247,7 +299,9 @@ it('Network Inspector says what is not enforced', () => {
   expect(of({}, { complete: false })).toEqual({ level: 'unknown', text: '≥ 12 policies' });
   expect(of({ policies: 0 })).toEqual({ text: 'No policies' });
   expect(of({ policies: 0 }, { cni: { name: 'flannel', enforces: 'no', detail: '' } })).toEqual({ level: 'bad', text: 'Not enforced: flannel' });
-  expect(of({}, { notes: ['Calico policies were not read.'] })).toEqual({ level: 'unknown', text: 'Partly read' });
+  expect(of({}, { unevaluated: [{}] })).toEqual({ level: 'warn', text: '1 kind not evaluated' });
+  expect(of({}, { unevaluated: [{}, {}] })).toEqual({ level: 'warn', text: '2 kinds not evaluated' });
+  expect(of({}, { notes: ['Calico policies were not read.'] }).toEqual({ level: 'unknown', text: 'Partly read' });
   expect(of({}, { cilium: { notEvaluated: ['L7 rules'] } as unknown as NonNullable<Network['cilium']> })).toEqual({ level: 'unknown', text: 'Partly read' });
 });
 
@@ -327,6 +381,17 @@ describe('Security Center over the reports of the cluster itself', () => {
     expect(await read({ high: 3 }, { status: 200, body: reports({ critical: 4 }, source()) })).toEqual({ state: { level: 'bad', text: '4 critical in the cluster' }, cluster: 1 });
     expect(await read({ high: 3 }, refused)).toEqual({ state: { level: 'warn', text: '3 high' }, cluster: 1 });
     expect(await read({ critical: 1 }, { status: 200, body: reports({}, source()) })).toEqual({ state: { level: 'bad', text: '1 critical' }, cluster: 0 });
+  });
+
+  it('gives no state where the page was left before they answered', async () => {
+    const { signal, left } = leaving();
+    const scanned = { scanned: '2026-12-01T00:00:00Z', config: null };
+    const overview = { operator: true, sources: [source({ kind: 'vulnerabilityreports' })], totals: none, exposedCount: 0, secretCount: 0, workloads: [scanned], total: 1 };
+    vi.stubGlobal('fetch', (input: string) =>
+      input.endsWith('/cluster') ? left() : Promise.resolve(new Response(JSON.stringify(overview), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    );
+    await expect(securityHome('prod', signal)).rejects.toThrow();
+    expect(signal.aborted).toBe(true);
   });
 });
 

@@ -423,6 +423,19 @@ describe('the page of the extras', () => {
       expect([tiles(page), fine(page)]).toEqual([['one…', 'twohealthy'], false]);
     });
 
+    it('asks nothing more of a round that a sleep cut in two', async () => {
+      const { asked, answer } = await twice([healthy, healthy, healthy], [healthy, healthy, healthy]);
+      await wait(STATE_STALE_MS + 1000);
+      await answer();
+      expect(asked.slice(3)).toEqual(['one', 'two']);
+      vi.setSystemTime(Date.now() + 8 * 60 * 60_000);
+      await answer();
+      // The first again, in a new round, and not the third in the old one.
+      await waitFor(() => {
+        expect(asked.slice(3)).toEqual(['one', 'two', 'one']);
+      });
+    });
+
     it('is not read while the tab is hidden, and shows nothing old once it is seen again', async () => {
       const { page, asked, answer } = await twice();
       await see('hidden');
