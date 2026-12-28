@@ -101,6 +101,8 @@ import {
   SITE_REACHABILITY_ANSWERS,
   NO_CONTENT,
   shellReads,
+  SITE_FAVOURITES,
+  underTheSiteMenu,
 } from './site.fixture';
 import { answerLogs, answerTerminals, recordMiss, type LogFixture, type Transcripts } from './sockets';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
@@ -1911,8 +1913,8 @@ const CONSOLES: Readonly<
   'site-logs': { at: SITE_PODS_PATH, answers: SITE_LOG_ANSWERS, logs: SITE_LOG, dock: 340 },
   // The overview and the in-cluster console as their scenes draw them, with
   // the shell's own reads answered too.
-  'site-overview': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...OVERVIEW_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
-  'site-in-cluster': { at: `/c/${OVERVIEW_CLUSTER}`, answers: { ...IN_CLUSTER_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) } },
+  'site-overview': { at: `/c/${OVERVIEW_CLUSTER}`, answers: underTheSiteMenu({ ...OVERVIEW_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) }, OVERVIEW_CLUSTER, SITE_FAVOURITES) },
+  'site-in-cluster': { at: `/c/${OVERVIEW_CLUSTER}`, answers: underTheSiteMenu({ ...IN_CLUSTER_ANSWERS, ...shellReads([OVERVIEW_CLUSTER]) }, OVERVIEW_CLUSTER, SITE_FAVOURITES) },
   // The box above the menu with an object's name typed in it (#871): matches
   // of several kinds, more than are shown, and a kind that was not read.
   'console-find': {

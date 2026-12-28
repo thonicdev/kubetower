@@ -165,7 +165,7 @@ const MESSAGES: Messages = {
     message(0, 223_500, 2_100, 'INV-20417', invoice(20417, '42.00')),
     message(9, 232_031, 2_800, 'INV-19002', null),
     message(4, 223_690, 9_400, 'INV-20416', invoice(20416, '1310.99')),
-    message(2, 225_396, 14_000, null, 'reprise du lot de septembre terminée'),
+    message(2, 225_396, 14_000, null, 'the September batch was taken up again'),
     message(7, 228_213, 61_000, 'INV-20415', invoice(20415, '18.75'), { valueSize: 1_258_291 }),
     message(1, 224_448, 93_000, 'batch', null, { value: btoa('\u0000\u0001\u0002\u00ff\u0010\u0080\u0007'), valueSize: 7 }),
     message(11, 233_932, 120_500, 'INV-20414', ''),

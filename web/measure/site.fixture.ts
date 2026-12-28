@@ -1,5 +1,7 @@
 import type { Answer } from './answer';
+import { clusterSegment } from '../ui/src/clusters/clusterPath';
 import type { Cell, Column } from '../ui/src/api';
+import { menuOf } from './menu.fixture';
 import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER } from './overview.fixture';
 import type { LogFixture, LogLine, Transcripts } from './sockets';
 
@@ -80,9 +82,9 @@ function overviewOf(cluster: Fleet): unknown {
       ...BASE.data,
       cluster: cluster.name,
       version: cluster.version,
-      nodesSummary: { text: `${String(cluster.nodes)} of ${String(cluster.nodes)} nodes ready`, href: `/c/${encodeURIComponent(cluster.name)}/nodes` },
+      nodesSummary: { text: `${String(cluster.nodes)} of ${String(cluster.nodes)} nodes ready`, href: `/c/${clusterSegment(cluster.name)}/nodes` },
       nodesTone: 'ok',
-      workloadsSummary: { text: `${String(cluster.pods)} pods`, href: `/c/${encodeURIComponent(cluster.name)}/pods` },
+      workloadsSummary: { text: `${String(cluster.pods)} pods`, href: `/c/${clusterSegment(cluster.name)}/pods` },
       capacity: {
         state: 'ok',
         items: [
@@ -116,26 +118,25 @@ function railEntry(cluster: Fleet, order: number) {
   return { name: cluster.name, label: cluster.label, initials: cluster.initials, colour: cluster.colour, state: 'ok', order, bar: 1, checkedAt: ago(0.2) };
 }
 
+/** The menu with every heading, as the server sends it: the Helm releases with the cluster's own kinds. */
 function navOf(cluster: string): unknown {
-  const at = `/c/${encodeURIComponent(cluster)}`;
-  const ref = (text: string, slug: string) => ({ text, href: `${at}/${slug}` });
+  const helm = { text: 'Helm releases', href: `/c/${clusterSegment(cluster)}/helm`, namespaced: true };
+  return { state: 'ok', data: { groups: menuOf(cluster).map((one) => (one.key === 'cluster' ? { ...one, items: [...one.items, helm] } : one)) } };
+}
+
+/** A scene's answers under that menu, with these favorites on the cluster. */
+export function underTheSiteMenu(answers: Readonly<Record<string, unknown>>, cluster: string, favourites: readonly string[]): Readonly<Record<string, unknown>> {
   return {
-    state: 'ok',
-    data: {
-      groups: [
-        {
-          key: 'workloads',
-          label: 'Workloads',
-          deferred: false,
-          items: [ref('Pods', 'pods'), ref('Deployments', 'deployments'), ref('StatefulSets', 'statefulsets'), ref('DaemonSets', 'daemonsets'), ref('Jobs', 'jobs'), ref('CronJobs', 'cronjobs')],
-        },
-        { key: 'network', label: 'Network', deferred: false, items: [ref('Services', 'services'), ref('Ingresses', 'ingresses')] },
-        { key: 'config', label: 'Configuration', deferred: false, items: [ref('ConfigMaps', 'configmaps'), ref('Secrets', 'secrets'), ref('Helm releases', 'helm')] },
-        { key: 'cluster', label: 'Cluster', deferred: false, items: [ref('Nodes', 'nodes'), ref('Namespaces', 'namespaces'), ref('Events', 'events')] },
-      ],
-    },
+    ...answers,
+    '/api/capabilities': { ...(answers['/api/capabilities'] as object), kindPreferences: true },
+    '/api/me/kinds': { showUnused: false, favourites: { [cluster]: favourites } },
+    [`/api/c/${cluster}/nav`]: navOf(cluster),
   };
 }
+
+/** Three of them, and one where the menu has six more rows to show in a short picture. */
+export const SITE_FAVOURITES = ['ingresses', 'secrets', 'extra:argocd'];
+const FEW_FAVOURITES = ['extra:argocd'];
 
 /** Marks a route answered with an empty 204, as the server answers a write. */
 export const NO_CONTENT = Symbol('no content');
@@ -163,15 +164,18 @@ const SETTINGS = {
   },
 } satisfies Answer<'/api/settings'>;
 
-/** Every kind in the menu holds something, so the menu hides none. */
+/** Every kind in the menu holds something but the ReplicaSets, which it hides. */
 const OCCUPANCY = {
   state: 'ok',
   data: {
-    kinds: Object.fromEntries(
-      ['pods', 'deployments', 'statefulsets', 'daemonsets', 'jobs', 'cronjobs', 'services', 'ingresses', 'configmaps', 'secrets', 'nodes', 'namespaces', 'events'].map(
-        (slug) => [slug, { state: 'some' }],
+    kinds: {
+      replicasets: { state: 'none' },
+      ...Object.fromEntries(
+        ['pods', 'deployments', 'statefulsets', 'daemonsets', 'jobs', 'cronjobs', 'services', 'ingresses', 'configmaps', 'secrets', 'nodes', 'namespaces', 'events'].map(
+          (slug) => [slug, { state: 'some' }],
+        ),
       ),
-    ),
+    },
   },
 };
 
@@ -445,7 +449,7 @@ const PODS_ANSWERS: Readonly<Record<string, unknown>> = {
 export const SITE_PODS_PATH = `/c/${PROD}/pods`;
 
 /** The Pods page across every namespace, columns arranged. */
-export const SITE_PODS_ANSWERS = PODS_ANSWERS;
+export const SITE_PODS_ANSWERS = underTheSiteMenu(PODS_ANSWERS, PROD, FEW_FAVOURITES);
 
 /** The pod a shell and a log are opened on, and the row its `⋯` is on. */
 export const SITE_POD = PODS[0] as Pod;
@@ -474,7 +478,7 @@ export const SITE_LOG: LogFixture = {
 };
 
 export const SITE_LOG_ANSWERS: Readonly<Record<string, unknown>> = {
-  ...PODS_ANSWERS,
+  ...underTheSiteMenu(PODS_ANSWERS, PROD, SITE_FAVOURITES),
   '/api/logs/containers': { state: 'ok', items: [{ name: 'api', init: false, ready: true, restarts: 0 }] } satisfies Answer<'/api/logs/containers'>,
 };
 
@@ -599,10 +603,10 @@ function nodeRow([ip, type, taints, cpu, memory, disk, age]: (typeof NODES)[numb
   return { id: name, name, cells: cellsOf(keys, texts) };
 }
 
-export const SITE_EKS_NODES_PATH = `/c/${encodeURIComponent(EKS_PROD)}/nodes`;
+export const SITE_EKS_NODES_PATH = `/c/${clusterSegment(EKS_PROD)}/nodes`;
 
 export const SITE_EKS_NODES_ANSWERS: Readonly<Record<string, unknown>> = {
-  ...fleetAnswers(ALL_REACHABLE),
+  ...underTheSiteMenu(fleetAnswers(ALL_REACHABLE), EKS_PROD, SITE_FAVOURITES),
   [`/api/c/${EKS_PROD}/r/nodes`]: {
     state: 'ok',
     data: { kind: 'nodes', label: 'Nodes', namespaced: false, columns: NODE_COLUMNS, rows: NODES.map(nodeRow), bulk: { scope: `${EKS_PROD}|nodes`, verbs: [] } },
@@ -634,7 +638,7 @@ const REVISIONS: readonly Revision[] = [
 export const SITE_HELM_PATH = `/c/${PROD}/helm/checkout/checkout`;
 
 export const SITE_HELM_ANSWERS: Readonly<Record<string, unknown>> = {
-  ...PODS_ANSWERS,
+  ...underTheSiteMenu(PODS_ANSWERS, PROD, SITE_FAVOURITES),
   [`/api/c/${PROD}/helm/checkout/checkout`]: {
     state: 'ok',
     data: {
@@ -724,7 +728,7 @@ function fact(label: string, value: string, extra: Record<string, unknown> = {})
 export const SITE_DRAWER_PATH = `/c/${PROD}/deployments?open=${encodeURIComponent(`${OPENED.namespace}/${OPENED.name}`)}`;
 
 export const SITE_DRAWER_ANSWERS: Readonly<Record<string, unknown>> = {
-  ...PODS_ANSWERS,
+  ...underTheSiteMenu(PODS_ANSWERS, PROD, SITE_FAVOURITES),
   [`/api/c/${PROD}/r/deployments`]: {
     state: 'ok',
     data: {
