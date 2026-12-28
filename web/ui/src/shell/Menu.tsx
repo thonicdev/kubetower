@@ -1,10 +1,12 @@
-import { NavLink, useLocation, useParams } from 'react-router';
+import { matchPath, NavLink, useLocation, useParams } from 'react-router';
 
 import { useIntentPrefetch } from '../router/prefetch';
 // A cycle - `routes.tsx` mounts `Shell`, which mounts this - and a safe one:
 // the list is read during a render, long after both modules have evaluated.
 // It is imported from the route table and not copied here so that the page
 // list and the menu's idea of it are one fact.
+import { clusterPath } from '../clusters/clusterPath';
+import { GROUP, GROUPS_WITH_A_PAGE } from '../router/pages';
 import { NON_KIND_SEGMENTS } from '../router/routes';
 import { extraFavouriteOfHref } from './favouriteExtras';
 import {
@@ -51,12 +53,15 @@ import {
   setGroupOpen,
   useMenuHidden,
   useWindowNarrow,
+  favouritesOpen,
+  setFavouritesOpen,
   subscribeToOpenGroups,
   visitedGroup,
   visitGroup,
 } from './menuMemory';
 import { FoundObjects, useFoundObjects } from './FoundObjects';
 import { glyphForEntry, glyphForGroup, kindOfHref } from './kindGlyph';
+import { kindSlugOf, unusedKind } from './unusedKinds';
 import { useChosenNamespaces, withNamespaces } from './namespaceMemory';
 import { rememberGroup, rememberedGroup } from './navMemory';
 import { KindsToggle } from './KindsToggle';
@@ -117,7 +122,7 @@ import { internalHref } from '../externalHref';
  * the person sees what the console *would* offer,
  * but every row is inert: no href, `aria-disabled`, the muted tone, no
  * prefetch. One line at the top says the state in `clusterState.ts`'s own word
- * with the server's sentence. **Overview stays live**, and so does the shell's
+ * with the server's sentence. **The Cluster heading stays live**, and so does the shell's
  * Health link in the top bar, because those two are the pages that explain the
  * refusal; a menu with no way out would be a *"nothing here"* banner.
  * `pending` is not red: a cluster still being probed keeps its menu, or
@@ -161,7 +166,7 @@ import { internalHref } from '../externalHref';
  * - nothing is typed in the jump box. **A search reaches every kind**: a kind
  *   looked for by name is wanted, whatever it holds.
  *
- * Overview, Helm, port-forwards and an extension's page are not kinds
+ * Helm, port-forwards and an extension's page are not kinds
  * (`kindSlugOf`) and are never left out. A group left with nothing is not
  * drawn; the deferred custom resources heading is, because it cannot know
  * before it is opened, and says so when everything in it is hidden.
@@ -281,7 +286,7 @@ export function Menu(): ReactNode {
           !event.shiftKey &&
           !event.altKey &&
           event.defaultPrevented;
-        if (inTab && event.target instanceof Element && event.target.closest('[data-kind]') !== null) {
+        if (inTab && event.target instanceof Element && event.target.closest('[data-kind], [data-group-link]') !== null) {
           setTerm('');
           // Over the page, the column has done its work once a kind is followed.
           if (over) setColumnHidden(true);
@@ -397,16 +402,6 @@ const Sieve = createContext<SieveValue>({
   canMark: false,
 });
 
-/** The kind a menu row opens, or `undefined` where it is not a kind: Overview
- *  (no segment), and Helm, port-forwards and an extension's pages, which the
- *  route table mounts under the cluster (`NON_KIND_SEGMENTS`). Only a kind has
- *  an occupancy. An extension's page can be a favorite too, kept beside the
- *  kinds (`favouriteExtras.ts`). */
-function kindSlugOf(href: string | undefined): string | undefined {
-  const slug = kindOfHref(href);
-  return slug === undefined || NON_KIND_SEGMENTS.includes(slug) ? undefined : slug;
-}
-
 function sieveFor(
   kinds: Readonly<Record<string, { state: string }>> | undefined,
   choice: ReturnType<typeof useKindsChoice>,
@@ -417,9 +412,7 @@ function sieveFor(
     hide: hiding
       ? (item) => {
           const slug = kindSlugOf(item.href);
-          return (
-            slug !== undefined && slug !== here && kinds[slug]?.state === 'none' && !choice.isFavourite(slug)
-          );
+          return slug !== here && unusedKind(slug, kinds, choice.isFavourite);
         }
       : undefined,
     favourites: choice.favourites,
@@ -740,7 +733,7 @@ function JumpBox({
           // to - and otherwise the first match, as the column drew them. Not
           // recomputed here: `data-named` was decided where the rows were.
           const rows = column.current;
-          const named = [...(rows?.querySelectorAll<HTMLElement>('[data-kind][data-named]') ?? [])];
+          const named = [...(rows?.querySelectorAll<HTMLElement>('[data-named]') ?? [])];
           if (named.length > 1) {
             // Several kinds answer to it - `service` is core Services and
             // Knative's Service. No jump on a guess: the focus goes to the
@@ -750,7 +743,7 @@ function JumpBox({
             setSeveral({ term, count: named.length });
             return;
           }
-          (named[0] ?? rows?.querySelector<HTMLElement>('[data-kind]'))?.click();
+          (named[0] ?? rows?.querySelector<HTMLElement>(MATCH))?.click();
         }}
         // The list's own box, `.filter` at app.css:293: the ring is drawn one
         // pixel inside and the border goes transparent under it, so the field
@@ -771,6 +764,10 @@ function JumpBox({
     </div>
   );
 }
+
+/** What the arrows walk and Enter follows: the kinds' rows, and the name of a
+ *  heading the search found. */
+const MATCH = '[data-kind], [data-heading-found]';
 
 /** Focus a field and select what is in it, or do neither. A browser may refuse
  *  both - focus during an unrelated gesture, `select` on a type it does not
@@ -809,7 +806,10 @@ function arrows(
   box: RefObject<HTMLInputElement | null>,
 ): void {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
-  const list = [...(column.current?.querySelectorAll<HTMLElement>('[data-kind]') ?? [])];
+  // A row under a folded heading cannot take the focus.
+  const list = [...(column.current?.querySelectorAll<HTMLElement>(MATCH) ?? [])].filter(
+    (row) => row.closest('[hidden]') === null,
+  );
   if (list.length === 0) return;
   // `target` and not `currentTarget`: the listener is on the column, so
   // `currentTarget` is always the column itself. -1 for the box, for a group
@@ -854,18 +854,20 @@ function arrows(
  */
 function Groups({
   cluster,
-  groups,
+  groups: served,
   term,
   inert,
 }: {
   cluster: string;
   groups: readonly NavGroup[];
   term: string;
-  /** The cluster is red: every row but Overview routes nowhere. Threaded down
+  /** The cluster is red: every row routes nowhere, and only the cluster's own page opens. Threaded down
    *  because it changes what every row is. */
   inert: boolean;
 }): ReactNode {
   const { pathname } = useLocation();
+  // The cluster's page is its heading's, so it has no row of its own.
+  const groups = served.map((group) => ({ ...group, items: group.items.filter((item) => !isOverviewHref(item.href)) }));
   const needle = term.trim().toLowerCase();
   const narrowing = needle !== '';
   // The objects under the kinds, for the line below that says no kind matched.
@@ -885,7 +887,7 @@ function Groups({
   const visit = useSyncExternalStore(subscribeToOpenGroups, visitedGroup, visitedGroup);
 
   const current =
-    groups.find((group) => groupHoldsPath(group, pathname))?.key ??
+    served.find((group) => groupHoldsPath(group, pathname))?.key ??
     // A deferred group has no items yet, so `groupHoldsPath` cannot see the page
     // inside it - and a custom resource page is inside it by definition. Asked
     // from the other side, which is how the server asks it too - minus the
@@ -926,7 +928,7 @@ function Groups({
   // or not yet answered, is NOT in this - "it does not match" and "we have not
   // looked" would be the same answer, and those must stay different.
   const loadedMatches =
-    groups.reduce((total, group) => total + matchCount(group, needle), 0) +
+    groups.reduce((total, group) => total + matchCount(group, needle) + (headingFound(cluster, group, needle, inert) ? 1 : 0), 0) +
     deferred.reduce((total, group, index) => {
       const answer = inHand[index];
       return answer !== undefined && groupIsOpen(group, open, visit) ? total + matchCount(answer, needle) : total;
@@ -947,11 +949,11 @@ function Groups({
       {groups.map((group) => {
         // While narrowing, a group with nothing in it is not drawn at all -
         // except a deferred one, which is drawn precisely because it cannot say.
-        if (narrowing && !group.deferred && matchCount(group, needle) === 0) return null;
+        if (narrowing && !group.deferred && matchCount(group, needle) === 0 && !headingFound(cluster, group, needle, inert)) return null;
         // A group the sieve emptied is not drawn either. One that arrived empty
         // is: its note is what says why. The deferred heading cannot know before
         // it is opened, and `Body` says so inside it once it is.
-        if (hide !== undefined && !group.deferred && emptied(group, hide)) return null;
+        if (hide !== undefined && !group.deferred && group.key !== 'cluster' && emptied(group, hide)) return null;
         return (
           <Group
             key={group.key}
@@ -963,13 +965,10 @@ function Groups({
             // that one, being open is the 23.7 MB read the deferral exists to
             // avoid, and a keystroke must not trigger it.
             open={narrowing && !group.deferred ? true : groupIsOpen(group, open, visit)}
+            // A search holds the others open, so there is nothing to fold until
+            // the box is cleared.
+            held={narrowing && !group.deferred}
             onOpenChange={(isOpen) => {
-              // Nothing is written while narrowing. The disclosures are being
-              // driven by the search rather than by the operator, and React
-              // setting `open` fires `toggle` exactly as a click does - so
-              // without this, typing three letters would rewrite the remembered
-              // arrangement and leave every group open after the box is cleared.
-              if (narrowing) return;
               setGroupOpen(group.key, isOpen, arrangedOpen);
             }}
           />
@@ -1049,6 +1048,8 @@ interface Carry {
  */
 function Favourites({ items, inert }: { items: readonly Ref[]; inert: boolean }): ReactNode {
   const sieve = useContext(Sieve);
+  const body = useId();
+  const folded = !useSyncExternalStore(subscribeToOpenGroups, favouritesOpen, favouritesOpen);
   const section = useRef<HTMLElement>(null);
   const press = useRef<{ slug: string; pointer: number; x: number; y: number; moving: boolean } | null>(null);
   const [carry, setCarry] = useState<Carry | null>(null);
@@ -1126,11 +1127,18 @@ function Favourites({ items, inert }: { items: readonly Ref[]; inert: boolean })
   const line = carry?.gap === null || carry === null || carry.gap === from || carry.gap === from + 1 ? null : carry.gap;
 
   return (
-    <section ref={section} data-group="favourites" className="border-b border-line py-2">
-      <h2 className="flex items-center gap-1 px-3 pb-1 text-sm font-semibold text-muted">
-        <Icon name="starred" />
-        Favorites
-      </h2>
+    <section ref={section} data-group="favourites" data-open={folded ? undefined : ''} className="border-b border-line py-1.5">
+      <GroupHead
+        label="Favorites"
+        glyph="starred"
+        to={undefined}
+        body={body}
+        open={!folded}
+        onToggle={() => {
+          setFavouritesOpen(folded);
+        }}
+      />
+      <div id={body} hidden={folded}>
       {items.map((item, index) => {
         const slug = slugs[index] ?? '';
         return (
@@ -1156,6 +1164,7 @@ function Favourites({ items, inert }: { items: readonly Ref[]; inert: boolean })
           </div>
         );
       })}
+      </div>
     </section>
   );
 }
@@ -1212,17 +1221,8 @@ function emptied(group: NavGroup, hide: (item: Ref) => boolean): boolean {
 }
 
 /**
- * One group, as a native disclosure.
- *
- * `<details>` rather than a button and a conditional render, because the open
- * state is a thing the platform already models, with
- * the keyboard behavior, the ARIA role and the marker all for free. It is
- * controlled here - `open` comes from the memory and `onToggle` writes back to
- * it - so the DOM and the memory cannot drift apart.
- *
- * `onToggle` is a React prop on the element, **not** a `document` listener in
- * the capture phase: `toggle` does not bubble, and here the element is ours
- * and React attaches to it directly.
+ * One heading and its kinds. The body stays in the document while it is folded,
+ * so a search and the jump box find the same rows either way.
  */
 function Group({
   cluster,
@@ -1230,6 +1230,7 @@ function Group({
   term,
   inert,
   open,
+  held,
   onOpenChange,
 }: {
   cluster: string;
@@ -1239,76 +1240,139 @@ function Group({
   term: string;
   inert: boolean;
   open: boolean;
+  /** Open for the search, and not to be folded meanwhile. */
+  held: boolean;
   onOpenChange: (open: boolean) => void;
 }): ReactNode {
+  const body = useId();
   return (
-    <details
-      open={open}
-      data-group={group.key}
-      onToggle={(event) => {
-        // Two kinds of `toggle` reach this handler that are not a gesture, and
-        // either would write the visit into the arrangement.
-        //
-        // React dispatches `toggle` through its own tree although the DOM event
-        // does not bubble, so a nested API-group disclosure opening on a custom
-        // resource page arrives here too, carrying *this* element's state.
-        if (event.target !== event.currentTarget) return;
-        // And React setting `open` fires `toggle` exactly as a click does, so the
-        // visit opening the heading would come back as "the person opened it".
-        // A click changes the element before the event; a prop change is the
-        // element agreeing with what was drawn. Only a disagreement is a gesture.
-        if (event.currentTarget.open === open) return;
-        onOpenChange(event.currentTarget.open);
-      }}
-      className="border-b border-line py-2"
+    <section data-group={group.key} data-open={open ? '' : undefined} className="border-b border-line py-1.5">
+      <GroupHead
+        label={group.label}
+        glyph={glyphForGroup(group.key)}
+        to={pageOfGroup(cluster, group.key, inert)}
+        body={body}
+        open={open}
+        held={held}
+        found={headingFound(cluster, group, term, inert)}
+        named={group.label.toLowerCase() === term}
+        onToggle={() => {
+          onOpenChange(!open);
+        }}
+      />
+      <div id={body} hidden={!open && !(group.deferred && term !== '')}>
+        {group.deferred ? (
+          <Deferred cluster={cluster} group={group} term={term} inert={inert} open={open} />
+        ) : (
+          <Body group={group} term={term} inert={inert} />
+        )}
+      </div>
+    </section>
+  );
+}
+
+/** The page a heading opens, or nothing where it has none yet: it then only
+ *  folds. On a red cluster the cluster's own page is the way out, and the one
+ *  that answers. */
+function pageOfGroup(cluster: string, key: string, inert: boolean): string | undefined {
+  if (key === 'cluster') return clusterPath(cluster);
+  return !inert && GROUPS_WITH_A_PAGE.includes(key) ? `${clusterPath(cluster)}/${GROUP}/${key}` : undefined;
+}
+
+/** Whether what is typed finds the heading's page. The cluster's page is also
+ *  the overview, the name it had as a row. */
+function headingFound(cluster: string, group: NavGroup, needle: string, inert: boolean): boolean {
+  if (needle === '' || pageOfGroup(cluster, group.key, inert) === undefined) return false;
+  return group.label.toLowerCase().includes(needle) || (group.key === 'cluster' && 'overview'.startsWith(needle));
+}
+
+/**
+ * A heading. With a page it is two controls side by side, the chevron that folds
+ * and the name that opens the page: a link inside a disclosure's own button is
+ * one no keyboard can reach. Without one, the whole line folds.
+ */
+function GroupHead({
+  label,
+  glyph,
+  to,
+  body,
+  open,
+  held = false,
+  found = false,
+  named = false,
+  onToggle,
+}: {
+  label: string;
+  glyph: Parameters<typeof Icon>[0]['name'];
+  to: string | undefined;
+  /** The id of what it folds. */
+  body: string;
+  open: boolean;
+  /** Whether it cannot be folded now. */
+  held?: boolean;
+  /** Whether the search found the heading itself, and by its whole name. */
+  found?: boolean;
+  named?: boolean;
+  onToggle: () => void;
+}): ReactNode {
+  const { cluster } = useParams<{ cluster: string }>();
+  const carried = useChosenNamespaces(cluster);
+  const { pathname } = useLocation();
+  const intent = useIntentPrefetch(to);
+  const chevron = <Icon name="chevron" className={`size-3 transition-transform ${open ? 'rotate-90' : ''}`} />;
+  if (to === undefined) {
+    return (
+      <h2 className="mr-2 border-l-2 border-transparent">
+        <button
+          type="button"
+          data-group-toggle=""
+          aria-expanded={open}
+          aria-controls={body}
+          disabled={held}
+          onClick={onToggle}
+          className={`flex h-7 w-full items-center rounded-md text-sm font-semibold text-muted enabled:hover:text-fg pointer-coarse:h-10 ${focusRingInside}`}
+        >
+          <span className="grid w-6 shrink-0 place-items-center pointer-coarse:w-9">{chevron}</span>
+          <span className="flex min-w-0 items-center gap-1.5 px-1">
+            <Icon name={glyph} />
+            <span className="truncate">{label}</span>
+          </span>
+        </button>
+      </h2>
+    );
+  }
+  const active = matchPath({ path: to, end: true }, pathname) !== null;
+  return (
+    <div
+      className={`mr-2 flex h-7 items-center border-l-2 pointer-coarse:h-10 ${active ? 'rounded-r-md border-accent bg-panel-2' : 'border-transparent'}`}
     >
-      {/*
-        Sentence case at `text-2xs`, `font-medium`, and its own chevron.
-
-        It was `.menu-group > summary`, app.css:425 - uppercase at 10px, tracked
-        at .07em. The eyebrow is not gone; it has moved down a level, to the
-        custom-resource API-group sub-headings in `Nested`, where a second
-        disclosure inside this one needs the quieter voice. Two eyebrows nested
-        say the same thing twice and neither reads as the outer one.
-
-        `list-none` and the WebKit pseudo-element take the native marker off, so
-        the chevron below is the only one. Dropping the marker without putting
-        something in its place would leave a heading with nothing saying it
-        opens - which is the whole reason this is a chevron and not a removal.
-      */}
-      <summary
-        // `text-sm`: not `text-2xs`, which `theme.css` reserves for
-        // "badges and counters, not for reading text", and level with the
-        // rows it heads — see `ROW`, where the inversion is explained. `font-semibold` rather than a brighter color,
-        // so the heading gains weight without competing with the active row,
-        // which is the one thing in this column that should be the loudest.
-        //
-        // `focusRingFlush`, because the summary is the full width of the
-        // column's scroll region: with no ring of its own it drew the browser's,
-        // outside itself, and the region cut that off down both sides.
-        className={`flex cursor-default list-none items-center gap-1 px-3 pb-1 text-sm font-semibold text-muted [&::-webkit-details-marker]:hidden ${focusRingFlush}`}
+      <button
+        type="button"
+        data-group-toggle=""
+        aria-expanded={open}
+        aria-controls={body}
+        aria-label={`${label}: kinds`}
+        disabled={held}
+        onClick={onToggle}
+        className={`grid h-full w-6 shrink-0 place-items-center rounded-md text-muted enabled:hover:text-fg disabled:opacity-40 pointer-coarse:w-9 ${focusRingInside}`}
       >
-        {/* Rotated rather than swapped, so what the eye follows is one shape
-            turning. `open` is the prop this element is already controlled by,
-            so the chevron cannot disagree with the disclosure under it. */}
-        <Icon name="chevron" className={`size-3 transition-transform ${open ? 'rotate-90' : ''}`} />
-        {/* The group's own shape, and deliberately not the shape of any kind
-            inside it - a heading that draws its first row's glyph reads as that
-            row. `kindGlyph.ts` answers by the key the server chose, so a heading
-            renamed on the server draws the generic one rather than nothing. */}
-        <Icon name={glyphForGroup(group.key)} />
-        {/* The heading stays inside the summary rather than beside it: a
-            disclosure whose label is not its own control is one a screen reader
-            reads twice and a pointer can only open by hitting the triangle. */}
-        <h2 className="inline">{group.label}</h2>
-      </summary>
-
-      {group.deferred ? (
-        <Deferred cluster={cluster} group={group} term={term} inert={inert} open={open} />
-      ) : (
-        <Body group={group} term={term} inert={inert} />
-      )}
-    </details>
+        {chevron}
+      </button>
+      <h2 className="min-w-0 flex-1">
+        <NavLink
+          to={to === clusterPath(cluster ?? '') ? to : withNamespaces(to, carried)}
+          end
+          data-group-link=""
+          data-heading-found={found ? '' : undefined}
+          data-named={found && named ? '' : undefined}
+          {...intent}
+          className={`flex h-7 items-center gap-1.5 rounded-md px-1 text-sm font-semibold hover:text-fg pointer-coarse:h-10 ${active ? 'text-fg' : 'text-muted'} ${focusRingInside}`}
+        >
+          <Icon name={glyph} />
+          <span className="truncate">{label}</span>
+        </NavLink>
+      </h2>
+    </div>
   );
 }
 
@@ -1587,15 +1651,6 @@ function Nested({
  * stops moving when the theme moves; if 16 is wanted, the token is where it changes and
  * every icon in the console changes with it.
  *
- * ## Overview, which is the one row with no kind in its href
- *
- * The server puts it first in the cluster group, linking to the bare
- * `/c/{cluster}`. `kindOfHref` has no slug to answer with, so its glyph is
- * decided here rather than falling through to `resource` - the first row of the
- * menu drawn as an unknown kind. `end` keeps `NavLink` from calling it active
- * on every page under the cluster. And it is the one row that stays live when
- * the cluster is red, because it is the page that explains the refusal.
- *
  * ## An inert row
  *
  * The same geometry as a row that routes and the same dimming as one the
@@ -1641,7 +1696,7 @@ function Entry({
   /*
     **The namespace chosen on the last namespaced list rides along**,
     on the rows the server marks as opening one and on no
-    other: Nodes and Overview are drawn as they are. Here and not in the jump
+    other: Nodes is drawn as it is. Here and not in the jump
     box, because Enter there clicks this very link - one place decides what a
     row's address is, and the box and the pointer cannot disagree about it.
     `namespaceMemory.ts` says why it is the href that changes and never the
@@ -1651,9 +1706,8 @@ function Entry({
   const carried = useChosenNamespaces(cluster);
   const raw = internalHref(item.href);
   const href = raw !== undefined && item.namespaced === true ? withNamespaces(raw, carried) : raw;
-  const overview = isOverviewHref(href);
-  const glyph = overview ? 'overview' : glyphForEntry(item.href, heading);
-  const live = href !== undefined && (!inert || overview);
+  const glyph = glyphForEntry(item.href, heading);
+  const live = href !== undefined && !inert;
   // Before the early return, because a hook may not be called conditionally.
   // It is handed an href that may be undefined for that reason alone, and
   // answers by warming nothing - which is also what an inert row asks of it.
@@ -1700,7 +1754,6 @@ function Entry({
   const link = (
     <NavLink
       to={href}
-      end={overview}
       title={label ?? item.text}
       // What the jump box walks, and what Enter follows. On the rows that route
       // and on nothing else - `NamespaceMenu`'s `data-ns` rule, which is what

@@ -363,17 +363,17 @@ describe('the menu entry', () => {
     await waitFor(() => {
       expect(menu().textContent).toContain('Port forwards');
     });
-    const network = menu().querySelector<HTMLDetailsElement>('[data-group="network"]');
+    const network = menu().querySelector<HTMLElement>('[data-group="network"]');
     if (network === null) throw new Error('no Network group');
     await waitFor(() => {
-      expect(network.open).toBe(true);
+      expect(network.hasAttribute('data-open')).toBe(true);
     });
     const entry = [...network.querySelectorAll('a')].find((one) => one.textContent === 'Port forwards');
     expect(entry?.getAttribute('aria-current')).toBe('page');
     // Not read as a custom resource page: `port-forwards` is a page under the
     // cluster, as Helm is, so the deferred heading stays shut and unasked.
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(menu().querySelector<HTMLDetailsElement>('[data-group="custom-resources"]')?.open).toBe(false);
+    expect(menu().querySelector('[data-group="custom-resources"]')?.hasAttribute('data-open')).toBe(false);
     expect(state.calls.filter((one) => one.includes('/nav/custom-resources'))).toEqual([]);
   });
 
@@ -404,7 +404,7 @@ describe('the menu entry', () => {
       expect(menu().textContent).toContain('Services');
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(menu().querySelector<HTMLDetailsElement>('[data-group="custom-resources"]')?.open).toBe(false);
+    expect(menu().querySelector('[data-group="custom-resources"]')?.hasAttribute('data-open')).toBe(false);
     expect(state.calls.filter((one) => one.includes('/nav/custom-resources'))).toEqual([]);
   });
 

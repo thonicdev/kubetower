@@ -550,6 +550,9 @@ type Reads interface {
 	RevealHelmNotes(ctx context.Context, q HelmRevealQuery) (HelmNotes, *Failure)
 
 	Overview(ctx context.Context, cluster string) (Overview, *Failure)
+	// GroupPage is the page of one of the menu's headings, in namespaces or
+	// everywhere where there are none. A heading with no page is `absent`.
+	GroupPage(ctx context.Context, cluster, group string, namespaces []string) (GroupPage, *Failure)
 	Metrics(ctx context.Context, q MetricsQuery) (MetricsPanel, *Failure)
 	Changes(ctx context.Context, ref ObjectRef) (ChangesPanel, *Failure)
 	RevealEnv(ctx context.Context, q EnvQuery) (EnvValue, *Failure)

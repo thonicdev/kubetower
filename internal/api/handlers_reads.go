@@ -324,6 +324,21 @@ func (a *API) getOverview(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, valueOf(overview, f))
 }
 
+// getGroupPage is the page of one of the menu's headings: a tile per kind, each
+// enveloped, and what is wrong among them.
+func (a *API) getGroupPage(w http.ResponseWriter, r *http.Request) {
+	name, ok := a.cluster(w, r)
+	if !ok {
+		return
+	}
+	if a.deps.Reads == nil {
+		writeOK(w, ValueFailed[GroupPage](StateAbsent, absentReads("a cluster reader").Reason))
+		return
+	}
+	page, f := a.deps.Reads.GroupPage(r.Context(), name, r.PathValue("group"), r.URL.Query()["namespace"])
+	writeOK(w, valueOf(page, f))
+}
+
 func (a *API) getMetricsPanel(w http.ResponseWriter, r *http.Request) {
 	name, ok := a.cluster(w, r)
 	if !ok {
