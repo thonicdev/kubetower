@@ -44,9 +44,9 @@ export const instances = (s: Summary): Instance[] => [...s.instances].sort((a, b
 
 /**
  * A plate for each instance, the primary first; its disks count once they are
- * measured. Those a cluster in trouble is
- * short of are outlines; and where it is in trouble with every instance said to
- * be fine, none is green: what is wrong is not known to be elsewhere.
+ * measured. Those a cluster in trouble is short of are outlines; and where it is
+ * in trouble with every instance said to be fine, none is green: what is wrong
+ * is not known to be elsewhere.
  */
 export function plates(s: Summary, members: readonly Member[] = []): Level[] {
   const said = instances(s).map((i) => {
