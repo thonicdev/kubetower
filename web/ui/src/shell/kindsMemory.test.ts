@@ -158,3 +158,26 @@ describe('a read that failed, asked again', () => {
     expect(result.current.choice.favourites).toEqual(['jobs']);
   });
 });
+
+describe('a read that has not answered yet', () => {
+  it.each([
+    ['the capabilities', undefined],
+    ["the server's copy", { body: { kindPreferences: true } }],
+  ])('leaves the choice unknown, and the stars wait: %s', async (_, capabilities) => {
+    stubFetch(capabilities === undefined ? {} : { '/api/capabilities': capabilities });
+    const answered = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+      capabilities !== undefined && input.startsWith('/api/capabilities') ? answered(input, init) : new Promise<Response>(() => {}),
+    );
+    const client = createQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }): ReactNode =>
+      createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(() => ({ keeps: useCapabilities().data?.kindPreferences, choice: useKindsChoice('prod') }), { wrapper });
+    if (capabilities !== undefined) {
+      await waitFor(() => {
+        expect(result.current.keeps).toBe(true);
+      });
+    }
+    expect(result.current.choice.ready).toBe(false);
+  });
+});

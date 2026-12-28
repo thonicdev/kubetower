@@ -94,6 +94,14 @@ async function headerArrange(): Promise<HTMLElement> {
   return waitFor(() => within(document.getElementById('topbar') as HTMLElement).getByRole('button', { name: 'Arrange' }));
 }
 
+/** The rail's Arrange, once it has its two clusters. */
+async function railArrange(): Promise<HTMLElement> {
+  return waitFor(() => {
+    expect(rail()?.querySelectorAll('[data-cluster]')).toHaveLength(2);
+    return within(rail() as HTMLElement).getByRole('button', { name: 'Arrange' });
+  });
+}
+
 function kinds(): HTMLElement[] {
   return [...document.querySelectorAll<HTMLElement>('button[aria-controls="menu"]')];
 }
@@ -211,10 +219,13 @@ describe('the rail, by how many clusters there are', () => {
     });
   });
 
-  it('keeps Arrange open while the capabilities, which failed, are asked again', async () => {
-    const calls = logged({ ...routes(one), '/api/preferences': { body: { state: 'ok', data: {} } } });
+  it.each([
+    ['the header', one, headerArrange],
+    ['the rail', two, railArrange],
+  ])('keeps the Arrange of %s open while the capabilities, which failed, are asked again', async (_, clusters, arrange) => {
+    const calls = logged({ ...routes(clusters), '/api/preferences': { body: { state: 'ok', data: {} } } });
     mountApp('/c/in-cluster');
-    fireEvent.click(await headerArrange());
+    fireEvent.click(await arrange());
     await screen.findByRole('dialog');
 
     const asked = (): number => calls.filter((call) => call === 'GET /api/capabilities').length;
@@ -233,6 +244,27 @@ describe('the rail, by how many clusters there are', () => {
       expect(asked()).toBeGreaterThan(before);
     });
     expect(screen.queryByRole('dialog')).not.toBeNull();
+  });
+
+  it('draws no Arrange on the rail before the capabilities have answered once', async () => {
+    const calls = logged(routes(two));
+    const answered = globalThis.fetch;
+    let settle = (): void => undefined;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+      const reply = answered(input, init);
+      return path.startsWith('/api/capabilities') ? new Promise<Response>((resolve) => { settle = () => { resolve(reply); }; }) : reply;
+    });
+    mountApp('/c/in-cluster');
+    await waitFor(() => {
+      expect(rail()?.querySelectorAll('[data-cluster]')).toHaveLength(2);
+      expect(calls).toContain('GET /api/capabilities');
+    });
+    expect(screen.queryByRole('button', { name: 'Arrange' })).toBeNull();
+    act(() => {
+      settle();
+    });
+    await railArrange();
   });
 
   it('connects a disconnected cluster again when it is revealed', async () => {
