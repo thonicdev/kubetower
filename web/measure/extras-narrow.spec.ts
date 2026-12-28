@@ -142,6 +142,9 @@ for (const [scene, columns] of [
       await expect(page.locator('[data-narrow]').first()).toBeVisible();
       expect(await brokenWords(page)).toEqual([]);
       expect(await cutText(page)).toEqual([]);
+      // The letters of another machine are a little wider: no word is then in pieces either.
+      await page.addStyleTag({ content: '* { letter-spacing: 0.5px }' });
+      expect(await brokenWords(page)).toEqual([]);
       await page.locator('[data-name]').evaluateAll((all, long) => all.forEach((e) => (e.textContent = long)), LONG);
       expect((await read()).map((t) => t.past)).toEqual(drawn.map(() => 0));
     });
