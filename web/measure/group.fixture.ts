@@ -29,7 +29,7 @@ const kind = (total: number, more: Partial<Schemas['GroupKind']> = {}) => ({
   state: 'ok',
   data: { total, more: false, wrong: [], ...more } satisfies Schemas['GroupKind'],
 });
-const row = (what: string, slug: string, scope: string, name: string, detail: string, tone: 'bad' | 'warn', age?: string) => ({
+const row = (what: string, slug: string, scope: string, name: string, detail: string, tone: 'bad' | 'warn' | 'muted', age?: string) => ({
   kind: { text: what },
   scope: { text: scope, href: `${at('pods')}?namespace=${scope}` },
   object: { text: name, href: `${at(slug)}/${scope}/${name}`, hint: `Open ${name}` },
