@@ -23,3 +23,26 @@ for (const width of [1280, 820, 390, 320]) {
     await expect(page.locator('[data-kind-tile="statefulsets"]')).toHaveText('StatefulSetsRefused');
   });
 }
+
+/** The menu's headings: the name opens the page, the chevron folds, and both can
+ *  be touched on a phone. */
+test('a heading with a page has two controls, each a finger wide', async ({ browser }) => {
+  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true });
+  const page = await context.newPage();
+  await page.addInitScript(() => {
+    localStorage.setItem('kubetower.menu.mode', 'shown');
+  });
+  await page.goto('/?scene=group-workloads');
+  await page.waitForSelector('[data-group-trouble]');
+  if (!(await page.locator('#menu').isVisible())) await page.keyboard.press('Control+b');
+  const head = page.locator('#menu [data-group="workloads"]');
+  const boxes = await Promise.all(['[data-group-toggle]', '[data-group-link]'].map((one) => head.locator(one).boundingBox()));
+  for (const box of boxes) {
+    expect(box?.height).toBeGreaterThanOrEqual(40);
+    expect(box?.width).toBeGreaterThanOrEqual(36);
+  }
+  await expect(head.locator('[data-kind="pods"]')).toBeVisible();
+  await head.locator('[data-group-toggle]').click();
+  await expect(head.locator('[data-kind="pods"]')).toBeHidden();
+  await context.close();
+});

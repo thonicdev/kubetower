@@ -101,7 +101,7 @@ test('thirty-six kinds scroll inside the column, not the page, at 900px high', a
     (route) => route.fulfill({ json: TALL_NAV }),
   );
   await page.reload();
-  await page.locator('details[data-group="workloads"] > summary').click();
+  await page.locator('[data-group="workloads"] [data-group-toggle]').click();
   await page.locator('#menu a[data-kind]').nth(35).waitFor({ state: 'attached' });
 
   const reading = await page.evaluate(() => {

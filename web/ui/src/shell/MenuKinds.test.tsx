@@ -220,8 +220,8 @@ describe('kinds holding nothing are left out by default', () => {
     stub();
     await arrived();
 
-    expect(menu().querySelector('details[data-group="storage"]')).toBeNull();
-    expect(menu().querySelector('details[data-group="workloads"]')).not.toBeNull();
+    expect(menu().querySelector('[data-group="storage"]')).toBeNull();
+    expect(menu().querySelector('[data-group="workloads"]')).not.toBeNull();
   });
 
   it('hides nothing while the answer is pending', async () => {
@@ -239,7 +239,7 @@ describe('kinds holding nothing are left out by default', () => {
       expect(row('/c/prod/pods')).not.toBeNull();
     });
     expect(row('/c/prod/jobs')).not.toBeNull();
-    expect(menu().querySelector('details[data-group="storage"]')).not.toBeNull();
+    expect(menu().querySelector('[data-group="storage"]')).not.toBeNull();
     expect(menu().querySelector('button[data-unused-toggle]')).toBeNull();
   });
 
@@ -288,7 +288,7 @@ describe('kinds holding nothing are left out by default', () => {
     stub();
     await arrived();
 
-    const summary = menu().querySelector('details[data-group="custom-resources"] > summary');
+    const summary = menu().querySelector('[data-group="custom-resources"] [data-group-toggle]');
     if (summary === null) throw new Error('no custom resources heading');
     fireEvent.click(summary);
 
@@ -327,7 +327,7 @@ describe('the Show unused kinds button', () => {
     // The label says what the next press does.
     expect(toggle().textContent).toContain('Hide unused kinds');
     expect(toggle().textContent).not.toContain('Show unused kinds');
-    expect(menu().querySelector('details[data-group="storage"]')).not.toBeNull();
+    expect(menu().querySelector('[data-group="storage"]')).not.toBeNull();
     expect(JSON.parse(localStorage.getItem('kubetower.kinds') ?? 'null')).toEqual({
       showUnused: true,
       favourites: {},
@@ -385,7 +385,7 @@ describe('a favorite is listed whatever it holds', () => {
     // Unused kinds hidden again: the favorite stays, the other goes.
     fireEvent.click(toggle());
     await waitFor(() => {
-      expect(menu().querySelector('details[data-group="storage"]')).toBeNull();
+      expect(menu().querySelector('[data-group="storage"]')).toBeNull();
     });
     expect(row('/c/prod/jobs')).not.toBeNull();
     expect(JSON.parse(localStorage.getItem('kubetower.kinds') ?? 'null')).toEqual({
@@ -423,18 +423,25 @@ describe('a favorite is listed whatever it holds', () => {
       '/c/prod/pods',
     ]);
     // And still in its own group.
-    expect(menu().querySelector('details[data-group="workloads"] a[href="/c/prod/pods"]')).not.toBeNull();
+    expect(menu().querySelector('[data-group="workloads"] a[href="/c/prod/pods"]')).not.toBeNull();
 
     // Unmarking removes it from the section, and the last one removes the section.
     fireEvent.click(section()?.querySelector('button[data-favourite="jobs"]') as Element);
     await waitFor(() => {
       expect(section()?.querySelectorAll('a').length).toBe(1);
-    });
+  
+    // It folds, and stays folded.
+    const toggle = section()?.querySelector('[data-group-toggle]');
+    if (toggle == null) throw new Error('Favorites cannot be folded');
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(localStorage.getItem('kubetower.menu.favourites')).toBe('folded');
+  });
     fireEvent.click(section()?.querySelector('button[data-favourite="pods"]') as Element);
     await waitFor(() => {
       expect(section()).toBeNull();
     });
-    expect(menu().querySelector('details[data-group="workloads"] a[href="/c/prod/pods"]')).not.toBeNull();
+    expect(menu().querySelector('[data-group="workloads"] a[href="/c/prod/pods"]')).not.toBeNull();
   });
 
   it('writes a favorite to the server where the server keeps them', async () => {
@@ -471,7 +478,7 @@ describe('a favourite extra (#111)', () => {
       expect(hrefs()).toEqual(['/c/prod/jobs', '/c/prod/x/an-extra']);
     });
     expect(star('extra:an-extra').getAttribute('aria-pressed')).toBe('true');
-    expect(menu().querySelector('details[data-group="cluster"] a[href="/c/prod/x/an-extra"]')).not.toBeNull();
+    expect(menu().querySelector('[data-group="cluster"] a[href="/c/prod/x/an-extra"]')).not.toBeNull();
     // Kept in this browser, with the kinds, per cluster.
     expect(JSON.parse(localStorage.getItem('kubetower.kinds') ?? '{}')).toMatchObject({ favourites: { prod: ['jobs', 'extra:an-extra'] } });
 

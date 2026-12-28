@@ -48,6 +48,11 @@ const anExtra: Extension = {
   routes: [{ path: 'x/an-extra', element: null }],
 };
 
+/** Whether a heading is unfolded: an API group is a disclosure of its own. */
+function isOpen(group: HTMLElement): boolean {
+  return group instanceof HTMLDetailsElement ? group.open : group.hasAttribute('data-open');
+}
+
 function menu(): HTMLElement {
   const element = document.getElementById('menu');
   if (element === null) throw new Error('#menu is missing');
@@ -289,8 +294,8 @@ describe('the menu groups collapse, and what a person arranged is remembered', (
     });
   }
 
-  function group(key: string): HTMLDetailsElement {
-    const element = menu().querySelector<HTMLDetailsElement>(`details[data-group="${key}"]`);
+  function group(key: string): HTMLElement {
+    const element = menu().querySelector<HTMLElement>(`[data-group="${key}"]`);
     if (element === null) throw new Error(`no group ${key}`);
     return element;
   }
@@ -301,10 +306,10 @@ describe('the menu groups collapse, and what a person arranged is remembered', (
     mountApp('/c/prod/pods');
 
     await waitFor(() => {
-      expect(group('workloads').open).toBe(true);
+      expect(isOpen(group('workloads'))).toBe(true);
     });
     await settled();
-    expect(group('cluster').open).toBe(false);
+    expect(isOpen(group('cluster'))).toBe(false);
     // Drawn, not arranged: nothing is written until a person's own gesture.
     expect(localStorage.getItem('kubetower.menu.open')).toBeNull();
   });
@@ -320,12 +325,12 @@ describe('the menu groups collapse, and what a person arranged is remembered', (
       expect(menu().textContent).toContain('Pods');
     });
 
-    const summary = group('workloads').querySelector('summary');
-    if (summary === null) throw new Error('the group has no summary');
+    const summary = group('workloads').querySelector('[data-group-toggle]');
+    if (summary === null) throw new Error('the group has no toggle');
     fireEvent.click(summary);
 
     await waitFor(() => {
-      expect(group('workloads').open).toBe(false);
+      expect(isOpen(group('workloads'))).toBe(false);
     });
     expect(JSON.parse(localStorage.getItem('kubetower.menu.open') ?? 'null')).toStrictEqual([
       'cluster',
@@ -342,8 +347,8 @@ describe('the menu groups collapse, and what a person arranged is remembered', (
     });
 
     // The whole point: the arrangement outlives the click.
-    expect(group('workloads').open).toBe(false);
-    expect(group('cluster').open).toBe(true);
+    expect(isOpen(group('workloads'))).toBe(false);
+    expect(isOpen(group('cluster'))).toBe(true);
   });
 
   it('does not follow a fold made in another window, and writes nothing over it', async () => {
@@ -353,7 +358,7 @@ describe('the menu groups collapse, and what a person arranged is remembered', (
     await waitFor(() => {
       expect(menu().textContent).toContain('Pods');
     });
-    expect(group('workloads').open).toBe(true);
+    expect(isOpen(group('workloads'))).toBe(true);
 
     // Another window folds Workloads: the browser writes the shared storage and
     // sends `storage` to every other window of the origin, this one included.
@@ -368,8 +373,8 @@ describe('the menu groups collapse, and what a person arranged is remembered', (
     );
     await settled();
 
-    expect(group('workloads').open).toBe(true);
-    expect(group('cluster').open).toBe(true);
+    expect(isOpen(group('workloads'))).toBe(true);
+    expect(isOpen(group('cluster'))).toBe(true);
     // And this window, having made no gesture, has not written its own
     // arrangement back over the one the other window saved.
     expect(localStorage.getItem('kubetower.menu.open')).toBe('["cluster"]');
@@ -381,7 +386,7 @@ describe('the menu groups collapse, and what a person arranged is remembered', (
     const app = mountApp('/c/prod/pods');
 
     await waitFor(() => {
-      expect(group('workloads').open).toBe(true);
+      expect(isOpen(group('workloads'))).toBe(true);
     });
 
     // The group holding the current page is open so that following a link
@@ -395,9 +400,9 @@ describe('the menu groups collapse, and what a person arranged is remembered', (
     // on Pods showed it, and leaving Pods gives the fold back.
     await app.router.navigate('/c/prod/nodes');
     await waitFor(() => {
-      expect(group('workloads').open).toBe(false);
+      expect(isOpen(group('workloads'))).toBe(false);
     });
-    expect(group('cluster').open).toBe(true);
+    expect(isOpen(group('cluster'))).toBe(true);
     expect(localStorage.getItem('kubetower.menu.open')).toBe('["cluster"]');
   });
 
@@ -409,18 +414,18 @@ describe('the menu groups collapse, and what a person arranged is remembered', (
     mountApp('/c/prod/pods');
 
     await waitFor(() => {
-      expect(group('workloads').open).toBe(true);
+      expect(isOpen(group('workloads'))).toBe(true);
     });
     await settled();
-    const summary = group('workloads').querySelector('summary');
-    if (summary === null) throw new Error('the group has no summary');
+    const summary = group('workloads').querySelector('[data-group-toggle]');
+    if (summary === null) throw new Error('the group has no toggle');
     fireEvent.click(summary);
 
     await waitFor(() => {
-      expect(group('workloads').open).toBe(false);
+      expect(isOpen(group('workloads'))).toBe(false);
     });
     await settled();
-    expect(group('workloads').open).toBe(false);
+    expect(isOpen(group('workloads'))).toBe(false);
     expect(localStorage.getItem('kubetower.menu.open')).toBe('["cluster"]');
   });
 
@@ -438,7 +443,7 @@ describe('the menu groups collapse, and what a person arranged is remembered', (
     });
     // The memory is what is lost in a private window. Not the menu, and not
     // the page's own group, which the visit opens with or without storage.
-    expect(group('workloads').open).toBe(true);
+    expect(isOpen(group('workloads'))).toBe(true);
     vi.restoreAllMocks();
   });
 });
@@ -504,8 +509,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     });
   }
 
-  function group(key: string): HTMLDetailsElement {
-    const element = menu().querySelector<HTMLDetailsElement>(`details[data-group="${key}"]`);
+  function group(key: string): HTMLElement {
+    const element = menu().querySelector<HTMLElement>(`[data-group="${key}"]`);
     if (element === null) throw new Error(`no group ${key}`);
     return element;
   }
@@ -523,8 +528,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     // lists the cluster's CustomResourceDefinitions - 23.7 MB and 603-668 ms on
     // one production cluster - and it is closed on every page that is not one of
     // its own.
-    expect(group('workloads').open).toBe(true);
-    expect(group('custom-resources').open).toBe(false);
+    expect(isOpen(group('workloads'))).toBe(true);
+    expect(isOpen(group('custom-resources'))).toBe(false);
     expect(menu().textContent).not.toContain('cert-manager.io');
   });
 
@@ -536,8 +541,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
       expect(menu().textContent).toContain('Pods');
     });
 
-    const summary = group('custom-resources').querySelector('summary');
-    if (summary === null) throw new Error('the heading has no summary');
+    const summary = group('custom-resources').querySelector('[data-group-toggle]');
+    if (summary === null) throw new Error('the heading has no toggle');
     fireEvent.click(summary);
 
     // The kinds, and the API group they are nested under - which is where they
@@ -557,8 +562,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await waitFor(() => {
       expect(menu().textContent).toContain('Pods');
     });
-    const summary = group('custom-resources').querySelector('summary');
-    if (summary === null) throw new Error('the heading has no summary');
+    const summary = group('custom-resources').querySelector('[data-group-toggle]');
+    if (summary === null) throw new Error('the heading has no toggle');
     fireEvent.click(summary);
     await waitFor(() => {
       expect(menu().textContent).toContain('Certificates');
@@ -600,8 +605,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await waitFor(() => {
       expect(menu().textContent).toContain('Pods');
     });
-    const top = group('custom-resources').querySelector('summary');
-    if (top === null) throw new Error('the heading has no summary');
+    const top = group('custom-resources').querySelector('[data-group-toggle]');
+    if (top === null) throw new Error('the heading has no toggle');
     fireEvent.click(top);
     await waitFor(() => {
       expect(menu().textContent).toContain(longKind);
@@ -623,7 +628,7 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     expect((nested as HTMLDetailsElement).open).toBe(false);
     fireEvent.click(row);
     await waitFor(() => {
-      expect((group(long) as HTMLDetailsElement).open).toBe(true);
+      expect(isOpen(group(long))).toBe(true);
     });
   });
 
@@ -634,8 +639,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await waitFor(() => {
       expect(menu().textContent).toContain('Pods');
     });
-    const summary = group('custom-resources').querySelector('summary');
-    if (summary === null) throw new Error('the heading has no summary');
+    const summary = group('custom-resources').querySelector('[data-group-toggle]');
+    if (summary === null) throw new Error('the heading has no toggle');
     fireEvent.click(summary);
     await waitFor(() => {
       expect(menu().textContent).toContain('Certificates');
@@ -664,8 +669,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await waitFor(() => {
       expect(menu().textContent).toContain('Certificates');
     });
-    expect(group('custom-resources').open).toBe(true);
-    expect(group('cert-manager.io').open).toBe(true);
+    expect(isOpen(group('custom-resources'))).toBe(true);
+    expect(isOpen(group('cert-manager.io'))).toBe(true);
 
     // Open for the visit and not written down. Read after the `toggle`
     // events the two disclosures fire on opening have landed: either one, taken
@@ -684,15 +689,15 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await waitFor(() => {
       expect(menu().textContent).toContain('Certificates');
     });
-    expect(group('custom-resources').open).toBe(true);
+    expect(isOpen(group('custom-resources'))).toBe(true);
     await settled();
 
     await app.router.navigate('/c/prod/pods');
     await waitFor(() => {
-      expect(group('custom-resources').open).toBe(false);
+      expect(isOpen(group('custom-resources'))).toBe(false);
     });
     await settled();
-    expect(group('custom-resources').open).toBe(false);
+    expect(isOpen(group('custom-resources'))).toBe(false);
     expect(localStorage.getItem('kubetower.menu.open')).toBeNull();
   });
 
@@ -706,8 +711,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
       expect(menu().textContent).toContain('Pods');
     });
     await settled();
-    const summary = group('custom-resources').querySelector('summary');
-    if (summary === null) throw new Error('the heading has no summary');
+    const summary = group('custom-resources').querySelector('[data-group-toggle]');
+    if (summary === null) throw new Error('the heading has no toggle');
     fireEvent.click(summary);
     await waitFor(() => {
       expect(menu().textContent).toContain('Certificates');
@@ -722,7 +727,7 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await settled();
     await app.router.navigate('/c/prod/pods');
     await settled();
-    expect(group('custom-resources').open).toBe(true);
+    expect(isOpen(group('custom-resources'))).toBe(true);
   });
 
   it('leaves the arrangement alone when an API group inside the heading is toggled', async () => {
@@ -734,17 +739,17 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     mountApp('/c/prod/certificates.cert-manager.io');
 
     await waitFor(() => {
-      expect(group('cert-manager.io').open).toBe(true);
+      expect(isOpen(group('cert-manager.io'))).toBe(true);
     });
     await settled();
     const summary = group('cert-manager.io').querySelector('summary');
     if (summary === null) throw new Error('the API group has no summary');
     fireEvent.click(summary);
     await waitFor(() => {
-      expect(group('cert-manager.io').open).toBe(false);
+      expect(isOpen(group('cert-manager.io'))).toBe(false);
     });
     await settled();
-    expect(group('custom-resources').open).toBe(true);
+    expect(isOpen(group('custom-resources'))).toBe(true);
     expect(localStorage.getItem('kubetower.menu.open')).toBeNull();
   });
 
@@ -792,10 +797,10 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     mountApp(`/c/${encodeURIComponent(cluster)}/pods`);
 
     await waitFor(() => {
-      expect(group('workloads').open).toBe(true);
+      expect(isOpen(group('workloads'))).toBe(true);
     });
     await settled();
-    expect(group('custom-resources').open).toBe(false);
+    expect(isOpen(group('custom-resources'))).toBe(false);
     expect(asked.filter((one) => one.includes('/nav/custom-resources'))).toEqual([]);
     expect(localStorage.getItem('kubetower.menu.open')).toBe('[]');
   });
@@ -842,10 +847,10 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     mountApp(gateways);
 
     await waitFor(() => {
-      expect(group('network').open).toBe(true);
+      expect(isOpen(group('network'))).toBe(true);
     });
     await settled();
-    expect(group('custom-resources').open).toBe(false);
+    expect(isOpen(group('custom-resources'))).toBe(false);
     expect(asked.filter((one) => one.includes('/nav/custom-resources'))).toEqual([]);
 
     // Network's shape, as its neighbors draw theirs - not the cube a vendor's
@@ -874,7 +879,7 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await waitFor(() => {
       expect(menu().textContent).toContain('Pods');
     });
-    expect(group('custom-resources').open).toBe(false);
+    expect(isOpen(group('custom-resources'))).toBe(false);
     expect(asked.filter((one) => one.includes('/nav/custom-resources'))).toEqual([]);
     expect(localStorage.getItem('kubetower.menu.open')).toBeNull();
   });
@@ -897,8 +902,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await waitFor(() => {
       expect(menu().textContent).toContain('Pods');
     });
-    const summary = group('custom-resources').querySelector('summary');
-    if (summary === null) throw new Error('the heading has no summary');
+    const summary = group('custom-resources').querySelector('[data-group-toggle]');
+    if (summary === null) throw new Error('the heading has no toggle');
     fireEvent.click(summary);
 
     await waitFor(() => {
@@ -924,8 +929,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await waitFor(() => {
       expect(menu().textContent).toContain('Pods');
     });
-    const summary = group('custom-resources').querySelector('summary');
-    if (summary === null) throw new Error('the heading has no summary');
+    const summary = group('custom-resources').querySelector('[data-group-toggle]');
+    if (summary === null) throw new Error('the heading has no toggle');
     fireEvent.click(summary);
 
     // A cluster that would not answer and a cluster with nothing to say are not
@@ -978,8 +983,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await waitFor(() => {
       expect(menu().textContent).toContain('Pods');
     });
-    const summary = group('custom-resources').querySelector('summary');
-    if (summary === null) throw new Error('the heading has no summary');
+    const summary = group('custom-resources').querySelector('[data-group-toggle]');
+    if (summary === null) throw new Error('the heading has no toggle');
     fireEvent.click(summary);
 
     const note = await waitFor(() => {
@@ -993,7 +998,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     expect(note.className).not.toContain('text-muted');
     // First in the group: directly under its heading, before any API group -
     // not the line after them that a reader scrolls past.
-    expect(note.previousElementSibling?.tagName).toBe('SUMMARY');
+    expect(note.previousElementSibling).toBeNull();
+    expect(note.parentElement?.id).toBe(summary.getAttribute('aria-controls'));
     const firstSubGroup = group('argoproj.io');
     expect(note.compareDocumentPosition(firstSubGroup) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -1048,8 +1054,8 @@ describe('the custom resource heading is deferred, and fills when it is opened',
     await waitFor(() => {
       expect(menu().textContent).toContain('Pods');
     });
-    const summary = group('custom-resources').querySelector('summary');
-    if (summary === null) throw new Error('the heading has no summary');
+    const summary = group('custom-resources').querySelector('[data-group-toggle]');
+    if (summary === null) throw new Error('the heading has no toggle');
     fireEvent.click(summary);
 
     // The third answer, and it is the envelope's rather than a sentence: it
@@ -1370,7 +1376,7 @@ describe('the row you are on reads as one, and not as one step of gray', () => {
       expect(menu().textContent).toContain('Widgets');
     });
     expect(menu().querySelector('a[href=""]')).toBeNull();
-    const dead = menu().querySelector('span');
+    const dead = menu().querySelector('[data-group="workloads"] [id] > span');
     expect(dead?.className).toContain('border-transparent');
     expect(dead?.className).toContain('opacity-60');
   });
@@ -1410,12 +1416,12 @@ describe('a group heading says it opens, and says it quietly', () => {
   } satisfies Record<string, StubReply>;
 
   function heading(key: string): HTMLElement {
-    const summary = menu().querySelector<HTMLElement>(`details[data-group="${key}"] > summary`);
+    const summary = menu().querySelector<HTMLElement>(`[data-group="${key}"] [data-group-toggle], details[data-group="${key}"] > summary`);
     if (summary === null) throw new Error(`no heading for ${key}`);
     return summary;
   }
 
-  it('carries its own chevron, the native marker having been taken off', async () => {
+  it('carries a chevron that says it folds, and whether it is folded', async () => {
     stubFetch(nested);
     mountApp('/c/prod');
 
@@ -1424,10 +1430,8 @@ describe('a group heading says it opens, and says it quietly', () => {
     });
 
     const top = heading('workloads');
-    // Removing the marker without putting something in its place would leave a
-    // heading with nothing on it saying that it opens at all.
-    expect(top.className).toContain('list-none');
     expect(top.querySelector('use')?.getAttribute('href')).toBe('#i-chevron');
+    expect(top.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('turns the chevron with the disclosure rather than swapping the glyph', async () => {
@@ -1444,10 +1448,7 @@ describe('a group heading says it opens, and says it quietly', () => {
     expect(heading('workloads').querySelector('svg')?.getAttribute('class')).toContain('rotate-90');
 
     // Shut it, the way a person does.
-    const details = menu().querySelector<HTMLDetailsElement>('details[data-group="workloads"]');
-    if (details === null) throw new Error('no workloads group');
-    details.open = false;
-    fireEvent(details, new Event('toggle'));
+    fireEvent.click(heading('workloads'));
 
     await waitFor(() => {
       expect(heading('workloads').querySelector('svg')?.getAttribute('class')).not.toContain(
@@ -1565,13 +1566,13 @@ describe('every row and every heading carries a shape', () => {
       expect(menu().textContent).toContain('Pods');
     });
 
-    const heads = menu().querySelectorAll('details[data-group="workloads"] > summary use');
+    const heads = menu().querySelectorAll('[data-group="workloads"] :is([data-group-toggle], [data-group-link]) use');
     // Two: the chevron from step 1, then the group glyph.
     expect([...heads].map((use) => use.getAttribute('href'))).toEqual([
       '#i-chevron',
       '#i-workloads',
     ]);
-    expect(glyphOf(menu().querySelector('details[data-group="access-control"] > summary'))).toBe(
+    expect(glyphOf(menu().querySelector('[data-group="access-control"] [data-group-toggle]'))).toBe(
       '#i-chevron',
     );
   });
@@ -1641,7 +1642,7 @@ describe('every row and every heading carries a shape', () => {
 
     // No href means no slug, so the generic one - drawn rather than skipped,
     // because a row missing its icon is a row 15px out of line.
-    const dead = menu().querySelector('span');
+    const dead = menu().querySelector('[data-group="workloads"] [id] > span');
     expect(glyphOf(dead)).toBe('#i-resource');
   });
 });
@@ -2353,7 +2354,7 @@ describe('the column is shown or hidden, and the choice is the person’s', () =
  * A cluster whose tile is red must not draw its whole menu, every kind a link,
  * each click landing on a list saying *unreachable* again in its own words; and
  * the dashboard - the one page carrying the refusal and the pointer to Health -
- * must be reachable from the menu, through its Overview entry.
+ * must be reachable from the menu, through its first heading.
  */
 describe('a red cluster’s menu is inert, and says why at the top', () => {
   /** What the server sends: Overview first in the cluster group. */
@@ -2414,38 +2415,50 @@ describe('a red cluster’s menu is inert, and says why at the top', () => {
     return { live, inert };
   }
 
-  it('offers Overview first, as a live row with its own shape, on a reachable cluster', async () => {
+  it('opens the cluster’s page from its heading, and has no Overview row', async () => {
     stubFetch(routes(clusterIn('ok')));
     mountApp('/c/prod/pods');
 
     await waitFor(() => {
-      expect(menu().textContent).toContain('Overview');
+      expect(menu().textContent).toContain('Nodes');
     });
-    const first = menu().querySelector('details[data-group="cluster"] a');
-    expect(first?.textContent).toBe('Overview');
+    expect(menu().textContent).not.toContain('Overview');
+    const first = menu().querySelector('[data-group="cluster"] a');
+    expect(first?.textContent).toBe('Cluster');
     expect(first?.getAttribute('href')).toBe('/c/prod');
-    // Its own glyph, never the unknown-kind fallback: this is the first row of
-    // the menu.
-    expect(first?.querySelector('use')?.getAttribute('href')).toBe('#i-overview');
-    // And not active on a page under the cluster - `end` on the NavLink. The
-    // pods row is the current one.
+    // Not active on a page under the cluster: the pods row is the current one.
     expect(first?.getAttribute('aria-current')).toBeNull();
     expect(menu().querySelector('[data-inert]')).toBeNull();
     expect(menu().querySelector('[data-note="cluster-state"]')).toBeNull();
   });
 
-  it('marks Overview as the current page on the dashboard itself', async () => {
+  it('marks the Cluster heading as the current page on the cluster’s own page', async () => {
     stubFetch(routes(clusterIn('ok')));
     mountApp('/c/prod');
 
     await waitFor(() => {
-      expect(menu().textContent).toContain('Overview');
+      expect(menu().textContent).toContain('Nodes');
     });
-    const first = menu().querySelector('details[data-group="cluster"] a');
+    const first = menu().querySelector('[data-group="cluster"] a');
     expect(first?.getAttribute('aria-current')).toBe('page');
-    // The cluster group is open on arrival: Overview is the page being arrived
-    // at and it lives there.
-    expect(menu().querySelector('details[data-group="cluster"]')?.hasAttribute('open')).toBe(true);
+    // Its kinds are unfolded on arrival: the page is the heading's.
+    expect(menu().querySelector('[data-group="cluster"]')?.hasAttribute('data-open')).toBe(true);
+  });
+
+  it('opens the page of a heading that has one, and only folds one that has none', async () => {
+    stubFetch(routes(clusterIn('ok')));
+    mountApp('/c/prod/group/workloads');
+    await waitFor(() => {
+      expect(menu().textContent).toContain('Pods');
+    });
+    const link = menu().querySelector('[data-group="workloads"] [data-group-link]');
+    expect(link?.getAttribute('href')).toBe('/c/prod/group/workloads');
+    expect(link?.getAttribute('aria-current')).toBe('page');
+    expect(menu().querySelector('[data-group="workloads"]')?.hasAttribute('data-open')).toBe(true);
+    // The kinds under it are not that page.
+    expect(menu().querySelector('[data-kind="pods"]')?.getAttribute('aria-current')).toBeNull();
+    expect(menu().querySelector('[data-group="custom-resources"] [data-group-link]')).toBeNull();
+    expect(menu().querySelector('[data-group="custom-resources"] [data-group-toggle]')?.textContent).toBe('Custom Resources');
   });
 
   /*
@@ -2454,7 +2467,7 @@ describe('a red cluster’s menu is inert, and says why at the top', () => {
     test after this one). `forbidden` answers, so its menu stays, inert.
   */
   it.each([['forbidden', 'refused', 'the account may not list anything on this cluster']])(
-    'on a %s cluster, every row but Overview is inert and the top line says %s',
+    'on a %s cluster, every row is inert but the cluster’s own page and the top line says %s',
     async (state, word, sentence) => {
       stubFetch(routes(clusterIn(state, sentence)));
       mountApp('/c/prod');
@@ -2470,14 +2483,14 @@ describe('a red cluster’s menu is inert, and says why at the top', () => {
       expect(line.textContent).toBe(`${word}: ${sentence}`);
       expect(line.getAttribute('data-state')).toBe(state);
       // Above the groups, not among them.
-      const firstGroup = menu().querySelector('details');
+      const firstGroup = menu().querySelector('[data-group]');
       if (firstGroup === null) throw new Error('no group was drawn');
       expect(line.compareDocumentPosition(firstGroup) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0);
 
       // The groups are still drawn - a person sees what the console would
       // offer - and every kind, Helm and the custom resource is inert.
       const { live, inert } = rows();
-      expect(live).toEqual(['Overview']);
+      expect(live).toEqual(['Cluster']);
       expect(inert).toEqual(['Nodes', 'Helm releases', 'Pods', 'Widgets']);
       for (const dead of menu().querySelectorAll('[data-inert]')) {
         expect(dead.tagName).toBe('SPAN');
@@ -2489,14 +2502,11 @@ describe('a red cluster’s menu is inert, and says why at the top', () => {
         // Not walked by the jump box either: `data-kind` is for rows that route.
         expect(dead.hasAttribute('data-kind')).toBe(false);
       }
-      // Overview is the way out, and so is the crumb to the console's home.
+      // The cluster's page is the way out, and so is the crumb to the console's home.
       const overview = menu().querySelector('a[href="/c/prod"]');
       expect(overview).not.toBeNull();
       expect(overview?.getAttribute('aria-disabled')).toBeNull();
       expect(document.querySelector('#topbar a[href="/"]')).not.toBeNull();
-      // Enter in the jump box follows the first row that routes, which is now
-      // the only one.
-      expect(menu().querySelector('[data-kind]')?.textContent).toBe('Overview');
     },
   );
 
@@ -2532,7 +2542,7 @@ describe('a red cluster’s menu is inert, and says why at the top', () => {
     });
     const { live, inert } = rows();
     expect(inert).toEqual([]);
-    expect(live).toEqual(['Overview', 'Nodes', 'Helm releases', 'Pods', 'Widgets']);
+    expect(live).toEqual(['Cluster', 'Nodes', 'Helm releases', 'Workloads', 'Pods', 'Widgets']);
     expect(menu().querySelector('[data-note="cluster-state"]')).toBeNull();
   });
 
