@@ -848,7 +848,8 @@ describe('a warning event is six facts and not a sentence', () => {
     // Its object opens, and its namespace is beside it: two of one name differ.
     const row = page().querySelector('table[aria-label="Recent warning events"] tbody tr');
     expect(row?.querySelector('a')?.textContent).toBe('Pod/api-0');
-    expect(row?.textContent).toContain('default');
+    const inside = [...(row?.querySelectorAll('a') ?? [])].filter((one) => one.textContent === 'default');
+    expect(inside.map((one) => one.getAttribute('href'))).toContain('/c/prod/events?namespace=default');
   });
 });
 
@@ -1608,5 +1609,74 @@ describe('Most used keeps its notice where the source answered unreadably', () =
     expect(page().querySelector('[data-no-metrics][data-state="unreadable"]')?.getAttribute('title')).toBe(
       'the metrics reply could not be read',
     );
+  });
+});
+
+describe('what a list or a tile must not leave unsaid', () => {
+  const broken = brokenCluster.data;
+  const at = async (data: object): Promise<HTMLElement> => {
+    stubFetch(withOverview({ body: { state: 'ok', data: { ...broken, ...data } } }));
+    mountApp('/c/prod');
+    await waitFor(() => expect(page().querySelector('[data-capacity]')).not.toBeNull());
+    return page();
+  };
+  const section = (title: string) => [...page().querySelectorAll('section')].find((one) => one.querySelector('h2')?.textContent === title);
+  const unread = (member: string) => [{ panel: member, reason: 'the read failed', affects: [member] }];
+
+  it('says what is wrong with some of a kind', async () => {
+    await at({});
+    expect(page().querySelector('[data-kind="deployments"]')?.textContent).toContain('1 not ready');
+  });
+
+  it('marks the workloads where a kind could not be counted', async () => {
+    await at({ notShown: unread('counts') });
+    expect(section('Workloads')?.hasAttribute('data-incomplete')).toBe(true);
+  });
+
+  it('tells a line that could not be read from one with no sample', async () => {
+    const [line] = broken.history.data.series;
+    await at({
+      history: {
+        state: 'ok',
+        data: {
+          ...broken.history.data,
+          series: [{ ...line, data: { ...line?.data, values: [], trustworthy: false }, reason: { code: 'cluster_unreachable', message: 'i/o timeout' } }],
+        },
+      },
+    });
+    expect(page().querySelector('p[data-state="incomplete"][title="i/o timeout"]')?.textContent).toBe('Metrics unavailable');
+  });
+
+  it('counts the warnings as a floor where their read was partial or narrowed', async () => {
+    await at({ notShown: [] });
+    expect(section('Recent warnings')?.querySelector('h2')?.parentElement?.textContent).not.toContain('≥');
+    cleanup();
+    await at({});
+    expect(section('Recent warnings')?.textContent).toContain('≥ 1');
+    cleanup();
+    await at({ notShown: [], accessNote: 'Only the namespaces you may read.' });
+    expect(section('Recent warnings')?.textContent).toContain('≥ 1');
+  });
+
+  it('keeps an empty list that was not read, with the other one empty too', async () => {
+    const empty = { state: 'empty', items: [] };
+    await at({ trouble: empty, restarting: empty, notShown: unread('restarting') });
+    expect(section('Restarting')?.hasAttribute('data-incomplete')).toBe(true);
+  });
+
+  it('draws nothing for the namespace of an object that is in none', async () => {
+    const [event] = broken.events.items;
+    await at({ events: { state: 'ok', items: [{ ...event, scope: { text: '—' }, object: { text: 'Node/node-2', href: '/c/prod/nodes/node-2' } }] } });
+    const row = section('Recent warnings')?.querySelector('tbody tr');
+    expect(row?.textContent).not.toContain('—');
+    expect(row?.querySelector('a')?.getAttribute('title')).toBe('Node/node-2');
+  });
+
+  it('draws whole the message of an object with no page', async () => {
+    const [event] = broken.events.items;
+    await at({ events: { state: 'ok', items: [event, { ...event, message: 'order is invalid', object: { text: 'Certificate/tls' } }] } });
+    const said = (text: string) => [...page().querySelectorAll('tbody span')].find((one) => one.textContent === text);
+    expect(said('order is invalid')?.className).not.toContain('truncate');
+    expect(said('Back-off restarting failed container')?.className).toContain('truncate');
   });
 });

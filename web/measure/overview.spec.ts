@@ -5,7 +5,7 @@ import { px, show } from './layoutkit';
 const OVERVIEW_TABLES = [
   { label: 'Workloads not in the state they declare', rest: 3 },
   { label: 'Containers that keep exiting', rest: 1 },
-  { label: 'Recent warning events', rest: 3 },
+  { label: 'Recent warning events', rest: 4 },
 ] as const;
 
 for (const width of [820, 1024, 1280, 1440, 1920]) {
@@ -54,7 +54,7 @@ test('two objects of one name are told apart at 1280px', async ({ page }) => {
   await page.goto('/?scene=overview-long');
   const row = page.locator('table[aria-label="Workloads not in the state they declare"] tbody tr').first();
   await expect(row.locator('td').nth(2)).toContainText('payments');
-  const scopes = await page.locator('table[aria-label="Containers that keep exiting"] tbody td:nth-child(2) > span > span:last-child').evaluateAll((all) =>
+  const scopes = await page.locator('table[aria-label="Containers that keep exiting"] tbody td:nth-child(2) > span > span:last-child > *').evaluateAll((all) =>
     all.map((one) => ({ text: one.textContent, shown: one.clientWidth, full: one.scrollWidth })),
   );
   expect(scopes).toHaveLength(4);
@@ -316,15 +316,44 @@ for (const width of [320, 360]) {
 }
 
 // A phone has no hover: a message is cut on the page, and whole on its object's.
-test('a warning stays on two lines at 390x844, with the way to its object', async ({ page }) => {
+test('a warning stays on three lines at 390x844, with the way to its object', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/?scene=overview');
   const rows = page.locator('table[aria-label="Recent warning events"] tbody tr');
   await rows.first().waitFor();
   const seen = await rows.evaluateAll((all) => all.map((row) => ({ high: Math.round(row.getBoundingClientRect().height), link: row.querySelector('a')?.getAttribute('href') ?? '' })));
-  expect(Math.max(...seen.map((row) => row.high))).toBeLessThanOrEqual(60);
+  expect(Math.max(...seen.map((row) => row.high))).toBeLessThanOrEqual(80);
   expect(seen.filter((row) => !row.link.startsWith('/c/'))).toEqual([]);
 });
+
+test('two warnings about pods of one name differ on a phone, by their namespace and their count', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/?scene=overview-opened');
+  const rows = page.locator('table[aria-label="Recent warning events"] tbody tr').filter({ hasText: 'ledger-api-7d9f8b6c4-x2k9p' });
+  await expect(rows).toHaveCount(2);
+  await expect(rows.nth(0).getByRole('link', { name: 'payments' })).toBeVisible();
+  await expect(rows.nth(1).getByRole('link', { name: 'warehouse' })).toBeVisible();
+  await expect(rows.nth(0).getByText('41', { exact: true })).toBeVisible();
+  await expect(rows.nth(1).getByText('3', { exact: true })).toBeVisible();
+});
+
+for (const width of [320, 390, 1280]) {
+  test(`a long node name moves nothing sideways, and a warning with no page is whole, at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/?scene=overview-opened');
+    const row = page.locator('table[aria-label="Recent warning events"] tbody tr').filter({ hasText: 'Certificate/ledger-tls' });
+    await row.waitFor();
+    const main = await page.locator('#page').evaluate((el) => ({ over: el.scrollWidth - el.clientWidth }));
+    expect(main.over).toBeLessThanOrEqual(0);
+    const said = row.getByText('order is in "invalid" state');
+    const box = await said.evaluate((el) => ({ over: el.scrollWidth - el.clientWidth, line: getComputedStyle(el).textOverflow }));
+    expect(box.over).toBeLessThanOrEqual(0);
+    expect(box.line).not.toBe('ellipsis');
+    // Nothing of a kind's name is cut either.
+    const kinds = await page.locator('[data-kind] .truncate').evaluateAll((all) => all.filter((el) => el.scrollWidth > el.clientWidth).map((el) => el.textContent));
+    expect(kinds).toEqual([]);
+  });
+}
 
 test.describe('without a mouse', () => {
   test.use({ hasTouch: true, viewport: { width: 390, height: 844 } });

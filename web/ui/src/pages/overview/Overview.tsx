@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 
-import { ApiError, isFailedState, type ListResult, type Ref, type ValueResult } from '../../api';
+import { ApiError, isFailedState, type ListResult, type ValueResult } from '../../api';
 import { ClusterName } from '../../components/ClusterName';
 import { focusRingInside } from '../../focus';
 import { DISCONNECTED, isDisconnected } from '../../shell/clusterState';
@@ -22,7 +22,6 @@ import {
   type OverviewPage,
   type RestartEntry,
   type TopBoard,
-  type TroubleEntry,
 } from './data';
 import { InitMark, LINE_CELL, LINE_ROW, PanelTable, PhaseBar, STACK_TIMES, ToneDot, unchartable } from './Bits';
 import { ClusterDown } from './ClusterDown';
@@ -34,6 +33,7 @@ import { FavouriteExtras } from './FavouriteExtras';
 import { Panel, PanelList, PanelMark, PANEL_FRAME } from './Panel';
 import { PanelValue } from './PanelValue';
 import { RefLink } from './RefLink';
+import { ATTENTION_ROWS, Named, nameTitle, PAD, PHONE_ONLY, placed, TroubleList } from './TroubleList';
 import { cleanMessage } from '../../components/FoldedMessage';
 import { bodyCell } from '../../components/tableLook';
 import { formatInstant } from '../../components/instant';
@@ -413,7 +413,7 @@ function AlertsRefused({ page, onRetry }: { page: OverviewPage; onRetry: Retry }
 function Alert({ alert }: { alert: AlertEntry }): ReactNode {
   return (
     <HeadState tone={alert.tone}>
-      <RefLink reference={alert.subject} /> <span title={alert.detail}>{alert.summary}</span>
+      <RefLink reference={alert.subject} wraps /> <span title={alert.detail}>{alert.summary}</span>
     </HeadState>
   );
 }
@@ -484,7 +484,7 @@ function KindCell({ entry }: { entry: CountEntry }): ReactNode {
   const href = entry.ref?.href;
   const label = <span className="truncate">{entry.label}</span>;
   return (
-    <div data-kind={entry.kind} className="relative min-h-12 px-3 py-1.5">
+    <div data-kind={entry.kind} className="relative min-h-12 px-3 py-1.5 @max-2xs:px-1.5">
       <p className="flex items-baseline justify-between gap-1.5 text-sm">
         {href === undefined || !href.startsWith('/') ? (
           label
@@ -538,10 +538,6 @@ function Attention({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): R
   );
 }
 
-/** Rows one of the two attention lists shows at once: the worst first, and the
- *  rest a page away. */
-const ATTENTION_ROWS = 10;
-
 /**
  * How many rows an attention list holds, beside its title: `40`, or `≥ 40` where
  * a read behind it failed or the person's access narrowed it. Nothing where
@@ -588,105 +584,15 @@ function Trouble({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): Rea
         spoilt={failed.length > 0}
       >
         {(all) => (
-          <Paged items={all} size={ATTENTION_ROWS} what="Workloads not in the state they declare">
-            {(rows) => (
-          <PanelTable
-            label="Workloads not in the state they declare"
-            stacks
-            pad={PAD}
-            head={[
-              { key: 'kind', text: 'Kind' },
-              { key: 'namespace', text: 'Namespace', className: PHONE_ONLY },
-              { key: 'name', text: 'Name' },
-              { key: 'what', text: 'What' },
-              { key: 'since', text: 'Since' },
-            ]}
-          >
-            {rows.map((row, index) => (
-              <TroubleRow key={`${row.object.text}:${String(index)}`} row={row} />
-            ))}
-          </PanelTable>
-            )}
-          </Paged>
+          <TroubleList rows={all} />
         )}
       </PanelList>
     </Panel>
   );
 }
 
-/** The horizontal padding of every cell of the page's lists. */
-const PAD = 'px-1.5 md:first:pl-3 md:last:pr-3';
-
-/** On a phone the namespace is a line of its own, a link; from `md` up it is
- *  the gray words after the name. */
-const PHONE_ONLY = 'md:hidden';
 /** Said where the list is wide: beside another list it is in the tooltip. */
 const WIDE = 'md:hidden md:@2xl:table-cell';
-
-/** A name, then its namespace in gray. Where both are too long each gives way in
- *  proportion: a namespace cut to a letter tells no two objects apart. */
-function Named({ reference, scope, title, mark }: { reference: Ref; scope: Ref | undefined; title: string; mark?: ReactNode }): ReactNode {
-  return (
-    <span className="flex min-w-0 items-baseline gap-1.5">
-      <span className="min-w-0">
-        <RefLink reference={reference} title={title} fill />
-      </span>
-      {mark}
-      {scope === undefined ? null : <span className="min-w-0 truncate text-xs text-muted max-md:hidden">{scope.text}</span>}
-    </span>
-  );
-}
-
-function nameTitle(scope: { text: string } | undefined, name: string, kind?: string): string {
-  const whole = scope === undefined ? name : `${scope.text}/${name}`;
-  return kind === undefined ? whole : `${kind} ${whole}`;
-}
-
-function TroubleRow({ row }: { row: TroubleEntry }): ReactNode {
-  return (
-    <tr className={`${LINE_ROW} max-md:grid-cols-[auto_auto_minmax(0,1fr)_auto]`}>
-      <td className={`${LINE_CELL} ${bodyCell(false, PAD)}`}>
-        <span className="flex items-center">
-          <ToneDot tone={row.tone} />
-          <span className="sr-only">{row.kind?.text ?? '—'}</span>
-        </span>
-      </td>
-      <td className={`${PHONE_ONLY} ${LINE_CELL} max-md:col-start-2 max-md:row-start-2 max-md:text-xs ${bodyCell(false, PAD)}`}>
-        {row.scope === undefined ? (
-          '—'
-        ) : (
-          <span className="block max-w-36 max-md:max-w-24">
-            <RefLink reference={row.scope} fill />
-          </span>
-        )}
-      </td>
-      <td className={`${LINE_CELL} max-md:col-span-2 max-md:col-start-2 max-md:row-start-1 ${bodyCell(false, PAD)}`}>
-        <span className="block md:w-52 md:@2xl:w-72 md:@5xl:w-96">
-          <Named reference={row.object} scope={row.scope} title={nameTitle(row.scope, row.object.text, row.kind?.text)} />
-        </span>
-      </td>
-      {/* What takes what the other columns leave, on one line. The object's page
-          says it whole. */}
-      <td className={`w-full max-w-0 max-md:col-span-2 max-md:col-start-3 max-md:row-start-2 max-md:max-w-none max-md:text-xs ${LINE_CELL} ${bodyCell(false, PAD)}`}>
-        <span className="block truncate" title={row.detail}>
-          {row.detail}
-        </span>
-      </td>
-      {/* The server's own age, and the instant on hover. A kind that keeps no
-          record of it draws the dash and says why: never "0s". */}
-      <td
-        className={`${LINE_CELL} text-right max-md:col-start-4 max-md:row-start-1 ${bodyCell(false, PAD)} whitespace-nowrap text-muted tabular-nums`}
-        title={
-          row.since === undefined
-            ? 'this kind keeps no record of when it left the state it declares'
-            : formatInstant(row.since, { year: true, seconds: true })
-        }
-      >
-        {row.age ?? '—'}
-      </td>
-    </tr>
-  );
-}
 
 /* -------------------------------------------------------------------------- */
 /* 4. Restarting                                                               */
@@ -906,6 +812,7 @@ function Warnings({ page, onRetry }: { page: OverviewPage; onRetry: Retry }): Re
             head={[
               { key: 'age', text: 'Age', numeric: true },
               { key: 'object', text: 'Object' },
+              { key: 'namespace', text: 'Namespace', className: PHONE_ONLY },
               { key: 'reason', text: 'Reason' },
               { key: 'message', text: 'Message' },
               { key: 'count', text: 'Count', numeric: true },
@@ -930,14 +837,23 @@ function warningsTotal(page: OverviewPage): string | undefined {
   return spoilt(page, 'events').length === 0 && page.accessNote === undefined ? total : `≥ ${total}`;
 }
 
+/**
+ * One warning: a line, and on a phone three - the object, then where, why and
+ * how many times, then what it says.
+ *
+ * The message is cut, and whole on the page of the object. **One whose object
+ * has no page here is drawn whole**: a cut one could be read by a hover alone.
+ */
 function WarningRow({ event }: { event: EventEntry }): ReactNode {
   const message = cleanMessage(event.message ?? event.text);
+  const inside = placed(event.scope);
+  const whole = event.object?.href?.startsWith('/') !== true;
   return (
-    <tr className={`${LINE_ROW} max-md:grid-cols-[minmax(0,max-content)_minmax(0,1fr)_auto]`}>
-      <td className={`${LINE_CELL} ${bodyCell(false, PAD)} text-right whitespace-nowrap text-muted tabular-nums max-md:col-start-3 max-md:row-start-1`} title={event.at === undefined ? undefined : formatInstant(event.at, { year: true, seconds: true })}>
+    <tr className={`${LINE_ROW} max-md:grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)_auto]`}>
+      <td className={`${LINE_CELL} ${bodyCell(false, PAD)} text-right whitespace-nowrap text-muted tabular-nums max-md:col-start-4 max-md:row-start-1`} title={event.at === undefined ? undefined : formatInstant(event.at, { year: true, seconds: true })}>
         {event.age ?? '—'}
       </td>
-      <td className={`${LINE_CELL} max-md:col-span-2 max-md:col-start-1 max-md:row-start-1 ${bodyCell(false, PAD)}`}>
+      <td className={`${LINE_CELL} max-md:col-span-3 max-md:col-start-1 max-md:row-start-1 ${bodyCell(false, PAD)}`}>
         {event.object === undefined ? (
           '—'
         ) : (
@@ -946,18 +862,28 @@ function WarningRow({ event }: { event: EventEntry }): ReactNode {
           </span>
         )}
       </td>
-      <td className={`${LINE_CELL} max-md:col-start-1 max-md:row-start-2 max-md:text-xs ${bodyCell(false, PAD)}`}>
-        <span title={event.reason} className={`block truncate max-md:max-w-32 md:w-32 md:@4xl:w-46 ${toneText(event.tone)}`}>
+      <td className={`${PHONE_ONLY} ${LINE_CELL} max-md:col-start-1 max-md:row-start-2 max-md:text-xs ${inside === undefined ? 'max-md:sr-only' : ''} ${bodyCell(false, PAD)}`}>
+        {inside === undefined ? (
+          'None'
+        ) : (
+          <span className="block max-md:max-w-36">
+            <RefLink reference={inside} fill quiet />
+          </span>
+        )}
+      </td>
+      <td className={`${LINE_CELL} ${inside === undefined ? 'max-md:col-span-2 max-md:col-start-1' : 'max-md:col-start-2'} max-md:row-start-2 max-md:text-xs ${bodyCell(false, PAD)}`}>
+        <span title={event.reason} className={`block truncate md:w-32 md:@4xl:w-46 ${toneText(event.tone)}`}>
           {event.reason ?? '—'}
         </span>
       </td>
-      {/* One line, and whole on the page of its object. */}
-      <td className={`w-full max-w-0 max-md:col-span-2 max-md:col-start-2 max-md:row-start-2 max-md:max-w-none max-md:text-xs ${LINE_CELL} ${bodyCell(false, PAD)}`}>
-        <span className="block truncate" title={message}>
+      <td className={`w-full max-w-0 max-md:col-span-full max-md:row-start-3 max-md:max-w-none max-md:text-xs ${LINE_CELL} ${bodyCell(false, PAD)}`}>
+        <span className={`block ${whole ? 'py-0.5 wrap-anywhere whitespace-pre-line' : 'truncate'}`} title={whole ? undefined : message}>
           {message}
         </span>
       </td>
-      <td className={`${LINE_CELL} max-md:hidden ${bodyCell(false, PAD)} text-right tabular-nums`}>{event.count ?? '—'}</td>
+      <td className={`${LINE_CELL} max-md:col-start-3 max-md:row-start-2 max-md:text-xs ${bodyCell(false, PAD)} text-right tabular-nums max-md:text-left`}>
+        {event.count === undefined ? '—' : <span className={STACK_TIMES}>{event.count}</span>}
+      </td>
     </tr>
   );
 }

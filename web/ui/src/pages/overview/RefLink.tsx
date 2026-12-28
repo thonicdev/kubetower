@@ -25,6 +25,7 @@ export function RefLink({
   ring = focusRing,
   fill = false,
   wraps = false,
+  quiet = false,
   title: said,
 }: {
   reference: Ref;
@@ -39,6 +40,8 @@ export function RefLink({
   /** Whole, on as many lines as it needs, where a cut name has no room for a
    *  hover: a phone. */
   wraps?: boolean;
+  /** Gray until it is pointed at: a namespace beside the name it follows. */
+  quiet?: boolean;
   /** Which of `focus.ts`'s rings. `focusRing` wherever the link has room
    *  outside itself; `focusRingInside` inside a `Pill`, whose `truncate` clips
    *  at a padding of one pixel top and bottom and cut the default ring off
@@ -67,7 +70,7 @@ export function RefLink({
       // Only where the hover gave the hint up: elsewhere `title` is the hint,
       // and an `aria-label` equal to it would add nothing.
       aria-label={fill ? reference.hint : undefined}
-      className={`${shape} rounded-xs text-accent underline-offset-2 hover:underline ${ring}`}
+      className={`${shape} rounded-xs ${quiet ? 'text-muted' : 'text-accent'} underline-offset-2 hover:underline ${ring}`}
     >
       {reference.text}
     </Link>

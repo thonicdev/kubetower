@@ -294,6 +294,8 @@ const OVERVIEW: Answered<Answer<'/api/c/{cluster}/overview'>> = {
           text: 'Node worker-03 status is now: NodeHasInsufficientMemory',
           at: '2026-09-18T09:02:14Z',
           age: '12m',
+          // What the server sends where there is no namespace.
+          scope: { text: '—' },
           object: ref('Node/worker-03', `/c/${CLUSTER}/nodes/worker-03`),
           reason: 'NodeHasInsufficientMemory',
           message: 'Node worker-03 status is now: NodeHasInsufficientMemory',
@@ -638,10 +640,56 @@ export const OVERVIEW_LONG_ANSWERS: Readonly<Record<string, unknown>> = {
   },
 };
 
+/** What a page of a cluster draws worst: a node with a long name, two pods of one
+ *  name, and a warning about an object the console has no page for. */
+function openedPage() {
+  const page = OVERVIEW_ANSWERS[`/api/c/${CLUSTER}/overview`] as { state: 'ok'; data: Record<string, unknown> & { events: { items: object[] } } };
+  const events = page.data.events.items;
+  const [first, ...rest] = events;
+  return {
+    ...page,
+    data: {
+      ...page.data,
+      alerts: {
+        state: 'ok',
+        items: [
+          {
+            subject: ref('gke-production-general-purpose-pool-a1b2c3d4-x9zq-europe-west3-b-reserved-0001', `/c/${CLUSTER}/nodes/gke-long`),
+            summary: 'under memory pressure',
+            detail: 'kubelet has observed memory pressure',
+            tone: 'bad',
+          },
+        ],
+      },
+      events: {
+        state: 'ok',
+        items: [
+          ...(first === undefined ? [] : [first]),
+          ...rest.slice(0, 1),
+          ...(first === undefined ? [] : [{ ...first, scope: ref('warehouse', `/c/${CLUSTER}/events?namespace=warehouse`), count: 3, age: '3m' }]),
+          {
+            text: 'The certificate request has failed to complete',
+            at: '2026-09-18T09:08:00Z',
+            age: '6m',
+            scope: { text: 'payments' },
+            object: { text: 'Certificate/ledger-tls' },
+            reason: 'Failed',
+            message: 'The certificate request has failed to complete and will be retried: Failed to wait for order resource "ledger-tls-1-2817364510" to become ready: order is in "invalid" state',
+            count: 5,
+            tone: 'warn',
+          },
+          ...rest.slice(1),
+        ],
+      },
+    },
+  };
+}
+
 /** The overview, with the pod its second warning is about: the page a cut
  *  message is read on. One event is a sentence, the other a pasted output. */
 export const OVERVIEW_OPENED_ANSWERS: Readonly<Record<string, unknown>> = {
   ...OVERVIEW_ANSWERS,
+  [`/api/c/${CLUSTER}/overview`]: openedPage(),
   [`/api/c/${CLUSTER}/r/pods/search/indexer-5b7c9d-qw4tz`]: {
     state: 'ok',
     data: {
