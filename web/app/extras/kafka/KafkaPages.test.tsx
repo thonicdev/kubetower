@@ -367,8 +367,10 @@ describe('one Kafka cluster', () => {
 
   it('says on the map too that a topic was not read and that its KafkaTopic is not ready', async () => {
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    // The map is drawn where a topic has a size.
+    const sized = { ...(s.topics[0] as State['topics'][number]), name: 'read', internal: false, bytes: 1000 };
     const one = { ...(s.topics[0] as State['topics'][number]), name: 'denied', internal: false, offline: 0, under: 0, bytes: null, declared: { name: 'denied-topic', ready: false }, unread: { code: 'denied', message: 'no' } };
-    draw('/clusters/shop/events?as=map', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one] } });
+    draw('/clusters/shop/events?as=map', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [sized, one] } });
     await drawn('[data-topic-flat="denied"]');
     expect(document.querySelector('[data-topic-flat="denied"] a')?.getAttribute('title')).toMatch(/^Not read: .+ · KafkaTopic not ready$/);
   });
