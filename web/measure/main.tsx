@@ -47,7 +47,7 @@ import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, KUBECRON_JOB, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
-import { GROUP_AT, GROUP_BUSY_ANSWERS, GROUP_FINE_ANSWERS } from './group.fixture';
+import { GROUP_AT, GROUP_BUSY_ANSWERS, GROUP_FINE_ANSWERS, NETWORK_AT, NETWORK_BUSY_ANSWERS, NETWORK_FINE_ANSWERS, NETWORK_STOPPED_ANSWERS } from './group.fixture';
 import { underTheWholeMenu } from './menu.fixture';
 import { BARS_ONE_ANSWERS, BARS_THREE_ANSWERS, DESKTOP_ONE_ANSWERS, IN_CLUSTER_ANSWERS, IN_CLUSTER_ENDING_ANSWERS, OVERVIEW_ANSWERS, OVERVIEW_LONG_ANSWERS, OVERVIEW_CALM_ANSWERS, OVERVIEW_CLUSTER, OVERVIEW_NO_PROMETHEUS_ANSWERS, OVERVIEW_OPENED_ANSWERS, OVERVIEW_QUIET_ANSWERS, OVERVIEW_UNMEASURED_ANSWERS } from './overview.fixture';
 import {
@@ -1681,6 +1681,9 @@ const CONSOLES: Readonly<
   // The page of the menu's Workloads heading, in trouble and fine.
   'group-workloads': { at: GROUP_AT, answers: GROUP_BUSY_ANSWERS },
   'group-workloads-fine': { at: GROUP_AT, answers: GROUP_FINE_ANSWERS },
+  'group-network': { at: NETWORK_AT, answers: NETWORK_BUSY_ANSWERS },
+  'group-network-stopped': { at: NETWORK_AT, answers: NETWORK_STOPPED_ANSWERS },
+  'group-network-fine': { at: NETWORK_AT, answers: NETWORK_FINE_ANSWERS },
   // The same page, under a menu with every heading and favorites.
   'group-menu': { at: GROUP_AT, answers: underTheWholeMenu(GROUP_BUSY_ANSWERS) },
   'overview-long': { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_LONG_ANSWERS },

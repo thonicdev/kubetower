@@ -22,7 +22,15 @@ const HEADINGS = [
     kind('Jobs', 'jobs'),
     kind('CronJobs', 'cronjobs'),
   ]),
-  heading('Network', [kind('Services', 'services'), kind('Ingresses', 'ingresses'), kind('EndpointSlices', 'endpointslices')]),
+  heading('Network', [
+    kind('Services', 'services'),
+    kind('Ingresses', 'ingresses'),
+    kind('EndpointSlices', 'endpointslices'),
+    kind('IngressClasses', 'ingressclasses', false),
+    kind('NetworkPolicies', 'networkpolicies'),
+    kind('Gateways', 'gateways.gateway.networking.k8s.io'),
+    kind('HTTPRoutes', 'httproutes.gateway.networking.k8s.io'),
+  ]),
   heading('Configuration', [kind('ConfigMaps', 'configmaps'), kind('Secrets', 'secrets')]),
   heading('Access Control', [kind('ServiceAccounts', 'serviceaccounts'), kind('Roles', 'roles')]),
   heading('Storage', [
