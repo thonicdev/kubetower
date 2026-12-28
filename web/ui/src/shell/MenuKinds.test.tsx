@@ -411,14 +411,14 @@ describe('a favorite is listed whatever it holds', () => {
     });
     fireEvent.click(star('pods'));
     await waitFor(() => {
-      expect(section()?.querySelectorAll('a').length).toBe(2);
+      expect(section()?.querySelectorAll('[data-favourite-row] a').length).toBe(2);
     });
 
     // The first section of the column, headed Favorites, in marked order.
     const first = menu().querySelector('section, details');
     expect(first).toBe(section());
     expect(section()?.querySelector('h2')?.textContent).toBe('Favorites');
-    expect([...(section()?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href'))).toEqual([
+    expect([...(section()?.querySelectorAll('[data-favourite-row] a') ?? [])].map((a) => a.getAttribute('href'))).toEqual([
       '/c/prod/jobs',
       '/c/prod/pods',
     ]);
@@ -428,7 +428,7 @@ describe('a favorite is listed whatever it holds', () => {
     // Unmarking removes it from the section, and the last one removes the section.
     fireEvent.click(section()?.querySelector('button[data-favourite="jobs"]') as Element);
     await waitFor(() => {
-      expect(section()?.querySelectorAll('a').length).toBe(1);
+      expect(section()?.querySelectorAll('[data-favourite-row] a').length).toBe(1);
     });
 
     // It folds, and stays folded.
@@ -483,7 +483,7 @@ describe('a favorite is listed whatever it holds', () => {
 
 describe('a favourite extra (#111)', () => {
   const section = (): Element | null => menu().querySelector('section[data-group="favourites"]');
-  const hrefs = (): (string | null)[] => [...(section()?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href'));
+  const hrefs = (): (string | null)[] => [...(section()?.querySelectorAll('[data-favourite-row] a') ?? [])].map((a) => a.getAttribute('href'));
 
   it('carries the star, joins Favorites in the order marked beside the kinds, and stays in its own group', async () => {
     localStorage.setItem('kubetower.kinds', JSON.stringify({ showUnused: true, favourites: {} }));
@@ -532,7 +532,7 @@ describe('a favourite extra (#111)', () => {
 
 describe('the favorites are put in order from the keyboard (#471)', () => {
   const section = (): Element | null => menu().querySelector('section[data-group="favourites"]');
-  const hrefs = (): (string | null)[] => [...(section()?.querySelectorAll('a') ?? [])].map((a) => a.getAttribute('href'));
+  const hrefs = (): (string | null)[] => [...(section()?.querySelectorAll('[data-favourite-row] a') ?? [])].map((a) => a.getAttribute('href'));
   const link = (href: string): HTMLAnchorElement => {
     const element = section()?.querySelector<HTMLAnchorElement>(`a[href="${href}"]`);
     if (element === null || element === undefined) throw new Error(`no favorite ${href}`);
