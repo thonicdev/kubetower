@@ -72,7 +72,7 @@ describe('a read that fails under an answer already drawn', () => {
     ['the certificates', certmanager.routes, 'x/certmanager', EXTRA_SCENES['extra-certmanager'].answers, '[data-cert]', true],
     ['one CronJob', kubecron.routes, 'x/kubecron/shop/nightly-export', { [`/x/${EXTRA_CLUSTER}/kubecron/cronjobs/shop/nightly-export`]: HISTORY }, '[data-square]', true],
     ['the Postgres clusters', cnpg.routes, 'x/cnpg', CNPG_ANSWERS, '[data-tower]', false],
-    ['one Postgres cluster', cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, '[data-stack]', false],
+    ['one Postgres cluster', cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, '[data-member]', false],
     ['the events', events.routes, 'x/events', EXTRA_SCENES['extra-events'].answers, '[data-workload]', true],
     ['DNS', dns.routes, 'x/dns', EXTRA_SCENES['extra-dns'].answers, '[data-tile="qps"]', false],
   ] as const)('is said on %s, above it, until one succeeds', async (_, routes, at, answers, kept, button) => {
@@ -93,8 +93,11 @@ describe('a read that fails under an answer already drawn', () => {
     expect(document.querySelector(kept)).not.toBeNull();
   });
 
-  it('grays the Postgres clusters of an old answer, and draws them in color again', async () => {
-    const { reads, again } = draw(cnpg.routes, 'x/cnpg', CNPG_ANSWERS);
+  it.each([
+    ['the Postgres clusters', 'x/cnpg'],
+    ['one Postgres cluster', 'x/cnpg/clusters/shop/orders'],
+  ])('grays %s of an old answer, and draws them in color again', async (_, at) => {
+    const { reads, again } = draw(cnpg.routes, at, CNPG_ANSWERS);
     await drawn('[data-tower]');
     expect(document.querySelector('[data-tower][data-old]')).toBeNull();
     reads.fail = true;
@@ -129,7 +132,7 @@ describe('a read that fails under an answer already drawn', () => {
   // The parts of those pages that are read apart, each under its own mark.
   it.each([
     ["Postgres' statistics", cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, press('[data-connect]'), '[data-stats]', '[data-figure]'],
-    ["Postgres' replication lag", cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, press('[data-lag-read]'), '[data-lag]', '[data-lag-table]'],
+    ["Postgres' replication lag", cnpg.routes, 'x/cnpg/clusters/shop/orders', CNPG_ANSWERS, press('[data-lag-read]'), '[data-lag]', '[data-lag-replica]'],
     ["KubeCron's calendar", kubecron.routes, 'x/kubecron', KUBECRON_ANSWERS, undefined, '[aria-label="Heatmap"]', '[data-square]'],
     [
       "one day of KubeCron's calendar",

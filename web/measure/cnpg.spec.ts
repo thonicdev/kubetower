@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
+import { brokenWords } from './words';
 
 /* `?scene=extra-cnpg-<page>`: nothing of the Postgres pages goes past their edge, their long names and the lag read included. The filters scroll in their own line on a phone (`list-head.spec.ts`). */
 
@@ -76,4 +77,51 @@ test("a failed backup's error is read whole on a phone, with no tooltip to reach
   await expect(error).toBeVisible();
   const cut = await page.locator('[data-backups] li > *').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1 && getComputedStyle(e).overflow !== 'visible').map((e) => e.textContent));
   expect(cut).toEqual([]);
+});
+
+/** What the page is worth: its instances are lines, and none of what is said of them is cut. */
+for (const [width, high] of [
+  [390, 90],
+  [820, 60],
+  [1280, 48],
+] as const) {
+  test(`at ${String(width)} an instance is a line, nothing of it cut`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-cnpg-cluster&welcome=off');
+    const rows = page.locator('[data-member]');
+    await expect(rows).toHaveCount(3);
+    for (const r of await rows.evaluateAll((all) => all.map((e) => [e.getBoundingClientRect().height, [...e.querySelectorAll('*')].filter((x) => x.scrollWidth > x.clientWidth + 1 && getComputedStyle(x).overflow !== 'visible').length] as const))) {
+      expect(r[0]).toBeLessThan(high);
+      expect(r[1]).toBe(0);
+    }
+  });
+}
+
+/** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and a day of many backups is drawn. */
+for (const width of [320, 390]) {
+  for (const scene of ['cnpg', 'cnpg-cluster', 'cnpg-sick', 'cnpg-hourly']) {
+    test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-${scene}&welcome=off`);
+      await page.locator('[data-cluster-card], [data-member]').first().waitFor();
+      const lag = page.locator('[data-lag-read]');
+      if ((await lag.count()) > 0) {
+        await lag.click();
+        await page.locator('[data-lag-replica]').first().waitFor();
+      }
+      expect(await brokenWords(page)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+    });
+  }
+}
+
+test('a day of 24 backups is a full plate, and the failure among them is seen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/?scene=console-extra-cnpg-hourly&welcome=off');
+  await page.locator('[data-backup-days] [data-share]').first().waitFor();
+  const days = await page.locator('[data-backup-days] ol > li').evaluateAll((all) => all.map((day) => [...day.querySelectorAll('[data-share]')].map((e) => [e.getAttribute('data-level'), Math.round(e.getBoundingClientRect().height)] as const)).filter((day) => day.length > 0));
+  expect(days).toContainEqual([['ok', 16]]);
+  const failed = days.find((day) => day.length === 2);
+  expect(failed?.map(([level]) => level)).toEqual(['bad', 'ok']);
+  expect(Math.min(...(failed ?? []).map(([, height]) => height))).toBeGreaterThanOrEqual(3);
 });
