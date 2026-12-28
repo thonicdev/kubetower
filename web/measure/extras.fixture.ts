@@ -2182,6 +2182,8 @@ export const EXTRA_SCENES = {
     at: 'x/cnpg/clusters/shop/orders',
   },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
+  // One that nothing answers for: a page with no more than its address.
+  'extra-cnpg-cluster-unread': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders-archive' },
   // A backup every hour, and one of them failed.
   'extra-cnpg-hourly': {
     key: 'cnpg',
@@ -2273,6 +2275,7 @@ export const EXTRA_SCENES = {
   'extra-kafka-small': { key: 'kafka', answers: kafkaSmallAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-partial': { key: 'kafka', answers: kafkaPartialAnswers(EXTRA_CLUSTER) },
   'extra-kafka-cluster': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-cluster-unread': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events-archive' },
   'extra-kafka-map': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?as=map' },
   'extra-kafka-small-map': { key: 'kafka', answers: kafkaSmallAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?as=map' },
   'extra-kafka-large': { key: 'kafka', answers: kafkaLargeAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
