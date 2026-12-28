@@ -38,7 +38,8 @@ async function faults(page: Page): Promise<string[]> {
       const past = parts.some((box) => box.right > edge.right + 0.5 || box.left < edge.left || box.top < edge.top - 0.5 || box.bottom > edge.bottom + 0.5);
       // A state is whole, and a version too. A custom extra's long name may be cut, and so may the
       // component an extra lacks, a text of any length: both are whole in About.
-      const cut = [...(tile.hasAttribute('data-extra') ? [name] : []), ...tile.querySelectorAll<HTMLElement>('[data-extra-badges] > :not([data-extra-absent-state]) [data-pill], [data-custom-version-shown]')].some((one) => one.scrollWidth > one.clientWidth);
+      const words = tile.querySelector<HTMLElement>('[data-extra-keywords]');
+      const cut = (words !== null && words.scrollWidth > words.clientWidth) || [...(tile.hasAttribute('data-extra') ? [name] : []), ...tile.querySelectorAll<HTMLElement>('[data-extra-badges] > :not([data-extra-absent-state]) [data-pill], [data-custom-version-shown]')].some((one) => one.scrollWidth > one.clientWidth);
       return over || past || cut ? [`${name.textContent ?? ''}:${over ? ' over' : ''}${past ? ' past' : ''}${cut ? ' cut' : ''}`] : [];
     }),
   );
@@ -46,9 +47,9 @@ async function faults(page: Page): Promise<string[]> {
 
 for (const [width, height, across, tall] of [
   [390, 844, 1, 44],
-  [820, 1180, 2, 64],
-  [1280, 800, 4, 64],
-  [1600, 900, 4, 64],
+  [820, 1180, 2, 80],
+  [1280, 800, 4, 80],
+  [1600, 900, 4, 80],
 ] as const) {
   test(`the list at ${String(width)}`, async ({ page }) => {
     await open(page, width, height);
@@ -58,7 +59,22 @@ for (const [width, height, across, tall] of [
     const custom = await page.locator(CUSTOM).evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
     expect(custom).toHaveLength(5);
     // A row's frame line is within the pixel.
-    for (const height of [...boxes.map((box) => box.height), ...custom]) expect(Math.abs(height - tall)).toBeLessThanOrEqual(1);
+    for (const height of boxes.map((box) => box.height)) expect(height).toBeLessThanOrEqual(tall + (width < 640 ? 22 : 1));
+    // On a phone what a row says keeps off the lines above and below it, a state under the words too.
+    if (width < 640) {
+      const room = await page.locator(BUILT).evaluateAll((all) =>
+        all.map((row) => {
+          const box = row.getBoundingClientRect();
+          const said = [...row.querySelectorAll('[data-extra-about], [data-extra-keywords], [data-extra-badges] > *')].map((one) => one.getBoundingClientRect()).filter((one) => one.height > 0);
+          return Math.min(Math.min(...said.map((one) => one.top)) - box.top, box.bottom - Math.max(...said.map((one) => one.bottom)));
+        }),
+      );
+      expect(Math.min(...room)).toBeGreaterThanOrEqual(4.5);
+    }
+    // One that says no word keeps no room for them.
+    for (const height of custom) expect(Math.abs(height - (width < 640 ? 44 : 64))).toBeLessThanOrEqual(1);
+    await expect(page.locator(`${CUSTOM} [data-extra-keywords]`)).toHaveCount(0);
+    await expect(page.locator(`${BUILT} [data-extra-keywords]`)).toHaveCount(14);
 
     // The 14 are on screen without scrolling, on a computer.
     if (width >= 1280) expect(Math.max(...boxes.map((box) => box.bottom))).toBeLessThan(height);
