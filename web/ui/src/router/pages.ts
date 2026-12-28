@@ -56,7 +56,7 @@ export const FORWARDS = 'port-forwards';
 /** The page of one of the menu's headings, `/c/:cluster/group/:group`. */
 export const GROUP = 'group';
 /** The headings that have a page. The others only fold. */
-export const GROUPS_WITH_A_PAGE: readonly string[] = ['workloads', 'network'];
+export const GROUPS_WITH_A_PAGE: readonly string[] = ['workloads', 'network', 'configuration', 'access-control'];
 
 export type PageKey =
   | 'settings'

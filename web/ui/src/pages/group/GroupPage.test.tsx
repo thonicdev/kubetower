@@ -152,6 +152,44 @@ describe("the page of one of the menu's headings", () => {
     expect(page.querySelector('table')?.getAttribute('aria-label')).toBe('What is not in the state it should be in');
   });
 
+  it('draws the Access Control page with a binding that is in no namespace', async () => {
+    const base = cluster({ kinds: {} });
+    const page = await open(
+      {
+        ...base,
+        '/api/c/prod/nav': {
+          body: { state: 'ok', data: { groups: [{ key: 'access-control', label: 'Access Control', deferred: false, items: [entry('ClusterRoleBindings', 'clusterrolebindings')] }] } },
+        },
+        '/api/c/prod/groups/access-control': {
+          body: {
+            state: 'ok',
+            data: {
+              collectedAt: '2026-12-28T00:00:00Z',
+              kinds: { clusterrolebindings: kind(4, { note: '1 to cluster-admin' }) },
+              trouble: {
+                state: 'ok',
+                items: [
+                  {
+                    kind: { text: 'ClusterRoleBinding' },
+                    scope: { text: '—' },
+                    object: { text: 'legacy', href: '/c/prod/clusterrolebindings/legacy' },
+                    detail: 'ClusterRole metrics-v1 not found',
+                    tone: 'warn',
+                  },
+                ],
+              },
+            },
+          },
+        },
+      } as unknown as ReturnType<typeof cluster>,
+      '/c/prod/group/access-control',
+    );
+    expect(tile(page, 'clusterrolebindings')?.textContent).toBe('ClusterRoleBindings41 to cluster-admin');
+    expect(page.querySelector('[data-kind-column]')?.textContent).toBe('ClusterRoleBinding');
+    expect(page.querySelector('tbody a[href="/c/prod/clusterrolebindings/legacy"]')?.textContent).toBe('legacy');
+    expect(page.querySelector('[data-why]')?.textContent).toBe('ClusterRole metrics-v1 not found');
+  });
+
   it('leaves out the kinds the menu leaves out', async () => {
     const page = await open(
       cluster({ kinds: { deployments: kind(2), jobs: kind(0), pods: kind(4) } }, { jobs: { state: 'none' }, pods: { state: 'some' } }),

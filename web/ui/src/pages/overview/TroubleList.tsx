@@ -67,7 +67,10 @@ export function nameTitle(scope: Ref | undefined, name: string, kind?: string): 
   return kind === undefined ? whole : `${kind} ${whole}`;
 }
 
-function TroubleRow({ row, columns }: { row: TroubleEntry; columns: boolean }): ReactNode {
+/** The longest kind a 32 wide column holds whole. */
+const SHORT_KIND = 'ClusterRoleBinding'.length;
+
+function TroubleRow({ row, columns, longKinds }: { row: TroubleEntry; columns: boolean; longKinds: boolean }): ReactNode {
   const inside = placed(row.scope);
   return (
     <tr className={`${LINE_ROW} max-md:grid-cols-[auto_auto_minmax(0,1fr)_auto]`}>
@@ -101,7 +104,7 @@ function TroubleRow({ row, columns }: { row: TroubleEntry; columns: boolean }): 
       {columns ? (
         <>
           <td className={`${WIDE_ONLY} ${bodyCell(false, PAD)} text-muted`}>
-            <span className="block w-32 truncate" title={row.kind?.text}>
+            <span className={`block truncate ${longKinds ? 'w-44' : 'w-32'}`} title={row.kind?.text} data-kind-column="">
               {row.kind?.text ?? '—'}
             </span>
           </td>
@@ -150,6 +153,7 @@ export function TroubleList({
   /** What the rows are, for who hears the table and does not see its title. */
   label?: string;
 }): ReactNode {
+  const longKinds = rows.some((row) => (row.kind?.text.length ?? 0) > SHORT_KIND);
   return (
     <Paged items={rows} size={ATTENTION_ROWS} what={label}>
       {(shown) => (
@@ -172,7 +176,7 @@ export function TroubleList({
           ]}
         >
           {shown.map((row, index) => (
-            <TroubleRow key={`${row.object.text}:${String(index)}`} row={row} columns={columns} />
+            <TroubleRow key={`${row.object.text}:${String(index)}`} row={row} columns={columns} longKinds={longKinds} />
           ))}
         </PanelTable>
       )}
