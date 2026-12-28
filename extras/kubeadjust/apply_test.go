@@ -213,16 +213,17 @@ func TestEachRefusalOfAChangeHasItsOwnAnswer(t *testing.T) {
 		err    error
 		status int
 		code   string
+		says   string
 	}{
-		{extension.ErrReadOnly, http.StatusForbidden, CodeApplyReadOnly},
-		{extension.ErrDenied, http.StatusForbidden, CodeApplyDenied},
-		{extension.ErrUnreviewable, http.StatusServiceUnavailable, CodeApplyUnreviewed},
-		{extension.ErrChanged, http.StatusConflict, CodeApplyChanged},
-		{extension.ErrRefused, http.StatusUnprocessableEntity, CodeApplyRefused},
-		{extension.ErrUnmade, http.StatusUnprocessableEntity, CodeApplyUnmade},
-		{extension.ErrNoChange, http.StatusConflict, CodeApplyNoChange},
-		{extension.ErrUnanswered, http.StatusBadGateway, CodeApplyUnanswered},
-		{errors.New("no route to host"), http.StatusBadGateway, CodeApplyFailed},
+		{extension.ErrReadOnly, http.StatusForbidden, CodeApplyReadOnly, "This cluster is marked read-only."},
+		{extension.ErrDenied, http.StatusForbidden, CodeApplyDenied, "The cluster does not allow you to change this workload: %s: why"},
+		{extension.ErrUnreviewable, http.StatusServiceUnavailable, CodeApplyUnreviewed, "The console could not check whether you may change this workload: %s: why"},
+		{extension.ErrChanged, http.StatusConflict, CodeApplyChanged, "The workload changed in the meantime."},
+		{extension.ErrRefused, http.StatusUnprocessableEntity, CodeApplyRefused, "%s: why"},
+		{extension.ErrUnmade, http.StatusUnprocessableEntity, CodeApplyUnmade, "%s: why"},
+		{extension.ErrNoChange, http.StatusConflict, CodeApplyNoChange, "Nothing to change"},
+		{extension.ErrUnanswered, http.StatusBadGateway, CodeApplyUnanswered, "No answer came back: the change may have been made."},
+		{errors.New("no route to host"), http.StatusBadGateway, CodeApplyFailed, "The change could not be made: %s: why"},
 	} {
 		h := applyShop(t)
 		body := named(commandOf(t, h))
@@ -230,6 +231,14 @@ func TestEachRefusalOfAChangeHasItsOwnAnswer(t *testing.T) {
 		rec := post(t, h, shopAPI+"?confirm=confirm", body)
 		if rec.Code != c.status || codeOf(t, rec) != c.code {
 			t.Errorf("%v: %d %s", c.err, rec.Code, rec.Body.String())
+		}
+		// One sentence, and nothing for the dialog to put after it.
+		var said problem
+		if err := json.Unmarshal(rec.Body.Bytes(), &said); err != nil {
+			t.Fatal(err)
+		}
+		if want := strings.ReplaceAll(c.says, "%s", c.err.Error()); said.Message != want || said.Detail != "" {
+			t.Errorf("%v: says %q and %q, want %q alone", c.err, said.Message, said.Detail, want)
 		}
 	}
 }
@@ -300,6 +309,7 @@ func TestAChangeIsInPlaceOnlyWhereTheObjectAsksForIt(t *testing.T) {
 		"another request":             {have: asking("app", "512Mi", "64Mi"), code: CodeSuggestionGone},
 		"no limit":                    {have: asking("app", "64Mi", ""), code: CodeSuggestionGone},
 		"a hair more":                 {have: asking("app", "64Mi", "67108864001m"), code: CodeSuggestionGone},
+		"a hair less, rounded to it":  {have: asking("app", "64Mi", "67108863001m"), code: CodeSuggestionGone},
 		"created again":               {uid: "another", have: asking("app", "64Mi", "64Mi"), code: CodeSuggestionGone},
 		"no such container":           {have: asking("web", "64Mi", "64Mi"), code: CodeSuggestionGone},
 		"another resource":            {have: asking("app", "64Mi", "64Mi"), command: " -c app --limits=ephemeral-storage=64Mi -n shop", code: CodeSuggestionGone},

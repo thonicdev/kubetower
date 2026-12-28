@@ -701,7 +701,7 @@ const KUBEADJUST_UNMADE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = (() => 
   return {
     ...KUBEADJUST_APPLY_ANSWERS,
     [`${base('kubeadjust')}?ns=shop`]: { ...ADJUST_NAMESPACE, groups: ADJUST_NAMESPACE.groups.map((g) => ({ ...g, rows: rows.filter((row) => row.kind === g.kind) })), commands: rows.map((row) => row.kubectl).filter((command) => command !== '') },
-    [applyAt('deployments', 'storefront', '/preview')]: new ExtraProblem(409, { code: 'apply_no_change', message: 'The container already asks for this.' }),
+    [applyAt('deployments', 'storefront', '/preview')]: new ExtraProblem(409, { code: 'apply_no_change', message: 'Nothing to change' }),
     [applyAt('replicasets', 'image-resize-7d9f6c', '/preview')]: new ExtraProblem(422, { code: 'apply_unmade', message: 'Deployment image-resize runs this ReplicaSet: change that one instead' }),
   };
 })();

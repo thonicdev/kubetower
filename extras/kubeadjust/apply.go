@@ -255,29 +255,34 @@ func changes(c rightsizing.Change, was extension.ResourceOutcome) []moved {
 	return out
 }
 
+// because is one sentence out of what happened and its cause.
+func because(what string, err error) string {
+	return what + ": " + rightsizing.ShortError(err)
+}
+
 // writeApplyFailure answers a change that was not made, or that may not have
-// been.
+// been. In one sentence each: the dialog's title already says which it is.
 func writeApplyFailure(w http.ResponseWriter, cluster string, err error) {
 	switch {
 	case ends(err):
 		writeReadFailure(w, cluster, err)
 	case errors.Is(err, extension.ErrReadOnly):
-		writeProblem(w, http.StatusForbidden, CodeApplyReadOnly, "This cluster is marked read-only.", err)
+		writeProblem(w, http.StatusForbidden, CodeApplyReadOnly, "This cluster is marked read-only.", nil)
 	case errors.Is(err, extension.ErrDenied):
-		writeProblem(w, http.StatusForbidden, CodeApplyDenied, "The cluster does not allow you to change this workload.", err)
+		writeProblem(w, http.StatusForbidden, CodeApplyDenied, because("The cluster does not allow you to change this workload", err), nil)
 	case errors.Is(err, extension.ErrUnreviewable):
-		writeProblem(w, http.StatusServiceUnavailable, CodeApplyUnreviewed, "The console could not check whether you may change this workload.", err)
+		writeProblem(w, http.StatusServiceUnavailable, CodeApplyUnreviewed, because("The console could not check whether you may change this workload", err), nil)
 	case errors.Is(err, extension.ErrChanged):
-		writeProblem(w, http.StatusConflict, CodeApplyChanged, "The workload changed in the meantime.", err)
+		writeProblem(w, http.StatusConflict, CodeApplyChanged, "The workload changed in the meantime.", nil)
 	case errors.Is(err, extension.ErrRefused):
 		writeProblem(w, http.StatusUnprocessableEntity, CodeApplyRefused, err.Error(), nil)
 	case errors.Is(err, extension.ErrUnmade):
 		writeProblem(w, http.StatusUnprocessableEntity, CodeApplyUnmade, err.Error(), nil)
 	case errors.Is(err, extension.ErrNoChange):
-		writeProblem(w, http.StatusConflict, CodeApplyNoChange, "The container already asks for this.", err)
+		writeProblem(w, http.StatusConflict, CodeApplyNoChange, "Nothing to change", nil)
 	case errors.Is(err, extension.ErrUnanswered):
-		writeProblem(w, http.StatusBadGateway, CodeApplyUnanswered, "No answer came back: the change may have been made.", err)
+		writeProblem(w, http.StatusBadGateway, CodeApplyUnanswered, "No answer came back: the change may have been made.", nil)
 	default:
-		writeProblem(w, http.StatusBadGateway, CodeApplyFailed, "The change could not be made.", err)
+		writeProblem(w, http.StatusBadGateway, CodeApplyFailed, because("The change could not be made", err), nil)
 	}
 }

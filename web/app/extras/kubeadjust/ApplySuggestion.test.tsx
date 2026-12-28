@@ -152,7 +152,7 @@ describe('Apply a suggestion', () => {
     ["a proxy's page", () => new Response('<h1>504</h1>', { status: 504, headers: { 'Content-Type': 'text/html' } })],
     ["the console's own", () => json(502, { code: 'apply_unanswered', message: 'No answer came back: the change may have been made.' })],
   ])('says neither applied nor not applied once the answer to the write is lost: %s', async (_, lost) => {
-    const asked = stub(() => json(200, seen), lost, () => json(409, { code: 'apply_no_change', message: 'The container already asks for this.' }));
+    const asked = stub(() => json(200, seen), lost, () => json(409, { code: 'apply_no_change', message: 'Nothing to change' }));
     const { invalidated } = mount();
     open();
     fireEvent.click(await screen.findByRole('button', { name: 'Apply, restart 3 pods' }));
@@ -163,6 +163,7 @@ describe('Apply a suggestion', () => {
     // Looked at again, never sent again.
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Check again' }));
     await screen.findByRole('heading', { name: 'Already in place' });
+    expect(screen.getByRole('alert').textContent).toBe('Nothing to change');
     // With the object it was sent for: another one of that name is not it.
     expect(asked[2]).toEqual({ url: `${BASE}/preview`, method: 'POST', body: { command: row.kubectl, pin: seen.pin } });
     // The page's older value is not drawn as the one before.
