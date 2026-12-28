@@ -4,7 +4,6 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, rereadSwitches, type ExtensionInfo } from '../../api';
 import { Icon, type IconName } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
-import { Emblem, type EmblemName } from '../../figures/Emblem';
 import { focusRingTight } from '../../focus';
 
 /**
@@ -107,30 +106,12 @@ export function badgesOf(extension: { about?: object | undefined } | undefined):
   return (extension?.about as { badges?: readonly string[] } | undefined)?.badges;
 }
 
-/** The top of a card: the extra's emblem, and what is pressed on it in the
- *  corners. */
-export function EmblemBox({ name, of, state, children }: { name?: EmblemName | undefined; of: string; state: 'on' | 'off' | 'unusable'; children?: ReactNode }): ReactNode {
-  return (
-    <div className="relative flex h-32 items-end justify-center rounded-t-xl bg-bg/60 px-2 pt-3 pb-1.5 sm:h-36">
-      <Emblem name={name} of={of} state={state} />
-      <div className="absolute inset-x-2.5 top-2.5 flex items-center">{children}</div>
-    </div>
-  );
-}
-
 /**
- * An extra's glyph in a rounded square, or beside its name on its card. `name` is the
+ * An extra's glyph in a rounded square; `name` is the
  * extension's own `icon`; absent, the generic `extra` glyph.
  */
-export function ExtraGlyph({ name, on, size = 'card' }: { name: IconName | undefined; on: boolean; size?: 'card' | 'title' | 'line' }): ReactNode {
+export function ExtraGlyph({ name, on, size = 'card' }: { name: IconName | undefined; on: boolean; size?: 'card' | 'title' }): ReactNode {
   const box = size === 'card' ? 'size-10 rounded-lg [--icon:calc(var(--spacing)*5)]' : 'size-8 rounded-md [--icon:calc(var(--spacing)*4)]';
-  if (size === 'line') {
-    return (
-      <span aria-hidden="true" data-extra-icon={name ?? 'extra'} className={`shrink-0 ${on ? 'text-fg' : 'text-muted'}`}>
-        <Icon name={name ?? 'extra'} />
-      </span>
-    );
-  }
   return (
     <span
       aria-hidden="true"

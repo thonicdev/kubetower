@@ -3,7 +3,7 @@ import { sideways } from './sideways';
 
 /* The consumer groups and the ACLs of Kafka Explorer stay in the narrowest phones. */
 for (const width of [320, 390]) {
-  for (const scene of ['one', 'many', 'partial']) {
+  for (const scene of ['one', 'two', 'five', 'forty', 'many', 'partial']) {
     test(`at ${String(width)} the list, ${scene}, is no wider than the page`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(`/?scene=extra-kafka-${scene}`);
@@ -56,10 +56,34 @@ for (const width of [390, 820, 1280]) {
       await page.goto(`/?scene=extra-kafka-${scene}`);
       const cards = page.locator('[data-kafka-card]');
       await cards.first().waitFor();
-      const [large, counted] = [await page.getByText('Kafka 3.7 is no longer supported.').count(), await page.locator('[data-warned]').evaluateAll((all) => all.filter((e) => e.getBoundingClientRect().width > 40 && /^\d+ warnings?$/.test(e.textContent)).length)];
-      expect(large).toBe(6);
-      expect(large + counted).toBe(await cards.count());
+      // Named on each, and none is cut.
+      const cut = await cards.evaluateAll((all) =>
+        all.filter((card) => {
+          const box = card.getBoundingClientRect();
+          return !card.textContent.includes('Kafka 3.7 is no longer supported.') || [...card.querySelectorAll('[data-troubles] *, [data-facts] *')].some((e) => [...e.getClientRects()].some((r) => r.right > box.right + 0.5 || r.bottom > box.bottom + 0.5));
+        }).length,
+      );
+      expect(cut).toBe(0);
       expect(await sideways(page)).toBe(0);
     });
   }
+}
+
+/** Four tiles at least in a line from 1280 px, all of one size. */
+for (const [width, columns, high] of [
+  [390, 1, 520],
+  [820, 3, 200],
+  [1280, 4, 200],
+  [1600, 5, 100],
+] as const) {
+  test(`at ${String(width)} five clusters take ${String(columns)} in a line`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-kafka-five&welcome=off');
+    const cards = page.locator('[data-kafka-card]');
+    await expect(cards).toHaveCount(5);
+    const boxes = await cards.evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+    expect(boxes.filter((b) => b.top === boxes[0]?.top)).toHaveLength(columns);
+    expect(new Set(boxes.map((b) => `${b.width.toFixed(1)}x${b.height.toFixed(1)}`)).size).toBe(1);
+    expect((boxes.at(-1)?.bottom ?? 0) - (boxes[0]?.top ?? 0)).toBeLessThan(high);
+  });
 }

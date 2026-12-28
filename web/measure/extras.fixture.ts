@@ -32,7 +32,7 @@ import {
 import { DNS_ANSWERS, DNS_FAILED, DNS_FORWARD_ANSWERS, DNS_MANY_ZONES_ANSWERS, DNS_NO_METRICS_ANSWERS, DNS_REFUSED } from './dns.fixture';
 import { EVENTS_ANSWERS, EVENTS_LONG_ANSWERS, EVENTS_REASONS_ANSWERS, eventsOddAnswers } from './events.fixture';
 import { EVENTS_NODES_ANSWERS } from './events-nodes.fixture';
-import { kafkaLargeAnswers, kafkaManyAnswers, kafkaPartialAnswers, kafkaSmallAnswers, kafkaWarnedAnswers, kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicsHiddenAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
+import { kafkaBrokerDownAnswers, kafkaDownAnswers, kafkaLargeAnswers, kafkaFiveAnswers, kafkaManyAnswers, kafkaPartialAnswers, kafkaSmallAnswers, kafkaWarnedAnswers, kafkaAclsCutAnswers, kafkaAclsRefusedAnswers, kafkaAnswers, kafkaClosedAnswers, kafkaGoneAnswers, kafkaGroupsUnreadAnswers, kafkaLockedAnswers, kafkaNoAclAnswers, kafkaNoGroupAnswers, kafkaSearchAnswers, kafkaSecretRefusedAnswers, kafkaTopicsHiddenAnswers, kafkaTopicGroupsAnswers, kafkaUnreadAnswers } from './kafka.fixture';
 import { jvmClassHistogram } from './jvm-histogram.fixture';
 import { jvmMemoryHistory } from './jvm-history.fixture';
 import { jvmThreadDump } from './jvm-threads.fixture';
@@ -2016,6 +2016,23 @@ export const EXTRA_SCENES = {
   'extra-cnpg-one': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_OVERVIEW, clusters: PG_FIVE.slice(0, 1) } } },
   'extra-cnpg-two': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_OVERVIEW, clusters: PG_CLUSTERS.slice(1, 3) } } },
   'extra-cnpg-five': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_OVERVIEW, clusters: PG_FIVE } } },
+  // In trouble with every instance said to be fine, short of one, and calm.
+  'extra-cnpg-stuck': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [base('cnpg')]: {
+        ...CNPG_OVERVIEW,
+        clusters: PG_CLUSTERS.slice(3, 6).map((s, i) =>
+          i === 0
+            ? { ...s, health: 'failing' as const, phase: 'Unable to create required cluster objects' }
+            : i === 1
+              ? { ...s, health: 'degraded' as const, phase: 'Creating a new replica', expected: s.instances.length + 1 }
+              : s,
+        ),
+      },
+    },
+  },
   'extra-cnpg-forty': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_MANY, clusters: CNPG_MANY.clusters.slice(0, 40) } } },
   'extra-cnpg-large': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: { ...CNPG_WRONG, clusters: CNPG_WRONG.clusters.slice(-2) } } },
   'extra-cnpg-many': { key: 'cnpg', answers: { ...CNPG_ANSWERS, [base('cnpg')]: CNPG_MANY } },
@@ -2029,6 +2046,15 @@ export const EXTRA_SCENES = {
         replicas: CNPG_SICK.members.slice(2).map((m, i) => ({ name: m.name, state: i === 0 ? 'catchup' : 'streaming', sync: 'async', ...(i === 0 ? { write: 41.2, flush: 58, replay: 312 } : { write: 0.0012 }) })),
       } satisfies Lag,
     }, at: 'x/cnpg/clusters/shop/orders' },
+  // Failing before its operator named an instance.
+  'extra-cnpg-none': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders`]: { ...CNPG_SICK, members: [], summary: { ...CNPG_SICK.summary, health: 'failing' as const, phase: 'Unable to create required cluster objects', instances: [], ready: 0 } },
+    },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
   // The table window: the owner's session and a page of orders.
   'extra-cnpg-window': {
@@ -2097,6 +2123,12 @@ export const EXTRA_SCENES = {
   // The Kafka Explorer: its clusters, one cluster's topics and brokers, one topic.
   'extra-kafka': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER) },
   'extra-kafka-one': { key: 'kafka', answers: kafkaManyAnswers(EXTRA_CLUSTER, 1) },
+  'extra-kafka-two': { key: 'kafka', answers: kafkaManyAnswers(EXTRA_CLUSTER, 2) },
+  'extra-kafka-broker-down': { key: 'kafka', answers: kafkaBrokerDownAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-down': { key: 'kafka', answers: kafkaDownAnswers(EXTRA_CLUSTER) },
+  'extra-kafka-five': { key: 'kafka', answers: kafkaFiveAnswers(EXTRA_CLUSTER) },
+  'extra-kafka-nine': { key: 'kafka', answers: kafkaManyAnswers(EXTRA_CLUSTER, 9) },
+  'extra-kafka-forty': { key: 'kafka', answers: kafkaManyAnswers(EXTRA_CLUSTER, 40) },
   'extra-kafka-many': { key: 'kafka', answers: kafkaManyAnswers(EXTRA_CLUSTER, 300) },
   'extra-kafka-warned': { key: 'kafka', answers: kafkaWarnedAnswers(EXTRA_CLUSTER, 9) },
   'extra-kafka-warned-many': { key: 'kafka', answers: kafkaWarnedAnswers(EXTRA_CLUSTER, 40) },

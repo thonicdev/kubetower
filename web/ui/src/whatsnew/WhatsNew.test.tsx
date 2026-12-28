@@ -407,6 +407,20 @@ describe("What's new", () => {
     expect(screen.getByRole('button', { name: 'Close' })).toBeDefined();
   });
 
+  it('draws what changed in a group of its own, with a shape of its own', async () => {
+    replaceReleases([{ version: '0.3.0', highlights: [{ title: 'One', kind: 'added' }, { title: 'The overview is shorter', kind: 'changed' }, { title: 'Two', kind: 'fixed' }] }]);
+    localStorage.setItem('kubetower.seenVersion', '0.2.0');
+    console('0.3.0', { desktop: false });
+    mountApp('/');
+    const box = await shown('news');
+    expect([...box.querySelectorAll('[data-whats-new-group]')].map((group) => [group.querySelector('h3')?.textContent, group.querySelector('li')?.textContent])).toEqual([
+      ['Changed', 'The overview is shorter'],
+      ['New', 'One'],
+      ['Fixed', 'Two'],
+    ]);
+    expect(new Set([...box.querySelectorAll('[data-glyph]')].map((one) => one.innerHTML)).size).toBe(3);
+  });
+
   it('shows nothing on the version already seen', async () => {
     localStorage.setItem('kubetower.seenVersion', '0.3.0');
     console('0.3.0', { desktop: false });

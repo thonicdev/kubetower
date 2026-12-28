@@ -676,7 +676,7 @@ function Suggestions({ page, asked, onCategory }: { page: Page; asked: Category;
                 >
                   All {commands.length} {commands.length === 1 ? 'command' : 'commands'}
                 </summary>
-                <pre ref={block} className="mt-2 overflow-x-auto font-mono text-2xs whitespace-pre select-all">
+                <pre ref={block} className="mt-2 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere] select-all">
                   {text}
                 </pre>
                 <div className="mt-2 flex items-center gap-2">
@@ -766,7 +766,7 @@ export function Finding({ row, command = true }: { row: Row; command?: boolean }
         </div>
       ))}
       {!command || row.kubectl === '' ? null : (
-        <code className="mt-1.5 block overflow-x-auto rounded-md border border-line bg-panel-2 px-1.5 py-1 font-mono text-2xs whitespace-pre">
+        <code className="mt-1.5 block rounded-md border border-line bg-panel-2 px-1.5 py-1 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere]">
           {row.kubectl}
         </code>
       )}

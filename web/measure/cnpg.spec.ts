@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
 
-/* `?scene=extra-cnpg-<page>`: nothing of the Postgres pages goes past their edge, their long names and the lag read included. The filters scroll in their own line on a phone (`state-head.spec.ts`). */
+/* `?scene=extra-cnpg-<page>`: nothing of the Postgres pages goes past their edge, their long names and the lag read included. The filters scroll in their own line on a phone (`list-head.spec.ts`). */
 
 test.use({ colorScheme: 'dark' });
 

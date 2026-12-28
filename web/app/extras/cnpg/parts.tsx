@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Pill } from '@kubetower/ui';
+import { Pill, ink } from '@kubetower/ui';
 
 import type { Health, Instance, InstanceState, ReplicaLag, Summary } from './data';
 
@@ -319,11 +319,11 @@ export function ReadyRing({ ready, expected }: { ready: number; expected: number
 /** A used-over-capacity bar. Untrustworthy capacity is said, not drawn. */
 export function Bar({ used, total, label, warnAt = 0.8, badAt = 0.9 }: { used: number; total: number; label: string; warnAt?: number; badAt?: number }): ReactNode {
   const share = total <= 0 ? 0 : Math.min(1, used / total);
-  const tone = share >= badAt ? 'bg-bad' : share >= warnAt ? 'bg-warn' : 'bg-deck';
+  const level = share >= badAt ? 'bad' : share >= warnAt ? 'warn' : 'ok';
   return (
     <div className="flex min-w-0 flex-col gap-0.5" data-bar="">
       <div className="h-1.5 w-full overflow-hidden rounded-full bg-line" role="img" aria-label={label}>
-        <div className={`h-full rounded-full ${tone}`} style={{ width: `${(share * 100).toFixed(1)}%` }} />
+        <div className="h-full rounded-full" style={{ width: `${(share * 100).toFixed(1)}%`, background: ink(level) }} />
       </div>
       <span className="text-2xs text-muted tabular-nums">{label}</span>
     </div>

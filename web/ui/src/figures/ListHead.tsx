@@ -3,10 +3,13 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 import { useAsked } from '../components/useAsked';
 import { focusRing } from '../focus';
 import { ChipLine } from './ChipLine';
-import { Mark, SAID, rank } from './level';
-import type { Part } from './StateHead';
+import { Mark, SAID, rank, type Level } from './level';
 
-export interface ListPart extends Part {
+export interface ListPart {
+  key: string;
+  level: Level;
+  label: string;
+  count: number;
   /** It holds for every one of them: said once, with no number. */
   all?: boolean;
 }
@@ -77,7 +80,7 @@ export function ListHead({
           Not read
         </p>
       ) : (
-        <ChipLine label={`Filter the ${noun}`} picked={picked} gap="gap-x-1 sm:gap-x-2">
+        <ChipLine label={`Filter the ${noun}`} picked={picked}>
           <li className="max-w-full max-sm:max-w-none max-sm:shrink-0">
             <button type="button" data-total={total} aria-pressed={picked === ''} onClick={() => onPick?.(ask(() => ''))} className={`${chip} hover:bg-panel-2 ${focusRing}`}>
               <span className="font-semibold tabular-nums">

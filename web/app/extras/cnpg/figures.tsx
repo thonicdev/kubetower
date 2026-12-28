@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Mark, worst, type Level } from '@kubetower/ui';
+import { MAX_PLATES, Mark, ink, worst, type Level } from '@kubetower/ui';
 
 import type { BackupMark, Disk, Instance, Member, Summary } from './data';
 import { ago } from './parts';
@@ -39,14 +39,27 @@ export const promoting = (i: Instance, s: Summary): boolean => i.target === true
 
 export const memberLevel = (m: Member, s: Summary): Level => worst([instanceLevel(m), diskLevel(m.data), diskLevel(m.wal), strayed(m, s) ? 'warn' : 'ok']);
 
+/** The primary first: the top of its tower. */
+export const instances = (s: Summary): Instance[] => [...s.instances].sort((a, b) => Number(b.role === 'primary') - Number(a.role === 'primary'));
+
+/**
+ * A plate for each instance, the primary first; its disks count once they are
+ * measured. Those a cluster in trouble is
+ * short of are outlines; and where it is in trouble with every instance said to
+ * be fine, none is green: what is wrong is not known to be elsewhere.
+ */
+export function plates(s: Summary, members: readonly Member[] = []): Level[] {
+  const said = instances(s).map((i) => {
+    const m = members.find((each) => each.name === i.name);
+    return m === undefined ? instanceLevel(i) : memberLevel(m, s);
+  });
+  if (healthLevel(s) !== 'bad') return said;
+  const all = [...said, ...Array.from({ length: Math.min(MAX_PLATES, Math.max(0, s.expected - said.length)) }, (): Level => 'unknown')];
+  return all.every((level) => level === 'ok') ? all.map(() => 'unknown') : all;
+}
+
 /** What an instance is told apart by: P, or the number its name ends with. */
 export const shortName = (i: Instance, at: number): string => (i.role === 'primary' ? 'P' : (/-(\d+)$/.exec(i.name)?.[1] ?? String(at + 1)));
-
-/** A plate for each instance, the primary first; its disks count once they are measured. */
-export function plates(s: Summary, members: readonly Member[]): Level[] {
-  const of = s.instances.map((i) => ({ i, m: members.find((m) => m.name === i.name) }));
-  return of.sort((a, b) => Number(b.i.role === 'primary') - Number(a.i.role === 'primary')).map(({ i, m }) => (m === undefined ? instanceLevel(i) : memberLevel(m, s)));
-}
 
 /** One line on a cluster: its operator's reason, or its phase and who it is about. */
 export function clusterSays(s: Summary): string {
@@ -62,9 +75,13 @@ const FAILED: ReadonlySet<string> = new Set(['failed', 'walArchivingFailing', 'i
 
 export const phaseLevel = (phase: string): Level => (phase === 'completed' ? 'ok' : FAILED.has(phase) ? 'bad' : ['running', 'started', 'finalizing'].includes(phase) ? 'busy' : 'unknown');
 
-const PLATE: Readonly<Record<Level, string>> = { ok: 'bg-deck', bad: 'bg-bad', warn: 'bg-warn', busy: 'bg-busy', unknown: 'border border-dashed border-muted', off: 'border border-dashed border-muted' };
-
 const timeOf = (m: BackupMark): number => Date.parse(m.stoppedAt ?? m.startedAt ?? m.createdAt ?? '');
+
+function Plate({ b }: { b: BackupMark }): ReactNode {
+  const level = phaseLevel(b.phase);
+  const known = level !== 'unknown';
+  return <span className={`min-h-0 w-full flex-1 rounded-xs ${known ? '' : 'border border-dashed border-muted'}`} style={known ? { background: ink(level) } : undefined} data-mark={b.phase} data-level={level} />;
+}
 
 /** Thirty times 24 h, the last at the right: a plate for each backup taken in
  *  them, and an outline where none was. Where they were not `read` whole, an
@@ -95,7 +112,7 @@ export function BackupDays({ backups, now, days = 30, old = false, read = true }
               ) : (
                 <span className="flex h-4 w-full flex-col gap-px">
                   {list.map((b) => (
-                    <span key={b.name} className={`min-h-0 w-full flex-1 rounded-xs ${PLATE[phaseLevel(b.phase)]}`} data-mark={b.phase} />
+                    <Plate key={b.name} b={b} />
                   ))}
                 </span>
               )}

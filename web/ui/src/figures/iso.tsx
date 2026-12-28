@@ -228,13 +228,6 @@ export function IsoScene({
   );
 }
 
-/** `n` places as square as they come, centered on the grid's origin. */
-export function places(n: number, step = 2): { gx: number; gy: number }[] {
-  const cols = Math.max(1, Math.ceil(Math.sqrt(n)));
-  const rows = Math.ceil(n / cols);
-  return Array.from({ length: n }, (_, i) => ({ gx: (i % cols) * step - ((cols - 1) * step) / 2, gy: Math.floor(i / cols) * step - ((rows - 1) * step) / 2 }));
-}
-
 /** The deck under some stacks, a margin around them. */
 export function deckOf(stacks: readonly Stack[], level: Level, margin = 1.3): Deck {
   const gx = stacks.map((s) => s.gx);
