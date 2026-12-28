@@ -34,10 +34,18 @@ concurrency:
 
 jobs:
   layout:
-    name: the six geometry assertions
+    name: geometry, part ${{ matrix.part }} of 3
+    # Three jobs side by side, a third of the tests each. Playwright deals them
+    # out by whole file, so a file's tests stay together and in order. A red part
+    # does not stop the others: each says all that moved.
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-latest' || vars.RUNS_ON && fromJSON(vars.RUNS_ON) || 'ubuntu-latest' }}
-    # Every job has a timeout. The last five green runs took 3 to 9
-    # minutes (2026-10-09/10); the margin is for a cold browser install.
+    # Every job has a timeout. In one job the suite took 14 to 16 minutes, and
+    # reached this limit once. A part is a third of it, 4 to 5 minutes of tests;
+    # the margin is for a cold browser install and for the tests to come.
     timeout-minutes: 20
     defaults:
       run:
@@ -169,7 +177,7 @@ jobs:
       # COREPACK_HOME (where setup-web put pnpm: without it corepack fetches
       # pnpm again, from inside a namespace that has no network), and LANG,
       # which the browser takes its locale from.
-      - name: pnpm run test:layout, in a network namespace of its own
+      - name: pnpm run test:layout --shard, in a network namespace of its own
         run: |
           set -eu
           if [ "$(id -u)" -eq 0 ]; then
@@ -194,16 +202,17 @@ jobs:
             exec setpriv --reuid="$1" --regid="$2" --init-groups -- sh -c "
               echo \"inside the namespace the test runs as uid \$(id -u), gid \$(id -g)\"
               [ \"\$(id -u)\" -ne 0 ] || { echo \"::error::the layout test would run as root inside its namespace; it must not\"; exit 1; }
-              exec pnpm run test:layout
+              exec pnpm run test:layout --shard=$3/3
             "
-          ' _ "$(id -u)" "$(id -g)"
+          ' _ "$(id -u)" "$(id -g)" "${{ matrix.part }}"
 
       # Only on a failure, and it is the one thing a number cannot give you: what
       # it looked like when the number moved.
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: layout-failure
+          # One name a part: two artifacts of a run cannot share one.
+          name: layout-failure-${{ matrix.part }}
           path: web/test-results/
           retention-days: 7
           if-no-files-found: ignore
