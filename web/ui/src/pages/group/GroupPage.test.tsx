@@ -242,6 +242,27 @@ describe("the page of one of the menu's headings", () => {
     expect(fine(alone)).not.toBeNull();
   });
 
+  it('names the list for who hears it, by what it holds', async () => {
+    const stopped = { kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'web' }, detail: 'Stopped', tone: 'muted' };
+    const base = cluster({ kinds: {} });
+    const named = async (items: unknown[]) => {
+      document.body.replaceChildren();
+      const page = await open(
+        {
+          ...base,
+          '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [{ key: 'network', label: 'Network', deferred: false, items: [entry('Services', 'services')] }] } } },
+          '/api/c/prod/groups/network': {
+            body: { state: 'ok', data: { collectedAt: '2026-12-28T00:00:00Z', partial: false, kinds: { services: kind(3) }, trouble: { state: 'ok', items } } },
+          },
+        } as unknown as ReturnType<typeof cluster>,
+        '/c/prod/group/network',
+      );
+      return page.querySelector('table')?.getAttribute('aria-label');
+    };
+    expect(await named([stopped])).toBe('What is stopped');
+    expect(await named([{ ...stopped, detail: 'No pod selected', tone: 'bad' }, stopped])).toBe('What is not in the state it should be in');
+  });
+
   it('counts at least what is in trouble only where a kind it comes from is missing', async () => {
     const kinds = { deployments: kind(2), jobs: { state: 'forbidden', reason: reason('no') }, pods: kind(4) };
     const trouble = { state: 'ok', items: [down] };
