@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import type { Deployment } from './data';
+import { modules } from './figures';
 import { redis } from './index';
 
 afterEach(() => {
@@ -429,6 +431,15 @@ describe('the filters', () => {
 });
 
 describe('a deployment in trouble', () => {
+  it('has its primary at the top, wherever the answer lists it', () => {
+    const nodes = [
+      { name: 'p-0', role: 'replica' as const, state: 'notready' as const },
+      { name: 'p-1', role: 'replica' as const, state: 'notready' as const },
+      { name: 'p-2', role: 'primary' as const, state: 'ready' as const },
+    ];
+    expect(modules({ health: 'degraded', nodes } as unknown as Deployment)).toEqual(['ok', 'bad', 'bad']);
+  });
+
   it('is never drawn all in green, and draws and names no more than fits', async () => {
     const nodes = (n: number, state: string) => Array.from({ length: n }, (_, i) => ({ name: `p-${String(i)}`, role: i === 0 ? 'primary' : 'replica', state }));
     const odd = { ...replication, key: 'd:odd', name: 'odd', ready: 3, nodes: nodes(3, 'ready') };
