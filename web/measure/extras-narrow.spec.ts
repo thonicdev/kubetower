@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { brokenWords } from './words';
 
 /* Labels and dates of two extras in the whole console, whose rail and menu
  * take room a window's width does not tell. */
@@ -139,6 +140,7 @@ for (const [scene, columns] of [
       expect(drawn[0]?.columns).toEqual(columns);
       expect(drawn.map(({ past, cut }) => ({ past, cut }))).toEqual(drawn.map(() => ({ past: 0, cut: [] })));
       await expect(page.locator('[data-narrow]').first()).toBeVisible();
+      expect(await brokenWords(page)).toEqual([]);
       await page.locator('[data-name]').evaluateAll((all, long) => all.forEach((e) => (e.textContent = long)), LONG);
       expect((await read()).map((t) => t.past)).toEqual(drawn.map(() => 0));
     });

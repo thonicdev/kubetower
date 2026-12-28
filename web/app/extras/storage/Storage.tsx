@@ -115,6 +115,7 @@ function parts(data: Overview): ListPart[] {
   const c = data.counts;
   return [
     { key: 'lost', level: 'bad', label: 'Lost', count: c.lost },
+    { key: 'pending', level: 'warn', label: 'Pending', count: c.pending },
     // No claim measured: how many are full is unknown, never 0, and "Unread" says so. Some unread: those may be full too.
     fillKnown(data)
       ? { key: 'full', level: c.bad > 0 ? 'bad' : 'warn', label: c.unread > 0 ? '≥ 80 %, some not read' : '≥ 80 %', count: c.warn + c.bad }

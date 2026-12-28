@@ -141,6 +141,77 @@ describe('the Storage Inspector page', () => {
     expect(row('search/data-index-1').textContent).not.toContain('Retain');
   });
 
+  it('names a shared filesystem, whose size used has no share', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    const shared = row('shop/cart-cache').querySelector('[data-fill="shared"]');
+    expect(shared?.textContent).toBe('3.2 GiBshared');
+    expect(shared?.getAttribute('title')).toBe('Shared filesystem: the capacity is the whole share');
+    expect(row('billing/ledger').textContent).not.toContain('shared');
+  });
+
+  it('counts the claims that are pending, and lists them alone', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    expect(part('pending')?.textContent).toBe(`${String(STORAGE_OVERVIEW.counts.pending)}Pending`);
+    expect(part('pending')?.querySelector('[data-mark="warn"]')).not.toBeNull();
+    fireEvent.click(part('pending') as Element);
+    await waitFor(() => expect([...document.querySelectorAll('[data-claim]')].map((el) => el.getAttribute('data-claim'))).toEqual(['search/scratch']));
+  });
+
+  it('keeps on a phone what its columns say elsewhere', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    const under = (el: Element | null, what: string) => el?.querySelector(`[data-narrow="${what}"]`)?.textContent;
+    expect(under(row('shop/data-orders-db-0'), 'class')).toBe('gp3-retain · Retain');
+    expect(under(row('search/data-index-1'), 'class')).toBe('gp3');
+    fireEvent.click(kind('volumes') as Element);
+    await screen.findByLabelText('Volumes');
+    expect(under(document.querySelector('[data-volume="pvc-0c41f7d9"]'), 'class')).toBe('gp3-retain · Retain');
+    expect(under(document.querySelector('[data-volume="pvc-0c41f7d9"]'), 'claim')).toBe('shop/data-orders-db-0');
+    fireEvent.click(kind('classes') as Element);
+    await screen.findByLabelText('Classes');
+    expect(under(document.querySelector('[data-class="gp3-retain"]'), 'class')).toBe('ebs.csi.aws.comRetain · WaitForFirstConsumer2 claims · 2 volumes');
+  });
+
+  it('says how a claim may be mounted, and by how many pods', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    expect(row('shop/cart-cache').textContent).toContain('5 GiBRWX');
+    expect(row('shop/cart-cache').textContent).toContain('2 pods');
+    expect(row('billing/ledger').textContent).not.toContain('pods');
+  });
+
+  it('says a partial list is a floor, and that the mounts were not read', async () => {
+    stub({ [ROUTE]: { body: { ...STORAGE_OVERVIEW, complete: false, mountsRead: { state: 'refused', message: 'Refused' } } } });
+    mount();
+    await screen.findByRole('table');
+    expect(document.querySelector('[data-total]')?.textContent).toBe(`≥ ${String(STORAGE_OVERVIEW.counts.claims)}claims`);
+    expect(part('orphans')?.textContent).toBe(`≥ ${String(STORAGE_OVERVIEW.counts.orphans)}Orphans`);
+    expect(document.querySelector('[data-glance="mounts"] [data-section="refused"]')?.textContent).toBe('Refused');
+    cleanup();
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    expect(document.querySelector('[data-glance="mounts"]')).toBeNull();
+  });
+
+  it('says there is no orphan, and lists no kind as the one shown', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount('x/storage?show=orphans');
+    await screen.findByLabelText('Volumes');
+    expect(document.querySelector('[data-kind][aria-pressed="true"]')).toBeNull();
+    cleanup();
+    const none = <T extends { orphan?: unknown }>(all: readonly T[]) => all.filter((one) => one.orphan === undefined);
+    stub({ [ROUTE]: { body: { ...STORAGE_OVERVIEW, claims: none(STORAGE_OVERVIEW.claims), volumes: none(STORAGE_OVERVIEW.volumes), classes: none(STORAGE_OVERVIEW.classes) } } });
+    mount('x/storage?show=orphans');
+    expect((await screen.findByText('No orphan')).getAttribute('data-state')).toBe('empty');
+  });
+
   it('switches between the claims, the volumes and the classes', async () => {
     stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
     mount();
@@ -225,6 +296,8 @@ describe('the Storage Inspector page', () => {
     const absent = document.querySelector('[data-glance="snapshots"] [data-section]');
     expect(absent?.getAttribute('data-section')).toBe('absent');
     expect(absent?.textContent).toBe('Not installed');
+    // Nothing to read is not a read that failed.
+    expect(part('unsnapshotted')).toBeNull();
     cleanup();
 
     stub({ [ROUTE]: { body: STORAGE_SNAPSHOTS_REFUSED } });

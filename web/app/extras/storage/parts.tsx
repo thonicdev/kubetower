@@ -153,6 +153,7 @@ export function Used({ fill }: { fill: Fill }): ReactNode {
     return (
       <span data-fill="shared" title="Shared filesystem: the capacity is the whole share">
         {bytes(fill.usedBytes ?? 0)}
+        <span className="block text-2xs text-muted">shared</span>
       </span>
     );
   }
