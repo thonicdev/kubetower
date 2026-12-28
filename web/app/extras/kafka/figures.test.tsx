@@ -39,12 +39,15 @@ describe("a broker's state", () => {
     expect(down?.getAttribute('data-level')).toBe('bad');
     expect(down?.textContent).toContain('Pod not ready');
     expect(down?.querySelector('svg')?.getAttribute('aria-label')).toBe('Broker 1: Pod not ready');
+    expect(down?.querySelector('[data-deck]')?.getAttribute('data-deck')).toBe('bad');
     // Ten percent of a disk is no trouble: no mark beside it.
     expect(down?.querySelector('.text-3xl svg')).toBeNull();
     cleanup();
     expect(card(broker({ pod: 'events-main-1', disk: disk(80) }))?.querySelector('.text-3xl [data-mark="warn"]')).not.toBeNull();
     cleanup();
-    expect(card(broker({ pod: 'events-main-1' }))?.textContent).not.toContain('Pod not ready');
+    const up = card(broker({ pod: 'events-main-1' }));
+    expect(up?.textContent).not.toContain('Pod not ready');
+    expect(up?.querySelector('[data-deck]')?.getAttribute('data-deck')).toBe('ok');
   });
 
   it('makes no more plates than a tower draws, however many brokers are declared', () => {
