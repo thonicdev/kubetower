@@ -57,6 +57,8 @@ export const FORWARDS = 'port-forwards';
 export const GROUP = 'group';
 /** The headings that have a page. The others only fold. */
 export const GROUPS_WITH_A_PAGE: readonly string[] = ['workloads', 'network', 'configuration', 'access-control', 'storage', 'custom-resources'];
+/** The page of the kinds and extras marked in the menu, among the headings' own. */
+export const FAVOURITES_PAGE = 'favourites';
 /** The heading whose kinds are filed by API group, each group with a page too. */
 export const CUSTOM_HEADING = 'custom-resources';
 /** Whether a group page is an API group's: a domain name, which no heading's key is. */

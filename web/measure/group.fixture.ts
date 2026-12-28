@@ -341,3 +341,31 @@ export const API_GROUP_ANSWERS = wholeMenu('cert-manager.io', {
   },
   trouble: { state: 'empty', items: [] },
 });
+
+/* The page of the favorites the whole menu starts with, two extras among them. */
+export const FAVOURITES_AT = at('group/favourites');
+export const FAVOURITES_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...wholeMenu('favourites', {}),
+  [`/api/c/${CLUSTER}/figures`]: {
+    state: 'ok',
+    data: {
+      collectedAt: '2026-12-28T08:00:00Z',
+      kinds: {
+        pods: kind(1284, {
+          wrong: [
+            { count: 14, word: 'crash looping', tone: 'bad' },
+            { count: 9, word: 'pending', tone: 'warn' },
+          ],
+        }),
+        deployments: kind(212, {
+          wrong: [
+            { count: 3, word: 'unavailable', tone: 'bad' },
+            { count: 4, word: 'degraded', tone: 'warn' },
+          ],
+        }),
+        ingresses: kind(96, { wrong: [{ count: 2, word: 'no backend', tone: 'bad' }] }),
+        secrets: { state: 'forbidden', reason: { code: 'forbidden', message: 'You may not list secrets.' } },
+      },
+    },
+  },
+};

@@ -6,7 +6,7 @@ import { useIntentPrefetch } from '../router/prefetch';
 // It is imported from the route table and not copied here so that the page
 // list and the menu's idea of it are one fact.
 import { clusterPath } from '../clusters/clusterPath';
-import { CUSTOM_HEADING, GROUP, GROUPS_WITH_A_PAGE, isApiGroup } from '../router/pages';
+import { CUSTOM_HEADING, FAVOURITES_PAGE, GROUP, GROUPS_WITH_A_PAGE, isApiGroup } from '../router/pages';
 import { NON_KIND_SEGMENTS } from '../router/routes';
 import { extraFavouriteOfHref } from './favouriteExtras';
 import {
@@ -945,7 +945,7 @@ function Groups({
 
   return (
     <>
-      {favourites.length > 0 ? <Favourites items={favourites} inert={inert} /> : null}
+      {favourites.length > 0 ? <Favourites cluster={cluster} items={favourites} inert={inert} /> : null}
       {groups.map((group) => {
         // While narrowing, a group with nothing in it is not drawn at all -
         // except a deferred one, which is drawn precisely because it cannot say.
@@ -989,30 +989,6 @@ function Groups({
   );
 }
 
-/** The rows of `slugs`, in that order, found among the groups and their
- *  sub-groups. A slug no group holds is skipped. */
-function favouriteRows(groups: readonly NavGroup[], slugs: readonly string[]): Ref[] {
-  const found = new Map<string, Ref>();
-  const walk = (group: NavGroup): void => {
-    for (const item of group.items) {
-      const slug = kindSlugOf(item.href) ?? extraFavouriteOfHref(item.href);
-      if (slug !== undefined && !found.has(slug)) found.set(slug, item);
-    }
-    (group.groups ?? []).forEach(walk);
-  };
-  groups.forEach(walk);
-  return slugs.flatMap((slug) => {
-    const item = found.get(slug);
-    return item === undefined ? [] : [item];
-  });
-}
-
-/** The favorite entry a row of the Favorites section stands for: a kind's slug
- *  or an extra's `extra:<key>`. */
-function favouriteOf(item: Ref): string | undefined {
-  return kindSlugOf(item.href) ?? extraFavouriteOfHref(item.href);
-}
-
 /** A pointer travels this far, in CSS pixels, before a press on the grip is a
  *  drag: a press that does not move is not one. */
 const DRAG_SLOP = 4;
@@ -1046,7 +1022,7 @@ interface Carry {
  * a neighbor's slug, so a favorite the menu cannot draw yet (a custom resource
  * whose heading was never opened) keeps its place in the list.
  */
-function Favourites({ items, inert }: { items: readonly Ref[]; inert: boolean }): ReactNode {
+function Favourites({ cluster, items, inert }: { cluster: string; items: readonly Ref[]; inert: boolean }): ReactNode {
   const sieve = useContext(Sieve);
   const body = useId();
   const folded = !useSyncExternalStore(subscribeToOpenGroups, favouritesOpen, favouritesOpen);
@@ -1131,7 +1107,7 @@ function Favourites({ items, inert }: { items: readonly Ref[]; inert: boolean })
       <GroupHead
         label="Favorites"
         glyph="starred"
-        to={undefined}
+        to={inert ? undefined : `${clusterPath(cluster)}/${GROUP}/${FAVOURITES_PAGE}`}
         body={body}
         open={!folded}
         onToggle={() => {

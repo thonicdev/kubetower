@@ -9,6 +9,7 @@ for (const [scene, refused] of [
   ['group-access-control', undefined],
   ['group-storage', undefined],
   ['group-custom', undefined],
+  ['group-favourites', 'Secrets'],
 ] as const)
 for (const width of [1280, 820, 390, 320]) {
   test(`${scene} holds in its column at ${String(width)}px`, async ({ page }) => {
@@ -17,12 +18,12 @@ for (const width of [1280, 820, 390, 320]) {
       if (window.innerWidth < 700) localStorage.setItem('kubetower.menu.mode', 'hidden');
     });
     await page.goto(`/?scene=${scene}`);
-    await page.waitForSelector('[data-group-page] table');
+    await page.waitForSelector(scene === 'group-favourites' ? '[data-kind-tile]' : '[data-group-page] table');
     const reading = await page.evaluate(() => {
       const main = document.querySelector('main');
       return {
         sideways: main === null ? -1 : main.scrollWidth - main.clientWidth,
-        cut: [...document.querySelectorAll<HTMLElement>('[data-kind-tile] *')]
+        cut: [...document.querySelectorAll<HTMLElement>('[data-kind-tile] *, [data-extra-tile] *')]
           // A word for a screen reader alone is a pixel wide.
           .filter((one) => !one.classList.contains('sr-only'))
           .filter((one) => one.scrollWidth > one.clientWidth + 1 && getComputedStyle(one).display !== 'inline')
