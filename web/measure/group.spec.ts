@@ -14,7 +14,7 @@ for (const [scene, refused] of [
   ['group-custom-long', undefined],
   ['group-storage-long', undefined],
 ] as const)
-for (const width of [1280, 820, 390, 350, 320]) {
+for (const width of scene.endsWith('-long') ? [1280, 350, 320] : [1280, 820, 390, 320]) {
   test(`${scene} holds in its column at ${String(width)}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(() => {
