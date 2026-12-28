@@ -56,7 +56,7 @@ const HEADINGS = [
   { ...heading('Custom Resources', []), deferred: true },
   heading('Extra', [
     { text: 'Kafka Explorer', href: `/c/${CLUSTER}/x/kafka` },
-    { text: 'Delivery Center', href: `/c/${CLUSTER}/x/delivery` },
+    { text: 'Delivery Center', href: `/c/${CLUSTER}/x/argocd` },
   ]),
 ];
 /** What the menu fetches apart, when Custom Resources is opened: how many kinds
@@ -81,7 +81,7 @@ export const API_GROUPS = [
   api('postgresql.cnpg.io', some(8)),
   api('velero.io', some(12)),
 ];
-const FAVOURITES = ['pods', 'deployments', 'ingresses', 'secrets', 'extra:kafka', 'extra:delivery'];
+const FAVOURITES = ['pods', 'deployments', 'ingresses', 'secrets', 'extra:kafka', 'extra:argocd'];
 
 /** A scene's answers, with that menu around it. */
 export function underTheWholeMenu(answers: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
