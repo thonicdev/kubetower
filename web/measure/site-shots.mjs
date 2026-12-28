@@ -87,5 +87,5 @@ export const SITE_SHOTS = [
     },
   },
   { file: 'in-cluster.png', scene: 'site-in-cluster', viewport: CARD, clock: CONSOLE_CLOCK, ready: ['text=Kubernetes v1.31.4'], layout: true },
-  { file: 'delivery-center.png', scene: 'extra-argocd', viewport: CARD, clock: EXTRAS_CLOCK, ready: ['[data-argo-project] [data-app]', '[data-argo-catalogue]'] },
+  { file: 'delivery-center.png', scene: 'extra-argocd', viewport: CARD, clock: EXTRAS_CLOCK, ready: ['[data-app]', '[data-argo-catalogue]'] },
 ];
