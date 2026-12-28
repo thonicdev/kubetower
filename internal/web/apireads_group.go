@@ -8,17 +8,22 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/overview"
 	"github.com/thonicdev/kubetower/internal/resources"
 )
 
-// workloadsPage is the menu key of the one heading that has a page.
-const workloadsPage = "workloads"
+// groupPages are the headings that have a page, by menu key.
+var groupPages = map[string]func(context.Context, *access.Gate, *cluster.Client, resources.Scope, []overview.GroupKind) (overview.Group, error){
+	"workloads": overview.WorkloadsGroup,
+	"network":   overview.NetworkGroup,
+}
 
 // GroupPage reads the page of one of the menu's headings, for the kinds the
 // menu lists under it. Nothing reads it but the page, while it is open.
 func (r apiReads) GroupPage(ctx context.Context, name, group string, namespaces []string) (api.GroupPage, *api.Failure) {
-	if group != workloadsPage {
+	page, ok := groupPages[group]
+	if !ok {
 		return api.GroupPage{}, api.Fail(api.StateAbsent, api.CodeNotInstalled, "this heading has no page of its own")
 	}
 	if fail := freshRefusal(r.s, name, time.Now()); fail != nil {
@@ -49,7 +54,7 @@ func (r apiReads) GroupPage(ctx context.Context, name, group string, namespaces 
 		}
 		return nil
 	})}
-	read, err := overview.WorkloadsGroup(ctx, r.s.gate, client, scope, kinds)
+	read, err := page(ctx, r.s.gate, client, scope, kinds)
 	if err != nil {
 		return api.GroupPage{}, stateOf(err, api.Scope{Cluster: name, Verb: "list"})
 	}

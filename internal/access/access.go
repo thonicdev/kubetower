@@ -215,6 +215,9 @@ type Refused struct {
 	// same list in each namespace of the cluster: there is nothing to narrow
 	// it to, and the sentence says "in any namespace".
 	Nowhere bool
+	// Chosen says Nowhere is about the namespaces a person chose, and not about
+	// every one of the cluster.
+	Chosen bool
 }
 
 // extension.ErrDenied and extension.ErrUnreviewable are these two values, so
@@ -237,6 +240,8 @@ func (r *Refused) Error() string {
 	switch {
 	case r.Attributes.Namespace != "":
 		where = " in namespace " + r.Attributes.Namespace
+	case r.Nowhere && r.Chosen:
+		where = " in the namespaces chosen"
 	case r.Nowhere:
 		where = " in any namespace"
 	}

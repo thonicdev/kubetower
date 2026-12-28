@@ -24,6 +24,8 @@ const NOT_SHARED: Readonly<Record<string, string>> = {
   superuser_refused: "Postgres's own notice",
   not_owner: "Postgres's own notice",
   foreign_code: "Postgres's own notice",
+  apply_denied: "KubeAdjust's Apply",
+  apply_read_only: "KubeAdjust's Apply",
   refresh_denied: "Argo CD's Refresh button",
   ptrace_denied: "py-spy's own line",
   origin_rejected: 'a failure: the request was taken for another site\'s',

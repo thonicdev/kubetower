@@ -238,6 +238,14 @@ func troubleEntries(name string, rows []overview.Trouble) []api.TroubleEntry {
 			Age:  item.Age,
 			Tone: toneOf(item.Class),
 		}
+		// Said, and no fault: the page leaves it out of its count.
+		if item.Class == overview.ClassMuted {
+			entry.Tone = overview.ClassMuted
+		}
+		// A kind the console does not ship has its list under its full name.
+		if item.Slug != "" {
+			entry.Object.Href = objectPageURL(name, item.Slug, item.Namespace, item.Name)
+		}
 		// A zero time travels as an absent member, not as year one.
 		if !item.Since.IsZero() {
 			since := item.Since

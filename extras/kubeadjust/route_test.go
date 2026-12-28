@@ -35,19 +35,20 @@ func TestTheExtensionIsKubeAdjustUnderItsOldNameToo(t *testing.T) {
 	}
 }
 
-// The page is read-only, and what keeps it so is that the extension offers
-// nothing but a GET and calls no door that could write. fakeHost fails the test
-// if Client, Forward or ConfirmToken is reached.
-func TestTheRouteAnswersOnlyGETAndCallsNothingThatWrites(t *testing.T) {
-	routes := New().Routes(shop(t))
-	if len(routes) != 4 {
-		t.Fatalf("%d routes, want the page, the node tab, the workload tab and the window's state", len(routes))
-	}
-	for _, r := range routes {
+// The reads are GETs and reach no door that could write: fakeHost fails the
+// test if Client, Forward, ConfirmToken or SetResources is reached. The two
+// steps of applying a suggestion are the only routes that are not.
+func TestOnlyApplyingASuggestionWrites(t *testing.T) {
+	const apply = "/workload/{kind}/{namespace}/{name}/resources"
+	var writes []string
+	for _, r := range New().Routes(shop(t)) {
 		if r.Method != http.MethodGet {
-			t.Errorf("route %s answers %q: applying a suggestion restarts every pod of the workload, "+
-				"which is the operator's deployment to run and not this page's button", r.Pattern, r.Method)
+			writes = append(writes, r.Method+" "+r.Pattern)
 		}
+	}
+	slices.Sort(writes)
+	if want := []string{"POST " + apply, "POST " + apply + "/preview"}; !slices.Equal(writes, want) {
+		t.Errorf("the routes that are not reads are %v, want %v", writes, want)
 	}
 	h := shop(t)
 	for _, q := range []url.Values{{}, {"view": {"nodes"}}, {"ns": {"shop"}}, {"ns": {"shop"}, "cat": {"memory"}}} {

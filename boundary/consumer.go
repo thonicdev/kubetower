@@ -135,6 +135,7 @@ func (c Consumer) Routes(h extension.Host) []extension.Route {
 		// here because a Route built outside the core must be able to express it.
 		{Pattern: "/socket", Handler: c.confirm(h)},
 		{Method: http.MethodGet, Pattern: "/refresh-application", Handler: c.refreshApplication(h)},
+		{Method: http.MethodPost, Pattern: "/resources", Handler: c.setResources(h)},
 	}
 }
 
@@ -628,5 +629,21 @@ func (c Consumer) refreshApplication(h extension.Host) http.Handler {
 			return
 		}
 		fmt.Fprint(w, "refresh=done")
+	})
+}
+
+// setResources reaches Host.SetResources, the second narrow write door, with a
+// change and an outcome made and read from outside.
+func (c Consumer) setResources(h extension.Host) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		done, err := h.SetResources(r, cluster(r), extension.ResourceChange{
+			Kind: "Deployment", Namespace: "default", Name: "web", Container: "app",
+			Resource: "memory", Request: "256Mi", Preview: true,
+		})
+		if err != nil {
+			fmt.Fprintf(w, "resources=%v", err)
+			return
+		}
+		fmt.Fprintf(w, "resources=%s pods=%d", done.Restart, done.Pods)
 	})
 }
