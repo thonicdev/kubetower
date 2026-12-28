@@ -290,7 +290,7 @@ export const STORAGE_BUSY_ANSWERS = wholeMenu('storage', {
     persistentvolumeclaims: kind(214, {
       wrong: [
         { count: 1, word: 'lost', tone: 'bad' },
-        { count: 3, word: 'pending', tone: 'warn' },
+        { count: 4, word: 'pending', tone: 'warn' },
       ],
     }),
     persistentvolumes: kind(221, {
@@ -309,6 +309,7 @@ export const STORAGE_BUSY_ANSWERS = wholeMenu('storage', {
       row('PersistentVolume', 'persistentvolumes', '', 'pv-9e02', 'Released · 20 GiB kept', 'warn', '40d'),
       row('PersistentVolume', 'persistentvolumes', '', 'pv-4c17', 'Released · 100 GiB kept', 'warn', '12d'),
       row('PersistentVolumeClaim', 'persistentvolumeclaims', 'media', 'thumbnails-scratch', 'Pending · class fast-nvme not found', 'warn', '5h'),
+      row('PersistentVolumeClaim', 'persistentvolumeclaims', 'billing', 'archive-2025', 'Pending · volume pv-archive-2025 is kept for another claim', 'warn', '2h'),
       row('PersistentVolumeClaim', 'persistentvolumeclaims', 'catalog', 'search-index-3', 'Pending · WaitForFirstConsumer', 'warn', '1h'),
       row('PersistentVolumeClaim', 'persistentvolumeclaims', 'shop', 'data-orders-db-2', 'Pending · ProvisioningFailed', 'warn', '9m'),
     ],
@@ -359,6 +360,29 @@ export const API_GROUP_ANSWERS = wholeMenu('cert-manager.io', {
     'issuers.cert-manager.io': kind(6),
   },
   trouble: { state: 'empty', items: [] },
+});
+
+/* The longest names a cluster gives these pages: a definition's, an API group's
+   and a default class's. */
+const LONG_GROUP = 'configuration.konghq.gateway-operator.example';
+export const LONG_GROUP_AT = at(`group/${LONG_GROUP}`);
+const longTrouble = {
+  state: 'ok',
+  items: [
+    row('CustomResourceDefinition', DEFINITIONS, '', 'ciliumclusterwidenetworkpolicies.cilium.io', 'NamesAccepted: ShortNamesConflict', 'warn', '2d'),
+    row('CustomResourceDefinition', DEFINITIONS, '', 'verylongclusterwideauthorizationpolicies.x', 'Deleting', 'warn', '360d'),
+  ],
+};
+export const LONG_GROUP_ANSWERS = wholeMenu(LONG_GROUP, { collectedAt: '2026-12-28T08:00:00Z', partial: false, kinds: {}, trouble: longTrouble });
+export const STORAGE_LONG_ANSWERS = wholeMenu('storage', {
+  collectedAt: '2026-12-28T08:00:00Z',
+  partial: false,
+  kinds: {
+    persistentvolumeclaims: kind(9, { note: '9 bound · 214 GiB' }),
+    persistentvolumes: kind(9, { wrong: [{ count: 1, word: 'released', tone: 'warn' }] }),
+    storageclasses: kind(2, { note: 'encrypted-replicated.eu-west-3.block-storage.csi.example.com by default' }),
+  },
+  trouble: { state: 'ok', items: [row('PersistentVolume', 'persistentvolumes', '', 'pv-9e02', 'Released · 20 GiB kept', 'warn', '40d')] },
 });
 
 /* The page of the favorites the whole menu starts with, two extras among them. */

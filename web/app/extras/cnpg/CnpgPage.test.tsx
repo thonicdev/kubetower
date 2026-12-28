@@ -715,6 +715,8 @@ describe("a cluster page's instances", () => {
     const drawn = (slot: Element | undefined) => [...(slot?.querySelectorAll('[data-share]') ?? [])].map((e) => [e.getAttribute('data-level'), e.getAttribute('data-share')]);
     expect(drawn(slots.at(-1))).toEqual([['ok', '24']]);
     expect(drawn(slots.at(-2))).toEqual([['bad', '1'], ['ok', '23']]);
+    // The height is the share, not only what is said of it.
+    expect([...(slots.at(-2)?.querySelectorAll<HTMLElement>('[data-share]') ?? [])].map((e) => e.style.flexGrow)).toEqual(['1', '23']);
     expect(slots.at(-2)?.getAttribute('title')).toContain('h30: failed');
     // A few are still a plate each.
     expect(slots.at(-3)?.querySelectorAll('[data-mark="completed"]')).toHaveLength(4);

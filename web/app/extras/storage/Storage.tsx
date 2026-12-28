@@ -221,7 +221,7 @@ const UNDER = 'block text-2xs text-muted @xl:hidden';
 /** The first column takes what the others leave, and its names break there: some
  *  charts' claims have names of 70 characters, which pushed the last columns out.
  *  Its heading asks for no width, so that the font does not decide what fits. */
-const FIRST = 'min-w-16 whitespace-normal wrap-anywhere @max-3xs:pr-0';
+const FIRST = 'min-w-16 whitespace-normal wrap-anywhere @max-2xs:pr-0';
 const FIRST_HEAD = 'max-w-0 truncate';
 
 /** A name in another column takes its own width up to a cap, then breaks. */
@@ -252,7 +252,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
             {drawn.map((c) => (
               <tr key={`${c.namespace}/${c.name}`} className={ROW} data-claim={`${c.namespace}/${c.name}`}>
                 <td className={`${bodyCell()} ${FIRST}`}>
-                  <span className="flex items-center gap-2.5 @max-3xs:flex-col @max-3xs:items-start @max-3xs:gap-1">
+                  <span className="flex items-center gap-2.5 @max-2xs:flex-col @max-2xs:items-start @max-2xs:gap-1">
                     <Disk share={c.fill.state === 'measured' && c.fill.percent !== undefined ? c.fill.percent / 100 : null} level={diskLevel(c)} />
                     <span className="min-w-0">
                       <Link data-name="" to={objectHref(cluster, 'persistentvolumeclaims', c.namespace, c.name)} className={`hover:underline ${focusRing}`}>

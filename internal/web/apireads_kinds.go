@@ -19,7 +19,7 @@ var verdictNeeds = map[string][]string{
 	"ingresses":              {"services"},
 	"rolebindings":           {"roles", "clusterroles", "serviceaccounts"},
 	"clusterrolebindings":    {"clusterroles", "serviceaccounts"},
-	"persistentvolumeclaims": {"storageclasses"},
+	"persistentvolumeclaims": {"persistentvolumes", "storageclasses"},
 }
 
 // KindFigures reads the tiles of the kinds asked for, wherever the menu lists

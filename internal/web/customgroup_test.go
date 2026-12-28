@@ -26,8 +26,14 @@ func customServer(lists *atomic.Int32) apiServer {
 	return apiServer{definitionLists: lists, definitions: []string{
 		crdIn("cert-manager.io", "Certificate", "certificates", "", established),
 		crdIn("cert-manager.io", "Issuer", "issuers", "", ""),
+		// Served all the same: only a short name it asks for is another's.
+		crdIn("keda.sh", "ScaledJob", "scaledjobs", "",
+			`{"type":"NamesAccepted","status":"False","reason":"ShortNamesConflict","lastTransitionTime":"2026-01-01T00:00:00Z"},{"type":"Established","status":"True"}`),
 		crdIn("kafka.strimzi.io", "KafkaRebalance", "kafkarebalances", "",
 			`{"type":"Established","status":"False","reason":"NotAccepted"},{"type":"NamesAccepted","status":"False","reason":"KindConflict","lastTransitionTime":"2026-01-01T00:00:00Z"}`),
+		// Its names are its own, and it is not served for all that.
+		crdIn("example.com", "Gadget", "gadgets", "",
+			`{"type":"NamesAccepted","status":"True"},{"type":"Established","status":"False","reason":"Installing","lastTransitionTime":"2026-01-01T00:00:00Z"}`),
 		crdIn("example.com", "Widget", "widgets", `,"deletionTimestamp":"2026-01-02T00:00:00Z","finalizers":["x"]`, established),
 	}}
 }
@@ -63,8 +69,8 @@ func TestTheCustomResourcesPageHasTheMenusGroupsAndListsTheDefinitionsOnce(t *te
 	if fail != nil {
 		t.Fatalf("GroupPage: %+v", fail)
 	}
-	if len(menu.Groups) != 4 || len(page.Kinds) != len(menu.Groups) {
-		t.Errorf("%d groups on the page, %d in the menu; want 4", len(page.Kinds), len(menu.Groups))
+	if len(menu.Groups) != 5 || len(page.Kinds) != len(menu.Groups) {
+		t.Errorf("%d groups on the page, %d in the menu; want 5", len(page.Kinds), len(menu.Groups))
 	}
 	for _, group := range menu.Groups {
 		if _, ok := page.Kinds[group.Key]; !ok {
@@ -75,13 +81,14 @@ func TestTheCustomResourcesPageHasTheMenusGroupsAndListsTheDefinitionsOnce(t *te
 		"cert-manager.io":  `"total":2`,
 		"kafka.strimzi.io": `"word":"not established"`,
 		"example.com":      `"word":"being deleted"`,
+		"keda.sh":          `"word":"name conflict","tone":"warn"`,
 	} {
 		if got := groupJSON(t, page, group); !strings.Contains(got, want) {
 			t.Errorf("%s: %s; want %s", group, got, want)
 		}
 	}
 	rows := troubleOf(t, page)
-	if len(rows) != 2 || rows["kafkarebalances.kafka.strimzi.io"] != "NamesAccepted: KindConflict" || rows["widgets.example.com"] != "Deleting" {
+	if len(rows) != 4 || rows["gadgets.example.com"] != "Established: Installing" || rows["scaledjobs.keda.sh"] != "NamesAccepted: ShortNamesConflict" || rows["kafkarebalances.kafka.strimzi.io"] != "NamesAccepted: KindConflict" || rows["widgets.example.com"] != "Deleting" {
 		t.Errorf("rows: %v", rows)
 	}
 	if n := lists.Load(); n != 1 {

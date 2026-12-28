@@ -106,7 +106,7 @@ export function Troubles({ of, small = false }: { of: readonly Trouble[]; small?
   const worst = [...of].sort((a, b) => rank(a.level) - rank(b.level))[0];
   if (worst === undefined) return null;
   return (
-    <span className={`flex items-start gap-1.5 @max-3xs:gap-1 ${small ? 'text-xs' : ''}`} data-troubles={worst.level}>
+    <span className={`flex items-start gap-1.5 @max-2xs:gap-1 ${small ? 'text-xs' : ''}`} data-troubles={worst.level}>
       <span className={`flex shrink-0 items-center ${small ? 'h-4' : 'h-5'}`}>
         <Mark level={worst.level} size={11} />
       </span>

@@ -43,7 +43,8 @@ export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
   const figures = useKindFigures(cluster, slugs, namespaces);
   const note = figures.data?.state === 'ok' ? figures.data.data.accessNote : undefined;
   // The tiles are there without them: an extra has no figure to wait for.
-  const reading = figures.data === undefined && !figures.isError;
+  // Those of the favorites there were a moment ago hold none for one just marked.
+  const reading = (figures.data === undefined && !figures.isError) || figures.isPlaceholderData;
   useDeclarePageFacts({ title: 'Favorites' });
   const title = useRef<HTMLHeadingElement>(null);
   // The tile goes with its star: the keyboard goes to the next one, or the one before.

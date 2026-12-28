@@ -11,8 +11,10 @@ for (const [scene, refused] of [
   ['group-custom', undefined],
   ['group-favourites', 'Secrets'],
   ['group-extra', undefined],
+  ['group-custom-long', undefined],
+  ['group-storage-long', undefined],
 ] as const)
-for (const width of [1280, 820, 390, 320]) {
+for (const width of [1280, 820, 390, 350, 320]) {
   test(`${scene} holds in its column at ${String(width)}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript(() => {
@@ -51,9 +53,18 @@ for (const width of [1280, 820, 390, 320]) {
       expect(halfKind).toBe(0);
     }
     // A definition's name says which it is by its end.
-    if (width < 700 && scene === 'group-custom') {
-      const name = page.locator('[data-group-page] tbody [title*="kafkarebalances"]');
-      expect(await name.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+    if (width < 700 && scene.startsWith('group-custom')) {
+      const names = page.locator('[data-group-page] tbody [title^="CustomResourceDefinition "]');
+      const past = await names.evaluateAll((all) =>
+        all.map((one) => {
+          // The letters and not the box: a name that does not break is drawn past it.
+          const text = document.createRange();
+          text.selectNodeContents(one);
+          const date = one.closest('tr')?.lastElementChild?.getBoundingClientRect().left ?? 0;
+          return [one.scrollWidth - one.clientWidth, Math.max(0, Math.round(text.getBoundingClientRect().right - date))];
+        }),
+      );
+      expect(past).toEqual([[0, 0], [0, 0]]);
     }
     // Where the kind has a column of its own, it is read whole there.
     const cutKind = await page.locator('[data-group-page] tbody [data-kind-column]').evaluateAll((all) =>

@@ -3,6 +3,7 @@ package overview
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
@@ -13,7 +14,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/resources"
 )
 
-const claimsSlug, classesSlug = "persistentvolumeclaims", "storageclasses"
+const claimsSlug, volumesSlug, classesSlug = "persistentvolumeclaims", "persistentvolumes", "storageclasses"
 
 // StorageGroup reads the page of the menu's Storage heading: the claims that are
 // lost or still wait, and the volumes that failed or were released and kept. The
@@ -35,9 +36,9 @@ func StorageGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 						r.Clients.CoreV1().PersistentVolumeClaims(ns).List,
 						func(l *corev1.PersistentVolumeClaimList) []corev1.PersistentVolumeClaim { return l.Items })
 				}),
-			"persistentvolumes": shown(&volumes, scope, nil,
+			volumesSlug: shown(&volumes, scope, nil,
 				func() ([]corev1.PersistentVolume, access.Visible, error) {
-					return resources.Listed(ctx, r, resources.ClusterScoped("", "v1", "persistentvolumes"), all(),
+					return resources.Listed(ctx, r, resources.ClusterScoped("", "v1", volumesSlug), all(),
 						r.Clients.CoreV1().PersistentVolumes().List,
 						func(l *corev1.PersistentVolumeList) []corev1.PersistentVolume { return l.Items })
 				}),
@@ -54,11 +55,11 @@ func StorageGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 	}
 
 	g.answered(claimsSlug, func(t *GroupTile) []Trouble {
-		found, unread := g.claimTrouble(ctx, namespace, claims, classes)
+		found, unread := g.claimTrouble(ctx, namespace, claims, volumes, classes)
 		t.Total, t.Wrong, t.Unread, t.Note = len(claims), byWord(found, rowWord), unread, claimNote(claims)
 		return found
 	})
-	g.answered("persistentvolumes", func(t *GroupTile) []Trouble {
+	g.answered(volumesSlug, func(t *GroupTile) []Trouble {
 		var found []Trouble
 		for i := range volumes {
 			if row, wrong := volumeTrouble(&volumes[i]); wrong {
@@ -111,7 +112,8 @@ type claimKey struct{ namespace, name string }
 
 // claimTrouble is the claims that lost their volume, and those pending that
 // something waits for. unread is what kept one of them from being judged.
-func (g *groupReading) claimTrouble(ctx context.Context, namespace string, claims []corev1.PersistentVolumeClaim, classes []storagev1.StorageClass) (out []Trouble, unread string) {
+func (g *groupReading) claimTrouble(ctx context.Context, namespace string, claims []corev1.PersistentVolumeClaim,
+	volumes []corev1.PersistentVolume, classes []storagev1.StorageClass) (out []Trouble, unread string) {
 	var pending []*corev1.PersistentVolumeClaim
 	for i := range claims {
 		switch p := &claims[i]; p.Status.Phase {
@@ -162,7 +164,7 @@ func (g *groupReading) claimTrouble(ctx context.Context, namespace string, claim
 
 	for _, p := range pending {
 		of := claimKey{p.Namespace, p.Name}
-		why, waitsForPod := g.unbound(p, classes)
+		why, waitsForPod := g.unbound(p, volumes, classes)
 		if waitsForPod && !awaited[of] {
 			// Nobody asked for it yet, or nobody could be seen asking.
 			if podErr != nil || (podsSeen.Filtered() && !podsIn[p.Namespace]) {
@@ -183,17 +185,30 @@ func (g *groupReading) claimTrouble(ctx context.Context, namespace string, claim
 		// A claim is created pending, so it has been since then.
 		out = append(out, dated(row, p.CreationTimestamp.Time, g.Collected))
 	}
-	if g.unread(classesSlug) {
+	switch {
+	case g.unread(classesSlug):
 		unread = "classes not read"
+	case g.unread(volumesSlug) && slices.ContainsFunc(pending, func(p *corev1.PersistentVolumeClaim) bool { return p.Spec.VolumeName != "" }):
+		unread = "volumes not read"
 	}
 	return out, unread
 }
 
-// unbound is what the classes say of a pending claim: why it cannot be bound, and
-// whether it only waits for its first pod. Where the classes could not be read
-// it may be waiting for one, and is not accused.
-func (g *groupReading) unbound(p *corev1.PersistentVolumeClaim, classes []storagev1.StorageClass) (why string, waitsForPod bool) {
-	if p.Spec.StorageClassName != nil && *p.Spec.StorageClassName == "" {
+// unbound is what the volumes and the classes say of a pending claim: why it
+// cannot be bound, and whether it only waits for its first pod. Where the classes
+// could not be read it may be waiting for one, and is not accused. One that names
+// its volume waits for that volume and never for a pod, whatever its class says.
+func (g *groupReading) unbound(p *corev1.PersistentVolumeClaim, volumes []corev1.PersistentVolume, classes []storagev1.StorageClass) (why string, waitsForPod bool) {
+	if p.Spec.VolumeName != "" {
+		if g.unread(volumesSlug) {
+			return "", false
+		}
+		return unfit(p, volumes), false
+	}
+	_, beta := p.Annotations[corev1.BetaStorageClassAnnotation]
+	asked := classOf(p.Annotations, p.Spec.StorageClassName)
+	named := beta || p.Spec.StorageClassName != nil
+	if named && asked == "" {
 		// Bound by hand, to a volume that is not there.
 		return "", false
 	}
@@ -201,21 +216,72 @@ func (g *groupReading) unbound(p *corev1.PersistentVolumeClaim, classes []storag
 		return "", true
 	}
 	class := resources.DefaultStorageClass(classes)
-	if p.Spec.StorageClassName != nil {
+	if named {
 		class = nil
 		for i := range classes {
-			if classes[i].Name == *p.Spec.StorageClassName {
+			if classes[i].Name == asked {
 				class = &classes[i]
 			}
 		}
 		if class == nil {
-			return "class " + *p.Spec.StorageClassName + " not found", false
+			return "class " + asked + " not found", false
 		}
 	}
 	if class == nil {
 		return "no default class", false
 	}
 	return "", class.VolumeBindingMode != nil && *class.VolumeBindingMode == storagev1.VolumeBindingWaitForFirstConsumer
+}
+
+// unfit is why the volume a claim names cannot be its own, by the checks of the
+// controller that binds them; empty where nothing stands in the way.
+func unfit(p *corev1.PersistentVolumeClaim, volumes []corev1.PersistentVolume) string {
+	name := "volume " + p.Spec.VolumeName
+	i := slices.IndexFunc(volumes, func(v corev1.PersistentVolume) bool { return v.Name == p.Spec.VolumeName })
+	if i < 0 {
+		return name + " not found"
+	}
+	v := &volumes[i]
+	if v.DeletionTimestamp != nil {
+		return name + " is being deleted"
+	}
+	if of := v.Spec.ClaimRef; of != nil {
+		// A claim made again under the same name is another one.
+		if of.Namespace != p.Namespace || of.Name != p.Name || (of.UID != "" && of.UID != p.UID) {
+			return name + " is kept for another claim"
+		}
+	}
+	asked, size := p.Spec.Resources.Requests[corev1.ResourceStorage], v.Spec.Capacity[corev1.ResourceStorage]
+	switch {
+	case size.Cmp(asked) < 0:
+		return name + " is too small"
+	case classOf(p.Annotations, p.Spec.StorageClassName) != classOf(v.Annotations, &v.Spec.StorageClassName):
+		return name + " is of another class"
+	case modeOf(p.Spec.VolumeMode) != modeOf(v.Spec.VolumeMode):
+		return name + " has another volume mode"
+	case slices.ContainsFunc(p.Spec.AccessModes, func(mode corev1.PersistentVolumeAccessMode) bool { return !slices.Contains(v.Spec.AccessModes, mode) }):
+		return name + " lacks an access mode"
+	}
+	return ""
+}
+
+// classOf is the class of a claim or a volume, the beta annotation first as the
+// controller reads it.
+func classOf(annotations map[string]string, class *string) string {
+	if beta, ok := annotations[corev1.BetaStorageClassAnnotation]; ok {
+		return beta
+	}
+	if class == nil {
+		return ""
+	}
+	return *class
+}
+
+func modeOf(mode *corev1.PersistentVolumeMode) corev1.PersistentVolumeMode {
+	if mode == nil {
+		return corev1.PersistentVolumeFilesystem
+	}
+	return *mode
 }
 
 // claimReasons is the newest warning of each claim, in one word.

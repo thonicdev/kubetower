@@ -36,6 +36,17 @@ describe('the workload tab', () => {
     expect(screen.getByText('api-2').closest('li')?.textContent).toContain('Taints');
   });
 
+  it('says the reason of the word beside it, a control-plane taint before it or not', () => {
+    const reasons = [
+      { text: 'node(s) had untolerated taint {node-role.kubernetes.io/control-plane: }', nodes: 1, category: 'taints' as const },
+      { text: "node(s) didn't match Pod's node affinity/selector", nodes: 1, category: 'nodeAffinity' as const },
+    ];
+    draw(view({ pending: 1, rows: [{ ...row('api-1', 'nodeAffinity', '', '2026-11-11T14:10:00Z'), verdict: { total: 2, reasons } }] }));
+    const line = screen.getByText('api-1').closest('li')?.textContent;
+    expect(line).toContain("Node selectornode(s) didn't match Pod's node affinity/selector");
+    expect(line).not.toContain('taint');
+  });
+
   it('shows the refusal of a controller that could not create a pod, with its quota', () => {
     draw(
       view({

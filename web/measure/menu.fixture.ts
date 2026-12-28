@@ -78,6 +78,7 @@ export const API_GROUPS = [
   api('keda.sh', some(4)),
   api('monitoring.coreos.com', some(10)),
   api('networking.istio.io', some(9)),
+  api('notification.toolkit.fluxcd.io', some(3)),
   api('postgresql.cnpg.io', some(8)),
   api('velero.io', some(12)),
 ];

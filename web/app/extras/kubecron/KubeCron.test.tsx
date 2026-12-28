@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -80,6 +80,19 @@ function drawnSizes(): Set<string> {
 
 const BOARD = '/x/docker-desktop/kubecron/';
 
+/** A CronJob's row, and what its State column says with its mark. */
+const row = async (name: string) => await waitFor(() => {
+  const found = document.querySelector<HTMLElement>(`[data-cronjob="kc-test/${name}"]`);
+  expect(found).not.toBeNull();
+  return found as HTMLElement;
+});
+const state = (tr: HTMLElement) => {
+  const said = tr.querySelector('td:nth-child(3) [data-said]');
+  return said === null ? '' : `${said.getAttribute('data-said') ?? ''}: ${said.textContent}`;
+};
+const names = () => [...document.querySelectorAll('[data-cronjob]')].map((e) => e.getAttribute('data-cronjob')?.split('/')[1]);
+const heads = () => [...document.querySelectorAll('[data-total], [data-part]')].map((e) => e.textContent);
+
 const cronJob = (over: Record<string, unknown> = {}) => ({
   namespace: 'kc-test',
   name: 'always-fails',
@@ -106,8 +119,12 @@ describe('KubeCron', () => {
   it('lives at x/kubecron and draws each CronJob with its verdict and its failures', async () => {
     stub({ [BOARD]: { body: board() } });
     mount(PAGE_PATH);
-    expect(await screen.findByText('5 of 5 failed')).toBeTruthy();
-    expect(screen.getByText('On time')).toBeTruthy();
+    const tr = await row('always-fails');
+    expect(tr.querySelector('[data-failed]')?.textContent).toBe('5 of 5');
+    expect(tr.querySelector('[data-last-failure]')?.textContent).toMatch(/^last .+ ago$/);
+    expect(state(tr)).toBe('');
+    // Every run failed: no green is left on its rim.
+    expect(tr.querySelector('[data-dial]')?.getAttribute('data-share')).toBe('1.00');
     expect(screen.getByRole('link', { name: 'always-fails' }).getAttribute('href')).toBe(
       '/c/docker-desktop/x/kubecron/kc-test/always-fails',
     );
@@ -123,9 +140,11 @@ describe('KubeCron', () => {
       },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByText('Cannot say')).toBeTruthy();
-    expect(screen.getByText(/Mars\/Olympus/)).toBeTruthy();
-    expect(screen.queryByText('On time')).toBeNull();
+    const tr = await row('always-fails');
+    expect(state(tr)).toBe('unknown: Cannot say');
+    expect(tr.querySelector('td:nth-child(3)')?.textContent).toContain('Mars/Olympus');
+    expect(tr.querySelector('[data-dial]')?.getAttribute('data-dial')).toBe('unknown');
+    expect(heads()).toEqual(['1CronJob', '1Cannot say']);
   });
 
   it('with no collector, keeps the verdicts, and says so in two words with the way to its settings', async () => {
@@ -142,7 +161,11 @@ describe('KubeCron', () => {
     const line = await collectorLine();
     expect(onScreen(line)).toBe('No collector');
     expect(line.getAttribute('title')).toBe('No KubeCron collector runs in this cluster.');
-    expect(screen.getByText('On time')).toBeTruthy();
+    // Its outcomes are not known, and not taken for good ones.
+    const tr = await row('always-fails');
+    expect(tr.querySelector('[data-dial]')?.getAttribute('data-dial')).toBe('unknown');
+    expect(tr.querySelector('[data-failed]')).toBeNull();
+    expect(heads()).toEqual(['1CronJob, on time']);
     expect(settingsButton()?.getAttribute('href')).toBe(SETTINGS);
     expect(document.querySelectorAll('[data-collector]')).toHaveLength(1);
     expect(document.querySelector('pre, img, figure')).toBeNull();
@@ -660,20 +683,127 @@ describe("one CronJob's page", () => {
       },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByText('none, suspended')).toBeTruthy();
-    expect(screen.getByText(/would be/)).toBeTruthy();
-    expect(screen.getByRole('columnheader', { name: /Firing/ })).toBeTruthy();
+    const tr = await row('paused-migration');
+    expect(state(tr)).toBe('off: Suspended');
+    expect(tr.querySelector('[data-next="suspended"]')?.textContent).toBe('—');
+    expect(tr.querySelector('[data-next="suspended"]')?.getAttribute('title')).toMatch(/^Suspended; would be /);
+    expect(tr.querySelector('[data-dial]')?.getAttribute('data-dial')).toBe('off');
   });
 
-  it('marks a CronJob whose last three runs failed as Failing, beside Firing', async () => {
+  it('marks a CronJob whose last three runs failed as Failing', async () => {
     stub({
       [BOARD]: {
         body: board({ cronJobs: [cronJob({ history: { runs: 5, failed: 5, failing: true } })] }),
       },
     });
     mount(PAGE_PATH);
-    expect(await screen.findByText('Failing')).toBeTruthy();
-    expect(screen.getByText('On time')).toBeTruthy();
+    expect(state(await row('always-fails'))).toBe('bad: Failing');
+  });
+
+  const many = [
+    cronJob({ name: 'fine', history: { runs: 9, failed: 0 }, nextAt: '2026-10-21T02:30:00Z' }),
+    cronJob({ name: 'paused', suspended: true, verdict: 'suspended' }),
+    cronJob({ name: 'some', history: { runs: 336, failed: 2 } }),
+    cronJob({ name: 'busy', activeCount: 1 }),
+    cronJob({ name: 'late', verdict: 'missed', lateMs: 3_600_000, history: { runs: 9, failed: 0 }, activeCount: 2 }),
+    cronJob({ name: 'broken', history: { runs: 5, failed: 3, failing: true } }),
+    cronJob({ name: 'odd', verdict: 'unknown', unresolved: 'no such zone' }),
+  ];
+
+  it('puts the worst first, says each in words, and draws in green only runs that succeeded', async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: many }) } });
+    mount(PAGE_PATH);
+    await row('fine');
+    expect(names()).toEqual(['late', 'broken', 'odd', 'some', 'fine', 'busy', 'paused']);
+    expect(await Promise.all(names().map(async (n) => state(await row(n ?? ''))))).toEqual(['bad: Missed, due 1h00m ago · Overlapping', 'bad: Failing', 'unknown: Cannot say', '', '', 'busy: Running', 'off: Suspended']);
+    const dials = names().map((n) => document.querySelector<SVGElement>(`[data-cronjob="kc-test/${n ?? ''}"] [data-dial]`)?.dataset);
+    expect(dials.map((d) => `${d?.['dial'] ?? ''} ${d?.['share'] ?? '-'}`)).toEqual(['bad -', 'ok 0.60', 'unknown -', 'ok 0.08', 'ok -', 'unknown -', 'off -']);
+  });
+
+  it('says on time at its head only where nothing is missed nor failing', async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: [cronJob({ history: { runs: 9, failed: 1 } })] }) } });
+    mount(PAGE_PATH);
+    await row('always-fails');
+    expect(document.querySelector('[data-list-head]')?.textContent).toContain('on time');
+    cleanup();
+    stub({ [BOARD]: { body: board({ cronJobs: [cronJob({ history: { runs: 9, failed: 3, failing: true } })] }) } });
+    mount(PAGE_PATH);
+    await row('always-fails');
+    expect(document.querySelector('[data-list-head]')?.textContent).not.toContain('on time');
+  });
+
+  it('says when it last succeeded only where that is before it last fired', async () => {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    stub({ [BOARD]: { body: board({ cronJobs: [
+      cronJob({ name: 'behind', lastScheduleTime: ago(1), lastSuccessfulTime: ago(4) }),
+      cronJob({ name: 'current', lastScheduleTime: ago(1), lastSuccessfulTime: ago(1) }),
+      cronJob({ name: 'never-succeeded', lastScheduleTime: ago(1) }),
+    ] }) } });
+    mount(PAGE_PATH);
+    const last = async (name: string) => (await row(name)).querySelector('td:nth-child(5)')?.textContent;
+    expect(await last('behind')).toMatch(/ago.*ok 4d.* ago$/);
+    expect(await last('current')).not.toContain('ok');
+    expect(await last('never-succeeded')).not.toContain('ok');
+    // On a phone it is under the name.
+    expect((await row('behind')).querySelector('[data-narrow="last"]')?.textContent).toMatch(/, ok 4d.* ago$/);
+  });
+
+  it('says the time zone under a schedule that names one, and the average before the longest', async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: [cronJob({ timeZone: 'Asia/Tokyo', history: { runs: 9, failed: 0, avgDurationMs: 5000, maxDurationMs: 42_000 } }), cronJob({ name: 'bare' })] }) } });
+    mount(PAGE_PATH);
+    const tr = await row('always-fails');
+    expect(tr.querySelector('td:nth-child(2)')?.textContent).toBe('*/3 * * * *Asia/Tokyo');
+    expect(tr.querySelector('[data-narrow="schedule"]')?.textContent).toBe('*/3 * * * * Asia/Tokyo');
+    expect((await row('bare')).querySelector('td:nth-child(2)')?.textContent).toBe('*/3 * * * *');
+    expect(tr.querySelector('td:last-child')?.textContent).toBe('5s, 42s');
+  });
+
+  it('draws a rim in dashes where its schedule is not understood, its runs counted or not', async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: [cronJob({ verdict: 'unknown', unresolved: 'no such zone', history: { runs: 9, failed: 0 } })] }) } });
+    mount(PAGE_PATH);
+    const dial = (await row('always-fails')).querySelector('[data-dial]');
+    expect(dial?.getAttribute('data-dial')).toBe('unknown');
+    expect(dial?.querySelector('circle')?.getAttribute('stroke-dasharray')).toBeTruthy();
+  });
+
+  it('draws a hundred rows, and the others when asked', async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: Array.from({ length: 130 }, (_, i) => cronJob({ name: `job-${String(i)}` })) }) } });
+    mount(PAGE_PATH);
+    await row('job-0');
+    expect(names()).toHaveLength(100);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (30)' }));
+    expect(names()).toHaveLength(130);
+    expect(screen.queryByRole('button', { name: /^Show more/ })).toBeNull();
+  });
+
+  it('filters on each count of its head, in the address, beside the namespace', async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: [...many, cronJob({ namespace: 'other', name: 'late-too', verdict: 'missed' })] }) } });
+    const router = mount(`${PAGE_PATH}?ns=kc-test`);
+    await row('fine');
+    expect(heads()).toEqual(['7CronJobs', '1Missed', '1Failing', '2Running now', '1Cannot say', '1Suspended']);
+    const press = (key: string) => fireEvent.click(document.querySelector(`[data-part="${key}"]`) as Element);
+    for (const [key, left] of [['missed', ['late']], ['failing', ['broken']], ['active', ['late', 'busy']], ['unknown', ['odd']], ['suspended', ['paused']]] as const) {
+      press(key);
+      await waitFor(() => expect(names()).toEqual(left));
+      expect(router.state.location.search).toBe(`?ns=kc-test&show=${key}`);
+    }
+    fireEvent.click(document.querySelector('[data-total]') as Element);
+    await waitFor(() => expect(names()).toHaveLength(7));
+  });
+
+  it('says a floor on a list cut short, and claims nothing about all of them', async () => {
+    stub({ [BOARD]: { body: board({ complete: false, note: 'one namespace was not read' }) } });
+    mount(PAGE_PATH);
+    await row('always-fails');
+    expect(heads()).toEqual(['≥ 1CronJobs']);
+    expect(screen.getByText('one namespace was not read')).toBeTruthy();
+  });
+
+  it("keeps the runs the cluster holds where no collector has them, and which failed", async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: [cronJob({ runs: [{ name: 'a-1', status: 'Failed', class: 'bad', durationMs: 5000 }, { name: 'a-2', status: 'Complete', class: 'ok', durationMs: 7000 }] })] }) } });
+    mount(PAGE_PATH);
+    const cell = (await row('always-fails')).querySelector('td:last-child');
+    expect([...(cell?.querySelectorAll('[data-run-class]') ?? [])].map((e) => `${e.textContent} ${String(e.querySelector('[data-mark]') !== null)}`)).toEqual(['5s true', '7s false']);
   });
 
   it('keeps the header and the heatmap on screen while a day is read: no reload on a click', async () => {

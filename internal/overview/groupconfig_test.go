@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	autoscalingv2 "k8s.io/api/autoscaling/v2"
 	corev1 "k8s.io/api/core/v1"
@@ -37,6 +38,7 @@ type apiLists struct {
 	mu    sync.Mutex
 	asked map[string]bool
 	whole map[string]bool
+	paths []string
 }
 
 func (f *apiLists) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -47,6 +49,7 @@ func (f *apiLists) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	metadata := strings.Contains(r.Header.Get("Accept"), "as=PartialObjectMetadataList")
 	f.mu.Lock()
 	f.asked[kind] = true
+	f.paths = append(f.paths, r.URL.Path)
 	f.whole[kind] = f.whole[kind] || !metadata
 	f.mu.Unlock()
 	items := []any{}
@@ -395,5 +398,96 @@ func TestAChosenNodesTileSaysWhichNodesAreNotWell(t *testing.T) {
 	want := []WrongCount{{Count: 1, Word: "NotReady", Class: ClassBad}, {Count: 1, Word: "MemoryPressure", Class: ClassWarn}}
 	if tile := page.Tiles[0]; tile.Total != 3 || !slices.Equal(tile.Wrong, want) {
 		t.Errorf("%+v; want 3 nodes and %+v", tile, want)
+	}
+}
+
+// Someone who may list in one namespace alone has the page of that namespace: it
+// is asked for by its own path, and never through the whole cluster.
+func TestOneNamespaceChosenIsReadByItsOwnPath(t *testing.T) {
+	for _, tc := range []struct {
+		page   groupPage
+		kinds  []GroupKind
+		held   *apiLists
+		totals map[string]int
+	}{
+		{ConfigurationGroup, configurationKinds, configuration(), map[string]int{"configmaps": 1, "secrets": 1, "resourcequotas": 0, "horizontalpodautoscalers": 5, "poddisruptionbudgets": 4}},
+		{AccessControlGroup, accessControlKinds, accessControl(), map[string]int{"serviceaccounts": 1, "roles": 1, "rolebindings": 6}},
+	} {
+		got := pageFrom(t, tc.page, tc.kinds, tc.held, func(_, namespace string) bool { return namespace == "shop" }, "shop")
+		for slug, want := range tc.totals {
+			if tile := tileOf(t, got, slug); tile.Err != nil || tile.Total != want {
+				t.Errorf("%s: %+v; want %d", slug, tile, want)
+			}
+		}
+		if len(tc.held.paths) == 0 {
+			t.Error("nothing was asked")
+		}
+		for _, path := range tc.held.paths {
+			if !strings.Contains(path, "/namespaces/shop/") {
+				t.Errorf("%s was asked for; only shop was chosen, and only shop may be listed", path)
+			}
+		}
+	}
+}
+
+func TestTwoNamespacesChosenLeaveOutTheThird(t *testing.T) {
+	config, roles := configuration(), accessControl()
+	stray := quota("stray", list("pods", "1"), list("pods", "1"))
+	stray.Namespace = "media"
+	config.held["resourcequotas"] = append(config.held["resourcequotas"], stray)
+	roles.held["roles"] = append(roles.held["roles"], role("media", "stray"))
+	roles.held["rolebindings"] = append(roles.held["rolebindings"], bound("media", "stray", "Role", "nowhere"))
+	for _, tc := range []struct {
+		page   groupPage
+		kinds  []GroupKind
+		held   *apiLists
+		totals map[string]int
+	}{
+		{ConfigurationGroup, configurationKinds, config, map[string]int{"resourcequotas": 6}},
+		{AccessControlGroup, accessControlKinds, roles, map[string]int{"roles": 2, "rolebindings": 6}},
+	} {
+		got := pageFrom(t, tc.page, tc.kinds, tc.held, anyone, "billing", "shop")
+		for slug, want := range tc.totals {
+			if tile := tileOf(t, got, slug); tile.Err != nil || tile.Total != want {
+				t.Errorf("%s: %+v; want %d, without the one in media", slug, tile, want)
+			}
+		}
+		for _, row := range got.Trouble {
+			if row.Namespace == "media" {
+				t.Errorf("%s %s is listed, and media was not chosen", row.Kind, row.Name)
+			}
+		}
+	}
+}
+
+// The worst first, then the oldest; and each row since the cluster's own record.
+func TestTheConfigurationRowsAreDatedAndTheWorstComesFirst(t *testing.T) {
+	ago := func(hours int) metav1.Time {
+		return metav1.NewTime(time.Now().Add(-time.Duration(hours) * time.Hour).Truncate(time.Second))
+	}
+	stuck, full, tight := ago(2), ago(5), ago(3)
+	blind := scaler("blind", autoscalingv2.ScalingActive, corev1.ConditionFalse, "FailedGetResourceMetric")
+	blind.Status.Conditions[0].LastTransitionTime = stuck
+	limited := scaler("full", autoscalingv2.ScalingLimited, corev1.ConditionTrue, "TooManyReplicas")
+	limited.Status.Conditions[0].LastTransitionTime = full
+	held := budget("tight", 1, policyv1.PodDisruptionBudgetStatus{ObservedGeneration: 1, ExpectedPods: 2, CurrentHealthy: 2, DesiredHealthy: 2,
+		Conditions: []metav1.Condition{{Type: policyv1.DisruptionAllowedCondition, Status: metav1.ConditionFalse, LastTransitionTime: tight}}})
+	got := pageFrom(t, ConfigurationGroup, configurationKinds, holding(map[string][]metav1.Object{
+		"resourcequotas":           {quota("memory", list("pods", "1"), list("pods", "1"))},
+		"horizontalpodautoscalers": {limited, blind},
+		"poddisruptionbudgets":     {held},
+	}), anyone)
+	want := []struct {
+		name  string
+		since time.Time
+		age   string
+	}{{"blind", stuck.Time, "2h"}, {"memory", time.Time{}, ""}, {"full", full.Time, "5h"}, {"tight", tight.Time, "3h"}}
+	if len(got.Trouble) != len(want) {
+		t.Fatalf("rows: %v; want %d", details(got), len(want))
+	}
+	for i, row := range got.Trouble {
+		if row.Name != want[i].name || !row.Since.Equal(want[i].since) || row.Age != want[i].age {
+			t.Errorf("row %d is %s since %v (%q); want %s since %v (%q)", i, row.Name, row.Since, row.Age, want[i].name, want[i].since, want[i].age)
+		}
 	}
 }

@@ -265,8 +265,8 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
           it are on the screen, and its heading asks for no width; where the DNS
           names have no room of their own, they are on hover and on the
           certificate's page. */}
-      <td className={`${bodyCell()} min-w-16 max-sm:min-w-36 @max-3xs:min-w-20 whitespace-normal wrap-anywhere`}>
-        <span className="flex items-center gap-2.5 @max-3xs:flex-col @max-3xs:items-start @max-3xs:gap-1">
+      <td className={`${bodyCell()} min-w-16 max-sm:min-w-36 @max-2xs:min-w-20 whitespace-normal wrap-anywhere`}>
+        <span className="flex items-center gap-2.5 @max-2xs:flex-col @max-2xs:items-start @max-2xs:gap-1">
           <Seal days={c.daysLeft} level={level} />
           <span className="block min-w-0 @wide:w-max @wide:max-w-56 @7xl:max-w-96">
             <Link data-name="" to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} title={names === '' ? undefined : names} className={`text-fg hover:underline ${focusRing}`}>
@@ -283,7 +283,7 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
           </span>
         </span>
       </td>
-      <td className={`${bodyCell()} max-sm:min-w-36 @max-3xs:min-w-28`} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
+      <td className={`${bodyCell()} max-sm:min-w-36 @max-2xs:min-w-28`} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
         <div data-days={c.daysLeft === null ? 'none' : String(c.daysLeft)}>
           <span className={`block tabular-nums sm:whitespace-nowrap max-sm:whitespace-normal ${level === 'ok' || c.daysLeft === null ? 'text-muted' : 'font-semibold'}`}>{daysWord(c)}</span>
         </div>

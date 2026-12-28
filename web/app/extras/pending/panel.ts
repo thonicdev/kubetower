@@ -1,7 +1,7 @@
 import { ApiError, NotJsonError, request, type ExtensionCell, type ExtensionShortcutTarget, type ExtensionTabProps } from '@kubetower/ui';
 
 import { CATEGORY_LABEL, cellsPath, getBrief, getPod, getWorkload, podHref } from './data';
-import { leadReason } from './reasons';
+import { mainReason } from './reasons';
 
 /**
  * What Pending adds to the console's own panels and lists, each from one
@@ -56,7 +56,7 @@ export async function pendingShortcut({ cluster, namespace, name }: ExtensionTab
   const brief = await getBrief(cluster, namespace, name, signal);
   if (!brief.pending || brief.row === undefined) return null;
   const row = brief.row;
-  let detail = row.stage === 'starting' ? row.message : (leadReason(row.verdict.reasons)?.text ?? row.message);
+  let detail = row.stage === 'starting' ? row.message : (mainReason(row)?.text ?? row.message);
   if (row.stage === 'unschedulable') {
     try {
       const closest = (await getPod(cluster, namespace, name, signal)).row?.closest;
