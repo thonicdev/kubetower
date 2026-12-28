@@ -250,6 +250,50 @@ describe('the Delivery Center', () => {
     expect(tiles()).toEqual(['argocd/demo-broken-path', 'argocd/guestbook', 'argocd/wedged']);
   });
 
+  it('says under each tile how its last sync ended, its revision, and whether it syncs on its own', async () => {
+    const finishedAt = new Date(Date.now() - 34 * 60_000).toISOString();
+    const one = { namespace: 'argocd', sync: 'Synced', health: 'Healthy', deleting: false };
+    const revision = '0123456789abcdef0123456789abcdef01234567';
+    stub({
+      body: {
+        applications: [
+          { ...one, name: 'done', lastSync: { phase: 'Succeeded', finishedAt }, revision, automatedSync: true },
+          { ...one, name: 'failed', lastSync: { phase: 'Failed', finishedAt } },
+          { ...one, name: 'never' },
+        ],
+        complete: true,
+      },
+    });
+    mount();
+    await applications();
+    const facts = (name: string) => [...tile(`argocd/${name}`).querySelectorAll('[data-facts] > span')].map((f) => `${f.classList.contains('text-fg') ? '! ' : ''}${f.textContent ?? ''}`);
+    expect(facts('done')).toEqual([expect.stringMatching(/^synced 34m.* ago$/), '0123456', 'auto-sync']);
+    // A failed one is not said synced, and stands out.
+    expect(facts('failed')).toEqual([expect.stringMatching(/^! sync failed 34m.* ago$/)]);
+    expect(facts('never')).toEqual(['no sync recorded']);
+  });
+
+  it('counts at its head what the project picked leaves', async () => {
+    const one = { namespace: 'argocd', sync: 'Synced', health: 'Healthy', deleting: false };
+    stub({ body: { applications: [{ ...one, name: 'a1', project: 'a', sync: 'OutOfSync' }, { ...one, name: 'b1', project: 'b', health: 'Degraded' }, { ...one, name: 'b2', project: 'b' }], complete: true } });
+    mount('?project=b');
+    await applications();
+    expect(tiles()).toEqual(['argocd/b1', 'argocd/b2']);
+    expect(filters()).toEqual(['2applications', '1Degraded']);
+  });
+
+  it('draws the cube hollow where the health is not known, and full where it is', async () => {
+    const one = { namespace: 'argocd', sync: 'Synced', deleting: false };
+    stub({ body: { applications: [{ ...one, name: 'known', health: 'Healthy' }, { ...one, name: 'unknown', health: 'Unknown' }], complete: true } });
+    mount();
+    await applications();
+    const cube = (name: string) => tile(`argocd/${name}`).querySelector('[data-joined] > path[d^="M33 6"]');
+    expect(cube('unknown')?.getAttribute('fill')).toBe('none');
+    expect(cube('unknown')?.getAttribute('stroke-dasharray')).toBeTruthy();
+    expect(cube('known')?.getAttribute('fill')).not.toBe('none');
+    expect(cube('known')?.getAttribute('stroke-dasharray')).toBeNull();
+  });
+
   it('narrows the tiles to a picked filter, in the address, and back through All', async () => {
     stub({
       body: {
@@ -361,6 +405,15 @@ describe('the Delivery Center', () => {
     await applications();
     expect(filters()).toEqual(['2applications', '1Sync unknown']);
     cleanup();
+
+    // Nor an error Argo CD reports, nor one being deleted, synced and healthy as they are.
+    for (const more of [{ condition: { type: 'ComparisonError', message: 'no such path', error: true } }, { deleting: true }]) {
+      stub({ body: { applications: [synced, { ...synced, name: 'odd', ...more }], complete: true } });
+      mount();
+      await applications();
+      expect(filters()[0]).toBe('2applications');
+      cleanup();
+    }
 
     // Not all of them: no claim about all.
     stub({ body: { applications: [synced], complete: false, note: 'one namespace was not read' } });

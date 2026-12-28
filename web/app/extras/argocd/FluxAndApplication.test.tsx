@@ -106,6 +106,23 @@ describe('Flux CD in the Delivery Center', () => {
     expect(screen.queryByText(INSTALL_FLUX)).toBeNull();
   });
 
+  it('leaves no Application on the page where a status of Flux is picked', async () => {
+    stub({
+      [ARGO]: argoRows,
+      [FLUX]: {
+        body: {
+          objects: [{ kind: 'Kustomization', namespace: 'flux-system', name: 'apps', ready: 'False', reconciling: false, stalled: false, suspended: false, deleting: false }],
+          complete: true,
+        },
+      },
+    });
+    mount(`${PAGE_PATH}?status=flux.ready.False`);
+    const table = await screen.findByRole('table', { name: 'Flux CD Kustomizations and HelmReleases on this cluster' });
+    expect(within(table).getByText('apps')).toBeTruthy();
+    expect(await screen.findByText(/None here matches the filters picked/)).toBeTruthy();
+    expect(document.querySelector('[data-app]')).toBeNull();
+  });
+
   it('says nothing of Argo CD when only Flux is there', async () => {
     stub({
       [ARGO]: argoAbsent,
