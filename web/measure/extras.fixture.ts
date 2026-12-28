@@ -21,7 +21,7 @@ import type { Application } from '../app/extras/argocd/data';
 import type { Detail as CnpgDetail, Overview as CnpgOverview, PodAnswer as CnpgPod, Summary as CnpgSummary } from '../app/extras/cnpg/data';
 import type { View as ArgoReport } from '../app/extras/argocd/report';
 import type { Board, CronJob, HeatmapAnswer } from '../app/extras/kubecron/data';
-import type { Bar as AdjustBar, Page as AdjustPage, Row as AdjustRow, WorkloadCard as AdjustWorkload } from '../app/extras/kubeadjust/data';
+import type { Applied, Bar as AdjustBar, Page as AdjustPage, Row as AdjustRow, WorkloadCard as AdjustWorkload } from '../app/extras/kubeadjust/data';
 import {
   CERTMANAGER_ISSUERS_AFTER,
   CERTMANAGER_ISSUERS_BEFORE,
@@ -651,6 +651,60 @@ export const KUBEADJUST_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('kubeadjust')]: ADJUST_PAGE,
   [`${base('kubeadjust')}?ns=shop`]: ADJUST_NAMESPACE,
 };
+
+/** Every way a suggestion is applied or not, one workload each: checkout-api
+ *  is taken, storefront is Argo CD's, search-indexer is refused by the cluster,
+ *  image-resize changed after its preview, price-import is a CronJob. */
+const ADJUST_APPLY_ROWS: AdjustRow[] = [
+  ...ADJUST_SHOP_ROWS,
+  finding({ workload: 'image-resize', pod: 'image-resize-6c5b8d7f9-m2vkd', podCount: 2, container: 'worker', resource: 'CPU', current: '800m', suggested: '250m', kubectl: 'kubectl set resources deployment/image-resize -c worker --requests=cpu=250m -n shop' }),
+  finding({ workload: 'price-import', workloadKind: 'CronJob', podCount: 1, container: 'import', current: '1.00 GiB', suggested: '384 MiB', kubectl: 'kubectl set resources cronjob/price-import -c import --requests=memory=384Mi -n shop' }),
+  finding({ workload: 'cart-snapshots', workloadKind: 'Job', podCount: 1, container: 'dump', current: '1.00 GiB', suggested: '512 MiB' }),
+];
+
+const applied = (from: string, to: string, over: Partial<Applied> = {}): Applied => ({
+  changes: [{ field: 'request', from, to }],
+  restart: 'rolling',
+  pods: 3,
+  managedBy: '',
+  managerName: '',
+  pin: { uid: 'u', value: '4' },
+  applied: false,
+  ...over,
+});
+const applyAt = (kind: string, name: string, step: '/preview' | '?confirm=confirm'): string => `${base('kubeadjust')}workload/${kind}/shop/${name}/resources${step}`;
+
+const KUBEADJUST_APPLY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...KUBEADJUST_ANSWERS,
+  [`${base('kubeadjust')}?ns=shop`]: {
+    ...ADJUST_NAMESPACE,
+    groups: ADJUST_NAMESPACE.groups.map((g) => ({ ...g, rows: ADJUST_APPLY_ROWS.filter((row) => row.kind === g.kind) })),
+    commands: ADJUST_APPLY_ROWS.map((row) => row.kubectl).filter((command) => command !== ''),
+  },
+  [applyAt('deployments', 'checkout-api', '/preview')]: applied('2.00 GiB', '768 MiB'),
+  [applyAt('deployments', 'checkout-api', '?confirm=confirm')]: applied('2.00 GiB', '768 MiB', { applied: true }),
+  [applyAt('deployments', 'storefront', '/preview')]: applied('1.00 cores', '300m', { managedBy: 'Argo CD application', managerName: 'storefront' }),
+  // Sent, and a proxy answered in the route's place.
+  [applyAt('deployments', 'storefront', '?confirm=confirm')]: new ExtraProblem(504, {}),
+  [applyAt('statefulsets', 'search-indexer', '/preview')]: new ExtraProblem(422, {
+    code: 'apply_refused',
+    message: 'the cluster refused the change: statefulsets.apps "search-indexer" is forbidden: maximum cpu usage per Container is 500m, but request is 600m',
+  }),
+  [applyAt('deployments', 'image-resize', '/preview')]: applied('800m', '250m', { pods: 2 }),
+  [applyAt('deployments', 'image-resize', '?confirm=confirm')]: new ExtraProblem(409, { code: 'apply_changed', message: 'The workload changed in the meantime.' }),
+  [applyAt('cronjobs', 'price-import', '/preview')]: applied('1.00 GiB', '384 MiB', { restart: 'next-run', pods: 0 }),
+};
+
+/** The same, where one is already in place and one is a ReplicaSet its Deployment runs. */
+const KUBEADJUST_UNMADE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = (() => {
+  const rows = ADJUST_APPLY_ROWS.map((row) => (row.workload === 'image-resize' ? { ...row, workload: 'image-resize-7d9f6c', workloadKind: 'ReplicaSet', kubectl: row.kubectl.replace('deployment/image-resize', 'replicaset/image-resize-7d9f6c') } : row));
+  return {
+    ...KUBEADJUST_APPLY_ANSWERS,
+    [`${base('kubeadjust')}?ns=shop`]: { ...ADJUST_NAMESPACE, groups: ADJUST_NAMESPACE.groups.map((g) => ({ ...g, rows: rows.filter((row) => row.kind === g.kind) })), commands: rows.map((row) => row.kubectl).filter((command) => command !== '') },
+    [applyAt('deployments', 'storefront', '/preview')]: new ExtraProblem(409, { code: 'apply_no_change', message: 'Nothing to change' }),
+    [applyAt('replicasets', 'image-resize-7d9f6c', '/preview')]: new ExtraProblem(422, { code: 'apply_unmade', message: 'Deployment image-resize runs this ReplicaSet: change that one instead' }),
+  };
+})();
 
 /* -------------------------------------------------------------------------- */
 /* Redis viewer - the inventory                                                */
@@ -1834,6 +1888,8 @@ export const EXTRA_SCENES = {
   },
   'extra-kubeadjust': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS },
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },
+  'extra-kubeadjust-apply': { key: 'kubeadjust', answers: KUBEADJUST_APPLY_ANSWERS, at: 'x/kubeadjust?ns=shop' },
+  'extra-kubeadjust-unmade': { key: 'kubeadjust', answers: KUBEADJUST_UNMADE_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-events': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER) },
   'extra-events-namespace': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER), at: 'x/events?namespace=shop' },
   'extra-events-namespace-refused': {

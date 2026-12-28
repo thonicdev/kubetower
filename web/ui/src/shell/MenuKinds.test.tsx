@@ -444,6 +444,25 @@ describe('a favorite is listed whatever it holds', () => {
     expect(menu().querySelector('[data-group="workloads"] a[href="/c/prod/pods"]')).not.toBeNull();
   });
 
+  it('are still folded on the next visit, with their rows hidden until they are opened', async () => {
+    localStorage.setItem('kubetower.kinds', JSON.stringify({ showUnused: false, favourites: { prod: ['pods'] } }));
+    localStorage.setItem('kubetower.menu.favourites', 'folded');
+    stub();
+    await arrived();
+    const section = () => menu().querySelector('section[data-group="favourites"]');
+    await waitFor(() => {
+      expect(section()).not.toBeNull();
+    });
+    const toggle = section()?.querySelector('[data-group-toggle]') as Element;
+    const row = () => section()?.querySelector('a[href="/c/prod/pods"]');
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(row()?.closest('[hidden]')).not.toBeNull();
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(row()?.closest('[hidden]')).toBeNull();
+  });
+
   it('writes a favorite to the server where the server keeps them', async () => {
     const puts = stub({
       '/api/capabilities': { body: { kindPreferences: true } },

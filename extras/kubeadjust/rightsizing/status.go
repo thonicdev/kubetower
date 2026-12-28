@@ -3,6 +3,9 @@ package rightsizing
 import (
 	"fmt"
 	"strings"
+
+	corev1 "k8s.io/api/core/v1"
+	apiresource "k8s.io/apimachinery/pkg/api/resource"
 )
 
 // Status is how a single resource bar should read: the same four words a
@@ -103,22 +106,35 @@ func kubectlTarget(kind, name string) (string, bool) {
 	}
 }
 
-// ToKubectlCmd renders a suggestion as the command that would apply it, or
-// reports that it cannot be expressed as one.
+// Change is a suggestion as the one edit it is: a request, a limit, or both, of
+// one resource of one container. Both the command a person copies and the
+// change the page applies are made from it, so they cannot differ.
+type Change struct {
+	Kind      string
+	Namespace string
+	Name      string
+	Container string
+	// Resource is Kubernetes' name: "cpu", "memory" or "ephemeral-storage".
+	Resource string
+	// Request and Limit are quantities as kubectl takes them, "" where the
+	// change leaves one alone.
+	Request string
+	Limit   string
+}
+
+// ToChange is the edit that would apply a suggestion, or reports that there is
+// none.
 //
-// There is no command for "Migrate to larger node", a PVC or an emptyDir, or a
-// Job's or bare Pod's template (see kubectlTarget).
-//
-// It only renders text: the command restarts every pod of the workload, so it
-// is the operator's to run, never the console's.
-func ToKubectlCmd(s Suggestion) (string, bool) {
+// There is none for "Migrate to larger node", a PVC or an emptyDir, or a Job's
+// or bare Pod's template (see kubectlTarget).
+func ToChange(s Suggestion) (Change, bool) {
 	if s.Action == "Migrate to larger node" {
-		return "", false
+		return Change{}, false
 	}
-	// No value, no command: a suggestion withheld for insufficient data names
+	// No value, no change: a suggestion withheld for insufficient data names
 	// none, and `cpu=0m` is a patch, not advice.
 	if s.SuggestedRaw <= 0 {
-		return "", false
+		return Change{}, false
 	}
 
 	var resource string
@@ -130,35 +146,91 @@ func ToKubectlCmd(s Suggestion) (string, bool) {
 	case strings.HasPrefix(s.Resource, "Ephemeral"):
 		resource = "ephemeral-storage"
 	default:
-		return "", false
+		return Change{}, false
 	}
-
-	target, ok := kubectlTarget(s.WorkloadKind, s.Workload)
-	if !ok {
-		return "", false
+	if _, ok := kubectlTarget(s.WorkloadKind, s.Workload); !ok {
+		return Change{}, false
 	}
 
 	isCPU := resource == "cpu"
-	value := resource + "=" + fmtKubectl(s.SuggestedRaw, isCPU)
+	value := fmtKubectl(s.SuggestedRaw, isCPU)
+	out := Change{Kind: s.WorkloadKind, Namespace: s.Namespace, Name: s.Workload,
+		Container: s.Container, Resource: resource}
 
-	// A Guaranteed pod must keep request equal to limit, so both flags are
-	// written together — the same pairing the suggestion itself carries.
-	flags := "--limits=" + value
 	switch {
 	case s.AppliesToBoth:
-		flags = "--requests=" + value + " --limits=" + value
+		// A Guaranteed pod must keep request equal to limit, so both are
+		// written together — the same pairing the suggestion itself carries.
+		out.Request, out.Limit = value, value
 	case s.PairedRequestRaw > 0:
-		// A limit that carries a request moved in the same command: a
+		// A limit that carries a request moved in the same change: a
 		// reduction folded into a new or reduced limit set under the current
 		// request (foldRequest), or an increase riding on an OOM row.
-		flags = "--requests=" + resource + "=" + fmtKubectl(s.PairedRequestRaw, isCPU) + " --limits=" + value
+		out.Request, out.Limit = fmtKubectl(s.PairedRequestRaw, isCPU), value
 	case s.PairedLimitRaw > 0:
 		// A request raised past the limit carries the limit in the same
-		// command, or the API server refuses the request.
-		flags = "--requests=" + value + " --limits=" + resource + "=" + fmtKubectl(s.PairedLimitRaw, isCPU)
+		// change, or the API server refuses the request.
+		out.Request, out.Limit = value, fmtKubectl(s.PairedLimitRaw, isCPU)
 	case strings.Contains(strings.ToLower(s.Action), "request"):
-		flags = "--requests=" + value
+		out.Request = value
+	default:
+		out.Limit = value
 	}
+	return out, true
+}
 
-	return fmt.Sprintf("kubectl set resources %s -c %s %s -n %s", target, s.Container, flags, s.Namespace), true
+// ToKubectlCmd renders a suggestion's change (ToChange) as the command that
+// would apply it, or reports that there is none.
+func ToKubectlCmd(s Suggestion) (string, bool) {
+	change, ok := ToChange(s)
+	if !ok {
+		return "", false
+	}
+	return change.Command(), true
+}
+
+// Command is the kubectl line that makes this change.
+func (c Change) Command() string {
+	target, _ := kubectlTarget(c.Kind, c.Name)
+	flags := ""
+	if c.Request != "" {
+		flags += " --requests=" + c.Resource + "=" + c.Request
+	}
+	if c.Limit != "" {
+		flags += " --limits=" + c.Resource + "=" + c.Limit
+	}
+	return fmt.Sprintf("kubectl set resources %s -c %s%s -n %s", target, c.Container, flags, c.Namespace)
+}
+
+// Made reports whether command is a change of this container that is already
+// made: the line that would ask for exactly the request, the limit, or both, it
+// has. The command is compared whole, never read for a value.
+func Made(kind, namespace, name string, container corev1.Container, command string) bool {
+	for _, resource := range []string{"cpu", "memory", "ephemeral-storage"} {
+		have := func(list corev1.ResourceList) string {
+			q, stated := list[corev1.ResourceName(resource)]
+			if !stated || q.Sign() <= 0 {
+				return ""
+			}
+			raw := q.Value()
+			if resource == "cpu" {
+				raw = q.MilliValue()
+			}
+			// Value and MilliValue round up: a value they moved is another one.
+			text := fmtKubectl(raw, resource == "cpu")
+			if parsed, err := apiresource.ParseQuantity(text); err != nil || parsed.Cmp(q) != 0 {
+				return ""
+			}
+			return text
+		}
+		request, limit := have(container.Resources.Requests), have(container.Resources.Limits)
+		for _, pair := range [][2]string{{request, ""}, {"", limit}, {request, limit}} {
+			c := Change{Kind: kind, Namespace: namespace, Name: name, Container: container.Name,
+				Resource: resource, Request: pair[0], Limit: pair[1]}
+			if (c.Request != "" || c.Limit != "") && c.Command() == command {
+				return true
+			}
+		}
+	}
+	return false
 }

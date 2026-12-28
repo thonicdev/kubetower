@@ -14,6 +14,7 @@ import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { kindSlugOf, unusedKind } from '../../shell/unusedKinds';
 import { ValueView } from '../../state/Result';
 import { ToneDot } from '../overview/Bits';
+import type { TroubleEntry } from '../overview/data';
 import { Panel } from '../overview/Panel';
 import { HeadState } from '../overview/Tiles';
 import { TroubleList } from '../overview/TroubleList';
@@ -79,7 +80,7 @@ export function GroupPage(): ReactNode {
                 )
               }
             </ValueView>
-            <Trouble answer={answer} />
+            <Trouble answer={answer} group={group} />
           </>
         )}
       </ValueView>
@@ -90,7 +91,12 @@ export function GroupPage(): ReactNode {
 /** Said only of a page read whole: a kind that did not answer may be the one in
  *  trouble. */
 function nothingWrong(answer: GroupAnswer): boolean {
-  return whole(answer) && (answer.trouble.state === 'empty' || (answer.trouble.state === 'ok' && answer.trouble.items.length === 0));
+  return whole(answer) && (answer.trouble.state === 'empty' || (answer.trouble.state === 'ok' && faults(answer.trouble.items).length === 0));
+}
+
+/** What was stopped on purpose is in the list, in gray, and is no fault. */
+function faults(rows: readonly TroubleEntry[]): readonly TroubleEntry[] {
+  return rows.filter((row) => row.tone !== 'muted');
 }
 
 function whole(answer: GroupAnswer): boolean {
@@ -148,7 +154,7 @@ function KindTile({
   return (
     <li
       data-kind-tile={kindSlugOf(item.href)}
-      className="relative flex min-h-16 min-w-0 items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2 hover:bg-panel-2 max-sm:min-h-14"
+      className="relative flex min-h-16 min-w-0 items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2 hover:bg-panel-2 max-sm:min-h-14 max-[359px]:gap-2 max-[359px]:px-2" /* style-allow: the narrowest phones, where the longest kind's name was cut */
     >
       <span
         className={`grid size-9 shrink-0 place-items-center rounded-lg bg-deck/15 text-deck [--icon:calc(var(--spacing)*5)] ${read === undefined ? 'opacity-70' : ''}`}
@@ -199,12 +205,17 @@ function KindTile({
   );
 }
 
-function Trouble({ answer }: { answer: GroupAnswer }): ReactNode {
+function Trouble({ answer, group }: { answer: GroupAnswer; group: string }): ReactNode {
   if (answer.trouble.state !== 'ok' || answer.trouble.items.length === 0) return null;
   const rows = answer.trouble.items;
+  const wrong = faults(rows).length;
   return (
-    <Panel title="Not in the state it should be in" note={`${answer.partial ? '≥ ' : ''}${String(rows.length)}`} flush>
-      <TroubleList rows={rows} columns />
+    <Panel
+      title={wrong === 0 ? 'Stopped' : 'Not in the state it should be in'}
+      note={wrong === 0 ? String(rows.length) : `${answer.partial ? '≥ ' : ''}${String(wrong)}`}
+      flush
+    >
+      <TroubleList rows={rows} columns {...(group === 'workloads' ? {} : { label: wrong === 0 ? 'What is stopped' : 'What is not in the state it should be in' })} />
     </Panel>
   );
 }
