@@ -105,7 +105,7 @@ function List({ d, href, reread, reading }: { d: Groups; href: (id: string) => s
         {d.groups.some((g) => g.unread !== undefined) ? tile('unread', 'Not read', 'warn') : null}
       </TileGrid>
       {notes}
-      <div className="flex items-center justify-between gap-2 max-[359px]:flex-wrap" /* style-allow: the narrowest phones, where the two buttons leave the filter no room */>
+      <div className="flex items-center justify-between gap-2 max-sm:flex-wrap">
         <span className="flex shrink-0 gap-2">
           <button type="button" className={`${btnSecondary} shrink-0 whitespace-nowrap`} aria-pressed={sort === 'name'} onClick={() => setSort(sort === 'name' ? '' : 'name')} data-sort="">
             Sort: {sort === 'name' ? 'name' : 'lag'}
@@ -177,18 +177,18 @@ function GroupRow({ g, to, largest }: { g: Group; to: string; largest: number })
         to={to}
         className={`grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5 px-3 py-2.5 text-sm hover:bg-panel-2 @2xl:grid-cols-[minmax(0,1fr)_9rem_6rem_12rem] @[60rem]:grid-cols-[minmax(0,1fr)_9rem_6rem_minmax(0,14rem)_12rem] ${focusRingInside}`} // style-allow: columns that line up from one row to the next
       >
-        <span className="truncate font-medium" title={g.id} data-name="">
+        <span className="truncate font-medium @max-xs:col-span-2 @max-xs:wrap-anywhere @max-xs:whitespace-normal" title={g.id} data-name="">
           {g.id}
         </span>
-        <span className="flex justify-self-end @2xl:row-span-2 @2xl:justify-self-start @[60rem]:row-span-1">
+        <span className="flex justify-self-end @max-xs:order-1 @max-xs:col-span-2 @max-xs:justify-self-start @2xl:row-span-2 @2xl:justify-self-start @[60rem]:row-span-1">
           <StatePill g={g} />
         </span>
         <span className="hidden text-xs text-muted tabular-nums @2xl:row-span-2 @2xl:block @[60rem]:row-span-1">{known ? `${count(g.members)} ${g.members === 1 ? 'member' : 'members'}` : DASH}</span>
-        <span className="truncate text-xs text-muted @2xl:col-start-1 @2xl:row-start-2 @[60rem]:col-start-auto @[60rem]:row-start-auto" title={g.topics.join('\n')}>
+        <span className="truncate text-xs text-muted @max-xs:col-span-2 @2xl:col-start-1 @2xl:row-start-2 @[60rem]:col-start-auto @[60rem]:row-start-auto" title={g.topics.join('\n')}>
           {g.topics.length === 0 ? DASH : g.topics[0]}
           {g.topicCount > 1 ? ` +${count(g.topicCount - 1)}` : ''}
         </span>
-        <span className="flex w-44 items-center gap-2 justify-self-end @2xl:row-span-2 @2xl:w-auto @2xl:justify-self-stretch @[60rem]:row-span-1" title="Messages written and not yet committed">
+        <span className="flex w-44 items-center gap-2 justify-self-end @max-xs:order-2 @max-xs:col-span-2 @max-xs:w-full @2xl:row-span-2 @2xl:w-auto @2xl:justify-self-stretch @[60rem]:row-span-1" title="Messages written and not yet committed">
           <Bar part={g.lag} whole={largest} tone="bg-warn" />
           <span className="w-28 shrink-0">
             <Lag g={g} />

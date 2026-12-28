@@ -96,8 +96,9 @@ const SHELL = 'relative flex flex-col rounded-lg border border-l-3 border-line b
 
 /** A filter tile's width: sized by its content, never under 7rem nor over
  *  12rem, and never grown to fill the row - a lone filter on a wide screen
- *  stays a tile, not a bar. */
-const FILTER_WIDTH = 'min-w-28 max-w-48 shrink-0 grow-0';
+ *  stays a tile, not a bar. On a phone its content alone, so two or three
+ *  are on a line. */
+const FILTER_WIDTH = 'min-w-28 max-w-48 shrink-0 grow-0 max-sm:min-w-0';
 
 export interface TileProps extends TileData {
   /** The thing's name. One line; the whole of it on hover. */
@@ -313,7 +314,7 @@ export interface TileGridProps {
 export function TileGrid({ children, label, density = 'regular', align = 'stretch' }: TileGridProps): ReactNode {
   const columns =
     density === 'compact'
-      ? 'flex flex-wrap gap-2'
+      ? 'flex flex-wrap gap-2 max-sm:gap-1.5'
       : `grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4${align === 'start' ? ' items-start' : ''}`;
   return (
     <InGrid.Provider value={true}>
