@@ -28,13 +28,13 @@ import {
 
 import type { Destination } from './application';
 import { APPLICATION_KIND, deliveryQuery, type Application, type Delivery, type Refusal } from './data';
-import { ExternalLink } from './ExternalLink';
+import { ExternalArrow, ExternalLink } from './ExternalLink';
 import { GitToCluster, LINE, healthLevel, joinedOf } from './figures';
 import { ProjectsAndSets } from './ProjectsAndSets';
 import { fluxQuery, type Flux, type FluxObject } from './flux';
 import { GrantRead, Install, type EngineKey } from './NextSteps';
 import { reportQuery } from './report';
-import { DEFAULT_SETTINGS, fluxLink, settingsQuery } from './settings';
+import { argoLink, DEFAULT_SETTINGS, fluxLink, settingsQuery } from './settings';
 import { ago, sourceLine, shortRevision } from './summary';
 import {
   HEALTH_TONE,
@@ -253,6 +253,7 @@ export function DeliveryCenter(): ReactNode {
                     project={project}
                     search={search}
                     hidden={filter?.engine === 'flux'}
+                    argoUrl={settings.argoUrl}
                     onProject={pickProject}
                     onClear={clearFilters}
                   />
@@ -511,6 +512,7 @@ function ArgoBoard({
   project,
   search,
   hidden,
+  argoUrl,
   onProject,
   onClear,
 }: {
@@ -521,6 +523,8 @@ function ArgoBoard({
   search: string;
   /** A Flux status is picked: no Application matches it. */
   hidden: boolean;
+  /** Argo CD's own UI, where one is set. */
+  argoUrl: string | undefined;
   onProject: (p: string | undefined) => void;
   /** Lets go of the status and the project at once. */
   onClear: () => void;
@@ -535,7 +539,7 @@ function ArgoBoard({
       ) : (
         <ul aria-label="Applications" className={TILES}>
           <Windowed items={shown} more={(button) => <li className="col-span-full text-center">{button}</li>}>
-            {(page) => page.map((app) => <AppTile key={`${app.namespace}/${app.name}`} cluster={cluster} app={app} />)}
+            {(page) => page.map((app) => <AppTile key={`${app.namespace}/${app.name}`} cluster={cluster} app={app} argoUrl={argoUrl} />)}
           </Windowed>
         </ul>
       )}
@@ -662,7 +666,7 @@ function lastSyncFact(app: Application): TileFact {
 }
 
 /** One Application. The whole tile opens its page, where the drift is. */
-function AppTile({ cluster, app }: { cluster: string; app: Application }): ReactNode {
+function AppTile({ cluster, app, argoUrl }: { cluster: string; app: Application; argoUrl: string | undefined }): ReactNode {
   const source = sourceLine(app);
   const troubles = troublesOf(app);
   const facts: TileFact[] = [
@@ -681,6 +685,7 @@ function AppTile({ cluster, app }: { cluster: string; app: Application }): React
         troubles={troubles}
         drawing={<GitToCluster joined={joinedOf(app.sync)} health={healthLevel(app.health)} />}
         facts={facts}
+        corner={argoUrl === undefined ? undefined : <ExternalArrow href={argoLink(argoUrl, app.namespace, app.name)} label={`Open ${app.name} in Argo CD`} />}
       />
     </li>
   );

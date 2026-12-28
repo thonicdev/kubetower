@@ -89,6 +89,27 @@ describe('the links to the tools\' own UIs', () => {
     expect(link.getAttribute('rel')).toBe('noreferrer');
   });
 
+  it('puts it on each tile too, beside the link that opens the page and not in it', async () => {
+    stub({ [ARGO]: { body: argoRows }, [FLUX]: fluxAbsent, [SETTINGS]: { body: { tool: 'auto', argoUrl: 'https://argo.test' } } });
+    mount();
+    const link = await screen.findByRole('link', { name: 'Open guestbook in Argo CD' });
+    expect(link.getAttribute('href')).toBe('https://argo.test/applications/argocd/guestbook');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(link.parentElement?.closest('a')).toBeNull();
+    expect([...document.querySelectorAll('[data-app="argocd/guestbook"] a')].map((a) => a === link)).toEqual([false, true]);
+  });
+
+  it.each([
+    ['no address is set', undefined],
+    ['the address is not http or https', 'javascript:alert(1)'],
+  ])('draws no link on a tile while %s', async (_, argoUrl) => {
+    stub({ [ARGO]: { body: argoRows }, [FLUX]: fluxAbsent, [SETTINGS]: { body: { tool: 'auto', argoUrl } } });
+    mount();
+    await waitFor(() => expect(document.querySelectorAll('[data-app="argocd/guestbook"] a')).toHaveLength(1));
+    expect(document.querySelector('[data-external]')).toBeNull();
+  });
+
   it('draws no link while no address is set', async () => {
     stub({ [APP]: application, [FLUX]: fluxAbsent, [SETTINGS]: { body: { tool: 'auto' } } });
     mount(APP_AT);

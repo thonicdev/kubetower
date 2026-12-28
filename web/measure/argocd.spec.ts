@@ -66,3 +66,57 @@ for (const [width, lines] of [[320, 3], [390, 2]] as const) {
     expect(drawn.below).toBeGreaterThanOrEqual(-4);
   });
 }
+
+/** Argo CD's own page is one press from a tile, and the tile's page another: neither opens the other. */
+for (const width of [320, 390, 820, 1280]) {
+  test(`at ${String(width)} in the console, a tile and its link to Argo CD are two`, async ({ page, context }) => {
+    await context.route('https://argocd.example.com/**', (route) => route.fulfill({ contentType: 'text/html', body: 'Argo CD' }));
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-argocd&welcome=off');
+    const arrow = page.locator('[data-app] [data-external]').first();
+    await arrow.waitFor();
+    await page.locator('[data-app] a > span:first-child > span > span:first-child').evaluateAll((all, long) => all.forEach((e) => (e.textContent = long)), LONG);
+    const drawn = await page.locator('[data-app]').evaluateAll((all) => {
+      const heights = () => all.map((e) => e.getBoundingClientRect().height);
+      const over = all.filter((e) => {
+        const box = (e.querySelector('[data-external]') as Element).getBoundingClientRect();
+        const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+        for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          // The letters an ellipsis takes away are not drawn.
+          const edge = (node.parentElement as Element).getBoundingClientRect().right;
+          if ([...range.getClientRects()].some((r) => Math.min(r.right, edge) > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom)) return true;
+        }
+        return false;
+      }).length;
+      const small = all.filter((e) => (e.querySelector('[data-external]') as Element).getBoundingClientRect().width < 24).length;
+      const before = heights();
+      for (const e of all) e.querySelector('[data-external]')?.parentElement?.remove();
+      return { tiles: all.length, over, small, taller: heights().filter((h, i) => h !== before[i]).length };
+    });
+    expect(drawn).toEqual({ tiles: 10, over: 0, small: 0, taller: 0 });
+
+    await page.reload();
+    await arrow.waitFor();
+    const here = page.url();
+    const [clicked] = await Promise.all([context.waitForEvent('page'), arrow.click()]);
+    expect(clicked.url()).toMatch(/^https:\/\/argocd\.example\.com\/applications\//);
+    await clicked.close();
+    // The keyboard: the tile, then its link.
+    const tile = page.locator('[data-app] a').first();
+    await tile.focus();
+    await page.keyboard.press('Tab');
+    await expect(arrow).toBeFocused();
+    const [pressed] = await Promise.all([context.waitForEvent('page'), page.keyboard.press('Enter')]);
+    expect(pressed.url()).toMatch(/^https:\/\/argocd\.example\.com\/applications\//);
+    await pressed.close();
+    expect(page.url()).toBe(here);
+    await expect(arrow).toBeVisible();
+
+    await tile.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('[data-app]')).toHaveCount(0);
+    expect(context.pages()).toHaveLength(1);
+  });
+}

@@ -55,15 +55,16 @@ const short = (text: string): string => (text.length > LONG ? `${text.slice(0, L
  * One of a list, small: its drawing, its name, what is wrong with it if
  * anything is, and a line of facts. Every trouble is named, the worst with what
  * was answered about it: none is cut. With nothing to open it is no link.
+ * `corner` is a control of its own, beside the tile's link and never in it.
  */
-export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { to?: string | undefined; name: string; sub: string; drawing: ReactNode; troubles: readonly Trouble[]; facts: readonly TileFact[]; title: string }): ReactNode {
+export function TowerTile({ to, name, sub, drawing, troubles, facts, title, corner }: { to?: string | undefined; name: string; sub: string; drawing: ReactNode; troubles: readonly Trouble[]; facts: readonly TileFact[]; title: string; corner?: ReactNode }): ReactNode {
   const [first, ...rest] = [...troubles].sort((a, b) => rank(a.level) - rank(b.level));
   const box = 'flex h-full flex-col gap-2 rounded-lg border border-line bg-panel p-3';
   const inside = (
     <>
       <span className="flex items-center gap-2.5">
         {drawing}
-        <span className="min-w-0 flex-1">
+        <span className={`min-w-0 flex-1 ${corner === undefined ? '' : 'pr-6'}`}>
           <span className="block text-sm leading-5 max-sm:wrap-anywhere sm:truncate font-semibold">{name}</span>
           <span className="block text-2xs leading-3.5 max-sm:wrap-anywhere sm:truncate text-muted">{sub}</span>
         </span>
@@ -91,7 +92,7 @@ export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { 
       </span>
     </>
   );
-  return to === undefined ? (
+  const tile = to === undefined ? (
     <div title={title} className={box}>
       {inside}
     </div>
@@ -99,6 +100,14 @@ export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { 
     <Link to={to} title={title} className={`${box} hover:bg-panel-2 ${focusRing}`}>
       {inside}
     </Link>
+  );
+  return corner === undefined ? (
+    tile
+  ) : (
+    <div className="relative h-full">
+      {tile}
+      <span className="absolute top-1.5 right-1.5 flex">{corner}</span>
+    </div>
   );
 }
 
