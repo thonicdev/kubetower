@@ -131,6 +131,31 @@ describe('in less room than a year', () => {
     expect(days()).toEqual(newest);
   });
 
+  it('goes back one step at a time, each month over its own week, and keeps one Tab stop on a week it draws', () => {
+    room();
+    render(<Heatmap grid={g} onPick={vi.fn()} label="Runs per day" />);
+    const months = () => [...document.querySelectorAll('[data-week]')].map((e) => e.textContent);
+    /** The names of the weeks on screen, found from their days. */
+    const named = () => {
+      const from = g.weeks.findIndex((w) => w.some((c) => c?.day === days()[0]));
+      return months().map((_, i) => g.months.find((m) => m.week === from + i)?.label ?? '');
+    };
+    const stops = () => [...document.querySelectorAll<HTMLButtonElement>('[data-day] button')].filter((b) => b.tabIndex === 0);
+    (document.querySelector('[data-day="2026-10-21"] button') as HTMLElement).focus();
+    const seen = [days()];
+    for (let i = 0; i < 3; i++) {
+      press('Earlier');
+      seen.push(days());
+      expect(months()).toEqual(named());
+      expect(months().some((m) => m !== '')).toBe(true);
+      expect(stops()).toHaveLength(1);
+    }
+    press('Later');
+    expect(days()).toEqual(seen[2]);
+    press('Later');
+    expect(days()).toEqual(seen[1]);
+  });
+
   it('follows the keyboard to a week that was not drawn', () => {
     room();
     render(<Heatmap grid={g} onPick={vi.fn()} label="Runs per day" />);

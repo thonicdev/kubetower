@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -718,6 +718,62 @@ describe("one CronJob's page", () => {
     expect(await Promise.all(names().map(async (n) => state(await row(n ?? ''))))).toEqual(['bad: Missed, due 1h00m ago · Overlapping', 'bad: Failing', 'unknown: Cannot say', '', '', 'busy: Running', 'off: Suspended']);
     const dials = names().map((n) => document.querySelector<SVGElement>(`[data-cronjob="kc-test/${n ?? ''}"] [data-dial]`)?.dataset);
     expect(dials.map((d) => `${d?.['dial'] ?? ''} ${d?.['share'] ?? '-'}`)).toEqual(['bad -', 'ok 0.60', 'unknown -', 'ok 0.08', 'ok -', 'unknown -', 'off -']);
+  });
+
+  it('says on time at its head only where nothing is missed nor failing', async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: [cronJob({ history: { runs: 9, failed: 1 } })] }) } });
+    mount(PAGE_PATH);
+    await row('always-fails');
+    expect(document.querySelector('[data-list-head]')?.textContent).toContain('on time');
+    cleanup();
+    stub({ [BOARD]: { body: board({ cronJobs: [cronJob({ history: { runs: 9, failed: 3, failing: true } })] }) } });
+    mount(PAGE_PATH);
+    await row('always-fails');
+    expect(document.querySelector('[data-list-head]')?.textContent).not.toContain('on time');
+  });
+
+  it('says when it last succeeded only where that is before it last fired', async () => {
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000).toISOString();
+    stub({ [BOARD]: { body: board({ cronJobs: [
+      cronJob({ name: 'behind', lastScheduleTime: ago(1), lastSuccessfulTime: ago(4) }),
+      cronJob({ name: 'current', lastScheduleTime: ago(1), lastSuccessfulTime: ago(1) }),
+      cronJob({ name: 'never-succeeded', lastScheduleTime: ago(1) }),
+    ] }) } });
+    mount(PAGE_PATH);
+    const last = async (name: string) => (await row(name)).querySelector('td:nth-child(5)')?.textContent;
+    expect(await last('behind')).toMatch(/ago.*ok 4d.* ago$/);
+    expect(await last('current')).not.toContain('ok');
+    expect(await last('never-succeeded')).not.toContain('ok');
+    // On a phone it is under the name.
+    expect((await row('behind')).querySelector('[data-narrow="last"]')?.textContent).toMatch(/, ok 4d.* ago$/);
+  });
+
+  it('says the time zone under a schedule that names one, and the average before the longest', async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: [cronJob({ timeZone: 'Asia/Tokyo', history: { runs: 9, failed: 0, avgDurationMs: 5000, maxDurationMs: 42_000 } }), cronJob({ name: 'bare' })] }) } });
+    mount(PAGE_PATH);
+    const tr = await row('always-fails');
+    expect(tr.querySelector('td:nth-child(2)')?.textContent).toBe('*/3 * * * *Asia/Tokyo');
+    expect(tr.querySelector('[data-narrow="schedule"]')?.textContent).toBe('*/3 * * * * Asia/Tokyo');
+    expect((await row('bare')).querySelector('td:nth-child(2)')?.textContent).toBe('*/3 * * * *');
+    expect(tr.querySelector('td:last-child')?.textContent).toBe('5s, 42s');
+  });
+
+  it('draws a rim in dashes where its schedule is not understood, its runs counted or not', async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: [cronJob({ verdict: 'unknown', unresolved: 'no such zone', history: { runs: 9, failed: 0 } })] }) } });
+    mount(PAGE_PATH);
+    const dial = (await row('always-fails')).querySelector('[data-dial]');
+    expect(dial?.getAttribute('data-dial')).toBe('unknown');
+    expect(dial?.querySelector('circle')?.getAttribute('stroke-dasharray')).toBeTruthy();
+  });
+
+  it('draws a hundred rows, and the others when asked', async () => {
+    stub({ [BOARD]: { body: board({ cronJobs: Array.from({ length: 130 }, (_, i) => cronJob({ name: `job-${String(i)}` })) }) } });
+    mount(PAGE_PATH);
+    await row('job-0');
+    expect(names()).toHaveLength(100);
+    fireEvent.click(screen.getByRole('button', { name: 'Show more (30)' }));
+    expect(names()).toHaveLength(130);
+    expect(screen.queryByRole('button', { name: /^Show more/ })).toBeNull();
   });
 
   it('filters on each count of its head, in the address, beside the namespace', async () => {
