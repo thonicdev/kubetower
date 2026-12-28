@@ -103,8 +103,13 @@ func (h *fakeHost) RefreshApplication(*http.Request, string, string, string) err
 	return errors.New("RefreshApplication is not used here")
 }
 
+func (h *fakeHost) SetResources(*http.Request, string, extension.ResourceChange) (extension.ResourceOutcome, error) {
+	h.t.Error("Host.SetResources was called by a read")
+	return extension.ResourceOutcome{}, errors.New("not used")
+}
+
 func (h *fakeHost) ConfirmToken(*http.Request) string {
-	h.t.Error("Host.ConfirmToken was called: nothing here writes")
+	h.t.Error("Host.ConfirmToken was called by a read")
 	return ""
 }
 

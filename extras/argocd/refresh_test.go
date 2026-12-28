@@ -29,6 +29,10 @@ func (h *refreshHost) RefreshApplication(_ *http.Request, cluster, namespace, na
 	return h.err
 }
 
+func (h *refreshHost) SetResources(*http.Request, string, extension.ResourceChange) (extension.ResourceOutcome, error) {
+	return extension.ResourceOutcome{}, errors.New("SetResources is not used here")
+}
+
 func postRefresh(t *testing.T, host extension.Host, query string) (string, int) {
 	t.Helper()
 	mux := http.NewServeMux()

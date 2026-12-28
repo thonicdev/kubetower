@@ -214,6 +214,10 @@ func (h *fakeHost) RefreshApplication(*http.Request, string, string, string) err
 	return errors.New("this extra writes nothing")
 }
 
+func (h *fakeHost) SetResources(*http.Request, string, extension.ResourceChange) (extension.ResourceOutcome, error) {
+	return extension.ResourceOutcome{}, errors.New("SetResources is not used here")
+}
+
 func obj(t testing.TB, doc map[string]any) unstructured.Unstructured {
 	t.Helper()
 	raw, err := json.Marshal(doc)
