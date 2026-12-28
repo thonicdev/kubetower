@@ -571,6 +571,57 @@ export async function getWorkloadTab(cluster: string, kind: string, namespace: s
   return body;
 }
 
+/** What a preview was made on; sent back with the write. */
+export interface ApplyPin {
+  uid: string;
+  value: string;
+}
+
+/** What either step of applying a suggestion answers (`apply.go`). */
+export interface Applied {
+  changes: { field: 'request' | 'limit'; from: string; to: string }[];
+  restart: 'rolling' | 'recreate' | 'on-delete' | 'next-run' | 'paused' | 'none';
+  /** How many pods it replaces. */
+  pods: number;
+  /** What may put the old value back; both '' when nothing says so. */
+  managedBy: string;
+  managerName: string;
+  pin: ApplyPin;
+  applied: boolean;
+}
+
+/** The word the route asks for once the person confirmed: `Host.ConfirmToken`. */
+const CONFIRM_WORD = 'confirm';
+
+async function change(path: string, body: unknown): Promise<Applied> {
+  let answer: Applied;
+  try {
+    answer = await request<Applied>(path, { method: 'POST', body });
+  } catch (error) {
+    throw said(error);
+  }
+  if (!Array.isArray(answer.changes) || typeof answer.pin?.uid !== 'string') {
+    throw new EnvelopeError('KubeAdjust answered a change without what it changes', answer);
+  }
+  return answer;
+}
+
+/** The dry run of one suggestion, named by its command. Changes nothing. `sent` is the pin of a write already sent for it. */
+export function previewChange(cluster: string, kind: string, row: Row, sent?: ApplyPin): Promise<Applied> {
+  return change(`${workloadPath(cluster, kind, row.namespace, row.workload)}/resources/preview`, sent === undefined ? { command: row.kubectl } : { command: row.kubectl, pin: sent });
+}
+
+/** Applies one suggestion, on the object its preview was made on. */
+export function applyChange(cluster: string, kind: string, row: Row, pin: ApplyPin): Promise<Applied> {
+  return change(`${workloadPath(cluster, kind, row.namespace, row.workload)}/resources?confirm=${CONFIRM_WORD}`, { command: row.kubectl, pin });
+}
+
+/** A refusal's code, '' when the route did not write the answer. */
+export function problemCode(error: unknown): string {
+  const code = error instanceof ApiError ? (error.body as Problem | undefined)?.code : undefined;
+  return typeof code === 'string' ? code : '';
+}
+
 /**
  * How long an answer is fresh: the console's usage cache holds what each
  * kubelet and metrics-server said for ten seconds (`usageTTL`), so asking again

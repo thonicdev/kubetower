@@ -41,6 +41,10 @@ func (h *jfrHost) RefreshApplication(*http.Request, string, string, string) erro
 	return errors.New("RefreshApplication is not used here")
 }
 
+func (h *jfrHost) SetResources(*http.Request, string, extension.ResourceChange) (extension.ResourceOutcome, error) {
+	return extension.ResourceOutcome{}, errors.New("SetResources is not used here")
+}
+
 func (h *jfrHost) ConfirmToken(*http.Request) string { return "confirm" }
 
 func (h *jfrHost) Exec(_ *http.Request, _ string, q extension.ExecQuery) (extension.ExecResult, error) {

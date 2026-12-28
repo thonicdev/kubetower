@@ -37,6 +37,10 @@ function stub(replies: Replies): { fetch: ReturnType<typeof vi.fn>; signals: Map
   return { fetch, signals };
 }
 
+/** What the page asked KubeAdjust's own route: whether the cluster is
+ *  read-only is the console's to answer. */
+const readsOf = (fetch: ReturnType<typeof vi.fn>): string[] => fetch.mock.calls.map(([url]) => String(url)).filter((url) => url.startsWith('/x/'));
+
 function mount(path: string): ReturnType<typeof createMemoryRouter> {
   const router = createMemoryRouter([{ path: 'c/:cluster', children: kubeadjust.routes }], {
     initialEntries: [`/c/docker-desktop/${path}`],
@@ -653,7 +657,7 @@ describe('KubeAdjust', () => {
     expect(within(side).queryByText(/KubeTower does not run them/)).toBeNull();
     const note = side.querySelector('[data-restarts]');
     expect(note?.textContent?.trim()).toBe('Restarts pods');
-    expect(note?.getAttribute('title')).toMatch(/KubeTower does not run them/);
+    expect(note?.getAttribute('title')).toBe('Each of these restarts every pod of its workload.');
   });
 
   it('says on the card what else sizes the workload, and an older OOM kill apart from a recent one', async () => {
@@ -787,7 +791,7 @@ describe('KubeAdjust', () => {
     expect(drawn()).toEqual(['danger:1', 'overkill:3']);
     expect(block()).toBe(`${finding.kubectl}\n${cpu.kubectl}`);
     // Three chips, one read: a filter is the page's, never the cluster's.
-    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(readsOf(fetch)).toHaveLength(1);
   });
 
   it('says a filter left nothing, apart from a namespace with nothing to change', async () => {
@@ -897,7 +901,7 @@ describe('KubeAdjust', () => {
     mount(`${PAGE_PATH}?ns=shop&view=nodes&cat=memory`);
     await screen.findByRole('heading', { name: 'api' });
     expect(document.getElementById('kubeadjust')?.getAttribute('data-view')).toBe('namespace');
-    expect(fetch.mock.calls.map(([url]) => String(url))).toEqual([`${ROUTE}?ns=shop`]);
+    expect(readsOf(fetch)).toEqual([`${ROUTE}?ns=shop`]);
   });
 
   it('aborts the read in flight when another namespace is asked for', async () => {
@@ -921,8 +925,8 @@ describe('KubeAdjust', () => {
     expect(signals.get(ROUTE)?.aborted).toBe(true);
   });
 
-  it('offers nothing that writes: no form, no apply, only reads and a copy', async () => {
-    stub({
+  it('writes nothing on its own: no form, only reads until a suggestion is applied and confirmed', async () => {
+    const { fetch } = stub({
       [`${ROUTE}?ns=shop`]: page({
         namespace: 'shop',
         namespaceCards: null,
@@ -937,8 +941,9 @@ describe('KubeAdjust', () => {
     expect(document.querySelector('form')).toBeNull();
     const names = screen.getAllByRole('button').map((b) => b.textContent ?? '');
     for (const name of names) {
-      expect(name).not.toMatch(/apply|delete|patch|scale|restart|set resources/i);
+      expect(name).not.toMatch(/delete|patch|scale|restart|set resources/i);
     }
+    expect(fetch.mock.calls.every(([, init]) => ((init as RequestInit | undefined)?.method ?? 'GET') === 'GET')).toBe(true);
   });
 
   it('says the console turned the page off, rather than failing to read', async () => {

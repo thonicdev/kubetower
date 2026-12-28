@@ -128,6 +128,7 @@ func TestEveryDoorOnTheHostIsReachedFromOutside(t *testing.T) {
 		{"/configured-service", "ConfiguredService", "service=a-backend ports=1"},
 		{"/socket", "ConfirmToken", "token=a-word"},
 		{"/refresh-application", "RefreshApplication", "refresh=done"},
+		{"/resources", "SetResources", "resources=rolling pods=3"},
 	} {
 		route := routeFor(t, routes, want.pattern)
 
