@@ -606,9 +606,9 @@ async function change(path: string, body: unknown): Promise<Applied> {
   return answer;
 }
 
-/** The dry run of one suggestion, named by its command. Changes nothing. */
-export function previewChange(cluster: string, kind: string, row: Row): Promise<Applied> {
-  return change(`${workloadPath(cluster, kind, row.namespace, row.workload)}/resources/preview`, { command: row.kubectl });
+/** The dry run of one suggestion, named by its command. Changes nothing. `sent` is the pin of a write already sent for it. */
+export function previewChange(cluster: string, kind: string, row: Row, sent?: ApplyPin): Promise<Applied> {
+  return change(`${workloadPath(cluster, kind, row.namespace, row.workload)}/resources/preview`, sent === undefined ? { command: row.kubectl } : { command: row.kubectl, pin: sent });
 }
 
 /** Applies one suggestion, on the object its preview was made on. */

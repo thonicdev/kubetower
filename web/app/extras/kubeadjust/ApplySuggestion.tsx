@@ -3,7 +3,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CopyButton, Dialog, KeyLayer, Mark, btnPrimary, btnSecondary, dialogFoot, objectPath, type Level } from '@kubetower/ui';
 
-import { KEY, applyChange, previewChange, problemCode, type Applied, type Row } from './data';
+import { KEY, applyChange, previewChange, problemCode, type Applied, type ApplyPin, type Row } from './data';
 
 /** Where a kind's objects are, as the console's address spells them. */
 const PLURAL: Readonly<Record<string, string>> = {
@@ -55,6 +55,8 @@ export function ApplySuggestion({ cluster, row, readOnly }: { cluster: string; r
   const [denied, setDenied] = useState(false);
   // The dialog that asked: an answer to one closed since is dropped.
   const turn = useRef(0);
+  // The object a write was sent for, for the checks that follow it.
+  const sent = useRef<ApplyPin>(undefined);
   const client = useQueryClient();
   const kind = PLURAL[row.workloadKind];
   if (row.kubectl === '' || kind === undefined) {
@@ -75,7 +77,7 @@ export function ApplySuggestion({ cluster, row, readOnly }: { cluster: string; r
     const mine = ++turn.current;
     setStep({ at: 'checking' });
     try {
-      const seen = await previewChange(cluster, kind, row);
+      const seen = await previewChange(cluster, kind, row, sent.current);
       if (mine === turn.current) setStep({ at: 'ready', seen });
     } catch (error) {
       if (mine === turn.current) failed(error);
@@ -83,6 +85,7 @@ export function ApplySuggestion({ cluster, row, readOnly }: { cluster: string; r
   };
   const apply = async (seen: Applied): Promise<void> => {
     const mine = ++turn.current;
+    sent.current = seen.pin;
     setStep({ at: 'sending', seen });
     const late = setTimeout(() => {
       if (mine === turn.current) failed(new Error('no answer'), seen);
@@ -100,6 +103,7 @@ export function ApplySuggestion({ cluster, row, readOnly }: { cluster: string; r
     // Sent: what became of it is said before the dialog goes.
     if (step.at === 'sending') return;
     turn.current++;
+    sent.current = undefined;
     // What was asked for may have changed: the page reads itself again.
     const stale = step.at === 'done' || (step.at === 'failed' && step.code !== 'apply_denied' && step.code !== 'apply_read_only');
     setStep({ at: 'closed' });

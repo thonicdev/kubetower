@@ -4,8 +4,13 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"github.com/thonicdev/kubetower/extension"
@@ -20,7 +25,8 @@ import (
 // suggestion of that workload with that very command: what is applied is what
 // the engine recommends now, or nothing. A figure that moved, a VPA that took
 // the workload over, a week still being read: none has that command any more,
-// and the answer is CodeSuggestionGone.
+// and the answer is CodeSuggestionGone - or CodeApplyNoChange, when the workload
+// is read again and asks for just that (inPlace).
 //
 // Two steps, two routes. `resources/preview` makes the dry run and says what
 // would restart; `resources` writes, and is held to the confirmation word
@@ -60,7 +66,8 @@ const maxApplyBody = 16 << 10
 type applyRequest struct {
 	// Command is the suggestion's kubectl line, as the page drew it.
 	Command string `json:"command"`
-	// Pin is the preview's, for the write.
+	// Pin is the preview's, for the write. Sent with another preview after a
+	// write, it says which object that write was for.
 	Pin extension.ResourcePin `json:"pin"`
 }
 
@@ -126,6 +133,10 @@ func (k KubeAdjust) apply(h extension.Host, preview bool) http.Handler {
 		}
 		change, found := suggested(read.report, kind, namespace, name, asked.Command)
 		if !found {
+			if preview && k.inPlace(r, h, cluster, kind, namespace, name, asked) {
+				writeApplyFailure(w, cluster, extension.ErrNoChange)
+				return
+			}
 			writeProblem(w, http.StatusConflict, CodeSuggestionGone, "This suggestion is no longer made.", nil)
 			return
 		}
@@ -134,6 +145,11 @@ func (k KubeAdjust) apply(h extension.Host, preview bool) http.Handler {
 			Resource: change.Resource, Request: change.Request, Limit: change.Limit,
 			Preview: preview, Pin: asked.Pin,
 		})
+		if preview && errors.Is(err, extension.ErrNoChange) && asked.Pin.UID != "" && !k.inPlace(r, h, cluster, kind, namespace, name, asked) {
+			// Another object of that name: what was sent is not in it.
+			writeProblem(w, http.StatusConflict, CodeSuggestionGone, "This suggestion is no longer made.", nil)
+			return
+		}
 		if err != nil {
 			writeApplyFailure(w, cluster, err)
 			return
@@ -161,6 +177,57 @@ func suggested(report rightsizing.Report, kind, namespace, name, command string)
 		}
 	}
 	return rightsizing.Change{}, false
+}
+
+// applyTemplates are where each kind is listed and where its pod spec is.
+var applyTemplates = map[string]struct {
+	gvr  schema.GroupVersionResource
+	path []string
+}{
+	"Deployment":  {workloadKinds["deployments"].gvr, []string{"spec", "template", "spec"}},
+	"StatefulSet": {workloadKinds["statefulsets"].gvr, []string{"spec", "template", "spec"}},
+	"DaemonSet":   {workloadKinds["daemonsets"].gvr, []string{"spec", "template", "spec"}},
+	"ReplicaSet":  {replicaSetsGVR, []string{"spec", "template", "spec"}},
+	"CronJob":     {workloadKinds["cronjobs"].gvr, []string{"spec", "jobTemplate", "spec", "template", "spec"}},
+}
+
+// inPlace reports whether the object a write was sent for asks, now, for what
+// that write asked: the same uid, the same container, the same values, read
+// from the object itself. That the suggestion is gone proves nothing, and a
+// workload that could not be read is not in place.
+func (k KubeAdjust) inPlace(r *http.Request, h extension.Host, cluster, kind, namespace, name string, asked applyRequest) bool {
+	if asked.Pin.UID == "" {
+		return false
+	}
+	at := applyTemplates[kind]
+	// With a limit, so it is not read from the API server's watch cache: a
+	// change just made may not be there yet.
+	page, err := h.List(r, cluster, extension.ListQuery{GVR: at.gvr, Namespace: namespace,
+		FieldSelector: "metadata.name=" + name, Limit: 1})
+	if err != nil {
+		return false
+	}
+	for i := range page.Items {
+		item := &page.Items[i]
+		if item.GetName() != name || item.GetNamespace() != namespace || string(item.GetUID()) != asked.Pin.UID {
+			continue
+		}
+		raw, _, _ := unstructured.NestedMap(item.Object, at.path...)
+		var spec corev1.PodSpec
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw, &spec); err != nil {
+			return false
+		}
+		for _, c := range spec.InitContainers {
+			// The sidecars alone, as the write takes them.
+			if c.RestartPolicy != nil && *c.RestartPolicy == corev1.ContainerRestartPolicyAlways {
+				spec.Containers = append(spec.Containers, c)
+			}
+		}
+		return slices.ContainsFunc(spec.Containers, func(c corev1.Container) bool {
+			return rightsizing.Made(kind, namespace, name, c, asked.Command)
+		})
+	}
+	return false
 }
 
 // changes are the fields a change moves, formatted as the page formats them.

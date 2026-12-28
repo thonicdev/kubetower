@@ -163,13 +163,19 @@ describe('Apply a suggestion', () => {
     // Looked at again, never sent again.
     fireEvent.click(within(dialog()).getByRole('button', { name: 'Check again' }));
     await screen.findByRole('heading', { name: 'Already in place' });
-    expect(asked[2]?.url).toBe(`${BASE}/preview`);
+    // With the object it was sent for: another one of that name is not it.
+    expect(asked[2]).toEqual({ url: `${BASE}/preview`, method: 'POST', body: { command: row.kubectl, pin: seen.pin } });
     // The page's older value is not drawn as the one before.
     expect(dialog().textContent).not.toContain('→');
     expect(screen.getByRole('alert').querySelector('[data-mark="ok"]')).not.toBeNull();
     expect(within(dialog()).queryByRole('button', { name: /^Apply|Check again/ })).toBeNull();
     fireEvent.click(closeAll()[0] as HTMLElement);
     expect(invalidated).toHaveBeenCalledTimes(1);
+    // Opened anew, nothing has been sent.
+    open();
+    await vi.waitFor(() => {
+      expect(asked[3]?.body).toEqual({ command: row.kubectl });
+    });
   });
 
   it('says a dry run that got no answer changed nothing', async () => {

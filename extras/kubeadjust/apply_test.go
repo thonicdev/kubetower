@@ -10,6 +10,11 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+
 	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/extras/kubeadjust/rightsizing"
 )
@@ -226,5 +231,124 @@ func TestEachRefusalOfAChangeHasItsOwnAnswer(t *testing.T) {
 		if rec.Code != c.status || codeOf(t, rec) != c.code {
 			t.Errorf("%v: %d %s", c.err, rec.Code, rec.Body.String())
 		}
+	}
+}
+
+// inPlaceShop is the shop once the suggestion is gone, with the Deployment as
+// the cluster holds it: one container "app", asking for these.
+func inPlaceShop(t *testing.T, kind, at, uid string, c corev1.Container, sidecar bool) *applyHost {
+	h := applyShop(t)
+	spec := corev1.PodSpec{Containers: []corev1.Container{{Name: "other"}, c}}
+	if sidecar {
+		always := corev1.ContainerRestartPolicyAlways
+		c.RestartPolicy = &always
+		spec = corev1.PodSpec{Containers: []corev1.Container{{Name: "other"}}, InitContainers: []corev1.Container{c}}
+	}
+	raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := map[string]any{"template": map[string]any{"spec": raw}}
+	if kind == "CronJob" {
+		template = map[string]any{"jobTemplate": map[string]any{"spec": template}}
+	}
+	if h.objects == nil {
+		h.objects = map[string][]unstructured.Unstructured{}
+	}
+	h.objects[at] = append(h.objects[at], unstructured.Unstructured{Object: map[string]any{
+		"kind": kind, "metadata": map[string]any{"name": "gone", "namespace": "shop", "uid": uid}, "spec": template}})
+	return h
+}
+
+func asking(name, request, limit string) corev1.Container {
+	c := corev1.Container{Name: name}
+	set := func(q string) corev1.ResourceList {
+		if q == "" {
+			return nil
+		}
+		return corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(q)}
+	}
+	c.Resources = corev1.ResourceRequirements{Requests: set(request), Limits: set(limit)}
+	return c
+}
+
+// "Already in place" is what the object says now, never what a suggestion that
+// is gone lets one guess: the same object, the same container, those values.
+func TestAChangeIsInPlaceOnlyWhereTheObjectAsksForIt(t *testing.T) {
+	const both = " -c app --requests=memory=64Mi --limits=memory=64Mi -n shop"
+	for name, c := range map[string]struct {
+		kind, at string
+		uid      string
+		have     corev1.Container
+		command  string
+		sidecar  bool
+		listErr  error
+		pinless  bool
+		write    bool
+		code     string
+	}{
+		"in place":                {have: asking("app", "64Mi", "64Mi"), code: CodeApplyNoChange},
+		"in place, written anew":  {have: asking("app", "67108864", "65536Ki"), code: CodeApplyNoChange},
+		"the limit alone":         {have: asking("app", "16Mi", "64Mi"), command: " -c app --limits=memory=64Mi -n shop", code: CodeApplyNoChange},
+		"a CronJob":               {kind: "CronJob", at: "cronjobs", have: asking("app", "64Mi", "64Mi"), code: CodeApplyNoChange},
+		"a ReplicaSet":            {kind: "ReplicaSet", at: "replicasets", have: asking("app", "64Mi", "64Mi"), code: CodeApplyNoChange},
+		"a sidecar":               {have: asking("app", "64Mi", "64Mi"), sidecar: true, code: CodeApplyNoChange},
+		"another limit":           {have: asking("app", "64Mi", "128Mi"), code: CodeSuggestionGone},
+		"another request":         {have: asking("app", "512Mi", "64Mi"), code: CodeSuggestionGone},
+		"no limit":                {have: asking("app", "64Mi", ""), code: CodeSuggestionGone},
+		"a hair more":             {have: asking("app", "64Mi", "67108864001m"), code: CodeSuggestionGone},
+		"created again":           {uid: "another", have: asking("app", "64Mi", "64Mi"), code: CodeSuggestionGone},
+		"no such container":       {have: asking("web", "64Mi", "64Mi"), code: CodeSuggestionGone},
+		"another resource":        {have: asking("app", "64Mi", "64Mi"), command: " -c app --limits=ephemeral-storage=64Mi -n shop", code: CodeSuggestionGone},
+		"not readable":            {have: asking("app", "64Mi", "64Mi"), listErr: errors.New("you may not list deployments"), code: CodeSuggestionGone},
+		"no write sent before it": {have: asking("app", "64Mi", "64Mi"), pinless: true, code: CodeSuggestionGone},
+		"a write, not a dry run":  {have: asking("app", "64Mi", "64Mi"), write: true, code: CodeSuggestionGone},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if c.kind == "" {
+				c.kind, c.at = "Deployment", "deployments"
+			}
+			if c.uid == "" {
+				c.uid = "u"
+			}
+			if c.command == "" {
+				c.command = both
+			}
+			h := inPlaceShop(t, c.kind, c.at, c.uid, c.have, c.sidecar)
+			if c.listErr != nil {
+				h.listErr = map[string]error{c.at: c.listErr}
+			}
+			body := named("kubectl set resources " + strings.ToLower(c.kind) + "/gone" + c.command)
+			if c.pinless {
+				body = strings.Replace(body, `"uid":"u"`, `"uid":""`, 1)
+			}
+			step := "/preview"
+			if c.write {
+				step = "?confirm=confirm"
+			}
+			rec := post(t, h, c.at+"/shop/gone/resources"+step, body)
+			if rec.Code != http.StatusConflict || codeOf(t, rec) != c.code || len(h.asked) != 0 {
+				t.Errorf("%d %s, asked %+v", rec.Code, rec.Body.String(), h.asked)
+			}
+			if c.code == CodeApplyNoChange {
+				if q := h.queries[len(h.queries)-1]; q.Limit != 1 || q.FieldSelector != "metadata.name=gone" {
+					t.Errorf("read from the watch cache, or more than one object: %+v", q)
+				}
+			}
+		})
+	}
+}
+
+// A suggestion the page still makes, already asked for by another object of
+// that name, is not the change that was sent.
+func TestAValueInPlaceOnAnotherObjectIsNotTheChangeSent(t *testing.T) {
+	h := applyShop(t)
+	body := named(commandOf(t, h))
+	h.err = extension.ErrNoChange
+	if rec := post(t, h, shopAPI+"/preview", body); codeOf(t, rec) != CodeSuggestionGone {
+		t.Errorf("another object: %s", rec.Body.String())
+	}
+	if rec := post(t, h, shopAPI+"/preview", strings.Replace(body, `"uid":"u"`, `"uid":""`, 1)); codeOf(t, rec) != CodeApplyNoChange {
+		t.Errorf("a first look: %s", rec.Body.String())
 	}
 }

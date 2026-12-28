@@ -3,6 +3,9 @@ package rightsizing
 import (
 	"fmt"
 	"strings"
+
+	corev1 "k8s.io/api/core/v1"
+	apiresource "k8s.io/apimachinery/pkg/api/resource"
 )
 
 // Status is how a single resource bar should read: the same four words a
@@ -183,13 +186,51 @@ func ToKubectlCmd(s Suggestion) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	target, _ := kubectlTarget(change.Kind, change.Name)
+	return change.Command(), true
+}
+
+// Command is the kubectl line that makes this change.
+func (c Change) Command() string {
+	target, _ := kubectlTarget(c.Kind, c.Name)
 	flags := ""
-	if change.Request != "" {
-		flags += " --requests=" + change.Resource + "=" + change.Request
+	if c.Request != "" {
+		flags += " --requests=" + c.Resource + "=" + c.Request
 	}
-	if change.Limit != "" {
-		flags += " --limits=" + change.Resource + "=" + change.Limit
+	if c.Limit != "" {
+		flags += " --limits=" + c.Resource + "=" + c.Limit
 	}
-	return fmt.Sprintf("kubectl set resources %s -c %s%s -n %s", target, change.Container, flags, change.Namespace), true
+	return fmt.Sprintf("kubectl set resources %s -c %s%s -n %s", target, c.Container, flags, c.Namespace)
+}
+
+// Made reports whether command is a change of this container that is already
+// made: the line that would ask for exactly the request, the limit, or both, it
+// has. The command is compared whole, never read for a value.
+func Made(kind, namespace, name string, container corev1.Container, command string) bool {
+	for _, resource := range []string{"cpu", "memory", "ephemeral-storage"} {
+		have := func(list corev1.ResourceList) string {
+			q, stated := list[corev1.ResourceName(resource)]
+			if !stated || q.Sign() <= 0 {
+				return ""
+			}
+			raw := q.Value()
+			if resource == "cpu" {
+				raw = q.MilliValue()
+			}
+			// Value and MilliValue round up: a value they moved is another one.
+			text := fmtKubectl(raw, resource == "cpu")
+			if parsed, err := apiresource.ParseQuantity(text); err != nil || parsed.Cmp(q) != 0 {
+				return ""
+			}
+			return text
+		}
+		request, limit := have(container.Resources.Requests), have(container.Resources.Limits)
+		for _, pair := range [][2]string{{request, ""}, {"", limit}, {request, limit}} {
+			c := Change{Kind: kind, Namespace: namespace, Name: name, Container: container.Name,
+				Resource: resource, Request: pair[0], Limit: pair[1]}
+			if (c.Request != "" || c.Limit != "") && c.Command() == command {
+				return true
+			}
+		}
+	}
+	return false
 }
