@@ -98,7 +98,7 @@ for (const [width, high] of [
 }
 
 /** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and a day of many backups is drawn. */
-for (const width of [320, 390]) {
+for (const width of [320, 350, 360, 375, 390]) {
   for (const scene of ['cnpg', 'cnpg-cluster', 'cnpg-sick', 'cnpg-hourly']) {
     test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -124,4 +124,7 @@ test('a day of 24 backups is a full plate, and the failure among them is seen', 
   const failed = days.find((day) => day.length === 2);
   expect(failed?.map(([level]) => level)).toEqual(['bad', 'ok']);
   expect(Math.min(...(failed ?? []).map(([, height]) => height))).toBeGreaterThanOrEqual(3);
+  // Each as tall as its share: one failure of 24 is a line, not half the day.
+  expect(failed?.[0]?.[1]).toBeLessThanOrEqual(5);
+  expect(failed?.[1]?.[1]).toBeGreaterThanOrEqual(9);
 });

@@ -123,7 +123,7 @@ for (const [scene, columns] of [
   ['storage-volumes', ['Volume', 'Size']],
   ['storage-classes', ['Class']],
 ] as const) {
-  for (const width of [320, 390]) {
+  for (const width of [320, 350, 360, 375, 390]) {
     test(`at ${String(width)}, ${scene} has no table to scroll and cuts nothing, long names included`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/?scene=console-extra-${scene}&welcome=off`);
@@ -148,7 +148,7 @@ for (const [scene, columns] of [
 }
 
 /* A phone has the name and the days left; the issuer and the state are under the name. */
-for (const width of [320, 344, 390]) {
+for (const width of [320, 344, 350, 360, 375, 390]) {
   test(`at ${String(width)}, the certificates have no table to scroll, and no word is cut into pieces`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/?scene=console-extra-certmanager&welcome=off');
