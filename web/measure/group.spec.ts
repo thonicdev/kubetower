@@ -24,8 +24,16 @@ for (const width of [1280, 820, 390, 320]) {
     expect(reading).toEqual({ sideways: 0, cut: [] });
     // What is wrong is read whole on a phone, where nothing can be hovered.
     if (width < 700) {
-      const cutWhy = await page.locator('[data-group-page] tbody td:nth-child(4) > span').evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).length);
+      const cutWhy = await page.locator('[data-group-page] tbody [data-why]').evaluateAll((all) => all.filter((one) => one.scrollWidth > one.clientWidth).length);
       expect(cutWhy).toBe(0);
+      // The kind after a name is there whole, or not at all.
+      const halfKind = await page.locator('[data-group-page] tbody [data-kind-word]').evaluateAll((all) =>
+        all.filter((one) => {
+          const [word, line] = [one.getBoundingClientRect(), one.parentElement?.getBoundingClientRect()];
+          return line === undefined || word.right > line.right + 1 || (word.top < line.bottom - 1 && word.bottom > line.bottom + 1);
+        }).length,
+      );
+      expect(halfKind).toBe(0);
     }
     await expect(page.locator('[data-kind-tile="statefulsets"]')).toHaveText('StatefulSetsRefused');
   });

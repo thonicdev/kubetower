@@ -14,12 +14,13 @@ const WORKLOADS = {
   label: 'Workloads',
   deferred: false,
   items: [
+    entry('Pods', 'pods'),
     entry('Deployments', 'deployments'),
     entry('StatefulSets', 'statefulsets'),
     entry('DaemonSets', 'daemonsets'),
+    entry('ReplicaSets', 'replicasets'),
     entry('Jobs', 'jobs'),
     entry('CronJobs', 'cronjobs'),
-    entry('Pods', 'pods'),
   ],
 };
 
@@ -56,7 +57,8 @@ export const GROUP_BUSY_ANSWERS = answers({
     statefulsets: { state: 'forbidden', reason: { code: 'forbidden', message: 'You may not list statefulsets.' } },
     daemonsets: kind(11, { wrong: [{ count: 1, word: 'not on every node', tone: 'bad' }] }),
     jobs: kind(64, { wrong: [{ count: 9, word: 'failed', tone: 'bad' }] }),
-    cronjobs: kind(22, { wrong: [{ count: 2, word: 'suspended', tone: 'warn' }] }),
+    replicasets: kind(1500, { more: true }),
+    cronjobs: kind(22, { note: '2 suspended' }),
     pods: kind(1204, {
       wrong: [
         { count: 14, word: 'crash looping', tone: 'bad' },
@@ -84,6 +86,7 @@ export const GROUP_FINE_ANSWERS = answers({
     statefulsets: kind(3),
     daemonsets: kind(4),
     jobs: kind(0),
+    replicasets: kind(31),
     cronjobs: kind(1),
     pods: kind(37, { note: '37 running' }),
   },

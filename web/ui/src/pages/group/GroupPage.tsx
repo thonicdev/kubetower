@@ -29,6 +29,8 @@ export function GroupPage(): ReactNode {
   const page = useGroupPage(cluster, group, namespaces);
   const heading = nav.data?.state === 'ok' ? nav.data.data.groups.find((one) => one.key === group) : undefined;
   const title = heading?.label ?? group;
+  // While the kinds served are not all known, one of them may be missing here.
+  const known = nav.data?.state === 'ok' && nav.data.data.discovery === undefined;
   useDeclarePageFacts({ title });
 
   // The choice is the cluster's, as on a list: the kind only says that lists
@@ -45,7 +47,7 @@ export function GroupPage(): ReactNode {
           <Icon name={glyphForGroup(group)} />
         </span>
         <h1 className="text-xl font-medium">{title}</h1>
-        {page.data?.state === 'ok' && nothingWrong(page.data.data) ? (
+        {known && page.data?.state === 'ok' && nothingWrong(page.data.data) ? (
           <span data-group-fine="">
             <HeadState tone="ok">{group === 'workloads' ? 'No workload in trouble' : 'Nothing in trouble'}</HeadState>
           </span>
@@ -196,7 +198,7 @@ function Trouble({ answer }: { answer: GroupAnswer }): ReactNode {
   const rows = answer.trouble.items;
   return (
     <Panel title="Not in the state it should be in" note={`${whole(answer) ? '' : '≥ '}${String(rows.length)}`} flush>
-      <TroubleList rows={rows} />
+      <TroubleList rows={rows} columns />
     </Panel>
   );
 }

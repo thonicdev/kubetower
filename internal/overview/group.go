@@ -173,9 +173,14 @@ func within[T any](items []T, namespaces []string, namespaceOf func(*T) string) 
 }
 
 // summed takes a kind's figures from the summary the cluster's page prints, so
-// the two pages say the same count in the same words.
+// the two pages say the same count in the same words. What is said in gray there
+// is no fault, and a note here.
 func (t *GroupTile) summed(s KindSummary) {
 	t.Total = s.Total
+	if s.Class == ClassMuted {
+		t.Note = s.Note
+		return
+	}
 	if count := s.Total - s.Healthy; count > 0 {
 		word := strings.TrimPrefix(s.Note, strconv.Itoa(count)+" ")
 		t.Wrong = []WrongCount{{Count: count, Word: word, Class: s.Class}}

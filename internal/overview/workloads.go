@@ -403,8 +403,8 @@ func jobSummary(items []batchv1.Job) KindSummary {
 }
 
 // cronJobSummary counts suspension, not health: a suspension is a decision,
-// not a fault, so it is amber rather than red, and still worth saying because
-// it often answers "why did the backup not run".
+// not a fault, so it is said in gray, and still worth saying because it often
+// answers "why did the backup not run".
 func cronJobSummary(items []batchv1.CronJob) KindSummary {
 	suspended := 0
 	for i := range items {
@@ -415,7 +415,7 @@ func cronJobSummary(items []batchv1.CronJob) KindSummary {
 	s := KindSummary{Kind: "CronJobs", Slug: "cronjobs", Total: len(items), Healthy: len(items) - suspended}
 	if suspended > 0 {
 		s.Note = fmt.Sprintf("%d suspended", suspended)
-		s.Class = ClassWarn
+		s.Class = ClassMuted
 	} else if len(items) > 0 {
 		s.Class = ClassOK
 	}
