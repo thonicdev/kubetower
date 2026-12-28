@@ -8,6 +8,7 @@ import screenshot from './assets/preview.png';
  * step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Replicas', 'Backups', 'Lag'],
   description:
     'Shows every CloudNativePG cluster at a glance: its primary and replicas, how many instances are ready, switchovers and failovers, ' +
     'whether WAL archiving works, how old the last successful backup is, and when its certificates expire. Tiles filter the clusters ' +

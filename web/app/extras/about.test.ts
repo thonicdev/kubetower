@@ -36,6 +36,15 @@ describe('every shipped extra has a preview', () => {
     }
   });
 
+  // The line under its name in the list, on a phone of 320 px too.
+  it.each(extras.map((extra) => [extra.key, extra] as const))('%s says what it shows in two to four words', (_, extra) => {
+    const words = extra.about?.keywords ?? [];
+    expect(words.length).toBeGreaterThanOrEqual(2);
+    expect(words.length).toBeLessThanOrEqual(4);
+    expect(new Set(words).size).toBe(words.length);
+    expect(words.join(' · ').length).toBeLessThanOrEqual(30);
+  });
+
   it('covers the whole list', () => {
     expect(extras.length).toBeGreaterThan(0);
     expect(extras.filter((extra) => extra.about === undefined).map((extra) => extra.key)).toEqual([]);
