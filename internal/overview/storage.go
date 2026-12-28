@@ -2,6 +2,7 @@ package overview
 
 import (
 	"context"
+	"fmt"
 
 	corev1 "k8s.io/api/core/v1"
 	storagev1 "k8s.io/api/storage/v1"
@@ -54,7 +55,7 @@ func StorageGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 
 	g.answered(claimsSlug, func(t *GroupTile) []Trouble {
 		found := g.claimTrouble(ctx, namespace, claims, classes)
-		t.Total, t.Wrong = len(claims), byWord(found, rowWord)
+		t.Total, t.Wrong, t.Note = len(claims), byWord(found, rowWord), claimNote(claims)
 		return found
 	})
 	g.answered("persistentvolumes", func(t *GroupTile) []Trouble {
@@ -66,6 +67,15 @@ func StorageGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 			}
 		}
 		t.Total, t.Wrong = len(volumes), byWord(found, rowWord)
+		bound := 0
+		for i := range volumes {
+			if volumes[i].Status.Phase == corev1.VolumeBound {
+				bound++
+			}
+		}
+		if bound > 0 {
+			t.Note = fmt.Sprintf("%d bound", bound)
+		}
 		return found
 	})
 	g.answered(classesSlug, func(t *GroupTile) []Trouble {
@@ -76,6 +86,24 @@ func StorageGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 		return nil
 	})
 	return g.done(), nil
+}
+
+// claimNote is how many claims have their volume, and the room those give.
+func claimNote(claims []corev1.PersistentVolumeClaim) string {
+	bound, room := 0, int64(0)
+	for i := range claims {
+		if claims[i].Status.Phase == corev1.ClaimBound {
+			size := claims[i].Status.Capacity[corev1.ResourceStorage]
+			bound, room = bound+1, room+size.Value()
+		}
+	}
+	switch {
+	case bound == 0:
+		return ""
+	case room == 0:
+		return fmt.Sprintf("%d bound", bound)
+	}
+	return fmt.Sprintf("%d bound · %s", bound, formatBytes(room))
 }
 
 // claimKey names a claim, and the claim a pod mounts.

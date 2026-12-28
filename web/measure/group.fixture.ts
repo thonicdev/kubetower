@@ -299,7 +299,7 @@ export const STORAGE_BUSY_ANSWERS = wholeMenu('storage', {
 export const STORAGE_FINE_ANSWERS = wholeMenu('storage', {
   collectedAt: '2026-12-28T08:00:00Z',
   partial: false,
-  kinds: { persistentvolumeclaims: kind(17), persistentvolumes: kind(17), storageclasses: kind(2, { note: 'local-path by default' }) },
+  kinds: { persistentvolumeclaims: kind(9, { note: '9 bound · 214 GiB' }), persistentvolumes: kind(9, { note: '9 bound' }), storageclasses: kind(2, { note: 'local-path by default' }) },
   trouble: { state: 'empty', items: [] },
 });
 
