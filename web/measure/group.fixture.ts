@@ -89,3 +89,84 @@ export const GROUP_FINE_ANSWERS = answers({
   },
   trouble: { state: 'empty', items: [] },
 });
+
+/* The page of the Network heading, invented: Services with nothing behind them,
+   an Ingress and two routes that lead nowhere, a load balancer still waiting. */
+const GATEWAY = 'gateway.networking.k8s.io';
+const NETWORK = {
+  key: 'network',
+  label: 'Network',
+  deferred: false,
+  items: [
+    entry('Services', 'services'),
+    entry('Ingresses', 'ingresses'),
+    entry('EndpointSlices', 'endpointslices'),
+    { ...entry('IngressClasses', 'ingressclasses'), namespaced: false },
+    entry('NetworkPolicies', 'networkpolicies'),
+    entry('Gateways', `gateways.${GATEWAY}`),
+    entry('HTTPRoutes', `httproutes.${GATEWAY}`),
+  ],
+};
+const undated = (what: string, slug: string, scope: string, name: string, detail: string, tone: 'bad' | 'warn') => {
+  const { age: _age, since: _since, ...rest } = row(what, slug, scope, name, detail, tone, '');
+  return rest;
+};
+const network = (page: unknown): Readonly<Record<string, unknown>> => ({
+  ...OVERVIEW_ANSWERS,
+  [`/api/c/${CLUSTER}/nav`]: { ...nav, data: { ...nav.data, groups: nav.data.groups.map((one) => (one.key === 'network' ? NETWORK : one)) } },
+  [`/api/c/${CLUSTER}/namespaces`]: { state: 'ok', items: [{ name: 'shop' }, { name: 'billing' }] },
+  [`/api/c/${CLUSTER}/groups/network`]: { state: 'ok', data: page },
+});
+
+export const NETWORK_AT = at('group/network');
+
+export const NETWORK_BUSY_ANSWERS = network({
+  collectedAt: '2026-12-28T08:00:00Z',
+  kinds: {
+    services: kind(318, {
+      wrong: [
+        { count: 4, word: 'no endpoint', tone: 'bad' },
+        { count: 1, word: 'no address', tone: 'warn' },
+      ],
+    }),
+    ingresses: kind(96, { wrong: [{ count: 2, word: 'no backend', tone: 'bad' }] }),
+    endpointslices: kind(342),
+    ingressclasses: kind(2),
+    networkpolicies: kind(500, { more: true }),
+    [`gateways.${GATEWAY}`]: kind(3),
+    [`httproutes.${GATEWAY}`]: kind(41, {
+      wrong: [
+        { count: 1, word: 'no backend', tone: 'bad' },
+        { count: 1, word: 'not accepted', tone: 'bad' },
+      ],
+    }),
+  },
+  trouble: {
+    state: 'ok',
+    items: [
+      row('HTTPRoute', `httproutes.${GATEWAY}`, 'media', 'media-upload', 'NotAllowedByListeners', 'bad', '4h'),
+      row('HTTPRoute', `httproutes.${GATEWAY}`, 'media', 'media-preview', 'BackendNotFound', 'bad', '4h'),
+      undated('Service', 'services', 'shop', 'checkout-api', 'No ready endpoint · 0 of 6', 'bad'),
+      undated('Service', 'services', 'billing', 'invoice-render-with-a-name-longer-than-its-column-has-room-for', 'No ready endpoint · 0 of 2', 'bad'),
+      undated('Service', 'services', 'catalog', 'search-indexer', 'No ready endpoint · 0 of 3', 'bad'),
+      undated('Service', 'services', 'billing', 'legacy-reports', 'No pod selected', 'bad'),
+      undated('Ingress', 'ingresses', 'billing', 'pay', 'Service payments-v1 not found', 'bad'),
+      undated('Ingress', 'ingresses', 'ops', 'status-page', 'Port 8081 not on Service status', 'bad'),
+      undated('Service', 'services', 'ingress', 'edge-public', 'Load balancer pending', 'warn'),
+    ],
+  },
+});
+
+export const NETWORK_FINE_ANSWERS = network({
+  collectedAt: '2026-12-28T08:00:00Z',
+  kinds: {
+    services: kind(24, { note: '2 load balancers' }),
+    ingresses: kind(9, { note: '11 hosts' }),
+    endpointslices: kind(26),
+    ingressclasses: kind(1),
+    networkpolicies: kind(3),
+    [`gateways.${GATEWAY}`]: kind(1),
+    [`httproutes.${GATEWAY}`]: kind(4),
+  },
+  trouble: { state: 'empty', items: [] },
+});
