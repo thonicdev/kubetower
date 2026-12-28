@@ -37,6 +37,7 @@ export function Named({
   title,
   mark,
   columns = false,
+  broken = false,
 }: {
   reference: Ref;
   scope: Ref | undefined;
@@ -44,12 +45,14 @@ export function Named({
   mark?: ReactNode;
   /** The namespace has a column of its own where the list is wide. */
   columns?: boolean;
+  /** On a phone the name is whole, on as many lines as it needs. */
+  broken?: boolean;
 }): ReactNode {
   const inside = placed(scope);
   return (
     <span className="flex min-w-0 items-baseline gap-1.5">
       <span className="min-w-0">
-        <RefLink reference={reference} title={title} fill />
+        <RefLink reference={reference} title={title} fill broken={broken} />
       </span>
       {mark}
       {inside === undefined ? null : (
@@ -70,8 +73,25 @@ export function nameTitle(scope: Ref | undefined, name: string, kind?: string): 
 /** The longest kind a 32 wide column holds whole. */
 const SHORT_KIND = 'ClusterRoleBinding'.length;
 
-function TroubleRow({ row, columns, longKinds, dated }: { row: TroubleEntry; columns: boolean; longKinds: boolean; dated: boolean }): ReactNode {
+/** The longest name the narrowest phone holds on a line. */
+const SHORT_NAME = 22;
+
+function TroubleRow({
+  row,
+  columns,
+  longKinds,
+  dated,
+  spaced,
+}: {
+  row: TroubleEntry;
+  columns: boolean;
+  longKinds: boolean;
+  dated: boolean;
+  spaced: boolean;
+}): ReactNode {
   const inside = placed(row.scope);
+  // A name made of a domain has places to break at, and its end says which it is.
+  const broken = columns && row.object.text.length > SHORT_NAME && row.object.text.includes('.');
   return (
     <tr className={`${LINE_ROW} max-md:grid-cols-[auto_auto_minmax(0,1fr)_auto]`}>
       <td className={`${LINE_CELL} ${bodyCell(false, PAD)}`}>
@@ -91,11 +111,11 @@ function TroubleRow({ row, columns, longKinds, dated }: { row: TroubleEntry; col
         </td>
       )}
       <td className={`${LINE_CELL} ${dated ? 'max-md:col-span-2' : 'max-md:col-span-3'} max-md:col-start-2 max-md:row-start-1 ${bodyCell(false, PAD)}`}>
-        <span className={columns ? 'block max-md:flex max-md:h-5 max-md:flex-wrap max-md:gap-x-2 max-md:overflow-hidden md:w-52 md:@2xl:w-72' : 'block md:w-52 md:@2xl:w-72 md:@5xl:w-96'}>
-          <Named reference={row.object} scope={row.scope} title={nameTitle(row.scope, row.object.text, row.kind?.text)} columns={columns} />
+        <span className={columns && !broken ? 'block max-md:flex max-md:h-5 max-md:flex-wrap max-md:gap-x-2 max-md:overflow-hidden md:w-52 md:@2xl:w-72' : columns ? 'block md:w-52 md:@2xl:w-72' : 'block md:w-52 md:@2xl:w-72 md:@5xl:w-96'}>
+          <Named reference={row.object} scope={row.scope} title={nameTitle(row.scope, row.object.text, row.kind?.text)} columns={columns} broken={broken} />
           {/* On a phone after the name where the line has room for it whole:
               one that has none wraps, out of the line. */}
-          {columns ? (
+          {columns && !broken ? (
             <span className="text-xs/5 text-muted md:hidden" aria-hidden data-kind-word="">
               {row.kind?.text}
             </span>
@@ -109,9 +129,11 @@ function TroubleRow({ row, columns, longKinds, dated }: { row: TroubleEntry; col
               {row.kind?.text ?? '—'}
             </span>
           </td>
-          <td className={`${WIDE_ONLY} ${bodyCell(false, PAD)}`}>
-            <span className="block w-32">{inside === undefined ? '—' : <RefLink reference={inside} fill quiet />}</span>
-          </td>
+          {spaced ? (
+            <td className={`${WIDE_ONLY} ${bodyCell(false, PAD)}`}>
+              <span className="block w-32">{inside === undefined ? '—' : <RefLink reference={inside} fill quiet />}</span>
+            </td>
+          ) : null}
         </>
       ) : null}
       {/* What takes what the other columns leave, on one line, and is whole on
@@ -159,6 +181,7 @@ export function TroubleList({
   const longKinds = rows.some((row) => (row.kind?.text.length ?? 0) > SHORT_KIND);
   // Of the whole list and not of the page shown: a column does not come and go.
   const dated = rows.some((row) => row.age !== undefined);
+  const spaced = rows.some((row) => placed(row.scope) !== undefined);
   return (
     <Paged items={rows} size={ATTENTION_ROWS} what={label}>
       {(shown) => (
@@ -173,7 +196,7 @@ export function TroubleList({
             ...(columns
               ? [
                   { key: 'kind-column', text: 'Kind', className: WIDE_ONLY },
-                  { key: 'namespace-column', text: 'Namespace', className: WIDE_ONLY },
+                  ...(spaced ? [{ key: 'namespace-column', text: 'Namespace', className: WIDE_ONLY }] : []),
                 ]
               : []),
             { key: 'what', text: 'What' },
@@ -181,7 +204,7 @@ export function TroubleList({
           ]}
         >
           {shown.map((row, index) => (
-            <TroubleRow key={`${row.object.text}:${String(index)}`} row={row} columns={columns} longKinds={longKinds} dated={dated} />
+            <TroubleRow key={`${row.object.text}:${String(index)}`} row={row} columns={columns} longKinds={longKinds} dated={dated} spaced={spaced} />
           ))}
         </PanelTable>
       )}

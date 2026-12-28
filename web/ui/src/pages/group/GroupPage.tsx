@@ -1,4 +1,4 @@
-import { Fragment, useEffect, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 
 import { useNamespaces, useNav, useNavGroup, useNavOccupancy, type NavGroup, type Ref, type ValueResult } from '../../api';
@@ -167,12 +167,6 @@ function Tiles({
   );
 }
 
-/** A name's words, where a line may end: `HorizontalPodAutoscalers` is one word
- *  to a browser, and too long for a tile on the narrowest phone. */
-function wordsOf(name: string): string[] {
-  return name.split(/(?=[A-Z][a-z])|(?<=\.)/);
-}
-
 function KindTile({
   slug,
   item,
@@ -207,12 +201,7 @@ function KindTile({
             title={item.hint}
             className={`min-w-0 flex-1 truncate text-sm font-semibold after:absolute after:inset-0 max-[359px]:whitespace-normal ${focusRingTight}`} /* style-allow: the narrowest phone */
           >
-            {wordsOf(item.text).map((word, index) => (
-              <Fragment key={index}>
-                {index === 0 ? null : <wbr />}
-                {word}
-              </Fragment>
-            ))}
+            <Breakable name={item.text} />
           </Link>
           {read === undefined ? null : (
             <span className="shrink-0 text-sm font-semibold tabular-nums">

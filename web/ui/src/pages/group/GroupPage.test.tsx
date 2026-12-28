@@ -191,8 +191,9 @@ describe("the page of one of the menu's headings", () => {
     expect(page.querySelector('[data-kind-column]')?.textContent).toBe('ClusterRoleBinding');
     expect(page.querySelector('tbody a[href="/c/prod/clusterrolebindings/legacy"]')?.textContent).toBe('legacy');
     expect(page.querySelector('[data-why]')?.textContent).toBe('ClusterRole metrics-v1 not found');
-    // No row has a date, so there is no column of dashes.
-    expect([...page.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['State', 'Namespace', 'Name', 'Kind', 'Namespace', 'What']);
+    // No row has a date nor a namespace, so there is no column of dashes for
+    // either; the first `Namespace` is a phone's.
+    expect([...page.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['State', 'Namespace', 'Name', 'Kind', 'What']);
     // Nor a dash on a phone, before what is wrong: it is only heard.
     const phone = [...page.querySelectorAll('tbody td.md\\:hidden')];
     expect(phone.map((one) => [one.textContent, one.classList.contains('max-md:sr-only')])).toEqual([['—', true]]);
@@ -230,6 +231,16 @@ describe("the page of one of the menu's headings", () => {
     // Definitions are in no namespace: there is none to choose.
     expect(page.textContent).not.toContain('All namespaces');
     expect(fine(page)).not.toBeNull();
+  });
+
+  it('breaks the long name of a definition after a dot on a phone, and cuts no other', async () => {
+    const row = (name: string) => ({ kind: { text: 'CustomResourceDefinition' }, scope: { text: '—' }, object: { text: name }, detail: 'Deleting', tone: 'warn', age: '6h' });
+    const trouble = { state: 'ok', items: [row('kafkarebalances.kafka.strimzi.io'), row('widgets.example.com')] };
+    const page = await open(apiGroups('custom-resources', { ...fineTrouble, trouble, kinds: { 'keda.sh': kind(2) } }), '/c/prod/group/custom-resources');
+    const names = [...page.querySelectorAll('tbody tr')].map((line) => line.querySelector('[title*="CustomResourceDefinition "]'));
+    expect(names.map((one) => one?.textContent)).toEqual(['kafkarebalances.kafka.strimzi.io', 'widgets.example.com']);
+    expect(names.map((one) => one?.querySelectorAll('wbr').length)).toEqual([3, 0]);
+    expect(names.map((one) => one?.classList.contains('truncate'))).toEqual([false, true]);
   });
 
   it('draws the kinds of one API group, under Custom Resources in the menu', async () => {

@@ -46,6 +46,11 @@ for (const width of [1280, 820, 390, 320]) {
       );
       expect(halfKind).toBe(0);
     }
+    // A definition's name says which it is by its end.
+    if (width < 700 && scene === 'group-custom') {
+      const name = page.locator('[data-group-page] tbody [title*="kafkarebalances"]');
+      expect(await name.evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0);
+    }
     // Where the kind has a column of its own, it is read whole there.
     const cutKind = await page.locator('[data-group-page] tbody [data-kind-column]').evaluateAll((all) =>
       all.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent),
