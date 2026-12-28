@@ -408,7 +408,7 @@ test('a long kind name is one row high in the kinds column', async ({ page }) =>
   await page.reload();
   const long = page.locator('#menu a[data-kind="horizontalpodautoscalers"]');
   await long.waitFor({ state: 'attached' });
-  if (!(await long.isVisible())) await page.locator('details[data-group="workloads"] > summary').click();
+  if (!(await long.isVisible())) await page.locator('[data-group="workloads"] [data-group-toggle]').click();
   const heights = await page.evaluate(() =>
     [...document.querySelectorAll('#menu a[data-kind]')].map((row) => row.getBoundingClientRect().height),
   );
