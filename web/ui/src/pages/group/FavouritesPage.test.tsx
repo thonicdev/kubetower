@@ -1,9 +1,11 @@
 import { act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { Ref } from '../../api';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { setKindsMemory } from '../../shell/kindsMemory';
 import { resetNamespaceMemory } from '../../shell/namespaceMemory';
+import { forgetOtherClusters, rememberGroup } from '../../shell/navMemory';
 import { mountApp, stubFetch, type MountedApp } from '../../testing/harness';
 
 beforeEach(() => {
@@ -13,12 +15,13 @@ afterEach(() => {
   vi.unstubAllGlobals();
   resetKeyboardStack();
   resetNamespaceMemory();
+  forgetOtherClusters([]);
   setKindsMemory({ showUnused: false, favourites: {} });
   localStorage.clear();
 });
 
 const entry = (text: string, slug: string, cluster = 'prod') => ({ text, href: `/c/${cluster}/${slug}`, namespaced: true });
-const group = (key: string, label: string, items: unknown[]) => ({ key, label, deferred: false, items });
+const group = (key: string, label: string, items: Ref[]) => ({ key, label, deferred: false, items });
 const wrong = [{ count: 2, word: 'not ready', tone: 'bad' }];
 const figures = {
   deployments: { state: 'ok', data: { total: 12, more: false, wrong, unread: 'pods not read' } },
@@ -33,6 +36,8 @@ const menuOf = (cluster: string) => ({
       groups: [
         group('workloads', 'Workloads', [entry('Deployments', 'deployments', cluster), entry('Pods', 'pods', cluster)]),
         group('configuration', 'Configuration', [entry('Secrets', 'secrets', cluster)]),
+        group('cluster', 'Cluster', [{ text: 'Nodes', href: `/c/${cluster}/nodes`, namespaced: false }]),
+        { ...group('custom-resources', 'Custom Resources', []), deferred: true },
         group('extra', 'Extra', [{ text: 'Kafka Explorer', href: `/c/${cluster}/x/kafka` }]),
       ],
     },
@@ -169,6 +174,42 @@ describe('the page of the favorites', () => {
     await waitFor(() => {
       expect(tiles(read)).toEqual(['Deployments32 suspended']);
     });
+  });
+
+  it('says that a favorite just marked is being read, and not that it was not', async () => {
+    setKindsMemory({ showUnused: false, favourites: { prod: ['deployments'] } });
+    const page = await open(undefined, [], undefined, (nth) => (nth === 1 ? undefined : never()));
+    const read = 'Deployments12Failing2 not readypods not read';
+    await waitFor(() => {
+      expect(tiles(page)).toEqual([read]);
+    });
+    act(() => {
+      setKindsMemory({ showUnused: false, favourites: { prod: ['deployments', 'pods'] } });
+    });
+    await waitFor(() => {
+      expect(tiles(page)).toEqual([read, 'Pods…']);
+    });
+  });
+
+  it('opens a kind that is in no namespace without the one chosen', async () => {
+    setKindsMemory({ showUnused: false, favourites: { prod: ['nodes', 'deployments'] } });
+    const page = await open('/c/prod/group/favourites?namespace=shop');
+    const links = [...page.querySelectorAll('[data-kind-tile] a')].map((one) => one.getAttribute('href'));
+    expect(links).toEqual(['/c/prod/nodes', '/c/prod/deployments?namespace=shop']);
+  });
+
+  it('has a custom resource once its heading was opened, and none the cluster no longer has', async () => {
+    setKindsMemory({ showUnused: false, favourites: { prod: ['widgets.example.com', 'gone.example.com', 'deployments'] } });
+    const names = (page: HTMLElement) => [...page.querySelectorAll('[data-kind-tile]')].map((one) => one.getAttribute('data-kind-tile'));
+    expect(names(await open())).toEqual(['deployments']);
+    app.view.unmount();
+
+    const opened = { ...group('example.com', 'example.com', [entry('Widgets', 'widgets.example.com')]) };
+    rememberGroup('prod', 'custom-resources', { key: 'custom-resources', label: 'Custom Resources', deferred: false, items: [], groups: [opened] }, Date.now());
+    const asked: string[] = [];
+    expect(names(await open(undefined, asked))).toEqual(['widgets.example.com', 'deployments']);
+    expect(figuresAsked(asked).join()).toContain('widgets.example.com');
+    expect(figuresAsked(asked).join()).not.toContain('gone.example.com');
   });
 
   it('is opened by the heading of the menu', async () => {
