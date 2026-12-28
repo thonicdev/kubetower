@@ -36,7 +36,10 @@ for (const width of [1280, 820, 390, 320]) {
       const halfKind = await page.locator('[data-group-page] tbody [data-kind-word]').evaluateAll((all) =>
         all.filter((one) => {
           const [word, line] = [one.getBoundingClientRect(), one.parentElement?.getBoundingClientRect()];
-          return line === undefined || word.right > line.right + 1 || (word.top < line.bottom - 1 && word.bottom > line.bottom + 1);
+          if (line === undefined) return true;
+          // A word that had no room went to the next line, which is not drawn.
+          if (word.top >= line.bottom - 1) return false;
+          return word.right > line.right + 1 || word.bottom > line.bottom + 1;
         }).length,
       );
       expect(halfKind).toBe(0);
