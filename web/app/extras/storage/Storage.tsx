@@ -240,7 +240,7 @@ const UNDER = 'block text-2xs text-muted @xl:hidden';
 /** The first column takes what the others leave, and its names break there: some
  *  charts' claims have names of 70 characters, which pushed the last columns out.
  *  Its heading asks for no width, so that the font does not decide what fits. */
-const FIRST = 'min-w-16 whitespace-normal wrap-anywhere';
+const FIRST = 'min-w-16 whitespace-normal wrap-anywhere @max-3xs:pr-0';
 const FIRST_HEAD = 'max-w-0 truncate';
 
 /** A name in another column takes its own width up to a cap, then breaks. */
