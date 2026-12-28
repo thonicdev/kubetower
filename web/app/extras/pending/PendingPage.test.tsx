@@ -168,12 +168,42 @@ describe('Pending', () => {
     expect(fetch).toHaveBeenCalledTimes(1);
   });
 
+  it('says and draws the reason of the word it files a pod under, not another one', async () => {
+    const reasons = (main: Category, text: string, nodes: number, other: string, rest: number): Partial<Row> => ({
+      verdict: { total: 12, reasons: [{ text, nodes, category: main }, { text: other, nodes: rest, category: 'resources' }] },
+    });
+    stub(page([
+      row('opensearch-data-3', 'volumes', reasons('volumes', 'node(s) had volume node affinity conflict', 8, 'Insufficient cpu', 4)),
+      row('ledger-0', 'podAffinity', reasons('podAffinity', "node(s) didn't match pod anti-affinity rules", 9, 'Insufficient memory', 3)),
+      row('trainer-gpu-0', 'nodeAffinity', reasons('nodeAffinity', "node(s) didn't match Pod's node affinity/selector", 10, 'Insufficient nvidia.com/gpu', 2)),
+    ]));
+    mount();
+    await screen.findByText('ledger-0');
+    const said = (name: string) => {
+      const line = document.querySelector(`[data-row="shop/${name}"]`);
+      return [line?.querySelector('[data-why]')?.textContent, line?.querySelector('[data-slots]')?.getAttribute('data-slots')];
+    };
+    expect(said('opensearch-data-3')).toEqual(['Volumes · node(s) had volume node affinity conflict (8/12 nodes) + 1 more', '8/12']);
+    expect(said('ledger-0')).toEqual(["Pod affinity · node(s) didn't match pod anti-affinity rules (9/12 nodes) + 1 more", '9/12']);
+    expect(said('trainer-gpu-0')).toEqual(["Node selector · node(s) didn't match Pod's node affinity/selector (10/12 nodes) + 1 more", '10/12']);
+  });
+
   it('leads a row with the reason that blocks the pod, the control-plane taint after it', async () => {
     const taint = { text: 'node(s) had untolerated taint {node-role.kubernetes.io/control-plane: }', nodes: 1, category: 'taints' as const };
     const mem = { text: 'Insufficient memory', nodes: 3, category: 'resources' as const };
     stub(page([row('big', 'resources', { verdict: { total: 4, reasons: [taint, mem] } })]));
     mount();
     expect(await screen.findByText(/Insufficient memory \(3\/4 nodes\) \+ 1 more/)).toBeTruthy();
+  });
+
+  it('names what blocks the pod where most nodes are of the control plane, and finds it by its category', async () => {
+    const taint = { text: 'node(s) had untolerated taint {node-role.kubernetes.io/control-plane: }', nodes: 3, category: 'taints' as const };
+    const cpu = { text: 'Insufficient cpu', nodes: 1, category: 'resources' as const };
+    stub(page([row('small', 'resources', { verdict: { total: 4, reasons: [taint, cpu] } }), row('alone', 'taints', { verdict: { total: 3, reasons: [taint] } })]));
+    mount('/c/prod/x/pending?cat=resources');
+    await screen.findByText('small');
+    expect(document.querySelector('[data-row="shop/small"] [data-why]')?.textContent).toBe('Resources · Insufficient cpu (1/4 nodes) + 1 more');
+    expect(document.querySelector('[data-row="shop/alone"]')).toBeNull();
   });
 
   it('opens filtered from ?namespace= and writes the choice back by replacing the entry', async () => {

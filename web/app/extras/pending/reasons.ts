@@ -1,4 +1,4 @@
-import type { Reason } from './data';
+import type { Category, Reason, Verdict } from './data';
 
 /**
  * The reasons in the order a row leads with: what the pod asks for that no
@@ -9,10 +9,12 @@ import type { Reason } from './data';
  */
 const LEAD = ['resources', 'nodeAffinity', 'podAffinity', 'spread', 'volumes'];
 
+const controlPlane = (r: Reason) => r.category === 'taints' && /node-role\.kubernetes\.io\/(control-plane|master)/.test(r.text);
+
 function rank(r: Reason): number {
   const lead = LEAD.indexOf(r.category);
   if (lead >= 0) return lead;
-  if (r.category === 'taints' && /node-role\.kubernetes\.io\/(control-plane|master)/.test(r.text)) return LEAD.length + 1;
+  if (controlPlane(r)) return LEAD.length + 1;
   return LEAD.length;
 }
 
@@ -21,6 +23,16 @@ export function orderedReasons(reasons: readonly Reason[] | null | undefined): R
     .map((r, i) => ({ r, i }))
     .sort((a, b) => rank(a.r) - rank(b.r) || a.i - b.i)
     .map(({ r }) => r);
+}
+
+/** What to say beside the word a pod is filed under: the reason of that very
+ *  category, the one that refused the most nodes. One with no count refused
+ *  them all, and the control-plane taint counts only alone, as the server has it. */
+export function mainReason(r: { main: Category; verdict: Verdict }): Reason | undefined {
+  const nodes = (reason: Reason) => (reason.nodes < 0 ? Infinity : reason.nodes);
+  const filed = (r.verdict.reasons ?? []).filter((reason) => reason.category === r.main);
+  const own = filed.some((reason) => !controlPlane(reason)) ? filed.filter((reason) => !controlPlane(reason)) : filed;
+  return own.reduce<Reason | undefined>((most, reason) => (most === undefined || nodes(reason) > nodes(most) ? reason : most), undefined) ?? leadReason(r.verdict.reasons);
 }
 
 export function leadReason(reasons: readonly Reason[] | null | undefined): Reason | undefined {

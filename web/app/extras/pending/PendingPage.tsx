@@ -18,7 +18,7 @@ import {
 } from './data';
 import { Outline, Slots, levelOf } from './figures';
 import { NodeBars, QuotaBar, SectionNote } from './parts';
-import { leadReason } from './reasons';
+import { mainReason } from './reasons';
 import { PodView } from './PodView';
 
 /** The filter that shows the workloads whose pods could not be created. */
@@ -212,7 +212,7 @@ function PodList({ cluster, rows, read, picked, onPick }: { cluster: string; row
  */
 function PodRow({ cluster, row: r, read, picked, onPick }: { cluster: string; row: Row; read: string; picked: boolean; onPick: () => void }): ReactNode {
   const level = levelOf(r.main);
-  const first = r.stage === 'unschedulable' ? leadReason(r.verdict.reasons) : undefined;
+  const first = r.stage === 'unschedulable' ? mainReason(r) : undefined;
   const closest =
     r.closest === undefined ? null : (
       <>
@@ -269,9 +269,9 @@ function PodRow({ cluster, row: r, read, picked, onPick }: { cluster: string; ro
   );
 }
 
-/** The reason in one line: the most significant reason with its count. */
+/** The reason in one line: that of the word before it, with its count. */
 function summary(r: Row): string {
-  const first = leadReason(r.verdict.reasons);
+  const first = mainReason(r);
   if (r.stage !== 'unschedulable' || first === undefined) return r.message;
   const more = (r.verdict.reasons?.length ?? 1) - 1;
   const nodes = first.nodes < 0 ? '' : r.verdict.total > 0 ? ` (${first.nodes}/${r.verdict.total} nodes)` : '';
