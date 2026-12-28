@@ -195,3 +195,22 @@ func TestACustomResourceWhoseDefinitionIsRefusedIsRefused(t *testing.T) {
 		t.Errorf("secrets: %s; want their figure", got)
 	}
 }
+
+// A claim that names its volume is judged by that volume.
+func TestTheFigureOfTheClaimsReadsTheVolumesTheyName(t *testing.T) {
+	objects := &fakeObjects{}
+	s, _, _ := occupancyServer(t, false, objects, []string{"default"}, nil)
+	figures, fail := apiReads{s: s}.KindFigures(context.Background(), "prod", []string{"persistentvolumeclaims"}, nil)
+	if fail != nil {
+		t.Fatalf("KindFigures: %+v", fail)
+	}
+	if len(figures.Kinds) != 1 {
+		t.Errorf("figures of %v; want the claims alone", figures.Kinds)
+	}
+	asked := objects.pathsAsked()
+	for _, kind := range []string{"/persistentvolumes", "/storageclasses"} {
+		if !slices.ContainsFunc(asked, func(path string) bool { return strings.HasSuffix(path, kind) }) {
+			t.Errorf("%s was not read: %v", kind, asked)
+		}
+	}
+}

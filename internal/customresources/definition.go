@@ -50,33 +50,44 @@ func definitionFrom(object *unstructured.Unstructured) (Definition, bool) {
 		// Unserved, but a version still lets an error name the kind fully.
 		definition.Version = versions[0].name
 	}
-	definition.Unready, definition.Since = unready(object)
+	definition.Unready, definition.NameConflict, definition.Since = conditionsOf(object)
 	if at := object.GetDeletionTimestamp(); at != nil {
 		definition.Deleting, definition.Since = true, at.Time
 	}
 	return definition, true
 }
 
-// unready is why a CRD is not established, in the condition that says it: a
-// refused name before the Established that follows from it. A CRD the API server
-// has written no condition on yet says nothing.
-func unready(object *unstructured.Unstructured) (why string, since time.Time) {
+// conditionsOf is what a CRD's conditions say is wrong. It is served from the
+// moment it is Established, and stays so when a name it asks for later, a short
+// one for instance, is another's: that is a conflict, and no CRD out of service.
+// Of one that is not, the refused name is said before the Established that follows
+// from it. A CRD the API server has written no condition on yet says nothing.
+func conditionsOf(object *unstructured.Unstructured) (unready, conflict string, since time.Time) {
 	conditions, _, _ := unstructured.NestedSlice(object.Object, "status", "conditions")
-	for _, want := range []string{"NamesAccepted", "Established"} {
+	why, established := "", false
+	for _, want := range []string{"Established", "NamesAccepted"} {
 		for _, one := range conditions {
 			condition, _ := one.(map[string]any)
-			if nestedString(condition, "type") != want || nestedString(condition, "status") != "False" {
+			if nestedString(condition, "type") != want {
 				continue
 			}
-			since, _ = time.Parse(time.RFC3339, nestedString(condition, "lastTransitionTime"))
-			reason := nestedString(condition, "reason")
-			if reason == "" {
-				reason = "False"
+			switch nestedString(condition, "status") {
+			case "True":
+				established = established || want == "Established"
+			case "False":
+				since, _ = time.Parse(time.RFC3339, nestedString(condition, "lastTransitionTime"))
+				reason := nestedString(condition, "reason")
+				if reason == "" {
+					reason = "False"
+				}
+				why = want + ": " + reason
 			}
-			return want + ": " + reason, since
 		}
 	}
-	return "", time.Time{}
+	if established {
+		return "", why, since
+	}
+	return why, "", since
 }
 
 // version is one entry of spec.versions. There is no `storage` field: the API

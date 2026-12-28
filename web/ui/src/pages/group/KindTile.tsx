@@ -14,7 +14,7 @@ import type { GroupKind } from './data';
 export const TILES = 'grid grid-cols-1 gap-3 max-sm:gap-2 sm:grid-cols-[repeat(auto-fill,minmax(calc(var(--spacing)*72),1fr))]';
 export const TILE =
   'relative flex min-h-16 min-w-0 items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2 hover:bg-panel-2 max-sm:min-h-14 max-[359px]:gap-2 max-[359px]:px-2'; /* style-allow: the narrowest phones, where the longest kind's name was cut */
-export const NAME = `min-w-0 flex-1 truncate text-sm font-semibold after:absolute after:inset-0 max-[359px]:whitespace-normal ${focusRingTight}`; /* style-allow: the narrowest phone */
+export const NAME = `min-w-0 flex-1 text-sm font-semibold after:absolute after:inset-0 ${focusRingTight}`;
 
 /** A kind, how many there are, and what is wrong among them. */
 export function KindTile({

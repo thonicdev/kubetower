@@ -141,12 +141,13 @@ export function Treemap({ areas, height, label, old = false, onMore }: { areas: 
 }
 
 function Named({ a }: { a: Area }): ReactNode {
-  const look = `flex items-center gap-1.5 rounded-md border bg-panel px-2 py-1 text-xs ${a.level === 'bad' ? 'border-bad/60' : a.level === 'warn' ? 'border-warn/60' : 'border-line'}`;
+  // On a phone what is wrong goes under a name that leaves it no room.
+  const look = `flex items-center gap-1.5 rounded-md border bg-panel px-2 py-1 text-xs max-sm:flex-wrap max-sm:gap-y-0 ${a.level === 'bad' ? 'border-bad/60' : a.level === 'warn' ? 'border-warn/60' : 'border-line'}`;
   const inside = (
     <>
       <Mark level={a.level} size={11} />
-      <span className="truncate font-medium">{a.label}</span>
-      <span className="shrink-0 text-muted tabular-nums">{a.wrong ?? a.sub}</span>
+      <span className="truncate font-medium max-sm:min-w-0">{a.label}</span>
+      <span className="shrink-0 text-muted tabular-nums max-sm:min-w-0 max-sm:shrink">{a.wrong ?? a.sub}</span>
     </>
   );
   const title = a.title ?? `${a.label} · ${a.sub}`;

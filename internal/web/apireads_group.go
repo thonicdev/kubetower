@@ -123,7 +123,8 @@ func (r apiReads) customDefinitions(ctx context.Context, name string, client *cl
 		if !wanted(d.Slug(), d.Group) {
 			continue
 		}
-		definitions = append(definitions, overview.Definition{Name: d.Slug(), APIGroup: d.Group, Unready: d.Unready, Deleting: d.Deleting, Since: d.Since})
+		definitions = append(definitions, overview.Definition{Name: d.Slug(), APIGroup: d.Group,
+			Unready: d.Unready, NameConflict: d.NameConflict, Deleting: d.Deleting, Since: d.Since})
 		kinds = append(kinds, overview.GroupKind{Slug: d.Slug(), Question: definitionQuestion(d)})
 	}
 	// The kinds are the menu's, and the state of their definitions the person's

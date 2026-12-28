@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
+import { brokenWords, cutText } from './words';
 
 /* The consumer groups and the ACLs of Kafka Explorer stay in the narrowest phones. */
 for (const width of [320, 390]) {
@@ -12,7 +13,7 @@ for (const width of [320, 390]) {
     });
   }
 
-  for (const scene of ['cluster', 'large', 'large-brokers', 'groups', 'groups-unread', 'topic-groups', 'group', 'group-members', 'acls', 'acls-cut', 'user-one', 'user-refused', 'topics-hidden', 'brokers-hidden']) {
+  for (const scene of ['cluster', 'map', 'unread', 'gone', 'large', 'large-brokers', 'groups', 'groups-unread', 'topic-groups', 'group', 'group-members', 'acls', 'acls-cut', 'user-one', 'user-refused', 'topics-hidden', 'brokers-hidden']) {
     test(`at ${String(width)} ${scene} draws nothing past the edge`, async ({ page }) => {
       await page.setViewportSize({ width, height: 844 });
       await page.goto(`/?scene=extra-kafka-${scene}`);
@@ -29,11 +30,49 @@ for (const width of [320, 390]) {
   }
 }
 
+/** On a phone what is said of the cluster has the page's width under the drawing, and the counts share a line. */
+for (const width of [320, 350, 360, 375, 390]) {
+  for (const [scene, lines] of [['groups', width < 375 ? 2 : 1], ['acls', width < 375 ? 2 : 1]] as const) {
+    test(`at ${String(width)} in the console, the head of ${scene} is short: a line for each listener, the counts together`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-kafka-${scene}&welcome=off`);
+      await page.locator('[data-filter]').first().waitFor();
+      const drawn = await page.evaluate(() => {
+        const box = (e: Element | null) => e?.getBoundingClientRect() ?? new DOMRect();
+        const facts = document.querySelector('[data-cluster-facts]');
+        return {
+          under: box(facts).top >= box(document.querySelector('[data-kafka-cluster] header svg')).bottom - 1,
+          wide: box(facts).width === box(facts?.closest('header') ?? null).width,
+          listeners: [...document.querySelectorAll('[data-listener]')].map((e) => e.getClientRects().length === 1 && e.getBoundingClientRect().height < 24),
+          lines: new Set([...document.querySelectorAll('[data-filter]')].map((e) => Math.round(e.getBoundingClientRect().top))).size,
+          cut: [...document.querySelectorAll('[data-filter] span')].filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.textContent),
+        };
+      });
+      const { lines: taken, ...rest } = drawn;
+      expect(rest).toEqual({ under: true, wide: true, listeners: [true, true, true], cut: [] });
+      expect(taken).toBeLessThanOrEqual(lines);
+    });
+  }
+}
+
 /** What is wrong is said on arrival, whatever its size and however many there are. */
 for (const width of [390, 820, 1280]) {
-  test(`at ${String(width)} a topic that is offline or under-replicated is named without a press`, async ({ page }) => {
+  test(`at ${String(width)} the topics that are not well are the first of the list, on the first screen`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/?scene=extra-kafka-small');
+    await page.goto('/?scene=console-extra-kafka-small&welcome=off');
+    const rows = page.locator('[data-topic]');
+    await rows.first().waitFor();
+    await expect(rows.first()).toContainText('gone-offline');
+    await expect(rows.nth(1)).toContainText('2 under-replicated');
+    const box = await rows.nth(1).boundingBox();
+    expect((box?.y ?? 1e9) + (box?.height ?? 0)).toBeLessThan(900);
+  });
+}
+
+for (const width of [390, 820, 1280]) {
+  test(`at ${String(width)} a topic that is offline or under-replicated is named above the map`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=extra-kafka-small-map');
     const named = page.locator('[data-small-area="tiny-under"]');
     await named.waitFor();
     expect(await page.locator('[data-area="tiny-under"]').evaluate((e) => e.getBoundingClientRect().height * e.getBoundingClientRect().width)).toBeLessThan(400);
@@ -86,4 +125,26 @@ for (const [width, columns, high] of [
     expect(new Set(boxes.map((b) => `${b.width.toFixed(1)}x${b.height.toFixed(1)}`)).size).toBe(1);
     expect((boxes.at(-1)?.bottom ?? 0) - (boxes[0]?.top ?? 0)).toBeLessThan(high);
   });
+}
+
+/** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and nothing scrolls sideways. */
+for (const width of [320, 350, 360, 375, 390]) {
+  for (const scene of ['kafka', 'kafka-cluster', 'kafka-warned-many', 'kafka-large-brokers', 'kafka-groups', 'kafka-group-members', 'kafka-acls', 'kafka-topic', 'kafka-map', 'kafka-config']) {
+    test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-${scene}&welcome=off`);
+      await page.locator('main :is(h1, h2, h3, table, li, dl):visible').first().waitFor();
+      await page.waitForLoadState('networkidle');
+      expect(await brokenWords(page)).toEqual([]);
+      expect(await cutText(page)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+      const past = await page.locator('main table').evaluateAll((all) => all.map((t) => (t.parentElement?.scrollWidth ?? 0) - (t.parentElement?.clientWidth ?? 0)));
+      expect(past.filter((n) => n > 0)).toEqual([]);
+      // Every tab is seen, on a second line where one is not enough.
+      expect(await page.locator('main [role="tablist"]').evaluateAll((all) => all.map((e) => e.scrollWidth - e.clientWidth).filter((n) => n > 0))).toEqual([]);
+      // Nor is a name cut to its first letters.
+      const cut = await page.locator('main [data-name]').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth < 100).map((e) => e.textContent));
+      expect(cut).toEqual([]);
+    });
+  }
 }

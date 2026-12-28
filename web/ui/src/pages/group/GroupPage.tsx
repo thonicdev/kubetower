@@ -66,7 +66,7 @@ function HeadingPage({ cluster, group }: { cluster: string; group: string }): Re
         <h1 className="text-xl font-medium">{title}</h1>
         {known && page.data?.state === 'ok' && nothingWrong(page.data.data) ? (
           <span data-group-fine="">
-            <HeadState tone="ok">{group === 'workloads' ? 'No workload in trouble' : 'Nothing in trouble'}</HeadState>
+            <HeadState tone="ok">{custom ? 'No definition in trouble' : group === 'workloads' ? 'No workload in trouble' : 'Nothing in trouble'}</HeadState>
           </span>
         ) : null}
         {page.data?.state === 'ok' && page.data.data.accessNote !== undefined ? (

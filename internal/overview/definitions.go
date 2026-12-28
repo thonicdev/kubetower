@@ -17,9 +17,11 @@ type Definition struct {
 	Name     string
 	APIGroup string
 	// Unready is why the kind is not established; empty where it is.
-	Unready  string
-	Deleting bool
-	Since    time.Time
+	Unready string
+	// NameConflict is why one of its names was refused, the kind served all the same.
+	NameConflict string
+	Deleting     bool
+	Since        time.Time
 }
 
 // DefinitionsGroup is the page of the menu's Custom Resources heading: a tile per
@@ -78,6 +80,8 @@ func definitionTrouble(d Definition, now time.Time) (Trouble, bool) {
 		row.Word, row.Detail, row.Class = "being deleted", "Deleting", ClassWarn
 	case d.Unready != "":
 		row.Word, row.Detail, row.Class = "not established", d.Unready, ClassBad
+	case d.NameConflict != "":
+		row.Word, row.Detail, row.Class = "name conflict", d.NameConflict, ClassWarn
 	default:
 		return Trouble{}, false
 	}

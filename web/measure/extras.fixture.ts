@@ -2228,6 +2228,8 @@ export const EXTRA_SCENES = {
   'extra-kafka-small': { key: 'kafka', answers: kafkaSmallAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-partial': { key: 'kafka', answers: kafkaPartialAnswers(EXTRA_CLUSTER) },
   'extra-kafka-cluster': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-map': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?as=map' },
+  'extra-kafka-small-map': { key: 'kafka', answers: kafkaSmallAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?as=map' },
   'extra-kafka-large': { key: 'kafka', answers: kafkaLargeAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-large-brokers': { key: 'kafka', answers: kafkaLargeAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?tab=brokers' },
   'extra-kafka-topics': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?as=list' },

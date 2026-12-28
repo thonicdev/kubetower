@@ -344,7 +344,7 @@ jobs:
       # reaches it, so this cannot quietly go missing again.
       - name: start valkey on the host network
         env:
-          VALKEY_IMAGE: valkey/valkey:9.2.2-alpine3.25@sha256:ae04a5023e8dcdcf6aee74542ca38e1e55769bad888e7b2fb99c232b6a63b21a
+          VALKEY_IMAGE: valkey/valkey:9.2.2-alpine3.25@sha256:63acba13b60aa26caba528dd1db935fc635607daf043cd49f76162187059784c
         run: |
           # A hosted runner's name has spaces ("GitHub Actions 1000002868"),
           # which a container name refuses: keep only what docker allows.

@@ -230,7 +230,8 @@ describe("the page of one of the menu's headings", () => {
     expect(tile(page, 'keda.sh')?.querySelector('a')?.getAttribute('href')).toBe('/c/prod/group/keda.sh');
     // Definitions are in no namespace: there is none to choose.
     expect(page.textContent).not.toContain('All namespaces');
-    expect(fine(page)).not.toBeNull();
+    // The objects are counted and not judged: only the definitions are well.
+    expect(fine(page)?.textContent).toContain('No definition in trouble');
   });
 
   it('breaks the long name of a definition after a dot on a phone, and cuts no other', async () => {
@@ -253,9 +254,33 @@ describe("the page of one of the menu's headings", () => {
     expect(page.querySelector('h1')?.textContent).toBe('keda.sh');
     expect(tile(page, 'scaledobjects.keda.sh')?.textContent).toBe('ScaledObjects7');
     expect(tile(page, 'certificates.cert-manager.io')).toBeNull();
+    expect(fine(page)?.textContent).toContain('No definition in trouble');
     expect(asked.filter((one) => one.includes('/groups/'))).toEqual(['/api/c/prod/groups/keda.sh']);
     const link = document.querySelector('#menu [data-group="custom-resources"] [data-group-link]');
     expect(link?.parentElement?.parentElement?.className).toContain('border-accent');
+  });
+
+  it('is opened from the menu by the headings Configuration and Access Control', async () => {
+    const base = cluster({ kinds: {} });
+    const headings = [
+      { key: 'configuration', label: 'Configuration', deferred: false, items: [entry('Secrets', 'secrets')] },
+      { key: 'access-control', label: 'Access Control', deferred: false, items: [entry('Roles', 'roles')] },
+    ];
+    await open({
+      ...base,
+      '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [...base['/api/c/prod/nav'].body.data.groups, ...headings] } } },
+    });
+    for (const { key } of headings) {
+      expect(document.querySelector(`[data-group="${key}"] [data-group-link]`)?.getAttribute('href')).toBe(`/c/prod/group/${key}`);
+    }
+  });
+
+  it('keeps the column of dates where the only one with a date is a page further', async () => {
+    const undated = (n: number) => ({ ...down, object: { text: `checkout-${String(n)}` }, age: undefined });
+    const items = [...Array.from({ length: 10 }, (_, n) => undated(n)), down];
+    const page = await open(cluster({ kinds: { deployments: kind(20) }, trouble: { state: 'ok', items } }));
+    expect(page.querySelectorAll('tbody tr')).toHaveLength(10);
+    expect([...page.querySelectorAll('th')].at(-1)?.textContent).toBe('Since');
   });
 
   it('leaves out the kinds the menu leaves out', async () => {
