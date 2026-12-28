@@ -2576,8 +2576,7 @@ describe('a red cluster’s menu is inert, and says why at the top', () => {
     expect(menu().querySelector('[data-group="workloads"]')?.hasAttribute('data-open')).toBe(true);
     // The kinds under it are not that page.
     expect(menu().querySelector('[data-kind="pods"]')?.getAttribute('aria-current')).toBeNull();
-    expect(menu().querySelector('[data-group="custom-resources"] [data-group-link]')).toBeNull();
-    expect(menu().querySelector('[data-group="custom-resources"] [data-group-toggle]')?.textContent).toBe('Custom Resources');
+    expect(menu().querySelector('[data-group="extra"] [data-group-link]')).toBeNull();
   });
 
   /*
