@@ -381,7 +381,7 @@ function OnePolicy({ cluster, engine, name, row }: { cluster: string; engine: st
   return (
     <section aria-label={name} className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel px-3.5 py-3" data-policy-detail={`${engine}/${name}`}>
       <PageHeader
-        back={<WayBack fallback="?view=policies" />}
+        back={<WayBack key={`${engine}/${name}`} fallback="?view=policies" />}
         kind={policy?.kind ?? 'Policy'}
         name={name}
         badges={
