@@ -92,19 +92,36 @@ describe('Flux CD in the Delivery Center', () => {
     expect(table.querySelector('[data-suspended="true"]')).toBeTruthy();
     expect(table.querySelector('[data-stalled="true"]')).toBeTruthy();
     // Argo CD's tiles are still there, untouched by the second engine.
-    expect(await screen.findByRole('link', { name: 'Open Application guestbook' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: /^guestbook/ })).toBeTruthy();
   });
 
   it('says nothing of an engine that is absent while the other one is there', async () => {
     stub({ [ARGO]: argoRows, [FLUX]: fluxAbsent });
     mount(PAGE_PATH);
-    await screen.findByRole('link', { name: 'Open Application guestbook' });
+    await screen.findByRole('link', { name: /^guestbook/ });
     // Let Flux's answer land before asserting its absence from the page.
     await settle(() => expect(document.querySelector('[data-flux-refusal]')).toBeNull());
     expect(screen.queryByText(/Flux CD is not installed/)).toBeNull();
     expect(document.querySelector('[data-engine-absent]')).toBeNull();
     expect(screen.queryByRole('heading', { name: 'Flux CD' })).toBeNull();
     expect(screen.queryByText(INSTALL_FLUX)).toBeNull();
+  });
+
+  it('leaves no Application on the page where a status of Flux is picked', async () => {
+    stub({
+      [ARGO]: argoRows,
+      [FLUX]: {
+        body: {
+          objects: [{ kind: 'Kustomization', namespace: 'flux-system', name: 'apps', ready: 'False', reconciling: false, stalled: false, suspended: false, deleting: false }],
+          complete: true,
+        },
+      },
+    });
+    mount(`${PAGE_PATH}?status=flux.ready.False`);
+    const table = await screen.findByRole('table', { name: 'Flux CD Kustomizations and HelmReleases on this cluster' });
+    expect(within(table).getByText('apps')).toBeTruthy();
+    expect(await screen.findByText(/None here matches the filters picked/)).toBeTruthy();
+    expect(document.querySelector('[data-app]')).toBeNull();
   });
 
   it('says nothing of Argo CD when only Flux is there', async () => {
@@ -210,7 +227,7 @@ describe('the overview', () => {
     sets: [{ namespace: 'argocd', name: 'clusters', type: 'ErrorOccurred', status: 'True', message: 'generator failed' }],
   };
 
-  it('draws the projects and the failing ApplicationSets as tiles under the Applications, read with the page', async () => {
+  it('draws the projects and the failing ApplicationSets in rows under the Applications, read with the page', async () => {
     const fetch = stub({ [ARGO]: apps, [FLUX]: fluxAbsent, [REPORT]: { body: projects } });
     mount(PAGE_PATH);
     const project = (await waitFor(() => document.querySelector('[data-project="default"]'))) as HTMLElement;
@@ -222,21 +239,22 @@ describe('the overview', () => {
     const first = document.querySelector('[data-app]') as HTMLElement;
     expect(first.compareDocumentPosition(project) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 
-    expect([...project.querySelectorAll('[data-pill]')].map((p) => p.textContent)).toEqual(['2 applications', '2 need attention']);
-    expect(project.dataset['tone']).toBe('warn');
+    expect(project.textContent).toContain('2 applications2 to look at');
+    expect(project.querySelector('[data-mark="warn"]')).toBeTruthy();
     expect(within(project).getByRole('link', { name: 'AppProject argocd/default' }).getAttribute('href')).toBe(
       '/c/docker-desktop/appprojects.argoproj.io/argocd/default',
     );
-    expect(document.querySelector<HTMLElement>('[data-project="idle"]')?.dataset['tone']).toBe('off');
+    expect(document.querySelector('[data-project="idle"]')?.textContent).toBe('idle0 applicationsAppProject');
 
     const set = document.querySelector<HTMLElement>('[data-set="argocd/clusters"]');
-    expect(set?.dataset['tone']).toBe('bad');
-    expect(within(set as HTMLElement).getByRole('link', { name: 'Open ApplicationSet clusters' }).getAttribute('href')).toBe(
+    expect(set?.textContent).toBe('clustersError occurredgenerator failed');
+    expect(set?.querySelector('[data-mark="bad"]')).toBeTruthy();
+    expect(within(set as HTMLElement).getByRole('link', { name: 'clusters' }).getAttribute('href')).toBe(
       '/c/docker-desktop/applicationsets.argoproj.io/argocd/clusters',
     );
     expect(screen.getByText('What this page did not read')).toBeTruthy();
 
-    // A project tile filters the page to that project, in the address.
+    // A project's name filters the page to that project, in the address.
     within(project).getByRole('button', { name: 'Show project default only' }).click();
     await settle(() => expect(document.querySelector('[data-project-filter="default"] button')?.getAttribute('aria-pressed')).toBe('true'));
   });
@@ -265,7 +283,7 @@ describe('the overview', () => {
       [REPORT]: { body: view },
     });
     mount(PAGE_PATH);
-    await settle(() => expect(document.querySelectorAll('[data-argo-project] [data-app]')).toHaveLength(3));
+    await settle(() => expect(document.querySelectorAll('[data-app]')).toHaveLength(3));
     const box = screen.getByRole('searchbox', { name: 'Search applications' });
     const drawn = () => [
       ...new Set([...document.querySelectorAll('[data-app]')].map((t) => t.getAttribute('data-app'))),
@@ -274,13 +292,13 @@ describe('the overview', () => {
     fireEvent.change(box, { target: { value: 'PODINFO 6.7' } });
     await settle(() => expect(drawn()).toEqual(['argocd/podinfo']));
     // The chart and its version on the tile.
-    expect(document.querySelector('[data-app="argocd/podinfo"] [data-app-source]')?.textContent).toBe('podinfo 6.7.1');
+    expect(document.querySelector('[data-app="argocd/podinfo"]')?.textContent).toContain('podinfo 6.7.1');
 
     // A namespace, then a project: every word must be found.
     fireEvent.change(box, { target: { value: 'team-a shop' } });
     await settle(() => expect(drawn()).toEqual(['argocd/web']));
     // The counts count what the search leaves.
-    expect(document.querySelector('[data-filter="all"]')?.textContent).toBe('All 1');
+    expect(document.querySelector('[data-total]')?.getAttribute('data-total')).toBe('1');
 
     fireEvent.change(box, { target: { value: 'nothing-like-this' } });
     // Nothing found by the search alone: said as such, and no Show all - the
@@ -325,9 +343,8 @@ describe("one Application's page", () => {
   it('opens from its tile, the whole tile one link', async () => {
     stub({ [ARGO]: argoRows });
     mount(PAGE_PATH);
-    const link = await screen.findByRole('link', { name: 'Open Application guestbook' });
-    expect(link.textContent).toBe('guestbook');
-    expect(link.closest('[data-app]')?.getAttribute('data-app')).toBe('argocd/guestbook');
+    const link = await waitFor(() => document.querySelector('[data-app="argocd/guestbook"] a') as HTMLElement);
+    expect(link.textContent).toContain('guestbook');
     expect(link.getAttribute('href')).toBe('/c/docker-desktop/x/argocd/applications/argocd/guestbook');
   });
 

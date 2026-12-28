@@ -258,6 +258,25 @@ export const PENDING_ANSWERS = (cluster: string): Readonly<Record<string, unknow
   [`${base(cluster)}brief/shop/${POD_ROW.name}`]: { pending: true, row: POD_ROW } satisfies Brief,
 });
 
+/** The same with the long names a managed cluster gives its nodes: their ends tell them apart. */
+export const PENDING_LONG_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> =>
+  JSON.parse(JSON.stringify(PENDING_ANSWERS(cluster)).replace(/node-pool-([abc]\d)/g, 'gke-production-node-pool-$1-1a2b3c4d-x$1k')) as Record<string, unknown>;
+
+/** A pod with a GPU and a volume has more checks than the others: twelve columns. */
+const MORE = [
+  { key: 'resource:nvidia.com/gpu', label: 'nvidia.com/gpu', computed: true, scheduler: 0 },
+  { key: 'resource:ephemeral-storage', label: 'Ephemeral storage', computed: true, scheduler: 0 },
+  { key: 'volumes', label: 'Volumes', computed: true, scheduler: 0 },
+  { key: 'ports', label: 'Host ports', computed: true, scheduler: 0 },
+];
+export const PENDING_CHECKS_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
+  [`${base(cluster)}pod/shop/${POD_ROW.name}`]: {
+    ...POD,
+    columns: [...COLUMNS, ...MORE],
+    fits: FITS.map((f, i) => ({ ...f, failing: f.failing + (i % 2), cells: [...f.cells, ...MORE.map((c) => ({ key: c.key, ok: c.key !== 'resource:nvidia.com/gpu' || i % 2 === 0 }))] })),
+  } satisfies PodView,
+});
+
 /** The pending pod the tile and its window are drawn for. */
 export const PENDING_POD = { kind: 'pods', namespace: 'shop', name: POD_ROW.name };
 

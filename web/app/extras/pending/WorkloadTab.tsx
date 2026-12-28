@@ -5,6 +5,7 @@ import { Failure as Failed, Pending as Waiting, focusRing, type ExtensionTabProp
 
 import { ago, podHref, workloadQuery, type Row, type WorkloadView } from './data';
 import { CategoryChip, QuotaBar, SectionNote } from './parts';
+import { mainReason } from './reasons';
 
 /**
  * The Pending tab of a Deployment, StatefulSet, DaemonSet or Job: its pending
@@ -68,7 +69,7 @@ export function WorkloadBody({ cluster, view }: { cluster: string; view: Workloa
 }
 
 function PodLine({ cluster, row, read }: { cluster: string; row: Row; read: string }): ReactNode {
-  const first = row.verdict.reasons?.[0];
+  const first = mainReason(row);
   return (
     <li data-pending-pod={row.name} className="flex flex-wrap items-center gap-2 border-t border-line px-3 py-2 text-xs first:border-t-0">
       <Link to={podHref(cluster, row.namespace, row.name)} title={row.name} className={`w-48 shrink-0 truncate font-semibold text-accent hover:underline ${focusRing}`}>

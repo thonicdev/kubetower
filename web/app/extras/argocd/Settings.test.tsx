@@ -29,6 +29,12 @@ const fluxRows = {
 };
 const fluxAbsent = { body: { objects: [], complete: true, absent: 'kind_unknown', message: 'Flux CD is not installed on it.' } };
 
+const APP = '/x/docker-desktop/argocd/applications/argocd/guestbook';
+const APP_AT = '/applications/argocd/guestbook';
+const application = {
+  body: { namespace: 'argocd', name: 'guestbook', deleting: false, source: {}, destination: {}, sync: 'Synced', health: 'Healthy', automatedSync: false, history: [], conditions: [], resources: [] },
+};
+
 type Replies = Record<string, { status?: number; body: unknown }>;
 
 function stub(replies: Replies): ReturnType<typeof vi.fn> {
@@ -47,9 +53,9 @@ function stub(replies: Replies): ReturnType<typeof vi.fn> {
   return fetch;
 }
 
-function mount(): void {
+function mount(at = ''): void {
   const router = createMemoryRouter([{ path: 'c/:cluster', children: argocd.routes }], {
-    initialEntries: [`/c/docker-desktop/${PAGE_PATH}`],
+    initialEntries: [`/c/docker-desktop/${PAGE_PATH}${at}`],
   });
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
@@ -70,23 +76,44 @@ describe('the links to the tools\' own UIs', () => {
     expect(fluxLink('https://gitops.test', 'Other', 'a', 'b')).toBeUndefined();
   });
 
-  it('puts Open in Argo CD on each Application, in a new tab, once the address is set', async () => {
+  it("puts Open in Argo CD on an Application's page, in a new tab, once the address is set", async () => {
     stub({
-      [ARGO]: { body: argoRows },
+      [APP]: application,
       [FLUX]: fluxAbsent,
       [SETTINGS]: { body: { tool: 'auto', argoUrl: 'https://argo.test' } },
     });
-    mount();
+    mount(APP_AT);
     const link = await screen.findByRole('link', { name: 'Open guestbook in Argo CD' });
     expect(link.getAttribute('href')).toBe('https://argo.test/applications/argocd/guestbook');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noreferrer');
   });
 
-  it('draws no link while no address is set', async () => {
-    stub({ [ARGO]: { body: argoRows }, [FLUX]: fluxAbsent, [SETTINGS]: { body: { tool: 'auto' } } });
+  it('puts it on each tile too, beside the link that opens the page and not in it', async () => {
+    stub({ [ARGO]: { body: argoRows }, [FLUX]: fluxAbsent, [SETTINGS]: { body: { tool: 'auto', argoUrl: 'https://argo.test' } } });
     mount();
-    await screen.findByRole('link', { name: 'Open Application guestbook' });
+    const link = await screen.findByRole('link', { name: 'Open guestbook in Argo CD' });
+    expect(link.getAttribute('href')).toBe('https://argo.test/applications/argocd/guestbook');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(link.parentElement?.closest('a')).toBeNull();
+    expect([...document.querySelectorAll('[data-app="argocd/guestbook"] a')].map((a) => a === link)).toEqual([false, true]);
+  });
+
+  it.each([
+    ['no address is set', undefined],
+    ['the address is not http or https', 'javascript:alert(1)'],
+  ])('draws no link on a tile while %s', async (_, argoUrl) => {
+    stub({ [ARGO]: { body: argoRows }, [FLUX]: fluxAbsent, [SETTINGS]: { body: { tool: 'auto', argoUrl } } });
+    mount();
+    await waitFor(() => expect(document.querySelectorAll('[data-app="argocd/guestbook"] a')).toHaveLength(1));
+    expect(document.querySelector('[data-external]')).toBeNull();
+  });
+
+  it('draws no link while no address is set', async () => {
+    stub({ [APP]: application, [FLUX]: fluxAbsent, [SETTINGS]: { body: { tool: 'auto' } } });
+    mount(APP_AT);
+    await screen.findByRole('tab', { name: /Resources/ });
     await waitFor(() => expect(screen.queryByText('Open in Argo CD')).toBeNull());
     expect(document.querySelector('[data-external]')).toBeNull();
   });
@@ -106,12 +133,12 @@ describe('the links to the tools\' own UIs', () => {
 
   it('refuses to link an address that is not http or https', async () => {
     stub({
-      [ARGO]: { body: argoRows },
+      [APP]: application,
       [FLUX]: fluxAbsent,
       [SETTINGS]: { body: { tool: 'auto', argoUrl: 'javascript:alert(1)' } },
     });
-    mount();
-    await screen.findByRole('link', { name: 'Open Application guestbook' });
+    mount(APP_AT);
+    await screen.findByRole('tab', { name: /Resources/ });
     await waitFor(() => expect(document.querySelector('[data-external]')).toBeNull());
   });
 });
@@ -120,7 +147,7 @@ describe('the Tool setting', () => {
   it('draws Argo CD alone when the tool is argocd', async () => {
     stub({ [ARGO]: { body: argoRows }, [SETTINGS]: { body: { tool: 'argocd' } } });
     mount();
-    await screen.findByRole('link', { name: 'Open Application guestbook' });
+    await waitFor(() => expect(document.querySelector('[data-app="argocd/guestbook"]')).toBeTruthy());
     expect(screen.queryByRole('heading', { name: 'Flux CD' })).toBeNull();
   });
 
@@ -134,7 +161,7 @@ describe('the Tool setting', () => {
   it('draws both sections when the tool is both, even where one is absent', async () => {
     stub({ [ARGO]: { body: argoRows }, [FLUX]: fluxAbsent, [SETTINGS]: { body: { tool: 'both' } } });
     mount();
-    await screen.findByRole('link', { name: 'Open Application guestbook' });
+    await waitFor(() => expect(document.querySelector('[data-app="argocd/guestbook"]')).toBeTruthy());
     expect(await screen.findByRole('heading', { name: 'Flux CD' })).toBeTruthy();
   });
 });

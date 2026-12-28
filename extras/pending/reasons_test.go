@@ -81,3 +81,21 @@ func TestTheMainCategoryIsTheOneThatRefusedTheMostNodes(t *testing.T) {
 		t.Errorf("main = %s", v.Main())
 	}
 }
+
+func TestTheControlPlaneTaintIsTheMainReasonOnlyAlone(t *testing.T) {
+	const cp = "node(s) had untolerated taint {node-role.kubernetes.io/control-plane: }"
+	for _, c := range []struct {
+		message string
+		want    Category
+	}{
+		{"0/4 nodes are available: 1 Insufficient cpu, 3 " + cp + ".", CatResources},
+		{"0/4 nodes are available: 3 node(s) had taint {node-role.kubernetes.io/master: }, that the pod didn't tolerate, 1 Insufficient cpu.", CatResources},
+		{"0/4 nodes are available: 1 node(s) had untolerated taint {gpu: true}, 3 " + cp + ".", CatTaints},
+		{"0/3 nodes are available: 3 " + cp + ".", CatTaints},
+		{msgOld, CatTaints},
+	} {
+		if got := ParseMessage(c.message).Main(); got != c.want {
+			t.Errorf("%s: main = %s, want %s", c.message, got, c.want)
+		}
+	}
+}
