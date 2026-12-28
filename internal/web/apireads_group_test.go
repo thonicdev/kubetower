@@ -1,0 +1,135 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/thonicdev/kubetower/internal/access/accesstest"
+	"github.com/thonicdev/kubetower/internal/api"
+)
+
+func groupJSON(t *testing.T, page api.GroupPage, slug string) string {
+	t.Helper()
+	kind, ok := page.Kinds[slug]
+	if !ok {
+		t.Fatalf("no answer for %s", slug)
+	}
+	raw, err := json.Marshal(kind)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// Refused, failed and empty are three answers, and none of them is another's.
+func TestAGroupPageTellsRefusedFailedAndEmptyApart(t *testing.T) {
+	objects := &fakeObjects{
+		count:  map[string]int{"/apis/apps/v1/replicasets": 1},
+		status: map[string]int{"/apis/apps/v1/daemonsets": http.StatusForbidden, "/apis/batch/v1/jobs": http.StatusInternalServerError},
+	}
+	s, _, _ := occupancyServer(t, false, objects, []string{"default"}, nil)
+	page, fail := apiReads{s: s}.GroupPage(context.Background(), "prod", "workloads", nil)
+	if fail != nil {
+		t.Fatalf("GroupPage: %+v", fail)
+	}
+	for slug, want := range map[string]string{
+		"daemonsets": `"state":"forbidden"`, "replicasets": `"total":1`, "replicationcontrollers": `"total":0,"more":false,"wrong":[]`,
+	} {
+		if got := groupJSON(t, page, slug); !strings.Contains(got, want) {
+			t.Errorf("%s: %s; want %s", slug, got, want)
+		}
+	}
+	if got := groupJSON(t, page, "jobs"); strings.Contains(got, `"total"`) || strings.Contains(got, "forbidden") {
+		t.Errorf("jobs: %s; a failed list has no figure and is not a refusal", got)
+	}
+	for _, r := range objects.requests() {
+		if strings.HasSuffix(r.URL.Path, "/replicasets") && !strings.Contains(r.Header.Get("Accept"), "PartialObjectMetadataList") {
+			t.Errorf("replicasets were asked with %q; a count reads metadata only", r.Header.Get("Accept"))
+		}
+	}
+}
+
+// A person who may not list a kind is not answered from the console's list.
+func TestAGroupPageIsReviewedForThePerson(t *testing.T) {
+	objects := &fakeObjects{count: map[string]int{"/apis/apps/v1/replicasets": 1}}
+	s, _, _ := occupancyServer(t, true, objects, []string{"default"}, consoleAllowed(func(accesstest.Question) (bool, error) { return false, nil }))
+	for _, chosen := range [][]string{nil, {"default"}, {"default", "shop"}} {
+		page, fail := apiReads{s: s}.GroupPage(asAlice(), "prod", "workloads", chosen)
+		if fail != nil {
+			t.Fatalf("GroupPage: %+v", fail)
+		}
+		for slug := range page.Kinds {
+			if got := groupJSON(t, page, slug); strings.Contains(got, `"total"`) {
+				t.Errorf("in %v, %s: %s; the person may list none", chosen, slug, got)
+			}
+		}
+		// The API server here answers metadata only: a kind read whole is not refused, it fails.
+		for _, slug := range []string{"replicasets", "replicationcontrollers"} {
+			if got := groupJSON(t, page, slug); !strings.Contains(got, `"state":"forbidden"`) {
+				t.Errorf("in %v, %s: %s; want it refused", chosen, slug, got)
+			}
+		}
+		if !page.Partial {
+			t.Errorf("in %v: nothing was read and the list is not partial", chosen)
+		}
+	}
+}
+
+func TestAGroupPageSaysItHoldsOnlyWhatThePersonMayList(t *testing.T) {
+	objects := &fakeObjects{count: map[string]int{"/apis/apps/v1/namespaces/default/replicasets": 1}}
+	s, _, _ := occupancyServer(t, true, objects, []string{"default", "shop"}, consoleAllowed(func(q accesstest.Question) (bool, error) {
+		return q.Attributes.Namespace == "default", nil
+	}))
+	page, fail := apiReads{s: s}.GroupPage(asAlice(), "prod", "workloads", nil)
+	if fail != nil {
+		t.Fatalf("GroupPage: %+v", fail)
+	}
+	if got := groupJSON(t, page, "replicasets"); !strings.Contains(got, `"total":1`) {
+		t.Errorf("replicasets: %s; one is in the namespace alice may list", got)
+	}
+	if page.AccessNote == "" || strings.Contains(page.AccessNote, "events") || strings.Contains(page.AccessNote, "node") {
+		t.Errorf("access note %q; want one, about counts only", page.AccessNote)
+	}
+}
+
+func TestAHeadingWithNoPageIsAbsentAndReadsNothing(t *testing.T) {
+	objects := &fakeObjects{}
+	s, _, _ := occupancyServer(t, false, objects, []string{"default"}, nil)
+	_, fail := apiReads{s: s}.GroupPage(context.Background(), "prod", "storage", nil)
+	if fail == nil || fail.State != api.StateAbsent {
+		t.Errorf("storage: %s; want absent", fmt.Sprint(fail))
+	}
+	if n := len(objects.requests()); n != 0 {
+		t.Errorf("%d requests for a heading with no page", n)
+	}
+}
+
+// Every kind the menu draws under the heading is on its page, those discovery
+// adds included: one left out would be a tile that was never read.
+func TestAGroupPageHoldsEveryKindOfItsHeading(t *testing.T) {
+	s := projectServer(t, apiServer{revisions: true})
+	menu, _ := readMenu(t, s)
+	heading := menuHeading(menu, "Workloads")
+	if heading == nil {
+		t.Fatal("no Workloads heading")
+	}
+	page, fail := apiReads{s: s}.GroupPage(context.Background(), "prod", "workloads", nil)
+	if fail != nil {
+		t.Fatalf("GroupPage: %+v", fail)
+	}
+	found := false
+	for _, item := range heading.Items {
+		slug := item.Href[strings.LastIndex(item.Href, "/")+1:]
+		found = found || slug == "controllerrevisions.apps"
+		if _, ok := page.Kinds[slug]; !ok {
+			t.Errorf("%s is in the menu and not on the page", slug)
+		}
+	}
+	if !found {
+		t.Errorf("the menu has no ControllerRevisions: %+v", heading.Items)
+	}
+}

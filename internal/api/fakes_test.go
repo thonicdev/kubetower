@@ -1060,6 +1060,26 @@ func (fakeReads) RevealHelmNotes(_ context.Context, q HelmRevealQuery) (HelmNote
 // rather than one member doing both jobs.
 const undecodableRelease = "undecodable"
 
+// GroupPage carries a kind that answered, one whose count stopped at its bound
+// and one refused, so each shape is validated.
+func (fakeReads) GroupPage(context.Context, string, string, []string) (GroupPage, *Failure) {
+	collected := testMoment
+	return GroupPage{
+		CollectedAt: &collected,
+		Kinds: map[string]Value[GroupKind]{
+			"deployments": Data(GroupKind{Total: 3, Wrong: []WrongCount{{Count: 1, Word: "degraded", Tone: "warn"}}}),
+			"replicasets": Data(GroupKind{Total: 500, More: true, Wrong: []WrongCount{}}),
+			"cronjobs":    Data(GroupKind{Total: 4, Wrong: []WrongCount{}, Note: "1 suspended"}),
+			"jobs":        ValueFailed[GroupKind](StateForbidden, Because(CodeReadDenied, "you may not list jobs")),
+		},
+		Trouble: Items([]TroubleEntry{{
+			Kind:   &Ref{Text: "Deployment", Href: "/c/prod/deployments"},
+			Object: Ref{Text: "api", Href: "/c/prod/deployments?search=api&open=api"},
+			Detail: "1 of 3 replicas ready", Tone: "warn",
+		}}),
+	}, nil
+}
+
 // The dashboard, with **every member of every panel schema carried at least
 // once**.
 //

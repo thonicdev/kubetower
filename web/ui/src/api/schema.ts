@@ -1168,6 +1168,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/c/{cluster}/groups/{group}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The page of one of the menu's headings.
+         * @description One figure per kind the menu lists under the heading, and every object of those kinds that is not in the state it should be in, graded as the cluster's page grades them. Read only while the page is open.
+         *     **Each kind is enveloped on its own**: one the person may not list is `forbidden` and one that failed says why, and neither is ever zero. The kinds nothing is graded in are counted from one page of metadata, with no object's content.
+         *     A heading with no page of its own is `absent`.
+         */
+        get: operations["getGroupPage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/c/{cluster}/metrics": {
         parameters: {
             query?: never;
@@ -2692,6 +2714,41 @@ export interface components {
         };
         NavOccupancyEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["NavOccupancy"];
+        };
+        WrongCount: {
+            count: number;
+            /** @description What these objects are, in the console's words. */
+            word: string;
+            /** @enum {string} */
+            tone: "normal" | "muted" | "ok" | "warn" | "bad";
+        };
+        GroupKind: {
+            total: number;
+            /** @description The count stopped at its bound, so there are at least `total`. */
+            more: boolean;
+            /** @description What is wrong, counted by word, the worst first. Empty when nothing is. */
+            wrong: components["schemas"]["WrongCount"][];
+            /** @description What is worth a word when nothing is wrong. */
+            note?: string;
+        };
+        GroupKindEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
+            data?: components["schemas"]["GroupKind"];
+        };
+        GroupPage: {
+            /** Format: date-time */
+            collectedAt?: string;
+            /** @description A kind `trouble` comes from was not read, or only in some namespaces: there may be more in trouble than it holds. A kind that is only counted does not make a page partial. */
+            partial: boolean;
+            /** @description Keyed by the kind's slug, the last path segment of its menu entry's `href`. A kind the menu draws and this does not name was not read. */
+            kinds: {
+                [key: string]: components["schemas"]["GroupKindEnvelope"];
+            };
+            trouble: components["schemas"]["TroublePanelEnvelope"];
+            /** @description The page holds only what the person may list. */
+            accessNote?: string;
+        };
+        GroupPageEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
+            data?: components["schemas"]["GroupPage"];
         };
         Found: {
             items: components["schemas"]["FoundObject"][];
@@ -7404,6 +7461,47 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["OverviewEnvelope"];
+                };
+            };
+            401: components["responses"]["Unauthenticated"];
+            403: components["responses"]["Refused"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getGroupPage: {
+        parameters: {
+            query?: {
+                /**
+                 * @description **Repeatable.** `?namespace=kube-system&namespace=ingress` narrows to both.
+                 *
+                 *     The namespace selector is a multiple selection - "pick another to add it" -
+                 *     and a list narrowed to four namespaces is how a cluster with thirty is
+                 *     actually read, which a single string could not express.
+                 *
+                 *     Absent means every namespace the caller may read. That is not the same as
+                 *     `default`, and a client that substitutes one for the other shows a fraction
+                 *     of a cluster with no sign that it did.
+                 */
+                namespace?: components["parameters"]["Namespace"];
+            };
+            header?: never;
+            path: {
+                /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
+                cluster: components["parameters"]["Cluster"];
+                /** @description The heading's `key` in the menu. */
+                group: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The heading's page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupPageEnvelope"];
                 };
             };
             401: components["responses"]["Unauthenticated"];

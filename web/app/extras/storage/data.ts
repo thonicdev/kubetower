@@ -291,8 +291,8 @@ export function podQuery(cluster: string, namespace: string, name: string) {
   });
 }
 
-/** The tiles' filters, as `?show=` spells them. */
-export const SHOWS = ['all', 'orphans', 'full', 'unmeasured', 'unsnapshotted', 'volumes', 'classes'] as const;
+/** The filters, as `?show=` spells them. */
+export const SHOWS = ['all', 'lost', 'pending', 'orphans', 'full', 'unmeasured', 'unsnapshotted', 'volumes', 'classes'] as const;
 export type Show = (typeof SHOWS)[number];
 
 export function showOf(raw: string | null): Show {
@@ -310,6 +310,10 @@ export function fillKnown(data: Pick<Overview, 'counts'>): boolean {
 
 export function passes(c: Claim, show: Show): boolean {
   switch (show) {
+    case 'lost':
+      return c.phase === 'Lost';
+    case 'pending':
+      return c.phase === 'Pending';
     case 'orphans':
       return c.orphan !== undefined;
     case 'full':

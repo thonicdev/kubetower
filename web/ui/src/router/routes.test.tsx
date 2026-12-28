@@ -140,6 +140,7 @@ describe('the pages arrive as chunks of their own', () => {
       '/c/:cluster/helm',
       '/c/:cluster/helm/:namespace/:name',
       '/c/:cluster/port-forwards',
+      '/c/:cluster/group/:group',
       '/c/:cluster/:kind',
       '/c/:cluster/:kind/:name',
       '/c/:cluster/:kind/:namespace/:name',
