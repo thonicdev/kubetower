@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { Dialog, Failure, GoneNotice, KeyLayer, Pending, focusRing, useDeclarePageFacts, useEscape, type ExtensionTabProps } from '@kubetower/ui';
+import { Dialog, Failure, GoneNotice, KeyLayer, Pending, WayBack, focusRing, useDeclarePageFacts, useEscape, type ExtensionTabProps } from '@kubetower/ui';
 
 import { FlowUIButtons } from './FlowUIs';
 import { PAGE_PATH, podQuery, problemCode, type PodAnswer } from './data';
@@ -67,13 +67,13 @@ export function PodPage(): ReactNode {
   useDeclarePageFacts({ title: `Network Inspector · ${name}` });
   return (
     <div className="flex flex-col gap-2 p-4" data-pod-page="">
-      <h1 className="text-xl font-medium">
-        <Link to={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} className={`text-muted hover:text-fg ${focusRing}`}>
-          Network Inspector
-        </Link>{' '}
-        <span className="text-muted">›</span> <span className="text-muted">{namespace}/</span>
-        {name}
-      </h1>
+      <header className="flex items-center gap-2">
+        <WayBack fallback={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} />
+        <h1 className="min-w-0 text-xl font-medium wrap-anywhere">
+          <span className="text-muted">{namespace}/</span>
+          {name}
+        </h1>
+      </header>
       <PodTab cluster={cluster} kind="pods" namespace={namespace} name={name} />
     </div>
   );

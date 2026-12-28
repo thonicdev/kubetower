@@ -54,7 +54,7 @@ const EXTRAS = {
   cnpg: { ready: ['[data-cluster-card]'] },
   kafka: { ready: ['[data-kafka-card]'] },
   security: { ready: ['[data-workload-row]', '[data-namespaces] [data-ns]'] },
-  storage: { ready: ['[data-level-strip]', 'table tbody tr'] },
+  storage: { ready: ['[data-disk]', 'table tbody tr'] },
 };
 
 /**
