@@ -47,7 +47,7 @@ export function ProjectsAndSets({
         ) : (
           <ul aria-label="Argo CD projects" className={ROWS}>
             {view.projects.map((p) => (
-              <li key={`${p.namespace}/${p.name}`} data-project={p.name} className={`${LINE} grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,2fr)_7rem_7rem_minmax(0,4fr)_auto]`}>
+              <li key={`${p.namespace}/${p.name}`} data-project={p.name} className={`${LINE} grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,2fr)_7rem_7rem_minmax(0,4fr)_auto]`}>{/* style-allow: columns that line up from one row to the next */}
                 <button
                   type="button"
                   aria-pressed={active === p.name}
@@ -99,7 +99,7 @@ export function ProjectsAndSets({
         ) : (
           <ul aria-label="Failing ApplicationSets" className={ROWS}>
             {view.sets.map((s) => (
-              <li key={`${s.namespace}/${s.name}`} data-set={`${s.namespace}/${s.name}`} className={`${LINE} md:grid-cols-[minmax(0,2fr)_14rem_minmax(0,4fr)]`}>
+              <li key={`${s.namespace}/${s.name}`} data-set={`${s.namespace}/${s.name}`} className={`${LINE} md:grid-cols-[minmax(0,2fr)_14rem_minmax(0,4fr)]`}>{/* style-allow: columns that line up from one row to the next */}
                 <Link
                   to={objectPath(cluster, 'applicationsets.argoproj.io', s.namespace, s.name)}
                   className={`justify-self-start text-sm font-medium wrap-anywhere hover:underline ${focusRing}`}

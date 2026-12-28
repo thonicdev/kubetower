@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test';
+import { sideways } from './sideways';
+import { brokenWords } from './words';
 
 const LONG = 'prometheus-example-monitoring-stack-with-a-name-that-goes-on-in-every-region';
 
@@ -22,4 +24,20 @@ for (const width of [320, 390, 820, 1280]) {
     expect(long.past).toBe(0);
     if (width < 640) expect(long.cut).toEqual([]);
   });
+}
+
+/** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and no table goes past its box. */
+for (const width of [320, 350, 360, 375, 390]) {
+  for (const scene of ['extra-argocd', 'extra-argocd-flux']) {
+    test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-${scene}&welcome=off`);
+      await page.locator('main :is(h1, h2, h3, table, li, dl):visible').first().waitFor();
+      await page.waitForLoadState('networkidle');
+      expect(await brokenWords(page)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+      const past = await page.locator('main table').evaluateAll((all) => all.map((t) => (t.parentElement?.scrollWidth ?? 0) - (t.parentElement?.clientWidth ?? 0)));
+      expect(past.filter((n) => n > 0)).toEqual([]);
+    });
+  }
 }

@@ -91,13 +91,13 @@ describe('Flux CD in the Delivery Center', () => {
     expect(table.querySelector('[data-suspended="true"]')).toBeTruthy();
     expect(table.querySelector('[data-stalled="true"]')).toBeTruthy();
     // Argo CD's tiles are still there, untouched by the second engine.
-    expect(await screen.findByRole('link', { name: 'Open Application guestbook' })).toBeTruthy();
+    expect(await screen.findByRole('link', { name: /^guestbook/ })).toBeTruthy();
   });
 
   it('says nothing of an engine that is absent while the other one is there', async () => {
     stub({ [ARGO]: argoRows, [FLUX]: fluxAbsent });
     mount(PAGE_PATH);
-    await screen.findByRole('link', { name: 'Open Application guestbook' });
+    await screen.findByRole('link', { name: /^guestbook/ });
     // Let Flux's answer land before asserting its absence from the page.
     await settle(() => expect(document.querySelector('[data-flux-refusal]')).toBeNull());
     expect(screen.queryByText(/Flux CD is not installed/)).toBeNull();

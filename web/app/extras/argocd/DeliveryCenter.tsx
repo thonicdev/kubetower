@@ -1,7 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
 import {
+  Breakable,
   DataGrid,
   Failure,
   ListHead,
@@ -13,6 +14,7 @@ import {
   formatClock,
   formatInstant,
   useDeclarePageFacts,
+  useMedia,
   Windowed,
   type GridColumn,
   type Level,
@@ -689,6 +691,31 @@ export function applicationPath(cluster: string, namespace: string, name: string
 
 // --- Flux CD -------------------------------------------------------------------
 
+function Ready({ row }: { row: FluxObject }): ReactNode {
+  return (
+    <span className="flex flex-wrap gap-1">
+      {row.deleting ? (
+        <span data-deleting="true" title="metadata.deletionTimestamp is set.">
+          <Word word="Deleting" grades={{ Deleting: 'warn' }} />
+        </span>
+      ) : null}
+      {row.suspended ? (
+        <span data-suspended="true" title="spec.suspend is true: Flux will not reconcile this until it is resumed.">
+          <Word word="Suspended" grades={{ Suspended: 'warn' }} />
+        </span>
+      ) : null}
+      {row.stalled ? (
+        <span data-stalled="true" title="Flux's Stalled condition: it stopped trying until something changes.">
+          <Word word="Stalled" grades={{ Stalled: 'bad' }} />
+        </span>
+      ) : null}
+      <Word word={row.ready} grades={READY} />
+    </span>
+  );
+}
+
+const readyWords = (row: FluxObject): string => `${row.deleting ? 'Deleting  ' : ''}${row.suspended ? 'Suspended  ' : ''}${row.stalled ? 'Stalled  ' : ''}${row.ready || NOT_REPORTED}`;
+
 const FLUX_COLUMNS: readonly GridColumn<FluxObject>[] = [
   {
     key: 'kind',
@@ -706,28 +733,8 @@ const FLUX_COLUMNS: readonly GridColumn<FluxObject>[] = [
   {
     key: 'ready',
     label: 'Ready',
-    measure: (row) =>
-      `${row.deleting ? 'Deleting  ' : ''}${row.suspended ? 'Suspended  ' : ''}${row.stalled ? 'Stalled  ' : ''}${row.ready || NOT_REPORTED}`,
-    cell: (row) => (
-      <span className="flex flex-wrap gap-1">
-        {row.deleting ? (
-          <span data-deleting="true" title="metadata.deletionTimestamp is set.">
-            <Word word="Deleting" grades={{ Deleting: 'warn' }} />
-          </span>
-        ) : null}
-        {row.suspended ? (
-          <span data-suspended="true" title="spec.suspend is true: Flux will not reconcile this until it is resumed.">
-            <Word word="Suspended" grades={{ Suspended: 'warn' }} />
-          </span>
-        ) : null}
-        {row.stalled ? (
-          <span data-stalled="true" title="Flux's Stalled condition: it stopped trying until something changes.">
-            <Word word="Stalled" grades={{ Stalled: 'bad' }} />
-          </span>
-        ) : null}
-        <Word word={row.ready} grades={READY} />
-      </span>
-    ),
+    measure: readyWords,
+    cell: (row) => <Ready row={row} />,
   },
   {
     key: 'reason',
@@ -750,6 +757,52 @@ const FLUX_COLUMNS: readonly GridColumn<FluxObject>[] = [
   },
 ];
 
+/** On a phone, two columns: the rest is under the name and under the state. */
+const FLUX_NARROW: readonly GridColumn<FluxObject>[] = [
+  {
+    key: 'name',
+    label: 'Name',
+    wrap: 'prose',
+    measure: (row) => row.name,
+    cell: (row) => (
+      <span className="block wrap-anywhere" data-narrow="flux">
+        {row.name}
+        <span className="block text-2xs text-muted">{row.namespace}</span>
+        <span className="block text-2xs text-muted">{row.kind}</span>
+        {row.revision === undefined ? null : (
+          <span className="block font-mono text-2xs text-muted">
+            <Breakable text={row.revision} />
+          </span>
+        )}
+      </span>
+    ),
+  },
+  {
+    key: 'ready',
+    label: 'Ready',
+    wrap: 'prose',
+    measure: (row) => row.reason ?? readyWords(row),
+    cell: (row) => (
+      <>
+        <Ready row={row} />
+        <span title={row.message} className="block text-2xs wrap-anywhere text-muted">
+          {row.reason}
+          {row.reconciling ? ' · reconciling' : ''}
+        </span>
+      </>
+    ),
+  },
+];
+
+function FluxLink({ uiUrl, row }: { uiUrl: string; row: FluxObject }): ReactNode {
+  const href = fluxLink(uiUrl, row.kind, row.namespace, row.name);
+  return href === undefined ? null : (
+    <ExternalLink href={href} label={`Open ${row.name} in Flux`}>
+      Open in Flux
+    </ExternalLink>
+  );
+}
+
 function FluxObjects({
   rows,
   picked,
@@ -762,26 +815,16 @@ function FluxObjects({
   /** The Weave GitOps UI, where one is set. */
   uiUrl: string | undefined;
 }): ReactNode {
+  const narrow = useMedia('(max-width: 639px)');
   if (rows.length === 0) return <Filtered picked={picked} onClear={onClear} />;
   const columns: readonly GridColumn<FluxObject>[] =
     uiUrl === undefined
-      ? FLUX_COLUMNS
-      : [
-          ...FLUX_COLUMNS,
-          {
-            key: 'ui',
-            label: 'UI',
-            measure: () => 'Open in Flux',
-            cell: (row) => {
-              const href = fluxLink(uiUrl, row.kind, row.namespace, row.name);
-              return href === undefined ? null : (
-                <ExternalLink href={href} label={`Open ${row.name} in Flux`}>
-                  Open in Flux
-                </ExternalLink>
-              );
-            },
-          },
-        ];
+      ? narrow
+        ? FLUX_NARROW
+        : FLUX_COLUMNS
+      : narrow
+        ? FLUX_NARROW.map((column) => (column.key === 'ready' ? { ...column, cell: (row) => [<Fragment key="ready">{column.cell(row)}</Fragment>, <FluxLink key="ui" uiUrl={uiUrl} row={row} />] } : column))
+        : [...FLUX_COLUMNS, { key: 'ui', label: 'UI', measure: () => 'Open in Flux', cell: (row) => <FluxLink uiUrl={uiUrl} row={row} /> }];
   return (
     <DataGrid
       columns={columns}

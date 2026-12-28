@@ -76,7 +76,7 @@ describe('the links to the tools\' own UIs', () => {
     expect(fluxLink('https://gitops.test', 'Other', 'a', 'b')).toBeUndefined();
   });
 
-  it('puts Open in Argo CD on an Application's page, in a new tab, once the address is set', async () => {
+  it("puts Open in Argo CD on an Application's page, in a new tab, once the address is set", async () => {
     stub({
       [APP]: application,
       [FLUX]: fluxAbsent,
