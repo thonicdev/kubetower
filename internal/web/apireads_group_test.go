@@ -117,6 +117,7 @@ func TestAGroupPageHoldsEveryKindOfItsHeading(t *testing.T) {
 	menu, _ := readMenu(t, s)
 	for label, added := range map[string]string{
 		"Workloads": "controllerrevisions.apps", "Network": "httproutes.gateway.networking.k8s.io",
+		"Configuration": "horizontalpodautoscalers", "Access Control": "rolebindings",
 	} {
 		heading := menuHeading(menu, label)
 		if heading == nil {
@@ -186,6 +187,34 @@ func TestTheNetworkPageIsReadByItsOwnReading(t *testing.T) {
 	} {
 		if got, asked := whole[path]; !asked || got != want {
 			t.Errorf("%s: asked %v, whole %v; want whole %v", path, asked, got, want)
+		}
+	}
+}
+
+// Each of these headings is answered by its own reading: what the page judges is
+// read whole, and everything else as metadata.
+func TestTheConfigurationAndAccessControlPagesAreReadByTheirOwnReadings(t *testing.T) {
+	const rbac = "/apis/rbac.authorization.k8s.io/v1/"
+	for group, want := range map[string]map[string]bool{
+		"configuration": {
+			"/api/v1/resourcequotas": true, "/apis/autoscaling/v2/horizontalpodautoscalers": true, "/apis/policy/v1/poddisruptionbudgets": true,
+			"/api/v1/secrets": false, "/api/v1/configmaps": false,
+		},
+		"access-control": {rbac + "rolebindings": true, rbac + "clusterrolebindings": true, rbac + "roles": false, "/api/v1/serviceaccounts": false},
+	} {
+		objects := &fakeObjects{}
+		s, _, _ := occupancyServer(t, false, objects, []string{"default"}, nil)
+		if _, fail := (apiReads{s: s}).GroupPage(context.Background(), "prod", group, nil); fail != nil {
+			t.Fatalf("GroupPage %s: %+v", group, fail)
+		}
+		whole := map[string]bool{}
+		for _, r := range objects.requests() {
+			whole[r.URL.Path] = !strings.Contains(r.Header.Get("Accept"), "PartialObjectMetadataList")
+		}
+		for path, want := range want {
+			if got, asked := whole[path]; !asked || got != want {
+				t.Errorf("%s, %s: asked %v, whole %v; want whole %v", group, path, asked, got, want)
+			}
 		}
 	}
 }

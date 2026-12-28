@@ -15,8 +15,10 @@ import (
 
 // groupPages are the headings that have a page, by menu key.
 var groupPages = map[string]func(context.Context, *access.Gate, *cluster.Client, resources.Scope, []overview.GroupKind) (overview.Group, error){
-	"workloads": overview.WorkloadsGroup,
-	"network":   overview.NetworkGroup,
+	"workloads":      overview.WorkloadsGroup,
+	"network":        overview.NetworkGroup,
+	"configuration":  overview.ConfigurationGroup,
+	"access-control": overview.AccessControlGroup,
 }
 
 // GroupPage reads the page of one of the menu's headings, for the kinds the

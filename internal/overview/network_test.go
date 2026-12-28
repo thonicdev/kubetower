@@ -379,8 +379,11 @@ func TestAServiceWhoseWorkloadsAreAllAtZeroIsStoppedAndNoFault(t *testing.T) {
 
 // A workload that could not be seen may be the one that should be running.
 func TestAServiceIsNotSaidStoppedOnListsNotReadWhole(t *testing.T) {
-	objects := []runtime.Object{service("web", corev1.ServiceTypeClusterIP, true, 80), deploymentOf("web", "web", i32(0))}
-	for _, unread := range []string{"deployments", "statefulsets"} {
+	// What is seen is at zero, so only the list that is not read can hold more.
+	for unread, seen := range map[string]runtime.Object{
+		"deployments": statefulSetOf("web", "web", i32(0)), "statefulsets": deploymentOf("web", "web", i32(0)),
+	} {
+		objects := []runtime.Object{service("web", corev1.ServiceTypeClusterIP, true, 80), seen}
 		if rows := details(networkGroup(t, refuses(unread, objects...))); rows["Service shop/web"] != "No pod selected" {
 			t.Errorf("%s not read: %v", unread, rows)
 		}
