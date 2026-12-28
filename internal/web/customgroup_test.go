@@ -28,7 +28,7 @@ func customServer(lists *atomic.Int32) apiServer {
 		crdIn("cert-manager.io", "Issuer", "issuers", "", ""),
 		crdIn("kafka.strimzi.io", "KafkaRebalance", "kafkarebalances", "",
 			`{"type":"Established","status":"False","reason":"NotAccepted"},{"type":"NamesAccepted","status":"False","reason":"KindConflict","lastTransitionTime":"2026-01-01T00:00:00Z"}`),
-		crdIn("example.com", "Widget", "widgets", `","deletionTimestamp":"2026-01-02T00:00:00Z","finalizers":["x"],"uid":"1`, established),
+		crdIn("example.com", "Widget", "widgets", `,"deletionTimestamp":"2026-01-02T00:00:00Z","finalizers":["x"]`, established),
 	}}
 }
 

@@ -1478,7 +1478,8 @@ describe('a group heading says it opens, and says it quietly', () => {
       expect(menu().textContent).toContain('Issuers');
     });
 
-    const top = heading('custom-resources');
+    const top = menu().querySelector('[data-group="custom-resources"] [data-group-link]');
+    if (top === null) throw new Error('the heading opens no page');
     expect(top.className).toContain('text-sm');
     expect(top.className).toContain('font-semibold');
     expect(top.className).not.toContain('uppercase');
@@ -2660,7 +2661,7 @@ describe('a red cluster’s menu is inert, and says why at the top', () => {
     });
     const { live, inert } = rows();
     expect(inert).toEqual([]);
-    expect(live).toEqual(['Cluster', 'Nodes', 'Helm releases', 'Workloads', 'Pods', 'Widgets']);
+    expect(live).toEqual(['Cluster', 'Nodes', 'Helm releases', 'Workloads', 'Pods', 'Custom Resources', 'Widgets']);
     expect(menu().querySelector('[data-note="cluster-state"]')).toBeNull();
   });
 
