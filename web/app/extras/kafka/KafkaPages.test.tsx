@@ -23,6 +23,7 @@ interface Asked {
 }
 
 let client: QueryClient;
+let router: ReturnType<typeof createMemoryRouter>;
 
 /** Draws the page at `path`, its routes answered from `answers`; a Response is
  *  answered as it is. */
@@ -35,7 +36,7 @@ function draw(path: string, answers: Readonly<Record<string, unknown>> = kafkaAn
     if (answer instanceof Response) return Promise.resolve(answer.clone());
     return Promise.resolve(answer === undefined ? json({ code: 'not_found', message: 'nothing here' }, 404) : json(answer));
   });
-  const router = createMemoryRouter(
+  router = createMemoryRouter(
     [
       { path: '/c/:cluster/x/kafka', Component: KafkaPage },
       { path: '/c/:cluster/x/kafka/clusters/:namespace/:name', Component: ClusterPage },
@@ -63,6 +64,56 @@ const topics = () => all('[data-topic]').map((e) => e.getAttribute('data-topic')
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
+});
+
+describe('the way back of a Kafka page', () => {
+  const back = () => screen.findByRole('button', { name: 'Back' });
+  const here = () => `${router.state.location.pathname}${router.state.location.search}`;
+  const pages = [
+    ['a cluster', '/clusters/shop/events', '/c/demo/x/kafka'],
+    ['a topic', '/clusters/shop/events/topics/orders', '/c/demo/x/kafka/clusters/shop/events'],
+    ['a group', '/clusters/shop/events/group?id=billing', '/c/demo/x/kafka/clusters/shop/events?tab=groups'],
+  ] as const;
+
+  it.each(pages)('gives back what %s was opened from, with its filter', async (_, path) => {
+    draw('?q=event');
+    await act(() => router.navigate(`/c/demo/x/kafka${path}`));
+    // The answer brings a head of its own, and its arrow with it.
+    await drawn('[aria-busy="false"]:is([data-kafka-cluster], [data-kafka-topic], [data-kafka-group])');
+    fireEvent.click(await back());
+    await waitFor(() => expect(here()).toBe('/c/demo/x/kafka?q=event'));
+  });
+
+  it.each(pages)('is a link above %s that is the first page of the tab', async (_, path, up) => {
+    draw(path);
+    expect((await screen.findByRole('link', { name: 'Back' })).getAttribute('href')).toBe(up);
+  });
+
+  it.each(pages)('is there, once, while %s is read and when it cannot be', async (_, path) => {
+    draw(path, {});
+    expect(screen.getAllByRole('link', { name: 'Back' })).toHaveLength(1);
+    await drawn('[aria-busy="false"]');
+    expect(screen.getAllByRole('link', { name: 'Back' })).toHaveLength(1);
+  });
+
+  it('goes from one group to the one before, whose own way back is still the list', async () => {
+    draw('?q=event');
+    const group = (id: string) => `/c/demo/x/kafka/clusters/shop/events/group?id=${id}`;
+    await act(() => router.navigate(group('one')));
+    await act(() => router.navigate(group('two')));
+    fireEvent.click(await back());
+    await waitFor(() => expect(here()).toBe(group('one')));
+    fireEvent.click(await back());
+    await waitFor(() => expect(here()).toBe('/c/demo/x/kafka?q=event'));
+  });
+
+  it('is the link on the first group of the tab, and a step back on the next', async () => {
+    draw('/clusters/shop/events/group?id=one');
+    await screen.findByRole('link', { name: 'Back' });
+    await act(() => router.navigate('/c/demo/x/kafka/clusters/shop/events/group?id=two'));
+    fireEvent.click(await back());
+    await waitFor(() => expect(here()).toContain('id=one'));
+  });
 });
 
 describe('the Kafka clusters', () => {
@@ -363,6 +414,16 @@ describe('one Kafka cluster', () => {
     await drawn('[data-topic="denied"]');
     expect(document.querySelector('[data-topic="denied"]')?.textContent).toContain('Not read · KafkaTopic not ready');
     expect(document.querySelector('[data-topic="denied"] [title="KafkaTopic denied-topic"]')?.textContent).toBe('KafkaTopic not ready');
+  });
+
+  it('says on the map too that a topic was not read and that its KafkaTopic is not ready', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    // The map is drawn where a topic has a size.
+    const sized = { ...(s.topics[0] as State['topics'][number]), name: 'read', internal: false, bytes: 1000 };
+    const one = { ...(s.topics[0] as State['topics'][number]), name: 'denied', internal: false, offline: 0, under: 0, bytes: null, declared: { name: 'denied-topic', ready: false }, unread: { code: 'denied', message: 'no' } };
+    draw('/clusters/shop/events?as=map', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [sized, one] } });
+    await drawn('[data-topic-flat="denied"]');
+    expect(document.querySelector('[data-topic-flat="denied"] a')?.getAttribute('title')).toMatch(/^Not read: .+ · KafkaTopic not ready$/);
   });
 
   it('draws the state of its cluster, each broker once they answer, and every listener', async () => {

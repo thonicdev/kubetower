@@ -553,31 +553,19 @@ export function logPagePath(cluster: string, id: string): string {
   return `/c/${encodeURIComponent(cluster)}/x/${KEY}/runs/${encodeURIComponent(id)}/log`;
 }
 
-/**
- * The history state every way into a run's log carries: the log page offers
- * Back only on an entry the console itself opened. A key alone is not proof -
- * the sign-in page replaces history index 0 with a keyed entry, and Back from
- * there leaves the console.
- */
-export const FROM_CONSOLE: Readonly<Record<string, true>> = { 'kubecron.fromConsole': true };
-
-export function openedFromConsole(state: unknown): boolean {
-  return typeof state === 'object' && state !== null && (state as Record<string, unknown>)['kubecron.fromConsole'] === true;
-}
-
 /** Where a CronJob's page was opened from, carried in its history state. */
 const BACK = 'kubecron.back';
 
 /**
  * The state a link into a CronJob's page carries: the address it was followed
- * from, so the page's ← returns there - the KubeCron page with its filters,
- * or an object's tab: a plain arrow back.
+ * from, so the page returns there once the CronJob is deleted - the KubeCron page
+ * with its filters, or an object's tab.
  */
 export function backHere(location: { pathname: string; search: string }): Record<string, unknown> {
-  return { ...FROM_CONSOLE, [BACK]: `${location.pathname}${location.search}` };
+  return { [BACK]: `${location.pathname}${location.search}` };
 }
 
-/** The address a CronJob's page returns to, when the console opened it. */
+/** That address, when the console opened the page. */
 export function backOf(state: unknown): string | undefined {
   if (typeof state !== 'object' || state === null) return undefined;
   const back = (state as Record<string, unknown>)[BACK];

@@ -4,7 +4,6 @@ import { Suspense, type ReactNode } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { openedFromConsole } from './data';
 import { CELL } from './Heatmap';
 import { kubecron } from './index';
 import KubeCronTab from './KubeCronTab';
@@ -247,8 +246,6 @@ describe('the KubeCron tab', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Log' }));
     fireEvent.click(await screen.findByRole('link', { name: /Full page/ }));
     await screen.findByText('the log');
-    // Opened from inside the console, so the log page will offer Back.
-    expect(openedFromConsole(router.state.location.state)).toBe(true);
     // The core's own address is untouched.
     await router.navigate(-1);
     expect(router.state.location.search).toBe('?tab=x.kubecron.runs');

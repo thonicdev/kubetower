@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { Pending, Pill, Windowed, btnSecondary, focusRing, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
+import { Pending, Pill, WayBack, Windowed, btnSecondary, focusRing, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
 import { as, clusterHref, groupQuery, listHref, topicHref, type GroupDetail, type GroupPartition, type Member } from './data';
 import { Lag, StatePill } from './GroupsView';
-import { Back, Bar, DASH, Tabs, ViaPill, count } from './parts';
+import { Bar, DASH, Tabs, ViaPill, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes } from './states';
 
 /** One consumer group: how far behind it is on each partition, and who is in it. */
@@ -20,7 +20,7 @@ export function GroupPage(): ReactNode {
   return (
     <div className="flex flex-col gap-4 p-4" data-kafka-group="" aria-busy={query.isFetching}>
       <header className="flex items-start gap-3">
-        <Back to={up} label={`Back to ${name}`} />
+        <WayBack key={id} fallback={up} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 className="text-xl font-medium wrap-anywhere">{id}</h1>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">

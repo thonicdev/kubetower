@@ -880,6 +880,14 @@ describe("a cluster page's way back", () => {
     expect(back?.getAttribute('href')).toBe('/c/kind/x/cnpg');
   });
 
+  it('is there, once, while the cluster is read and when it cannot be', async () => {
+    stub({});
+    mount('x/cnpg/clusters/db/pg');
+    expect(await screen.findAllByRole('link', { name: 'Back' })).toHaveLength(1);
+    await waitFor(() => expect(document.querySelector('[data-cnpg-cluster]')?.getAttribute('aria-busy')).toBe('false'));
+    expect(screen.getAllByRole('link', { name: 'Back' })).toHaveLength(1);
+  });
+
   it('steps back to the list, its filter kept, when the page was opened from it', async () => {
     stub({ [OVERVIEW]: { body: overview([summary('pg')]) }, '/x/kind/cnpg/clusters/db/pg': { body: detail() } });
     const router = mount('x/cnpg?filter=degraded');

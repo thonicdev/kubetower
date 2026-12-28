@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
-import { BackArrow, CopyButton, Mark, OldAnswer, Pending, Pill, Tower, ink, trail, useDeclarePageFacts } from '@kubetower/ui';
+import { Link, useParams } from 'react-router';
+import { CopyButton, Mark, OldAnswer, Pending, Pill, Tower, WayBack, ink, trail, useDeclarePageFacts } from '@kubetower/ui';
 
 import { PAGE_PATH, backupsRead, clusterQuery, lagQuery, type Command, type Detail, type Disk, type Lag, type Member, type Summary } from './data';
 import {
@@ -30,36 +30,25 @@ export function ClusterPage(): ReactNode {
   const { cluster = '', namespace = '', name = '' } = useParams<{ cluster: string; namespace: string; name: string }>();
   useDeclarePageFacts(trail({ label: 'Postgres (CNPG)', to: `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}` }, { label: namespace }, { label: name }));
   const query = useQuery(clusterQuery(cluster, namespace, name));
+  const back = <WayBack fallback={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} />;
   return (
     <div className="flex flex-col gap-3 p-4" data-cnpg-cluster="" aria-busy={query.isFetching}>
       <OldAnswer query={query} />
       {query.data !== undefined ? (
-        <ClusterView detail={query.data} cluster={cluster} back={<Back cluster={cluster} />} old={query.isError} />
-      ) : query.isError ? (
-        <Problem error={query.error} onRetry={() => void query.refetch()} />
+        <ClusterView detail={query.data} cluster={cluster} back={back} old={query.isError} />
       ) : (
-        <Pending what="this Postgres cluster" />
+        <>
+          <header className="flex items-start gap-2.5">
+            {back}
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
+              <h1 className="min-w-0 text-xl font-medium wrap-anywhere text-fg">{name}</h1>
+              <span className="wrap-anywhere">{namespace}</span>
+            </div>
+          </header>
+          {query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this Postgres cluster" />}
+        </>
       )}
     </div>
-  );
-}
-
-/**
- * The way back to the list, as the Redis viewer's: the step back in this tab
- * when the page was opened from the console - so the list comes back with
- * its filter - and a link to the list when the page was the tab's first.
- */
-function Back({ cluster }: { cluster: string }): ReactNode {
-  const navigate = useNavigate();
-  const arrival = useLocation().key;
-  const [inConsole] = useState(() => {
-    const idx: unknown = (window.history.state as { idx?: unknown } | null)?.idx;
-    return typeof idx === 'number' ? idx > 0 : arrival !== 'default';
-  });
-  return inConsole ? (
-    <BackArrow onClick={() => void navigate(-1)} data-back="" />
-  ) : (
-    <BackArrow to={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} label="Back to Postgres (CNPG)" data-back="" />
   );
 }
 

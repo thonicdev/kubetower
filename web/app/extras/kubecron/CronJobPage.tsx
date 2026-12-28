@@ -2,11 +2,12 @@ import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
-  BackArrow,
+  WayBack,
   ObjectVerbs,
   PageHeader,
   Pill,
   focusRing,
+  keepArrival,
   useDeclarePageFacts,
   btnSecondary,
   TABLE,
@@ -16,7 +17,7 @@ import {
   bodyCell,
 } from '@kubetower/ui';
 
-import { backOf, detailQuery, kubeCronPagePath, leaveFor, neighbours, type Daily, type Detail, type RunRecord } from './data';
+import { detailQuery, kubeCronPagePath, leaveFor, neighbours, type Daily, type Detail, type RunRecord } from './data';
 import { bytes, duration, moment, momentOn, relative } from './format';
 import { CollectorNotice } from './InstallCollector';
 import { NextWhenSuspended, RunsCell, VerdictPill } from './KubeCron';
@@ -70,8 +71,9 @@ export function CronJobPage(): ReactNode {
         }
         return next;
       },
-      // The way back is kept through the page's own clicks.
-      { state: location.state },
+      // The way back is kept through the page's own clicks, and through a log
+      // read full-page in between.
+      { state: keepArrival(location) },
     );
   const set = (key: string, value: string | undefined) => setAll({ [key]: value });
 
@@ -79,14 +81,7 @@ export function CronJobPage(): ReactNode {
     <div className="flex flex-col gap-4 p-4">
       <PageHeader
         heading="h1"
-        // Back to where the page was opened from, or to KubeCron when that is not known.
-        back={
-          <BackArrow
-            to={backOf(location.state) ?? kubeCronPagePath(cluster)}
-            label={backOf(location.state) === undefined ? 'Back to KubeCron' : 'Back'}
-            data-cronjob-back=""
-          />
-        }
+        back={<WayBack fallback={kubeCronPagePath(cluster)} />}
         kind="CronJob"
         name={name}
         namespace={namespace}
@@ -140,7 +135,7 @@ export function CronJobPage(): ReactNode {
                 />
                 {/* **One run takes the list's place**: the header and the calendar stay, the list of
                     runs goes, and the run is read where the list was rather
-                    than in a panel at the bottom of the page. "All runs"
+                    than in a panel at the bottom of the page. Its arrow
                     brings the list back, on the page it was left on. */}
                 {/* **The log opens in the page**: beside the runs on a wide
                     window, under them on a narrow one, the heatmap above at
@@ -168,7 +163,6 @@ export function CronJobPage(): ReactNode {
                         cluster={cluster}
                         id={runId}
                         onClose={() => setAll({ run: undefined, log: undefined })}
-                        closeLabel="← All runs"
                         {...neighbours((d.runs?.runs ?? []).filter(STATE_OF[state]), runId)}
                         // The log, when open, follows the arrows to the next run.
                         onOpen={(id) => setAll({ run: id, log: log === undefined ? undefined : id })}

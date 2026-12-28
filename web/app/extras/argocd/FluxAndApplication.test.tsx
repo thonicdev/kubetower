@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor as settle, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor as settle, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -36,7 +36,7 @@ function stub(replies: Replies): ReturnType<typeof vi.fn> {
   return fetch;
 }
 
-function mount(path: string): void {
+function mount(path: string): ReturnType<typeof createMemoryRouter> {
   const router = createMemoryRouter([{ path: 'c/:cluster', children: argocd.routes }], {
     initialEntries: [`/c/docker-desktop/${path}`],
   });
@@ -46,6 +46,7 @@ function mount(path: string): void {
       <RouterProvider router={router} />
     </QueryClientProvider>,
   );
+  return router;
 }
 
 const ARGO = '/x/docker-desktop/argocd/';
@@ -345,6 +346,19 @@ describe("one Application's page", () => {
     const link = await waitFor(() => document.querySelector('[data-app="argocd/guestbook"] a') as HTMLElement);
     expect(link.textContent).toContain('guestbook');
     expect(link.getAttribute('href')).toBe('/c/docker-desktop/x/argocd/applications/argocd/guestbook');
+  });
+
+  it('goes back to the list with its filter, or links to it from the first page of a tab', async () => {
+    stub({ [ARGO]: argoRows, [APP]: { body: detail } });
+    const router = mount(`${PAGE_PATH}?q=guest`);
+    const tile = () => document.querySelector('[data-app="argocd/guestbook"] a');
+    await settle(() => expect(tile()).not.toBeNull());
+    fireEvent.click(tile() as Element);
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    await settle(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe(`/c/docker-desktop/${PAGE_PATH}?q=guest`));
+    cleanup();
+    mount(`${PAGE_PATH}/applications/argocd/guestbook`);
+    expect((await screen.findByRole('link', { name: 'Back' })).getAttribute('href')).toBe(`/c/docker-desktop/${PAGE_PATH}`);
   });
 
   it('opens on the resources, what is out of sync first, with the history and the last sync behind tabs', async () => {

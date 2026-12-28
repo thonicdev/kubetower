@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createBrowserRouter, createMemoryRouter, RouterProvider } from 'react-router';
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 
 import { kubecron, PAGE_PATH } from './index';
 import { CELL } from './Heatmap';
@@ -501,7 +501,7 @@ describe("one CronJob's page", () => {
     expect(document.querySelector('[data-run-body] [data-log-toggle]')?.getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(document.querySelector('[data-run-body] [data-log-toggle]') as HTMLElement);
     await waitFor(() => expect(document.querySelector('[data-inline-log]')).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: '← All runs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to all runs' }));
     expect(await screen.findByRole('region', { name: 'Runs' })).toBeTruthy();
     expect(document.querySelector('[data-run-body]')).toBeNull();
   });
@@ -910,7 +910,7 @@ describe("one CronJob's page", () => {
     expect(screen.queryByText('line of r1')).toBeNull();
     expect(document.querySelector('[data-run-body] [data-log-toggle]')?.getAttribute('aria-pressed')).toBe('true');
     // Back to the list, a log open, then Older: the log closes.
-    fireEvent.click(screen.getByRole('button', { name: '← All runs' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back to all runs' }));
     await screen.findByRole('region', { name: 'Runs' });
     fireEvent.click(document.querySelector('[data-run="r1"] [data-log-toggle]') as HTMLElement);
     expect(await screen.findByText('line of r1')).toBeTruthy();
@@ -984,6 +984,16 @@ describe("the page's heatmap", () => {
     });
     stub({ [BOARD]: { body: twoCronJobs() }, [HEAT]: { body: heat() }, [DETAIL]: detail(), [`${DETAIL}?day=${today}`]: detail() });
     const router = mount(`${PAGE_PATH}?ns=kc-test&state=failed`);
+    // A tab keeps each entry's place in its history, which a memory router does not.
+    let at = 0;
+    let seen = router.state.location.key;
+    window.history.replaceState({ idx: at }, '');
+    onTestFinished(() => window.history.replaceState(null, ''));
+    router.subscribe(({ historyAction, location }) => {
+      if (location.key === seen) return;
+      seen = location.key;
+      if (historyAction === 'PUSH') window.history.replaceState({ idx: ++at }, '');
+    });
     await screen.findByRole('region', { name: 'Heatmap' });
     fireEvent.click(await screen.findByRole('link', { name: 'always-fails' }));
     expect(await screen.findByRole('heading', { name: 'always-fails' })).toBeTruthy();
@@ -1004,11 +1014,55 @@ describe("the page's heatmap", () => {
     // A day picked keeps the way back; the arrow returns to the page as it was left.
     fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Runs of ${today}:`) }));
     await screen.findByText(`Runs of ${today} (UTC)`);
-    const back = screen.getByRole('link', { name: 'Back' });
-    expect(back.getAttribute('href')).toBe(`/c/docker-desktop/${PAGE_PATH}?ns=kc-test&state=failed`);
-    fireEvent.click(back);
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await screen.findByRole('region', { name: 'Heatmap' });
     expect(router.state.location.search).toBe('?ns=kc-test&state=failed');
+  });
+
+  it('leaves a CronJob at once, back from a log read full-page', async () => {
+    const DETAIL = '/x/docker-desktop/kubecron/cronjobs/kc-test/always-fails';
+    const run = { id: 'r1', pod: 'p-r1', trigger: 'scheduled', startedAt: `${today}T09:00:00Z`, status: 'failed', exitCode: 1, retryCount: 0, logSizeBytes: 4, durationMs: 1000 };
+    const detail = {
+      body: {
+        cronJob: cronJob(),
+        collector: { state: 'ok', where: 'kubecron/kubecron' },
+        daily: { windowDays: 90, observedSince: '2020-01-01T00:00:00Z', days: [{ day: today, total: 1, succeeded: 0, running: 0, failed: 1 }] },
+        runs: { runs: [run], nextCursor: '' },
+      },
+    };
+    stub({
+      [BOARD]: { body: twoCronJobs() },
+      [HEAT]: { body: heat() },
+      [DETAIL]: detail,
+      [`${DETAIL}?day=${today}`]: detail,
+      '/x/docker-desktop/kubecron/runs/r1': {
+        body: { run, namespace: 'kc-test', cronJob: 'always-fails', collector: { state: 'ok' }, log: { lines: [{ at: `${today}T09:00:01Z`, text: 'refused' }], sizeBytes: 4, expired: false, truncated: false, running: false } },
+      },
+    });
+    // The tab's own history: a memory router keeps no place in it.
+    const list = `/c/docker-desktop/${PAGE_PATH}?ns=kc-test`;
+    window.history.replaceState(null, '', list);
+    const router = createBrowserRouter([{ path: 'c/:cluster', children: kubecron.routes }]);
+    onTestFinished(() => {
+      router.dispose();
+      window.history.replaceState(null, '', '/');
+    });
+    render(
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <RouterProvider router={router} />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole('link', { name: 'always-fails' }));
+    await screen.findByRole('region', { name: 'Runs' });
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^Runs of ${today}:`) }));
+    await screen.findByText(`Runs of ${today} (UTC)`);
+    fireEvent.click(document.querySelector('[data-log-toggle="r1"]') as HTMLElement);
+    fireEvent.click(await screen.findByRole('link', { name: /Full page/ }));
+    await waitFor(() => expect(document.querySelector('[data-kubecron-log="r1"]')).not.toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(document.querySelector('[data-inline-log="r1"]')).not.toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe(list));
   });
 
   it('returns only to an address inside the console', () => {
@@ -1053,7 +1107,7 @@ describe("the page's heatmap", () => {
       },
     });
     mount(`${PAGE_PATH}/kc-test/always-fails`);
-    expect((await screen.findByRole('link', { name: 'Back to KubeCron' })).getAttribute('href')).toBe(`/c/docker-desktop/${PAGE_PATH}`);
+    expect((await screen.findByRole('link', { name: 'Back' })).getAttribute('href')).toBe(`/c/docker-desktop/${PAGE_PATH}`);
     expect(screen.queryByRole('link', { name: 'KubeCron' })).toBeNull();
   });
 
@@ -1278,7 +1332,9 @@ describe("a run's log, full-page", () => {
 
   it('never steps Back out of the console from an entry it did not open, such as the one signing in replaces', async () => {
     stub({ [RUN]: { body: answer({ lines: [{ at: '2026-10-20T09:00:01Z', text: 'done' }], sizeBytes: 4, expired: false, truncated: false, running: false }) } });
-    // An entry behind, with a key of its own, but not opened by the console.
+    // The tab's first entry, with a key of its own: signing in replaced it.
+    window.history.replaceState({ idx: 0 }, '');
+    onTestFinished(() => window.history.replaceState(null, ''));
     mount(`${PAGE_PATH}/runs/r1/log`, 'signin');
     await screen.findByText('done');
     expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();

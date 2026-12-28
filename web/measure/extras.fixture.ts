@@ -1,4 +1,5 @@
 import type { components } from '../ui/src/api/schema';
+import type { ApplicationDetail } from '../app/extras/argocd/application';
 import type { DeliveryAnswer } from '../app/extras/argocd/data';
 import type { FluxAnswer } from '../app/extras/argocd/flux';
 import type { SettingsAnswer } from '../app/extras/argocd/settings';
@@ -232,6 +233,32 @@ const ARGOCD_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   // Flux CD is not installed: the page says nothing of it.
   [`${base('argocd')}flux`]: { objects: [], complete: true, absent: 'kind_unknown', message: 'This cluster serves no kustomizations.kustomize.toolkit.fluxcd.io, so Flux CD is not installed on it.' } satisfies FluxAnswer,
 };
+
+/** One Application, with a long name: its page, where Argo CD's own is one press away. */
+const ARGOCD_APP = { namespace: 'argocd', name: 'storefront-checkout-europe-west' };
+/** As long as a name made by a generator gets. */
+const ARGOCD_LONG = 'storefront-checkout-europe-west-payments-reconciliation-preview';
+const argocdApp = (name: string): Readonly<Record<string, ExtraAnswer>> => ({
+  ...ARGOCD_ANSWERS,
+  [`${base('argocd')}applications/${ARGOCD_APP.namespace}/${name}`]: {
+    ...ARGOCD_APP,
+    name,
+    project: 'shop',
+    deleting: false,
+    source: { repoURL: GIT, path: 'apps/checkout', targetRevision: 'main' },
+    destination: { server: 'https://kubernetes.default.svc', namespace: 'shop' },
+    sync: 'Synced',
+    syncRevision: '4f9c2e1a7b3d5c8e9f0a1b2c3d4e5f6a7b8c9d0e',
+    health: 'Healthy',
+    automatedSync: true,
+    history: [],
+    conditions: [],
+    resources: [
+      { group: 'apps', kind: 'Deployment', namespace: 'shop', name: 'checkout-api', status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'deployments' },
+      { kind: 'Service', namespace: 'shop', name: 'checkout-api', status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'services' },
+    ],
+  } satisfies ApplicationDetail,
+});
 
 /* -------------------------------------------------------------------------- */
 /* KubeCron                                                                    */
@@ -1867,6 +1894,8 @@ const ARGOCD_FLUX_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
 /** The scenes, by name: which extra, and what its routes answer. */
 export const EXTRA_SCENES = {
   'extra-argocd': { key: 'argocd', answers: ARGOCD_ANSWERS },
+  'extra-argocd-app': { key: 'argocd', answers: argocdApp(ARGOCD_APP.name), at: `x/argocd/applications/${ARGOCD_APP.namespace}/${ARGOCD_APP.name}` },
+  'extra-argocd-app-long': { key: 'argocd', answers: argocdApp(ARGOCD_LONG), at: `x/argocd/applications/${ARGOCD_APP.namespace}/${ARGOCD_LONG}` },
   'extra-argocd-neither': { key: 'argocd', answers: ARGOCD_NEITHER_ANSWERS },
   'extra-argocd-flux': { key: 'argocd', answers: ARGOCD_FLUX_ANSWERS },
   'extra-kubecron': { key: 'kubecron', answers: KUBECRON_ANSWERS },
@@ -2155,6 +2184,8 @@ export const EXTRA_SCENES = {
     at: 'x/cnpg/clusters/shop/orders',
   },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
+  // One that nothing answers for: a page with no more than its address.
+  'extra-cnpg-cluster-unread': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders-archive' },
   // A backup every hour, and one of them failed.
   'extra-cnpg-hourly': {
     key: 'cnpg',
@@ -2246,6 +2277,7 @@ export const EXTRA_SCENES = {
   'extra-kafka-small': { key: 'kafka', answers: kafkaSmallAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
   'extra-kafka-partial': { key: 'kafka', answers: kafkaPartialAnswers(EXTRA_CLUSTER) },
   'extra-kafka-cluster': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },
+  'extra-kafka-cluster-unread': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events-archive' },
   'extra-kafka-map': { key: 'kafka', answers: kafkaAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?as=map' },
   'extra-kafka-small-map': { key: 'kafka', answers: kafkaSmallAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events?as=map' },
   'extra-kafka-large': { key: 'kafka', answers: kafkaLargeAnswers(EXTRA_CLUSTER), at: 'x/kafka/clusters/shop/events' },

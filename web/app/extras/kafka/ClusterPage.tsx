@@ -16,13 +16,14 @@ import {
   trail,
   useDeclarePageFacts,
   useUrlParameter,
+  WayBack,
 } from '@kubetower/ui';
 
 import { askedAs, clusterQuery, listHref, stateQuery, topicHref, type Detail, type State, type Topic } from './data';
 import { AclsView } from './AclsView';
 import { BrokerLines, Brokers, FEW, clusterLevel, plates, topicLevel } from './figures';
 import { GroupsView } from './GroupsView';
-import { Back, Bar, DASH, HEALTH_LABEL, ListenerWords, Tabs, UserPick, ViaPill, bytes, count } from './parts';
+import { Bar, DASH, HEALTH_LABEL, ListenerWords, Tabs, UserPick, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, cutNote, noteOf, unreadHint } from './states';
 
 /** One Kafka cluster: what Kubernetes says of it, then its topics and brokers
@@ -35,10 +36,17 @@ export function ClusterPage(): ReactNode {
     <div className="flex flex-col gap-3 p-4" data-kafka-cluster="" aria-busy={query.isFetching}>
       {query.data !== undefined ? (
         <View detail={query.data} cluster={cluster} stale={<Stale query={query} />} />
-      ) : query.isError ? (
-        <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (
-        <Pending what="this Kafka cluster" />
+        <>
+          <header className="flex items-start gap-2.5">
+            <WayBack fallback={listHref(cluster)} />
+            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
+              <h1 className="min-w-0 text-xl font-medium wrap-anywhere text-fg">{name}</h1>
+              <span className="wrap-anywhere">{namespace}</span>
+            </div>
+          </header>
+          {query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this Kafka cluster" />}
+        </>
       )}
     </div>
   );
@@ -55,7 +63,7 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
     <>
       {/* On a phone the name keeps the drawing's line, and what is said of the cluster has the width under it. */}
       <header className="flex items-start gap-2.5 max-sm:flex-wrap">
-        <Back to={listHref(cluster)} label="Back to Kafka Explorer" />
+        <WayBack fallback={listHref(cluster)} />
         <Tower plates={plates(s, state.data?.brokers)} old={state.isError} />
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 self-center text-xs text-muted max-sm:contents">
           <div className="contents max-sm:block max-sm:min-w-0 max-sm:flex-1 max-sm:self-center">
