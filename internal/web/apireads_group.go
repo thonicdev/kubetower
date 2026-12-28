@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -19,13 +20,16 @@ var groupPages = map[string]func(context.Context, *access.Gate, *cluster.Client,
 	"network":        overview.NetworkGroup,
 	"configuration":  overview.ConfigurationGroup,
 	"access-control": overview.AccessControlGroup,
+	"storage":        overview.StorageGroup,
 }
 
 // GroupPage reads the page of one of the menu's headings, for the kinds the
 // menu lists under it. Nothing reads it but the page, while it is open.
 func (r apiReads) GroupPage(ctx context.Context, name, group string, namespaces []string) (api.GroupPage, *api.Failure) {
 	page, ok := groupPages[group]
-	if !ok {
+	// The page of Custom Resources, or of one of its API groups: a domain name,
+	// which no heading's key is.
+	if custom := group == navKey(customNavLabel) || strings.Contains(group, "."); !ok && !custom {
 		return api.GroupPage{}, api.Fail(api.StateAbsent, api.CodeNotInstalled, "this heading has no page of its own")
 	}
 	if fail := freshRefusal(r.s, name, time.Now()); fail != nil {
@@ -34,6 +38,16 @@ func (r apiReads) GroupPage(ctx context.Context, name, group string, namespaces 
 	client, fail := r.client(name)
 	if fail != nil {
 		return api.GroupPage{}, fail
+	}
+	scope := resources.Scope{Chosen: namespaces, All: sync.OnceValue(func() []string {
+		// Only a fresh reading may say that a person may list a kind nowhere.
+		if held := r.s.namespaceAnswer(ctx, name); held.state() == namespacesListed {
+			return held.names
+		}
+		return nil
+	})}
+	if !ok {
+		return r.customGroupPage(ctx, name, group, client, scope)
 	}
 	project, unserved, _ := r.s.projectNav(ctx, name)
 	var kinds []overview.GroupKind
@@ -49,14 +63,43 @@ func (r apiReads) GroupPage(ctx context.Context, name, group string, namespaces 
 			kinds = append(kinds, overview.GroupKind{Slug: d.Slug(), Question: definitionQuestion(d)})
 		}
 	}
-	scope := resources.Scope{Chosen: namespaces, All: sync.OnceValue(func() []string {
-		// Only a fresh reading may say that a person may list a kind nowhere.
-		if held := r.s.namespaceAnswer(ctx, name); held.state() == namespacesListed {
-			return held.names
-		}
-		return nil
-	})}
 	read, err := page(ctx, r.s.gate, client, scope, kinds)
+	if err != nil {
+		return api.GroupPage{}, stateOf(err, api.Scope{Cluster: name, Verb: "list"})
+	}
+	return groupPageOf(name, read), nil
+}
+
+// customGroupPage is the page of Custom Resources, a tile per API group, or of one
+// API group, a tile per kind. Both come from the definitions the menu holds, so
+// the page has the menu's kinds and lists the definitions no second time.
+func (r apiReads) customGroupPage(ctx context.Context, name, group string, client *cluster.Client, scope resources.Scope) (api.GroupPage, *api.Failure) {
+	served, err := r.s.custom.Definitions(ctx, client)
+	if err != nil {
+		return api.GroupPage{}, stateOf(err, api.Scope{Cluster: name, Resource: "customresourcedefinitions", Verb: "list"})
+	}
+	served, _ = r.s.listableDefinitions(ctx, name, thirdParty(served))
+	whole := group == navKey(customNavLabel)
+	var definitions []overview.Definition
+	var kinds []overview.GroupKind
+	for _, d := range served {
+		if !whole && d.Group != group {
+			continue
+		}
+		definitions = append(definitions, overview.Definition{Name: d.Slug(), APIGroup: d.Group,
+			Unready: d.Unready, NameConflict: d.NameConflict, Deleting: d.Deleting, Since: d.Since})
+		kinds = append(kinds, overview.GroupKind{Slug: d.Slug(), Question: definitionQuestion(d)})
+	}
+	// The kinds are the menu's, and the state of their definitions the person's
+	// to read or not.
+	known := r.s.gate.Check(ctx, name, resources.ClusterScoped("apiextensions.k8s.io", "v1", "customresourcedefinitions").Attrs) == nil
+	if whole {
+		return groupPageOf(name, overview.DefinitionsGroup(definitions, known)), nil
+	}
+	if len(kinds) == 0 {
+		return api.GroupPage{}, api.Fail(api.StateAbsent, api.CodeNotInstalled, "this cluster has no kinds in the API group "+group)
+	}
+	read, err := overview.CustomKindsGroup(ctx, r.s.gate, client, scope, kinds, definitions, known)
 	if err != nil {
 		return api.GroupPage{}, stateOf(err, api.Scope{Cluster: name, Verb: "list"})
 	}

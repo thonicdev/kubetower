@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +23,10 @@ import (
 
 // apiServer is a cluster: what its discovery documents say, and its CRDs.
 type apiServer struct {
+	// definitions are more CRDs it holds, and definitionLists how often they were listed.
+	definitions     []string
+	definitionLists *atomic.Int32
+
 	gatewayAPI bool
 	// revisions adds ControllerRevisions, which the menu files under Workloads.
 	revisions bool
@@ -116,7 +121,7 @@ func (a apiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if a.revisions {
 		served["apps/v1"] = append(served["apps/v1"], `{"name":"controllerrevisions","kind":"ControllerRevision","namespaced":true,"verbs":["get","list"]}`)
 	}
-	crds := []string{crdJSON("cluster.x-k8s.io", "v1beta1", "Cluster", "clusters", "Namespaced")}
+	crds := append([]string{crdJSON("cluster.x-k8s.io", "v1beta1", "Cluster", "clusters", "Namespaced")}, a.definitions...)
 	if a.gatewayAPI {
 		served["gateway.networking.k8s.io/v1"] = []string{
 			`{"name":"gateways","kind":"Gateway","namespaced":true,"verbs":["get","list"]}`,
@@ -159,6 +164,9 @@ func (a apiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 		fmt.Fprint(w, `{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"ServiceUnavailable","code":503}`)
 	case path == "/apis/apiextensions.k8s.io/v1/customresourcedefinitions":
+		if a.definitionLists != nil {
+			a.definitionLists.Add(1)
+		}
 		fmt.Fprintf(w, `{"apiVersion":"apiextensions.k8s.io/v1","kind":"CustomResourceDefinitionList","metadata":{},"items":[%s]}`, strings.Join(crds, ","))
 	case strings.HasPrefix(path, "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/"):
 		name := strings.TrimPrefix(path, "/apis/apiextensions.k8s.io/v1/customresourcedefinitions/")

@@ -1478,7 +1478,8 @@ describe('a group heading says it opens, and says it quietly', () => {
       expect(menu().textContent).toContain('Issuers');
     });
 
-    const top = heading('custom-resources');
+    const top = menu().querySelector('[data-group="custom-resources"] [data-group-link]');
+    if (top === null) throw new Error('the heading opens no page');
     expect(top.className).toContain('text-sm');
     expect(top.className).toContain('font-semibold');
     expect(top.className).not.toContain('uppercase');
@@ -2074,11 +2075,12 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
 
   it('says that nothing matches where only a heading with no page would', async () => {
     const { groups } = kinds['/api/c/prod/nav'].body.data;
-    const storage = { key: 'storage', label: 'Storage', items: [{ text: 'Volumes', href: '/c/prod/persistentvolumes' }] };
-    await typed('storage', { ...kinds, '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [...groups, storage] } } } });
+    // The key is no heading's of the console, so none of them can take it a page.
+    const other = { key: 'no-page', label: 'Elsewhere', items: [{ text: 'Volumes', href: '/c/prod/persistentvolumes' }] };
+    await typed('elsewhere', { ...kinds, '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [...groups, other] } } } });
     await settled();
     expect(menu().querySelector('[data-note="no-match"]')).not.toBeNull();
-    expect(menu().querySelector('[data-group="storage"]')).toBeNull();
+    expect(menu().querySelector('[data-group="no-page"]')).toBeNull();
   });
 
   it('counts the heading it found as a match', async () => {
@@ -2579,8 +2581,7 @@ describe('a red cluster’s menu is inert, and says why at the top', () => {
     expect(menu().querySelector('[data-group="workloads"]')?.hasAttribute('data-open')).toBe(true);
     // The kinds under it are not that page.
     expect(menu().querySelector('[data-kind="pods"]')?.getAttribute('aria-current')).toBeNull();
-    expect(menu().querySelector('[data-group="custom-resources"] [data-group-link]')).toBeNull();
-    expect(menu().querySelector('[data-group="custom-resources"] [data-group-toggle]')?.textContent).toBe('Custom Resources');
+    expect(menu().querySelector('[data-group="extra"] [data-group-link]')).toBeNull();
   });
 
   /*
@@ -2664,7 +2665,7 @@ describe('a red cluster’s menu is inert, and says why at the top', () => {
     });
     const { live, inert } = rows();
     expect(inert).toEqual([]);
-    expect(live).toEqual(['Cluster', 'Nodes', 'Helm releases', 'Workloads', 'Pods', 'Widgets']);
+    expect(live).toEqual(['Cluster', 'Nodes', 'Helm releases', 'Workloads', 'Pods', 'Custom Resources', 'Widgets']);
     expect(menu().querySelector('[data-note="cluster-state"]')).toBeNull();
   });
 

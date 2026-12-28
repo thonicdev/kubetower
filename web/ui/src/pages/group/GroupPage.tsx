@@ -1,15 +1,19 @@
-import { Fragment, useEffect, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 
-import { useNamespaces, useNav, useNavOccupancy, type NavGroup, type Ref, type ValueResult } from '../../api';
-import { Icon } from '../../components/Icon';
+import { useNamespaces, useNav, useNavGroup, useNavOccupancy, type NavGroup, type Ref, type ValueResult } from '../../api';
+import { clusterPath } from '../../clusters/clusterPath';
+import { BreakableName } from '../../components/BreakableName';
+import { Icon, type IconName } from '../../components/Icon';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { Pill } from '../../components/Pill';
 import { useUrlList } from '../../components/useUrlList';
 import { focusRingTight } from '../../focus';
+import { CUSTOM_HEADING, GROUP, isApiGroup } from '../../router/pages';
 import { glyphForEntry, glyphForGroup } from '../../shell/kindGlyph';
 import { useKindsChoice } from '../../shell/kindsMemory';
 import { rememberNamespaces, withNamespaces } from '../../shell/namespaceMemory';
+import { rememberedGroup } from '../../shell/navMemory';
 import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { kindSlugOf, unusedKind } from '../../shell/unusedKinds';
 import { ValueView } from '../../state/Result';
@@ -24,14 +28,21 @@ import { useGroupPage, type GroupAnswer, type GroupKind } from './data';
  *  it, and what is not in the state it should be in. */
 export function GroupPage(): ReactNode {
   const { cluster = '', group = '' } = useParams<{ cluster: string; group: string }>();
-  const [namespaces, setNamespaces] = useUrlList('namespace');
+  const [picked, setNamespaces] = useUrlList('namespace');
+  // Custom Resources and its API groups are about definitions, which are in no
+  // namespace, and their kinds are the ones the menu fetches apart.
+  const custom = group === CUSTOM_HEADING || isApiGroup(group);
+  const namespaces = custom ? NOWHERE : picked;
   const nav = useNav(cluster);
+  const deferred = useNavGroup(cluster, CUSTOM_HEADING, custom, rememberedGroup(cluster, CUSTOM_HEADING));
   const available = useNamespaces(cluster);
   const page = useGroupPage(cluster, group, namespaces);
-  const heading = nav.data?.state === 'ok' ? nav.data.data.groups.find((one) => one.key === group) : undefined;
+  const filed = deferred.data?.state === 'ok' ? deferred.data.data : undefined;
+  const listed = nav.data?.state === 'ok' ? nav.data.data.groups.find((one) => one.key === group) : undefined;
+  const heading = !custom ? listed : isApiGroup(group) ? filed?.groups?.find((one) => one.key === group) : filed;
   const title = heading?.label ?? group;
   // While the kinds served are not all known, one of them may be missing here.
-  const known = nav.data?.state === 'ok' && nav.data.data.discovery === undefined;
+  const known = custom ? filed !== undefined && filed.accessNote === undefined : nav.data?.state === 'ok' && nav.data.data.discovery === undefined;
   useDeclarePageFacts({ title });
 
   // The choice is the cluster's, as on a list: the kind only says that lists
@@ -41,16 +52,22 @@ export function GroupPage(): ReactNode {
     if (chosen !== '') rememberNamespaces(cluster, 'pods', chosen.split(','));
   }, [cluster, chosen]);
 
+  const tiles = (kinds: GroupAnswer['kinds']) =>
+    heading === undefined ? null : <Tiles cluster={cluster} heading={heading} kinds={kinds} namespaces={namespaces} />;
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 p-4" data-group-page={group}>
       <header className="flex flex-wrap items-center gap-3">
-        <span className="text-muted [--icon:calc(var(--spacing)*5)]">
-          <Icon name={glyphForGroup(group)} />
+        <span className="flex min-w-0 items-center gap-3">
+          <span className="text-muted [--icon:calc(var(--spacing)*5)]">
+            <Icon name={glyphForGroup(group)} />
+          </span>
+          <h1 className="min-w-0 text-xl font-medium wrap-anywhere">
+            <BreakableName name={title} />
+          </h1>
         </span>
-        <h1 className="text-xl font-medium">{title}</h1>
         {known && page.data?.state === 'ok' && nothingWrong(page.data.data) ? (
           <span data-group-fine="">
-            <HeadState tone="ok">{group === 'workloads' ? 'No workload in trouble' : 'Nothing in trouble'}</HeadState>
+            <HeadState tone="ok">{custom ? 'No definition in trouble' : group === 'workloads' ? 'No workload in trouble' : 'Nothing in trouble'}</HeadState>
           </span>
         ) : null}
         {page.data?.state === 'ok' && page.data.data.accessNote !== undefined ? (
@@ -58,28 +75,33 @@ export function GroupPage(): ReactNode {
             Your namespaces
           </Pill>
         ) : null}
-        <span className="ml-auto">
-          <NamespaceMenu
-            available={namespacesOf(available.data)}
-            note={namespaceNote(available.data)}
-            selected={namespaces}
-            onChange={(next) => {
-              setNamespaces(next);
-              rememberNamespaces(cluster, 'pods', next);
-            }}
-          />
-        </span>
+        {custom ? null : (
+          <span className="ml-auto">
+            <NamespaceMenu
+              available={namespacesOf(available.data)}
+              note={namespaceNote(available.data)}
+              selected={namespaces}
+              onChange={(next) => {
+                setNamespaces(next);
+                rememberNamespaces(cluster, 'pods', next);
+              }}
+            />
+          </span>
+        )}
       </header>
       <ValueView query={page} what="this page">
         {(answer) => (
           <>
-            <ValueView query={nav} what="the kinds">
-              {() =>
-                heading === undefined ? null : (
-                  <Tiles cluster={cluster} heading={heading} kinds={answer.kinds} namespaces={namespaces} />
-                )
-              }
-            </ValueView>
+            {custom && filed?.note !== undefined ? <p className="text-sm text-muted">{filed.note}</p> : null}
+            {custom ? (
+              <ValueView query={deferred} what="the kinds">
+                {() => tiles(answer.kinds)}
+              </ValueView>
+            ) : (
+              <ValueView query={nav} what="the kinds">
+                {() => tiles(answer.kinds)}
+              </ValueView>
+            )}
             <Trouble answer={answer} group={group} />
           </>
         )}
@@ -87,6 +109,8 @@ export function GroupPage(): ReactNode {
     </div>
   );
 }
+
+const NOWHERE: readonly string[] = [];
 
 /** Said only of a page read whole: a kind that did not answer may be the one in
  *  trouble. */
@@ -117,20 +141,35 @@ function Tiles({
   const occupancy = useNavOccupancy(cluster);
   const choice = useKindsChoice(cluster);
   const held = occupancy.data?.state === 'ok' && choice.ready && !choice.showUnused ? occupancy.data.data.kinds : undefined;
-  const drawn = heading.items.filter((item) => {
-    const slug = kindSlugOf(item.href);
-    return slug !== undefined && (held === undefined || !unusedKind(slug, held, choice.isFavourite));
-  });
+  const drawn = (items: readonly Ref[]) =>
+    items.filter((item) => {
+      const slug = kindSlugOf(item.href);
+      return slug !== undefined && (held === undefined || !unusedKind(slug, held, choice.isFavourite));
+    });
   return (
     <ul
       aria-label="Kinds"
       className="grid grid-cols-1 gap-3 max-sm:gap-2 sm:grid-cols-[repeat(auto-fill,minmax(calc(var(--spacing)*72),1fr))]"
     >
-      {drawn.map((item) => (
+      {(heading.groups ?? [])
+        .filter((sub) => drawn(sub.items).length > 0)
+        .map((sub) => (
+          <KindTile
+            key={sub.key}
+            slug={sub.key}
+            item={{ text: sub.label, href: `${clusterPath(cluster)}/${GROUP}/${sub.key}` }}
+            glyph={glyphForGroup(heading.key)}
+            kind={kinds[sub.key]}
+            namespaces={[]}
+            ofKinds
+          />
+        ))}
+      {drawn(heading.items).map((item) => (
         <KindTile
           key={item.href}
+          slug={kindSlugOf(item.href)}
           item={item}
-          heading={heading.key}
+          glyph={glyphForEntry(item.href, heading.key)}
           kind={kinds[kindSlugOf(item.href) ?? '']}
           namespaces={item.namespaced === true ? namespaces : []}
         />
@@ -139,52 +178,47 @@ function Tiles({
   );
 }
 
-/** A name's words, where a line may end: `HorizontalPodAutoscalers` is one word
- *  to a browser, and too long for a tile on the narrowest phone. */
-function wordsOf(name: string): string[] {
-  return name.split(/(?=[A-Z][a-z])|(?<=\.)/);
-}
-
 function KindTile({
+  slug,
   item,
-  heading,
+  glyph,
   kind,
   namespaces,
+  ofKinds = false,
 }: {
+  slug: string | undefined;
   item: Ref;
-  heading: string;
+  glyph: IconName;
   kind: ValueResult<GroupKind> | undefined;
   namespaces: readonly string[];
+  /** The figure counts kinds, and not objects. */
+  ofKinds?: boolean;
 }): ReactNode {
   const read = kind?.state === 'ok' ? kind.data : undefined;
   return (
     <li
-      data-kind-tile={kindSlugOf(item.href)}
+      data-kind-tile={slug}
       className="relative flex min-h-16 min-w-0 items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2 hover:bg-panel-2 max-sm:min-h-14 max-[359px]:gap-2 max-[359px]:px-2" /* style-allow: the narrowest phones, where the longest kind's name was cut */
     >
       <span
         className={`grid size-9 shrink-0 place-items-center rounded-lg bg-deck/15 text-deck [--icon:calc(var(--spacing)*5)] ${read === undefined ? 'opacity-70' : ''}`}
       >
-        <Icon name={glyphForEntry(item.href, heading)} />
+        <Icon name={glyph} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="flex min-w-0 items-baseline gap-2">
           <Link
             to={withNamespaces(item.href ?? '', namespaces)}
             title={item.hint}
-            className={`min-w-0 flex-1 truncate text-sm font-semibold after:absolute after:inset-0 max-[359px]:whitespace-normal ${focusRingTight}`} /* style-allow: the narrowest phone */
+            className={`min-w-0 flex-1 text-sm font-semibold after:absolute after:inset-0 ${focusRingTight}`}
           >
-            {wordsOf(item.text).map((word, index) => (
-              <Fragment key={index}>
-                {index === 0 ? null : <wbr />}
-                {word}
-              </Fragment>
-            ))}
+            <BreakableName name={item.text} />
           </Link>
           {read === undefined ? null : (
             <span className="shrink-0 text-sm font-semibold tabular-nums">
               {read.more ? '≥ ' : ''}
               {read.total.toLocaleString('en-US')}
+              {ofKinds ? ` ${read.total === 1 ? 'kind' : 'kinds'}` : null}
             </span>
           )}
         </span>
@@ -209,7 +243,7 @@ function KindTile({
             ))}
           </span>
         ) : read.note === undefined ? null : (
-          <span className="text-xs text-muted">{read.note}</span>
+          <span className="text-xs wrap-anywhere text-muted">{read.note}</span>
         )}
       </span>
     </li>

@@ -1179,6 +1179,7 @@ export interface paths {
          * The page of one of the menu's headings.
          * @description One figure per kind the menu lists under the heading, and every object of those kinds that is not in the state it should be in, graded as the cluster's page grades them. Read only while the page is open.
          *     **Each kind is enveloped on its own**: one the person may not list is `forbidden` and one that failed says why, and neither is ever zero. The kinds nothing is graded in are counted from one page of metadata, with no object's content.
+         *     Custom Resources has a tile per API group, `total` being the kinds it holds, and each API group a page of its own, under its name. The state of a definition is in both only for a person who may list the definitions; for anyone else the page is `partial`.
          *     A heading with no page of its own is `absent`.
          */
         get: operations["getGroupPage"];
@@ -7491,7 +7492,7 @@ export interface operations {
             path: {
                 /** @description The context name, percent-encoded. Context names are what this product puts in URLs, and they are not tame: a managed cluster's context is routinely an ARN with colons and slashes in it. A client encodes the segment; a server decodes it once and never twice. */
                 cluster: components["parameters"]["Cluster"];
-                /** @description The heading's `key` in the menu. */
+                /** @description The heading's `key` in the menu, or an API group of its custom resources. */
                 group: string;
             };
             cookie?: never;

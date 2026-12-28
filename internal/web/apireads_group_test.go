@@ -101,9 +101,9 @@ func TestAGroupPageSaysItHoldsOnlyWhatThePersonMayList(t *testing.T) {
 func TestAHeadingWithNoPageIsAbsentAndReadsNothing(t *testing.T) {
 	objects := &fakeObjects{}
 	s, _, _ := occupancyServer(t, false, objects, []string{"default"}, nil)
-	_, fail := apiReads{s: s}.GroupPage(context.Background(), "prod", "storage", nil)
+	_, fail := apiReads{s: s}.GroupPage(context.Background(), "prod", "cluster", nil)
 	if fail == nil || fail.State != api.StateAbsent {
-		t.Errorf("storage: %s; want absent", fmt.Sprint(fail))
+		t.Errorf("cluster: %s; want absent", fmt.Sprint(fail))
 	}
 	if n := len(objects.requests()); n != 0 {
 		t.Errorf("%d requests for a heading with no page", n)

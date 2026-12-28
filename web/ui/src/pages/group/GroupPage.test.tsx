@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { setKindsMemory } from '../../shell/kindsMemory';
 import { resetNamespaceMemory } from '../../shell/namespaceMemory';
+import { resetNavMemory } from '../../shell/navMemory';
 import { mountApp, stubFetch } from '../../testing/harness';
 import type { GroupKind } from './data';
 
@@ -11,6 +12,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   resetKeyboardStack();
   resetNamespaceMemory();
+  resetNavMemory();
   setKindsMemory({ showUnused: false, favourites: {} });
   localStorage.clear();
 });
@@ -191,11 +193,100 @@ describe("the page of one of the menu's headings", () => {
     expect(page.querySelector('[data-kind-column]')?.textContent).toBe('ClusterRoleBinding');
     expect(page.querySelector('tbody a[href="/c/prod/clusterrolebindings/legacy"]')?.textContent).toBe('legacy');
     expect(page.querySelector('[data-why]')?.textContent).toBe('ClusterRole metrics-v1 not found');
-    // No row has a date, so there is no column of dashes.
-    expect([...page.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['State', 'Namespace', 'Name', 'Kind', 'Namespace', 'What']);
+    // No row has a date nor a namespace, so there is no column of dashes for
+    // either; the first `Namespace` is a phone's.
+    expect([...page.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['State', 'Namespace', 'Name', 'Kind', 'What']);
     // Nor a dash on a phone, before what is wrong: it is only heard.
     const phone = [...page.querySelectorAll('tbody td.md\\:hidden')];
     expect(phone.map((one) => [one.textContent, one.classList.contains('max-md:sr-only')])).toEqual([['—', true]]);
+  });
+
+  const apiGroups = (page: string, data: unknown, menu: Record<string, unknown> = {}, occupancy: Record<string, { state: string }> = {}) => {
+    const base = cluster({ kinds: {} }, occupancy);
+    const custom = { key: 'custom-resources', label: 'Custom Resources', deferred: true, items: [] };
+    return {
+      ...base,
+      '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [custom] } } },
+      '/api/c/prod/nav/custom-resources': {
+        body: {
+          state: 'ok',
+          data: {
+            ...custom,
+            ...menu,
+            deferred: false,
+            groups: [
+              { key: 'cert-manager.io', label: 'cert-manager.io', deferred: false, items: [entry('Certificates', 'certificates.cert-manager.io')] },
+              { key: 'keda.sh', label: 'keda.sh', deferred: false, items: [entry('ScaledObjects', 'scaledobjects.keda.sh'), entry('ScaledJobs', 'scaledjobs.keda.sh')] },
+            ],
+          },
+        },
+      },
+      [`/api/c/prod/groups/${page}`]: { body: { state: 'ok', data } },
+    } as unknown as ReturnType<typeof cluster>;
+  };
+  const fineTrouble = { collectedAt: '2026-12-28T00:00:00Z', trouble: { state: 'empty', items: [] }, partial: false };
+
+  it('draws a tile per API group on Custom Resources, each opening its own page', async () => {
+    const page = await open(apiGroups('custom-resources', { ...fineTrouble, kinds: { 'cert-manager.io': kind(1), 'keda.sh': kind(2) } }), '/c/prod/group/custom-resources');
+    expect(tile(page, 'cert-manager.io')?.textContent).toBe('cert-manager.io1 kind');
+    expect(tile(page, 'keda.sh')?.textContent).toBe('keda.sh2 kinds');
+    expect(tile(page, 'keda.sh')?.querySelector('a')?.getAttribute('href')).toBe('/c/prod/group/keda.sh');
+    // Definitions are in no namespace: there is none to choose.
+    expect(page.textContent).not.toContain('All namespaces');
+    // The objects are counted and not judged: only the definitions are well.
+    expect(fine(page)?.textContent).toContain('No definition in trouble');
+  });
+
+  it.each([
+    ['the menu leaves kinds out', { accessNote: 'Only the kinds you may list.' }, false],
+    ['the page may hold more', {}, true],
+  ])('does not call the definitions well where %s', async (_, menu, partial) => {
+    const kinds = { 'cert-manager.io': kind(1), 'keda.sh': kind(2) };
+    const page = await open(apiGroups('custom-resources', { ...fineTrouble, partial, kinds }, menu), '/c/prod/group/custom-resources');
+    expect(tile(page, 'keda.sh')).not.toBeNull();
+    expect(fine(page)).toBeNull();
+  });
+
+  it('says the note of the heading', async () => {
+    const page = await open(apiGroups('custom-resources', { ...fineTrouble, kinds: { 'keda.sh': kind(2) } }, { note: 'Two groups did not answer.' }), '/c/prod/group/custom-resources');
+    expect(page.textContent).toContain('Two groups did not answer.');
+  });
+
+  it('leaves out the kinds and the groups the menu leaves out', async () => {
+    const none = { 'certificates.cert-manager.io': { state: 'none' }, 'scaledjobs.keda.sh': { state: 'none' }, 'scaledobjects.keda.sh': { state: 'some' } };
+    const groups = await open(apiGroups('custom-resources', { ...fineTrouble, kinds: { 'cert-manager.io': kind(1), 'keda.sh': kind(2) } }, {}, none), '/c/prod/group/custom-resources');
+    await waitFor(() => expect(tile(groups, 'cert-manager.io')).toBeNull());
+    expect(tile(groups, 'keda.sh')).not.toBeNull();
+    document.body.replaceChildren();
+    const kinds = await open(apiGroups('keda.sh', { ...fineTrouble, kinds: { 'scaledobjects.keda.sh': kind(7), 'scaledjobs.keda.sh': kind(0) } }, {}, none), '/c/prod/group/keda.sh');
+    await waitFor(() => expect(tile(kinds, 'scaledjobs.keda.sh')).toBeNull());
+    expect(tile(kinds, 'scaledobjects.keda.sh')).not.toBeNull();
+  });
+
+  it('breaks the long name of a definition after a dot on a phone, and cuts no other', async () => {
+    const row = (name: string) => ({ kind: { text: 'CustomResourceDefinition' }, scope: { text: '—' }, object: { text: name }, detail: 'Deleting', tone: 'warn', age: '6h' });
+    const trouble = { state: 'ok', items: [row('kafkarebalances.kafka.strimzi.io'), row('widgets.example.com')] };
+    const page = await open(apiGroups('custom-resources', { ...fineTrouble, trouble, kinds: { 'keda.sh': kind(2) } }), '/c/prod/group/custom-resources');
+    const names = [...page.querySelectorAll('tbody tr')].map((line) => line.querySelector('[title*="CustomResourceDefinition "]'));
+    expect(names.map((one) => one?.textContent)).toEqual(['kafkarebalances.kafka.strimzi.io', 'widgets.example.com']);
+    expect(names.map((one) => one?.querySelectorAll('wbr').length)).toEqual([3, 0]);
+    expect(names.map((one) => one?.classList.contains('truncate'))).toEqual([false, true]);
+  });
+
+  it('draws the kinds of one API group, under Custom Resources in the menu', async () => {
+    const asked: string[] = [];
+    const page = await open(
+      apiGroups('keda.sh', { ...fineTrouble, kinds: { 'scaledobjects.keda.sh': kind(7), 'scaledjobs.keda.sh': kind(1) } }),
+      '/c/prod/group/keda.sh?namespace=shop',
+      asked,
+    );
+    expect(page.querySelector('h1')?.textContent).toBe('keda.sh');
+    expect(tile(page, 'scaledobjects.keda.sh')?.textContent).toBe('ScaledObjects7');
+    expect(tile(page, 'certificates.cert-manager.io')).toBeNull();
+    expect(fine(page)?.textContent).toContain('No definition in trouble');
+    expect(asked.filter((one) => one.includes('/groups/'))).toEqual(['/api/c/prod/groups/keda.sh']);
+    const link = document.querySelector('#menu [data-group="custom-resources"] [data-group-link]');
+    expect(link?.parentElement?.parentElement?.className).toContain('border-accent');
   });
 
   it('is opened from the menu by the headings Configuration and Access Control', async () => {

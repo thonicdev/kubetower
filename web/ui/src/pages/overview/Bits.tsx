@@ -147,7 +147,7 @@ export function PanelTable({
 
 /**
  * A row of the two attention lists: one line, and below `md` two short ones, of
- * which only what is wrong may wrap. The row names
+ * which what is wrong and a name made of a domain may wrap. The row names
  * its columns and each cell its place in them; what is cut is whole on hover, and on the object's page.
  */
 export const LINE_ROW =

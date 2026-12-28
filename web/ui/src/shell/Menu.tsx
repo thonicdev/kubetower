@@ -6,7 +6,7 @@ import { useIntentPrefetch } from '../router/prefetch';
 // It is imported from the route table and not copied here so that the page
 // list and the menu's idea of it are one fact.
 import { clusterPath } from '../clusters/clusterPath';
-import { GROUP, GROUPS_WITH_A_PAGE } from '../router/pages';
+import { CUSTOM_HEADING, GROUP, GROUPS_WITH_A_PAGE, isApiGroup } from '../router/pages';
 import { NON_KIND_SEGMENTS } from '../router/routes';
 import { extraFavouriteOfHref } from './favouriteExtras';
 import {
@@ -1341,7 +1341,9 @@ function GroupHead({
       </h2>
     );
   }
-  const active = matchPath({ path: to, end: true }, pathname) !== null;
+  // The page of an API group is under Custom Resources.
+  const api = to.endsWith(`/${GROUP}/${CUSTOM_HEADING}`) ? matchPath(`${clusterPath(cluster ?? '')}/${GROUP}/:group`, pathname)?.params.group : undefined;
+  const active = matchPath({ path: to, end: true }, pathname) !== null || isApiGroup(api ?? '');
   return (
     <div
       className={`mr-2 flex h-7 items-center border-l-2 pointer-coarse:h-10 ${active ? 'rounded-r-md border-accent bg-panel-2' : 'border-transparent'}`}

@@ -29,6 +29,11 @@ type groupList struct {
 	held func() int
 }
 
+// groupInFlight is how many kinds a page reads at once, as many as the menu does
+// (occupancyInFlight in internal/web): an API group may hold dozens, and the page
+// is read again every few seconds while it is open.
+const groupInFlight = 8
+
 // readGroup reads the kinds of a page. lists is given the one namespace asked
 // for, empty for every one, and answers the kinds read whole, by slug.
 func readGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, scope resources.Scope, kinds []GroupKind,
@@ -44,7 +49,7 @@ func readGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, s
 		namespace = scope.Chosen[0]
 	}
 	whole := lists(g.r, namespace)
-	tasks := make([]task, 0, len(kinds))
+	tasks, slots := make([]task, 0, len(kinds)), make(chan struct{}, groupInFlight)
 	for i, kind := range kinds {
 		tile, visible := &g.Tiles[i], &g.seen[i]
 		tile.Slug = kind.Slug
@@ -55,7 +60,11 @@ func readGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, s
 		if list, ok := whole[kind.Slug]; ok {
 			read = func() { *visible, tile.Err = list.read() }
 		}
-		tasks = append(tasks, guard(&tile.Err, "the list of "+kind.Slug, read))
+		tasks = append(tasks, guard(&tile.Err, "the list of "+kind.Slug, func() {
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			read()
+		}))
 	}
 	gather(tasks...)
 	held := make(map[string]int, len(whole))
