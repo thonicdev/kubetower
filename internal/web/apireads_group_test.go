@@ -8,8 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/overview"
 )
 
 func groupJSON(t *testing.T, page api.GroupPage, slug string) string {
@@ -135,5 +137,33 @@ func TestAGroupPageHoldsEveryKindOfItsHeading(t *testing.T) {
 		if !found {
 			t.Errorf("the menu has no %s: %+v", added, heading.Items)
 		}
+	}
+}
+
+// What a count and a review say about themselves reaches the answer.
+func TestAGroupPageCarriesWhatItsReadingSays(t *testing.T) {
+	bounded := groupPageOf("prod", overview.Group{Tiles: []overview.GroupTile{{Slug: "replicasets", Total: 500, More: true}}})
+	if got := groupJSON(t, bounded, "replicasets"); !strings.Contains(got, `"total":500,"more":true`) || bounded.AccessNote != "" {
+		t.Errorf("%s, note %q; want at least 500, and no note", got, bounded.AccessNote)
+	}
+	for _, seen := range []access.Visible{{Narrowed: true}, {Unreviewed: true}} {
+		if groupPageOf("prod", overview.Group{Access: seen}).AccessNote == "" {
+			t.Errorf("%+v: the page does not say it", seen)
+		}
+	}
+}
+
+// Names kept since a reading that failed since cannot say "nowhere".
+func TestAGroupPageRefusesNothingOnOldNamespaces(t *testing.T) {
+	s, _, _ := occupancyServer(t, true, &fakeObjects{}, []string{"default"}, consoleAllowed(func(accesstest.Question) (bool, error) { return false, nil }))
+	held := s.namespaces.held["prod"]
+	held.failed = true
+	s.namespaces.held["prod"] = held
+	page, fail := apiReads{s: s}.GroupPage(asAlice(), "prod", "workloads", nil)
+	if fail != nil {
+		t.Fatalf("GroupPage: %+v", fail)
+	}
+	if got := groupJSON(t, page, "replicasets"); strings.Contains(got, `"forbidden"`) || strings.Contains(got, `"total"`) {
+		t.Errorf("replicasets: %s; want neither a refusal nor a count", got)
 	}
 }
