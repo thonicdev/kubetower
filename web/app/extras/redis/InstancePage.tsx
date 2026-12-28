@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import {
   CloseButton,
   CopyButton,
@@ -10,8 +10,8 @@ import {
   OldAnswer,
   Pending,
   Pill,
+  WayBack,
   copyText,
-  BackArrow,
   focusRing,
   useDeclarePageFacts,
   btnSecondary,
@@ -93,42 +93,12 @@ export function InstancePage(): ReactNode {
     );
   };
 
-  // **Back is back** (as the operator asked, as KubeCron's page): opened
-  // from inside the console - a tile, a shortcut on a Service or a Pod, a link
-  // - the arrow returns there, as the browser's Back does, with that page's
-  // filters as they were. Opened any other way (a pasted link, a reload into
-  // a fresh tab) there is nothing in the console behind it, and the arrow is a
-  // link to the inventory.
-  //
-  // **Decided once, on arrival.** The page's own moves - a database, a
-  // pattern, the next slice, another member - replace the address, and a
-  // replace gets a fresh key too: read on every render, a page opened from a
-  // pasted link turned its arrow into a Back out of the console after one
-  // click (review of 9af5926).
-  //
-  // **And from the position, not the key, where there is one.** A redirect
-  // that replaces before the page mounts - signing in and being sent on, an
-  // old spelling of the cluster - also arrives with a fresh key, and nothing
-  // of the console behind it (review of 2eda60a). The browser router keeps
-  // the entry's index in `history.state.idx`, which a replace keeps: 0 is
-  // the first entry of this tab. A memory router has no such state, and the
-  // key decides there.
-  const navigate = useNavigate();
-  const arrival = useLocation().key;
-  const [inConsole] = useState(() => {
-    const idx: unknown = (window.history.state as { idx?: unknown } | null)?.idx;
-    return typeof idx === 'number' ? idx > 0 : arrival !== 'default';
-  });
   const data = instance.data;
   const gone = instance.error instanceof RedisProblem && instance.error.code === 'instance_gone';
   return (
     <div className="flex flex-col gap-4 p-4">
       <header className="flex flex-wrap items-center gap-2">
-        {inConsole ? (
-          <BackArrow onClick={() => void navigate(-1)} data-back="" />
-        ) : (
-          <BackArrow to={inventoryHref(cluster, scope)} label="Back to the Redis viewer" data-back="" />
-        )}
+        <WayBack fallback={inventoryHref(cluster, scope)} />
         <h1 className="text-xl font-medium" title={data === undefined ? label : `${label} - offered because ${data.instance.why}`}>
           {label}
         </h1>
