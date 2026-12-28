@@ -77,3 +77,33 @@ func TestAHeadingWithNoPageIsAbsentAndReadsNothing(t *testing.T) {
 		t.Errorf("%d requests for a heading with no page", n)
 	}
 }
+
+// Every kind the menu draws under the heading is on its page, those discovery
+// adds included: one left out would be a tile that was never read.
+func TestAGroupPageHoldsEveryKindOfItsHeading(t *testing.T) {
+	s := projectServer(t, apiServer{revisions: true, gatewayAPI: true})
+	menu, _ := readMenu(t, s)
+	for label, added := range map[string]string{
+		"Workloads": "controllerrevisions.apps", "Network": "httproutes.gateway.networking.k8s.io",
+	} {
+		heading := menuHeading(menu, label)
+		if heading == nil {
+			t.Fatalf("no %s heading", label)
+		}
+		page, fail := apiReads{s: s}.GroupPage(context.Background(), "prod", heading.Key, nil)
+		if fail != nil {
+			t.Fatalf("GroupPage: %+v", fail)
+		}
+		found := false
+		for _, item := range heading.Items {
+			slug := item.Href[strings.LastIndex(item.Href, "/")+1:]
+			found = found || slug == added
+			if _, ok := page.Kinds[slug]; !ok {
+				t.Errorf("%s is in the menu and not on the page", slug)
+			}
+		}
+		if !found {
+			t.Errorf("the menu has no %s: %+v", added, heading.Items)
+		}
+	}
+}

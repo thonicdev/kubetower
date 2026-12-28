@@ -37,6 +37,14 @@ func (r apiReads) GroupPage(ctx context.Context, name, group string, namespaces 
 			kinds = append(kinds, overview.GroupKind{Slug: d.Kind, Question: q})
 		}
 	}
+	// And the project's kinds discovery adds under the heading, ControllerRevisions
+	// for one: they are rows of the menu like the others.
+	project, _, _ := r.s.projectNav(ctx, name)
+	for _, d := range project {
+		if navKey(d.Section) == group {
+			kinds = append(kinds, overview.GroupKind{Slug: d.Slug(), Question: definitionQuestion(d)})
+		}
+	}
 	read, err := page(ctx, r.s.gate, client, namespaces, kinds)
 	if err != nil {
 		return api.GroupPage{}, stateOf(err, api.Scope{Cluster: name, Verb: "list"})

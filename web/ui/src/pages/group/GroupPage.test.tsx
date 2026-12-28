@@ -89,6 +89,8 @@ describe("the page of one of the menu's headings", () => {
     expect(tile(page, 'deployments')?.textContent).toBe('Deployments12Failing2 not ready');
     expect(tile(page, 'pods')?.textContent).toBe('Pods≥ 1,500');
     expect(page.textContent).toContain('0 of 1 replicas ready · CrashLoopBackOff');
+    // The list has the page to itself: the kind and the namespace are columns.
+    expect([...page.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['State', 'Namespace', 'Name', 'Kind', 'Namespace', 'What', 'Since']);
     expect(fine(page)).toBeNull();
   });
 
@@ -106,6 +108,45 @@ describe("the page of one of the menu's headings", () => {
     expect(fine(await open(cluster({ kinds })))).not.toBeNull();
     document.body.replaceChildren();
     expect(fine(await open(cluster({ kinds, accessNote: 'Only the namespaces you may read.' })))).toBeNull();
+  });
+
+  it('says a suspension in gray, with no dot', async () => {
+    const page = await open(cluster({ kinds: { deployments: kind(2), jobs: kind(6, { note: '1 suspended' }), pods: kind(4) } }));
+    expect(tile(page, 'jobs')?.textContent).toBe('Jobs61 suspended');
+    expect(tile(page, 'jobs')?.querySelector('[data-tone]')).toBeNull();
+    expect(fine(page)).not.toBeNull();
+  });
+
+  it('draws the Network page with the kinds a cluster adds to its heading, and dates only what has a date', async () => {
+    const routes = 'httproutes.gateway.networking.k8s.io';
+    const base = cluster({ kinds: {} });
+    const page = await open(
+      {
+        ...base,
+        '/api/c/prod/nav': {
+          body: { state: 'ok', data: { groups: [{ key: 'network', label: 'Network', deferred: false, items: [entry('Services', 'services'), entry('HTTPRoutes', routes)] }] } },
+        },
+        '/api/c/prod/groups/network': {
+          body: {
+            state: 'ok',
+            data: {
+              collectedAt: '2026-12-28T00:00:00Z',
+              kinds: { services: kind(3, { wrong: [{ count: 1, word: 'no endpoint', tone: 'bad' }] }), [routes]: kind(2) },
+              trouble: {
+                state: 'ok',
+                items: [{ kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'checkout', href: '/c/prod/services/shop/checkout' }, detail: 'No pod selected', tone: 'bad' }],
+              },
+            },
+          },
+        },
+      } as unknown as ReturnType<typeof cluster>,
+      '/c/prod/group/network',
+    );
+    expect(tile(page, routes)?.textContent).toBe('HTTPRoutes2');
+    expect(tile(page, 'services')?.textContent).toBe('Services3Failing1 no endpoint');
+    const cells = [...page.querySelectorAll('tbody td')];
+    expect(cells.at(-1)?.textContent).toBe('—');
+    expect(page.querySelector('table')?.getAttribute('aria-label')).toBe('What is not in the state it should be in');
   });
 
   it('leaves out the kinds the menu leaves out', async () => {

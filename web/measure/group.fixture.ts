@@ -1,4 +1,5 @@
 import type { components } from '../ui/src/api/schema';
+import { underTheWholeMenu } from './menu.fixture';
 import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER as CLUSTER } from './overview.fixture';
 
 type Schemas = components['schemas'];
@@ -14,12 +15,13 @@ const WORKLOADS = {
   label: 'Workloads',
   deferred: false,
   items: [
+    entry('Pods', 'pods'),
     entry('Deployments', 'deployments'),
     entry('StatefulSets', 'statefulsets'),
     entry('DaemonSets', 'daemonsets'),
+    entry('ReplicaSets', 'replicasets'),
     entry('Jobs', 'jobs'),
     entry('CronJobs', 'cronjobs'),
-    entry('Pods', 'pods'),
   ],
 };
 
@@ -56,7 +58,8 @@ export const GROUP_BUSY_ANSWERS = answers({
     statefulsets: { state: 'forbidden', reason: { code: 'forbidden', message: 'You may not list statefulsets.' } },
     daemonsets: kind(11, { wrong: [{ count: 1, word: 'not on every node', tone: 'bad' }] }),
     jobs: kind(64, { wrong: [{ count: 9, word: 'failed', tone: 'bad' }] }),
-    cronjobs: kind(22, { wrong: [{ count: 2, word: 'suspended', tone: 'warn' }] }),
+    replicasets: kind(1500, { more: true }),
+    cronjobs: kind(22, { note: '2 suspended' }),
     pods: kind(1204, {
       wrong: [
         { count: 14, word: 'crash looping', tone: 'bad' },
@@ -84,6 +87,7 @@ export const GROUP_FINE_ANSWERS = answers({
     statefulsets: kind(3),
     daemonsets: kind(4),
     jobs: kind(0),
+    replicasets: kind(31),
     cronjobs: kind(1),
     pods: kind(37, { note: '37 running' }),
   },
@@ -93,30 +97,16 @@ export const GROUP_FINE_ANSWERS = answers({
 /* The page of the Network heading, invented: Services with nothing behind them,
    an Ingress and two routes that lead nowhere, a load balancer still waiting. */
 const GATEWAY = 'gateway.networking.k8s.io';
-const NETWORK = {
-  key: 'network',
-  label: 'Network',
-  deferred: false,
-  items: [
-    entry('Services', 'services'),
-    entry('Ingresses', 'ingresses'),
-    entry('EndpointSlices', 'endpointslices'),
-    { ...entry('IngressClasses', 'ingressclasses'), namespaced: false },
-    entry('NetworkPolicies', 'networkpolicies'),
-    entry('Gateways', `gateways.${GATEWAY}`),
-    entry('HTTPRoutes', `httproutes.${GATEWAY}`),
-  ],
-};
 const undated = (what: string, slug: string, scope: string, name: string, detail: string, tone: 'bad' | 'warn') => {
   const { age: _age, since: _since, ...rest } = row(what, slug, scope, name, detail, tone, '');
   return rest;
 };
-const network = (page: unknown): Readonly<Record<string, unknown>> => ({
-  ...OVERVIEW_ANSWERS,
-  [`/api/c/${CLUSTER}/nav`]: { ...nav, data: { ...nav.data, groups: nav.data.groups.map((one) => (one.key === 'network' ? NETWORK : one)) } },
-  [`/api/c/${CLUSTER}/namespaces`]: { state: 'ok', items: [{ name: 'shop' }, { name: 'billing' }] },
-  [`/api/c/${CLUSTER}/groups/network`]: { state: 'ok', data: page },
-});
+const network = (page: unknown): Readonly<Record<string, unknown>> =>
+  underTheWholeMenu({
+    ...OVERVIEW_ANSWERS,
+    [`/api/c/${CLUSTER}/namespaces`]: { state: 'ok', items: [{ name: 'shop' }, { name: 'billing' }] },
+    [`/api/c/${CLUSTER}/groups/network`]: { state: 'ok', data: page },
+  });
 
 export const NETWORK_AT = at('group/network');
 
