@@ -82,7 +82,7 @@ function TroubleRow({ row, columns, longKinds, dated }: { row: TroubleEntry; col
       </td>
       {inside === undefined ? (
         // Heard and not drawn: the line starts with what is wrong.
-        <td className={`${PHONE_ONLY} max-md:sr-only`}>—</td>
+        <td className={`${PHONE_ONLY} ${bodyCell(false, PAD)} max-md:sr-only`}>—</td>
       ) : (
         <td className={`${PHONE_ONLY} ${LINE_CELL} max-md:col-start-2 max-md:row-start-2 max-md:self-start max-md:text-xs ${bodyCell(false, PAD)}`}>
           <span className="block max-w-36 max-md:max-w-24">
