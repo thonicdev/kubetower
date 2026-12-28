@@ -194,7 +194,7 @@ func TestTheNetworkPageIsReadByItsOwnReading(t *testing.T) {
 func TestTheRowOfAKindTheConsoleDoesNotShipOpensItsObject(t *testing.T) {
 	const slug = "httproutes.gateway.networking.k8s.io"
 	rows := troubleEntries("prod", []overview.Trouble{{Kind: "HTTPRoute", Slug: slug, Namespace: "media", Name: "upload"}})
-	if got, want := rows[0].Object.Href, "/c/prod/"+slug+"/media/upload"; got != want {
+	if got, want := rows[0].Object.Href, "/c/prod/"+slug+"?namespace=media&search=upload&open=upload"; got != want {
 		t.Errorf("the row opens %q; want %q", got, want)
 	}
 }
