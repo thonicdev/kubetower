@@ -191,25 +191,7 @@ func fillWorkloadPanels(out *api.Overview, name string, w overview.WorkloadsOver
 	}
 	out.Phases = api.Items(phases)
 
-	trouble := make([]api.TroubleEntry, 0, len(w.Trouble))
-	for _, item := range w.Trouble {
-		entry := api.TroubleEntry{
-			Kind:   refPtr(listLink(name, item.Kind, "", item.Kind, "Every "+item.Kind+" in this cluster")),
-			Scope:  refPtr(scopeLink(name, item.Kind, item.Namespace)),
-			Object: refOf(objectLink(name, item.Kind, item.Namespace, item.Name, item.Name, "Open "+item.Name)),
-			Detail: item.Detail,
-			// The server's wording; the instant is the client's to show on hover.
-			Age:  item.Age,
-			Tone: toneOf(item.Class),
-		}
-		// A zero time travels as an absent member, not as year one.
-		if !item.Since.IsZero() {
-			since := item.Since
-			entry.Since = &since
-		}
-		trouble = append(trouble, entry)
-	}
-	out.Trouble = api.Items(trouble)
+	out.Trouble = api.Items(troubleEntries(name, w.Trouble))
 
 	restarting := make([]api.RestartEntry, 0, len(w.Restarting))
 	for _, item := range w.Restarting {
@@ -240,6 +222,30 @@ func fillWorkloadPanels(out *api.Overview, name string, w overview.WorkloadsOver
 	// How many there were before the cut.
 	restartingTotal := max(w.RestartingTotal, len(restarting))
 	out.RestartingTotal = &restartingTotal
+}
+
+// troubleEntries is the rows of `Not in the state it should be in`, on the
+// cluster's page and on a heading's.
+func troubleEntries(name string, rows []overview.Trouble) []api.TroubleEntry {
+	trouble := make([]api.TroubleEntry, 0, len(rows))
+	for _, item := range rows {
+		entry := api.TroubleEntry{
+			Kind:   refPtr(listLink(name, item.Kind, "", item.Kind, "Every "+item.Kind+" in this cluster")),
+			Scope:  refPtr(scopeLink(name, item.Kind, item.Namespace)),
+			Object: refOf(objectLink(name, item.Kind, item.Namespace, item.Name, item.Name, "Open "+item.Name)),
+			Detail: item.Detail,
+			// The server's wording; the instant is the client's to show on hover.
+			Age:  item.Age,
+			Tone: toneOf(item.Class),
+		}
+		// A zero time travels as an absent member, not as year one.
+		if !item.Since.IsZero() {
+			since := item.Since
+			entry.Since = &since
+		}
+		trouble = append(trouble, entry)
+	}
+	return trouble
 }
 
 // fillWorkloadsFailure is the arm where the pod list itself could not be read.

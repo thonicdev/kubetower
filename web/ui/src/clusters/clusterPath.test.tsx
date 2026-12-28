@@ -244,7 +244,7 @@ describe('every link to a cluster spells it the same way', () => {
   it.each([
     ['the rail remembered page', railRememberedLink, 'Pods'],
     ['the node Pods link', nodePodsLink, 'Pods'],
-    ['the rail tile', () => nodePodsLink().then(railHomeLink), 'Overview'],
+    ['the rail tile', () => nodePodsLink().then(railHomeLink), 'Cluster'],
   ])('marks the menu row current on %s', async (_label, produce, current) => {
     const address = await produce();
     stubFetch(stubs);
