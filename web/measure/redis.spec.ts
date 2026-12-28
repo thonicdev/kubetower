@@ -67,3 +67,20 @@ test('the scene answers all its page asks for, and any other request is a miss',
   expect(asked).toEqual([404, 404]);
   expect(await misses()).toEqual(['GET /api/none', 'GET /x/demo/redis/none']);
 });
+
+for (const [what, hasTouch, side] of [['a mouse', false, 32], ['a finger', true, 44]] as const) {
+  test.describe(`the way back, to ${what}`, () => {
+    test.use({ hasTouch, viewport: { width: 390, height: 844 } });
+
+    test(`is ${String(side)}px a side and draws its arrow`, async ({ page }) => {
+      await show(page, 'redis-hash');
+      const back = page.locator('[data-back]');
+      await back.waitFor();
+      const box = await back.boundingBox();
+      expect([Math.round(box?.width ?? 0), Math.round(box?.height ?? 0)]).toEqual([side, side]);
+      // An icon whose sheet is not in the page keeps its box and draws nothing.
+      const drawn = await back.locator('use').evaluate((use) => document.querySelector(use.getAttribute('href') ?? '#none') !== null);
+      expect(drawn, 'the arrow has no drawing').toBe(true);
+    });
+  });
+}
