@@ -56,7 +56,7 @@ export function Paged<T>({
       {(pages > 1 || cut) && (
         <nav
           aria-label={`${what}, pages`}
-          className="mt-2 flex items-center justify-end gap-2 text-xs"
+          className="flex items-center justify-end gap-2 border-t border-line px-3 py-1 text-xs"
         >
           <button
             type="button"
