@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { IsoScene, Mark, deckOf, rank, worst, type Level, type Stack, type Wire } from '@kubetower/ui';
+import { IsoScene, MAX_PLATES, Mark, deckOf, ink, rank, worst, type Level, type Stack, type Wire } from '@kubetower/ui';
 
 import type { BackupMark, Disk, Instance, Lag, Member, Summary } from './data';
 import { ago, instanceWords, seconds } from './parts';
@@ -38,6 +38,21 @@ export const strayed = (i: Instance, s: Summary): boolean => s.timeline !== unde
 export const promoting = (i: Instance, s: Summary): boolean => i.target === true && s.target !== s.primary;
 
 export const memberLevel = (m: Member, s: Summary): Level => worst([instanceLevel(m), diskLevel(m.data), diskLevel(m.wal), strayed(m, s) ? 'warn' : 'ok']);
+
+/** The primary first: the top of its tower. */
+export const instances = (s: Summary): Instance[] => [...s.instances].sort((a, b) => Number(b.role === 'primary') - Number(a.role === 'primary'));
+
+/**
+ * A plate for each instance, the primary first. Those a cluster in trouble is
+ * short of are outlines; and where it is in trouble with every instance said to
+ * be fine, none is green: what is wrong is not known to be elsewhere.
+ */
+export function plates(s: Summary): Level[] {
+  const said = instances(s).map(instanceLevel);
+  if (healthLevel(s) !== 'bad') return said;
+  const all = [...said, ...Array.from({ length: Math.min(MAX_PLATES, Math.max(0, s.expected - said.length)) }, (): Level => 'unknown')];
+  return all.every((level) => level === 'ok') ? all.map(() => 'unknown') : all;
+}
 
 /** What an instance is told apart by: P, or the number its name ends with. */
 export const shortName = (i: Instance, at: number): string => (i.role === 'primary' ? 'P' : (/-(\d+)$/.exec(i.name)?.[1] ?? String(at + 1)));
@@ -99,7 +114,7 @@ export function ClusterScene({
     ...shown.map((r, n) => one(r, 2.7, (n - (shown.length - 1) / 2) * spread, n + 1)),
   ];
   // An empty deck: the operator has named no instance yet.
-  if (stacks.length === 0) stacks.push({ key: '', gx: 0, gy: 0, level: 'ok', plates: PLATES.replica, filled: 0 });
+  if (stacks.length === 0) stacks.push({ key: '', gx: 0, gy: 0, level: 'unknown', plates: PLATES.replica, filled: 0 });
   const decks = [deckOf(stacks, healthLevel(s), 1.25)];
   const wires: Wire[] =
     primary === undefined
@@ -118,7 +133,7 @@ export function ClusterScene({
   const archive = ARCHIVE_LEVEL[s.archive.state];
   if (archive !== 'off' && primary !== undefined) {
     const title = `WAL archive: ${s.archive.message ?? s.archive.state}`;
-    stacks.push({ key: 'archive', gx: -3.1, gy: 0, level: 'ok', plates: 2, filled: archive === 'unknown' ? null : 2, size: 0.62, title });
+    stacks.push({ key: 'archive', gx: -3.1, gy: 0, level: archive, plates: 2, filled: archive === 'unknown' ? null : 2, size: 0.62, title });
     wires.push({ key: 'archive', from: primary.name, to: 'archive', level: archive, title });
   }
   const said = `Topology: ${s.instances.map(instanceWords).join('; ')}${archive === 'off' ? '' : `; WAL archive ${s.archive.state}`}`;
@@ -149,9 +164,13 @@ const FAILED: ReadonlySet<string> = new Set(['failed', 'walArchivingFailing', 'i
 
 export const phaseLevel = (phase: string): Level => (phase === 'completed' ? 'ok' : FAILED.has(phase) ? 'bad' : ['running', 'started', 'finalizing'].includes(phase) ? 'busy' : 'unknown');
 
-const PLATE: Readonly<Record<Level, string>> = { ok: 'bg-deck', bad: 'bg-bad', warn: 'bg-warn', busy: 'bg-busy', unknown: 'border border-dashed border-muted', off: 'border border-dashed border-muted' };
-
 const timeOf = (m: BackupMark): number => Date.parse(m.stoppedAt ?? m.startedAt ?? m.createdAt ?? '');
+
+function Plate({ b }: { b: BackupMark }): ReactNode {
+  const level = phaseLevel(b.phase);
+  const known = level !== 'unknown';
+  return <span className={`min-h-0 w-full flex-1 rounded-xs ${known ? '' : 'border border-dashed border-muted'}`} style={known ? { background: ink(level) } : undefined} data-mark={b.phase} data-level={level} />;
+}
 
 /** Thirty times 24 h, the last at the right: a plate for each backup taken in
  *  them, and an outline where none was. Where they were not `read` whole, an
@@ -182,7 +201,7 @@ export function BackupDays({ backups, now, days = 30, old = false, read = true }
               ) : (
                 <span className="flex h-10 w-full flex-col gap-px">
                   {list.map((b) => (
-                    <span key={b.name} className={`min-h-0 w-full flex-1 rounded-xs ${PLATE[phaseLevel(b.phase)]}`} data-mark={b.phase} />
+                    <Plate key={b.name} b={b} />
                   ))}
                 </span>
               )}

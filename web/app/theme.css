@@ -56,9 +56,10 @@
      and on the tint of a selected row (`ui/src/figures/contrast.test.ts`). */
   --text-color-accent: #6ea0ff;
 
-  /* What a figure is drawn in. `deck` is the logo's blue: a thing with nothing
-     to say, so that a state is the only other color on a drawing. `busy` is a
-     change under way, neither calm nor wrong. */
+  /* What a figure is drawn in, beside the colors of the states. `deck` is the
+     logo's blue: a thing that has no state, an emblem. What is fine is `ok`
+     (`ui/src/figures/level.tsx`). `busy` is a change under way, neither calm
+     nor wrong. */
   --color-deck:    #3b7ae8;
   --color-busy:    #b78af0;
 
