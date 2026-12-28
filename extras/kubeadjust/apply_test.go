@@ -236,12 +236,14 @@ func TestEachRefusalOfAChangeHasItsOwnAnswer(t *testing.T) {
 
 // inPlaceShop is the shop once the suggestion is gone, with the Deployment as
 // the cluster holds it: one container "app", asking for these.
-func inPlaceShop(t *testing.T, kind, at, uid string, c corev1.Container, sidecar bool) *applyHost {
+func inPlaceShop(t *testing.T, kind, at, uid string, c corev1.Container, init string) *applyHost {
 	h := applyShop(t)
 	spec := corev1.PodSpec{Containers: []corev1.Container{{Name: "other"}, c}}
-	if sidecar {
-		always := corev1.ContainerRestartPolicyAlways
-		c.RestartPolicy = &always
+	if init != "" {
+		if init == "sidecar" {
+			always := corev1.ContainerRestartPolicyAlways
+			c.RestartPolicy = &always
+		}
 		spec = corev1.PodSpec{Containers: []corev1.Container{{Name: "other"}}, InitContainers: []corev1.Container{c}}
 	}
 	raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&spec)
@@ -281,28 +283,29 @@ func TestAChangeIsInPlaceOnlyWhereTheObjectAsksForIt(t *testing.T) {
 		uid      string
 		have     corev1.Container
 		command  string
-		sidecar  bool
+		init     string
 		listErr  error
 		pinless  bool
 		write    bool
 		code     string
 	}{
-		"in place":                {have: asking("app", "64Mi", "64Mi"), code: CodeApplyNoChange},
-		"in place, written anew":  {have: asking("app", "67108864", "65536Ki"), code: CodeApplyNoChange},
-		"the limit alone":         {have: asking("app", "16Mi", "64Mi"), command: " -c app --limits=memory=64Mi -n shop", code: CodeApplyNoChange},
-		"a CronJob":               {kind: "CronJob", at: "cronjobs", have: asking("app", "64Mi", "64Mi"), code: CodeApplyNoChange},
-		"a ReplicaSet":            {kind: "ReplicaSet", at: "replicasets", have: asking("app", "64Mi", "64Mi"), code: CodeApplyNoChange},
-		"a sidecar":               {have: asking("app", "64Mi", "64Mi"), sidecar: true, code: CodeApplyNoChange},
-		"another limit":           {have: asking("app", "64Mi", "128Mi"), code: CodeSuggestionGone},
-		"another request":         {have: asking("app", "512Mi", "64Mi"), code: CodeSuggestionGone},
-		"no limit":                {have: asking("app", "64Mi", ""), code: CodeSuggestionGone},
-		"a hair more":             {have: asking("app", "64Mi", "67108864001m"), code: CodeSuggestionGone},
-		"created again":           {uid: "another", have: asking("app", "64Mi", "64Mi"), code: CodeSuggestionGone},
-		"no such container":       {have: asking("web", "64Mi", "64Mi"), code: CodeSuggestionGone},
-		"another resource":        {have: asking("app", "64Mi", "64Mi"), command: " -c app --limits=ephemeral-storage=64Mi -n shop", code: CodeSuggestionGone},
-		"not readable":            {have: asking("app", "64Mi", "64Mi"), listErr: errors.New("you may not list deployments"), code: CodeSuggestionGone},
-		"no write sent before it": {have: asking("app", "64Mi", "64Mi"), pinless: true, code: CodeSuggestionGone},
-		"a write, not a dry run":  {have: asking("app", "64Mi", "64Mi"), write: true, code: CodeSuggestionGone},
+		"in place":                    {have: asking("app", "64Mi", "64Mi"), code: CodeApplyNoChange},
+		"in place, written anew":      {have: asking("app", "67108864", "65536Ki"), code: CodeApplyNoChange},
+		"the limit alone":             {have: asking("app", "16Mi", "64Mi"), command: " -c app --limits=memory=64Mi -n shop", code: CodeApplyNoChange},
+		"a CronJob":                   {kind: "CronJob", at: "cronjobs", have: asking("app", "64Mi", "64Mi"), code: CodeApplyNoChange},
+		"a ReplicaSet":                {kind: "ReplicaSet", at: "replicasets", have: asking("app", "64Mi", "64Mi"), code: CodeApplyNoChange},
+		"a sidecar":                   {have: asking("app", "64Mi", "64Mi"), init: "sidecar", code: CodeApplyNoChange},
+		"an init container that ends": {have: asking("app", "64Mi", "64Mi"), init: "ends", code: CodeSuggestionGone},
+		"another limit":               {have: asking("app", "64Mi", "128Mi"), code: CodeSuggestionGone},
+		"another request":             {have: asking("app", "512Mi", "64Mi"), code: CodeSuggestionGone},
+		"no limit":                    {have: asking("app", "64Mi", ""), code: CodeSuggestionGone},
+		"a hair more":                 {have: asking("app", "64Mi", "67108864001m"), code: CodeSuggestionGone},
+		"created again":               {uid: "another", have: asking("app", "64Mi", "64Mi"), code: CodeSuggestionGone},
+		"no such container":           {have: asking("web", "64Mi", "64Mi"), code: CodeSuggestionGone},
+		"another resource":            {have: asking("app", "64Mi", "64Mi"), command: " -c app --limits=ephemeral-storage=64Mi -n shop", code: CodeSuggestionGone},
+		"not readable":                {have: asking("app", "64Mi", "64Mi"), listErr: errors.New("you may not list deployments"), code: CodeSuggestionGone},
+		"no write sent before it":     {have: asking("app", "64Mi", "64Mi"), pinless: true, code: CodeSuggestionGone},
+		"a write, not a dry run":      {have: asking("app", "64Mi", "64Mi"), write: true, code: CodeSuggestionGone},
 	} {
 		t.Run(name, func(t *testing.T) {
 			if c.kind == "" {
@@ -314,7 +317,7 @@ func TestAChangeIsInPlaceOnlyWhereTheObjectAsksForIt(t *testing.T) {
 			if c.command == "" {
 				c.command = both
 			}
-			h := inPlaceShop(t, c.kind, c.at, c.uid, c.have, c.sidecar)
+			h := inPlaceShop(t, c.kind, c.at, c.uid, c.have, c.init)
 			if c.listErr != nil {
 				h.listErr = map[string]error{c.at: c.listErr}
 			}
