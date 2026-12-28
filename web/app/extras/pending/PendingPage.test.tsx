@@ -175,6 +175,7 @@ describe('Pending', () => {
     stub(page([
       row('opensearch-data-3', 'volumes', reasons('volumes', 'node(s) had volume node affinity conflict', 8, 'Insufficient cpu', 4)),
       row('ledger-0', 'podAffinity', reasons('podAffinity', "node(s) didn't match pod anti-affinity rules", 9, 'Insufficient memory', 3)),
+      row('taint-first', 'nodeAffinity', { verdict: { total: 12, reasons: [{ text: 'untolerated taint {a: b}', nodes: 1, category: 'taints' }, { text: 'no match', nodes: 11, category: 'nodeAffinity' }] } }),
       row('trainer-gpu-0', 'nodeAffinity', reasons('nodeAffinity', "node(s) didn't match Pod's node affinity/selector", 10, 'Insufficient nvidia.com/gpu', 2)),
     ]));
     mount();
@@ -184,6 +185,7 @@ describe('Pending', () => {
       return [line?.querySelector('[data-why]')?.textContent, line?.querySelector('[data-slots]')?.getAttribute('data-slots')];
     };
     expect(said('opensearch-data-3')).toEqual(['Volumes · node(s) had volume node affinity conflict (8/12 nodes) + 1 more', '8/12']);
+    expect(said('taint-first')).toEqual(['Node selector · no match (11/12 nodes) + 1 more', '11/12']);
     expect(said('ledger-0')).toEqual(["Pod affinity · node(s) didn't match pod anti-affinity rules (9/12 nodes) + 1 more", '9/12']);
     expect(said('trainer-gpu-0')).toEqual(["Node selector · node(s) didn't match Pod's node affinity/selector (10/12 nodes) + 1 more", '10/12']);
   });
@@ -204,6 +206,38 @@ describe('Pending', () => {
     await screen.findByText('small');
     expect(document.querySelector('[data-row="shop/small"] [data-why]')?.textContent).toBe('Resources · Insufficient cpu (1/4 nodes) + 1 more');
     expect(document.querySelector('[data-row="shop/alone"]')).toBeNull();
+  });
+
+  const refused = { namespace: 'shop', kind: 'ReplicaSet', name: 'api-1', category: 'quota', count: 4, last: NOW, message: 'exceeded quota: small' } as const;
+
+  it('counts only what is in the namespace picked', async () => {
+    stub(page([row('a', 'resources'), row('b', 'taints'), row('c', 'resources', { namespace: 'batch' })], { failures: [refused] }));
+    mount('/c/prod/x/pending?namespace=batch');
+    await drawn();
+    expect([...document.querySelectorAll('[data-total], [data-part]')].map((e) => e.textContent)).toEqual(['1pending', '1Resources']);
+  });
+
+  it('shows the workloads that cannot create pods alone where they are picked', async () => {
+    stub(page([row('a', 'resources')], { failures: [refused] }));
+    mount('/c/prod/x/pending?cat=create');
+    await waitFor(() => expect(document.querySelectorAll('[data-failure]')).toHaveLength(1));
+    expect(document.querySelector('[data-row]')).toBeNull();
+  });
+
+  it('counts at least the workloads it lists where their events were read in part, and says each word on hover', async () => {
+    stub(page([row('a', 'resources')], { failures: [refused], failuresRead: { state: 'read', complete: false } }));
+    mount();
+    await drawn();
+    expect(part('create').textContent).toBe('≥ 1Cannot create pods');
+    expect(part('resources').textContent).toBe('1Resources');
+    expect([part('create').title, part('resources').title].every((t) => t.length > 20)).toBe(true);
+  });
+
+  it('names a pod by its namespace too on the button that lays its request', async () => {
+    stub(page([row('a', 'resources'), row('a', 'resources', { namespace: 'batch' })]));
+    mount();
+    await drawn();
+    expect(screen.getAllByRole('button', { name: /^Lay the request of/ }).map((b) => b.getAttribute('aria-label'))).toEqual(['Lay the request of shop/a over the nodes', 'Lay the request of batch/a over the nodes']);
   });
 
   it('opens filtered from ?namespace= and writes the choice back by replacing the entry', async () => {

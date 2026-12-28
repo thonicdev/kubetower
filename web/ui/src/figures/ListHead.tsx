@@ -10,8 +10,12 @@ export interface ListPart {
   level?: Level;
   label: string;
   count: number;
+  /** This count alone is a floor: some were not read for it. */
+  floor?: boolean;
   /** It holds for every one of them: said once, with no number. */
   all?: boolean;
+  /** What the word means, on hover. */
+  hint?: string;
 }
 
 const place = (p: ListPart): number => (p.level === undefined ? 99 : rank(p.level));
@@ -101,6 +105,7 @@ export function ListHead({
               <button
                 type="button"
                 data-part={p.key}
+                title={p.hint}
                 aria-pressed={picked === p.key}
                 onFocus={() => {
                   held.current = { key: p.key, at: chips.indexOf(p) };
@@ -114,7 +119,7 @@ export function ListHead({
                 {p.level === undefined ? null : <Mark level={p.level} size={11} label={SAID[p.level]} />}
                 {p.all === true ? null : (
                   <span className="font-semibold tabular-nums">
-                    {ge}
+                    {p.floor === true ? '≥ ' : ge}
                     {p.count}
                   </span>
                 )}

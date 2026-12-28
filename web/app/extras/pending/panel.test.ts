@@ -57,6 +57,12 @@ describe('the panel', () => {
     expect(await pendingShortcut(object, new AbortController().signal)).toBeNull();
   });
 
+  it('says the reason of its word on the shortcut, a taint before it or not', async () => {
+    const verdict = { total: 3, reasons: [{ text: 'untolerated taint {a: b}', nodes: 1, category: 'taints' }, ...row.verdict.reasons] };
+    stub({ [BRIEF]: { body: { pending: true, row: { ...row, verdict } } }, [POD]: { status: 403, body: { code: 'list_forbidden', message: 'no' } } });
+    expect((await pendingShortcut(object, new AbortController().signal))?.detail).toBe('Insufficient cpu');
+  });
+
   it('asks the column once for the whole list', async () => {
     const fetch = stub({ '/x/prod/pending/cells?kind=pods': { body: { 'shop/api-1': { text: 'Resources', tone: 'bad' } } } });
     const cells = await pendingCells({ cluster: 'prod', kind: 'pods' }, new AbortController().signal);

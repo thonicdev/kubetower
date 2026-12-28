@@ -5,6 +5,7 @@ import { Breakable, BackArrow, Failure, ListHead, Mark, PageHeader, Pending as W
 
 import {
   CATEGORIES,
+  CATEGORY_HINT,
   CATEGORY_LABEL,
   PAGE_ROWS,
   ago,
@@ -100,8 +101,8 @@ function Head({ page, ns, filter, onFilter }: { page: PageAnswer; ns: string; fi
       picked={filter}
       onPick={onFilter}
       parts={[
-        { key: CREATE, level: 'bad', label: 'Cannot create pods', count: page.failures.filter(here).length },
-        ...CATEGORIES.map((c) => ({ key: c, level: levelOf(c), label: CATEGORY_LABEL[c], count: rows.filter((r) => r.main === c).length })),
+        { key: CREATE, level: 'bad', label: 'Cannot create pods', count: page.failures.filter(here).length, floor: !page.failuresRead.complete, hint: 'Workloads whose pods were refused before they existed: quota, admission policy' },
+        ...CATEGORIES.map((c) => ({ key: c, level: levelOf(c), label: CATEGORY_LABEL[c], hint: CATEGORY_HINT[c], count: rows.filter((r) => r.main === c).length })),
       ]}
     />
   );
@@ -213,12 +214,6 @@ function PodList({ cluster, rows, read, picked, onPick }: { cluster: string; row
 function PodRow({ cluster, row: r, read, picked, onPick }: { cluster: string; row: Row; read: string; picked: boolean; onPick: () => void }): ReactNode {
   const level = levelOf(r.main);
   const first = r.stage === 'unschedulable' ? mainReason(r) : undefined;
-  const closest =
-    r.closest === undefined ? null : (
-      <>
-        closest <span className="text-fg">{r.closest.node}</span> · {r.closest.failing} failed
-      </>
-    );
   return (
     <li
       data-row={`${r.namespace}/${r.name}`}
@@ -229,24 +224,27 @@ function PodRow({ cluster, row: r, read, picked, onPick }: { cluster: string; ro
       <button
         type="button"
         aria-pressed={picked}
-        aria-label={`Lay the request of ${r.name} over the nodes`}
+        aria-label={`Lay the request of ${r.namespace}/${r.name} over the nodes`}
         title="Lay its request over the nodes"
         onClick={(e) => {
           e.stopPropagation();
           onPick();
         }}
-        className={`rounded-md p-1 pointer-coarse:min-h-11 ${picked ? 'ring-1 ring-accent ring-inset' : ''} ${focusRing}`}
+        className={`row-span-2 rounded-md p-1 pointer-coarse:min-h-11 ${picked ? 'ring-1 ring-accent ring-inset' : ''} ${focusRing}`}
       >
         {first !== undefined && r.verdict.total > 0 ? <Slots refused={first.nodes} total={r.verdict.total} level={level} /> : <Outline level={level} />}
       </button>
-      <span className="min-w-0">
-        <span className="block text-sm leading-5 max-sm:wrap-anywhere sm:truncate">
-          <Link data-name="" to={podHref(cluster, r.namespace, r.name)} onClick={(e) => e.stopPropagation()} className={`font-medium hover:underline ${focusRing}`}>
-            {r.name}
-          </Link>{' '}
-          <span className="text-xs text-muted">{r.namespace}</span>
+      <span className="min-w-0 text-sm leading-5 max-sm:wrap-anywhere sm:flex sm:items-baseline sm:gap-1">
+        <Link data-name="" title={r.name} to={podHref(cluster, r.namespace, r.name)} onClick={(e) => e.stopPropagation()} className={`font-medium hover:underline sm:min-w-0 sm:truncate ${focusRing}`}>
+          {r.name}
+        </Link>{' '}
+        <span data-namespace="" title={r.namespace} className="text-xs text-muted sm:max-w-1/3 sm:shrink-0 sm:truncate">
+          {r.namespace}
         </span>
-        <span className="flex min-w-0 items-start gap-1.5 text-xs leading-4" data-why={level} title={r.message}>
+      </span>
+      <span className="text-right text-xs leading-5 text-muted tabular-nums">{ago(r.since ?? r.created, read)}</span>
+      <span className="col-start-2 min-w-0 sm:col-span-2 sm:flex sm:items-start sm:gap-2.5">
+        <span className="flex min-w-0 items-start gap-1.5 text-xs leading-4 sm:flex-1" data-why={level} title={r.message}>
           <span className="flex h-4 shrink-0 items-center">
             <Mark level={level} size={11} />
           </span>
@@ -255,17 +253,26 @@ function PodRow({ cluster, row: r, read, picked, onPick }: { cluster: string; ro
             {r.stage === 'gated' ? null : <span className="text-muted"> · <Breakable text={summary(r)} /></span>}
           </span>
         </span>
-        {closest === null ? null : (
-          <span data-narrow="closest" className="block text-2xs text-muted sm:hidden">
-            {closest}
-          </span>
-        )}
-      </span>
-      <span className="text-right text-xs leading-5 text-muted tabular-nums">
-        {ago(r.since ?? r.created, read)}
-        {closest === null ? null : <span className="hidden text-2xs leading-4 sm:block">{closest}</span>}
+        {r.closest === undefined ? null : <Closest node={r.closest.node} failing={r.closest.failing} />}
       </span>
     </li>
+  );
+}
+
+/** The end of a node's name, which tells it from its neighbours. */
+const TAIL = 12;
+
+/** The node that comes closest. Beside the reason a long name gives way in its middle; under it, on a phone, it is whole. */
+function Closest({ node, failing }: { node: string; failing: number }): ReactNode {
+  return (
+    <span data-closest={node} title={node} className="block text-2xs leading-4 text-muted tabular-nums max-sm:wrap-anywhere sm:flex sm:max-w-48 sm:shrink-0 sm:whitespace-pre">
+      {'closest '}
+      <span className="text-fg sm:flex sm:min-w-0">
+        <span className="sm:min-w-0 sm:truncate">{node.slice(0, -TAIL)}</span>
+        <span className="sm:shrink-0">{node.slice(-TAIL)}</span>
+      </span>
+      {` · ${String(failing)} failed`}
+    </span>
   );
 }
 

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Mark, focusRing } from '@kubetower/ui';
 
 import { CATEGORY_HINT, CATEGORY_LABEL, ago, format, type Category, type Column, type Failure, type Fit, type NodeBar, type Preemption, type Reason, type Section, type TimelineEvent } from './data';
@@ -249,14 +249,40 @@ export function columnTitle(c: Column): string {
  * passes, red refuses (its hover says why), and a gray dashed cell is a check
  * nothing here computes - the scheduler's word only, never a pass.
  */
-export function Matrix({ columns, fits, total, limit = 30, nominated }: { columns: readonly Column[]; fits: readonly Fit[]; total: number; limit?: number; nominated?: string }): ReactNode {
+export function Matrix(props: { columns: readonly Column[]; fits: readonly Fit[]; total: number; limit?: number; nominated?: string }): ReactNode {
+  // Other checks need another width: measured anew.
+  return <Fitted key={props.columns.map((c) => `${c.label}${c.computed ? '' : '*'}`).join()} {...props} />;
+}
+
+function Fitted({ columns, fits, total, limit = 30, nominated }: { columns: readonly Column[]; fits: readonly Fit[]; total: number; limit?: number; nominated?: string }): ReactNode {
+  const root = useRef<HTMLDivElement>(null);
+  const table = useRef<HTMLDivElement>(null);
+  const [words, setWords] = useState(false);
+  // The checks a pod has are not always the same number: where their columns
+  // do not fit, the words, until there is the width they asked for.
+  useEffect(() => {
+    if (root.current === null || typeof ResizeObserver === 'undefined') return;
+    let asked = 0;
+    const seen = new ResizeObserver(() => {
+      const box = table.current;
+      if (box !== null && box.clientWidth > 0 && box.scrollWidth > box.clientWidth) {
+        asked = box.scrollWidth;
+        setWords(true);
+      } else if (asked > 0 && (root.current?.clientWidth ?? 0) >= asked) {
+        asked = 0;
+        setWords(false);
+      }
+    });
+    seen.observe(root.current);
+    return () => seen.disconnect();
+  }, []);
   const [all, setAll] = useState(false);
   const shown = all ? fits : fits.slice(0, limit);
   return (
-    <div data-matrix="" className="@container flex flex-col gap-2">
+    <div ref={root} data-matrix={words ? 'words' : 'table'} className="@container flex flex-col gap-2">
       {/* A grid of colored cells, not a list's rows: drawn with ARIA's table
           roles so it reads as one, without the lists' table look. */}
-      <div className="hidden overflow-x-auto @md:block">
+      <div ref={table} className={words ? 'hidden' : 'hidden overflow-x-auto @md:block'}>
         {/* One grid for every row: a check is at least as wide as its longest
             word, and at most 3.5rem, so the names stay whole in a narrow panel. */}
         <div
@@ -310,7 +336,7 @@ export function Matrix({ columns, fits, total, limit = 30, nominated }: { column
           ))}
         </div>
       </div>
-      <FitList columns={columns} fits={shown} {...(nominated === undefined ? {} : { nominated })} />
+      <FitList columns={columns} fits={shown} always={words} {...(nominated === undefined ? {} : { nominated })} />
       {total > fits.length ? <p className="text-2xs text-muted">{fits.length} of {total} nodes</p> : null}
       {fits.length > limit ? (
         <button type="button" className={`self-start text-xs text-accent underline ${focusRing}`} onClick={() => setAll((v) => !v)}>
@@ -322,10 +348,10 @@ export function Matrix({ columns, fits, total, limit = 30, nominated }: { column
 }
 
 /** The same answer with no room for a column each: every node with what refuses it, in words. */
-function FitList({ columns, fits, nominated }: { columns: readonly Column[]; fits: readonly Fit[]; nominated?: string }): ReactNode {
+function FitList({ columns, fits, always, nominated }: { columns: readonly Column[]; fits: readonly Fit[]; always: boolean; nominated?: string }): ReactNode {
   const label = (key: string) => columns.find((c) => c.key === key)?.label ?? key;
   return (
-    <ul aria-label="Node fit" data-fit-list="" className="flex flex-col divide-y divide-line/50 text-xs @md:hidden">
+    <ul aria-label="Node fit" data-fit-list="" className={`flex flex-col divide-y divide-line/50 text-xs ${always ? '' : '@md:hidden'}`}>
       {fits.map((f, i) => {
         const refused = f.cells.filter((c) => c.ok === false);
         const unknown = f.cells.filter((c) => c.ok === null);
@@ -347,6 +373,12 @@ function FitList({ columns, fits, nominated }: { columns: readonly Column[]; fit
                 </span>
               </span>
             ))}
+            {refused.length + unknown.length > 0 ? null : (
+              <span className="flex items-center gap-1.5 text-muted">
+                <Mark level="ok" size={10} />
+                No check failed
+              </span>
+            )}
             {unknown.length === 0 ? null : (
               <span className="flex items-start gap-1.5 text-muted">
                 <span className="flex h-4 shrink-0 items-center">

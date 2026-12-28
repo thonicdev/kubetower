@@ -61,3 +61,46 @@ for (const width of [320, 350, 360, 375, 390]) {
     });
   }
 }
+
+/** A managed cluster's nodes have long names: they give way before the pod's name, its namespace and its reason. */
+for (const width of [640, 820, 1280]) {
+  test(`at ${String(width)} in the console, a long node name leaves the pod's whole`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-pending-long&welcome=off');
+    await page.locator('main [data-closest]').first().waitFor();
+    const rows = await page.locator('main [data-row]').evaluateAll((all) =>
+      all.map((row) => {
+        const wide = (at: string) => row.querySelector(at)?.getBoundingClientRect().width ?? 0;
+        const cut = [...row.querySelectorAll('[data-name], [data-namespace]')].filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.textContent);
+        return { cut, squeezed: wide('[data-closest]') > 0 && wide('[data-why]') <= wide('[data-closest]') };
+      }),
+    );
+    expect(rows.length).toBeGreaterThan(5);
+    expect(rows.flatMap((r) => r.cut)).toEqual([]);
+    expect(rows.filter((r) => r.squeezed)).toEqual([]);
+    // The end that tells a node from its neighbours is drawn.
+    expect(await page.locator('main [data-closest]').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent))).toEqual([]);
+    expect(await sideways(page)).toBe(0);
+  });
+}
+
+/** A pod with a GPU and a volume has more checks: its table never scrolls sideways, and says them in words where they do not fit. */
+for (const width of [320, 640, 820, 1280, 1600, 1920]) {
+  test(`at ${String(width)} in the console, a pod of twelve checks scrolls nothing sideways`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-pending-checks&welcome=off');
+    await page.locator('[data-matrix]').waitFor();
+    const past = () => page.locator('[data-matrix] *').evaluateAll((all) => all.filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowX) && e.clientWidth > 0 && e.scrollWidth > e.clientWidth).length);
+    await expect.poll(past).toBe(0);
+    await expect(page.locator('[data-matrix] :is([role="table"], [data-fit-list]):visible')).toHaveCount(1);
+    expect(await sideways(page)).toBe(0);
+  });
+}
+
+test('a pod of twelve checks has its table back with the room for it', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await page.goto('/?scene=console-extra-pending-checks&welcome=off');
+  await expect(page.locator('[data-matrix="words"] [data-fit-list]')).toBeVisible();
+  await page.setViewportSize({ width: 2560, height: 900 });
+  await expect(page.locator('[data-matrix="table"] [role="table"]')).toBeVisible();
+});
