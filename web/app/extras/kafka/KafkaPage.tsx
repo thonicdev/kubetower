@@ -4,7 +4,7 @@ import { useParams } from 'react-router';
 import { ListHead, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type Level, type TileFact, type Trouble } from '@kubetower/ui';
 
 import { KafkaProblem, clusterHref, overviewQuery, type Overview, type Summary } from './data';
-import { clusterLevel } from './figures';
+import { clusterLevel, plates } from './figures';
 import { HEALTH_LABEL, count } from './parts';
 import { Notes, Problem, Stale, cutNote, noteOf } from './states';
 
@@ -101,12 +101,6 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
       )}
     </>
   );
-}
-
-/** A plate for each broker. How many there are is all the list knows, so no broker is blamed for the state of its cluster. */
-function plates(s: Summary): Level[] {
-  if (s.brokers === null) return ['unknown'];
-  return Array.from({ length: s.brokers }, () => (s.health === 'paused' ? 'off' : 'ok'));
 }
 
 /** How many warnings a tile names. */

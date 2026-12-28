@@ -431,6 +431,9 @@ type GroupPage struct {
 	// envelope: a kind the person may not list is `forbidden`, never zero.
 	Kinds   map[string]Value[GroupKind] `json:"kinds"`
 	Trouble List[TroubleEntry]          `json:"trouble"`
+	// Partial is a kind Trouble comes from that was not read, or not everywhere:
+	// there may be more in trouble than Trouble holds.
+	Partial bool `json:"partial"`
 	// AccessNote says the page holds only what the person may list.
 	AccessNote string `json:"accessNote,omitempty"`
 }
