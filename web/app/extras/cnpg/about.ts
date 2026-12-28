@@ -11,7 +11,7 @@ export const about: ExtensionAbout = {
   keywords: ['Replicas', 'Backups', 'Lag'],
   description:
     'Shows every CloudNativePG cluster at a glance: its primary and replicas, how many instances are ready, switchovers and failovers, ' +
-    'whether WAL archiving works, how old the last successful backup is, and when its certificates expire. Tiles filter the clusters ' +
+    'whether WAL archiving works, how old the last successful backup is, and when its certificates expire. Counts filter the clusters ' +
     'that need a look. It reads the operator\'s resources; on a cluster\'s page, Connect reads its statistics and tables, and Read lag runs ' +
     'one fixed, read-only query in the primary. It changes nothing.',
   reads: [

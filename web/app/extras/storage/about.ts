@@ -36,6 +36,6 @@ export const about: ExtensionAbout = {
   gallery: [
     { src: orphans, caption: 'Orphans, by kind' },
     { src: claimTab, caption: 'Storage tab of a claim' },
-    { src: tile, caption: 'Tile on the Overview' },
+    { src: tile, caption: "Tile on the cluster's page" },
   ],
 };
