@@ -58,8 +58,8 @@ for (const [width, height, across, tall] of [
     expect(boxes.filter((box) => box.top === boxes[0]?.top)).toHaveLength(across);
     const custom = await page.locator(CUSTOM).evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
     expect(custom).toHaveLength(5);
-    // A row's frame line is within the pixel.
-    for (const height of boxes.map((box) => box.height)) expect(height).toBeLessThanOrEqual(tall + (width < 640 ? 22 : 1));
+    // A row's frame line is within the pixel. On a phone one with a badge has three lines, and its margin.
+    for (const height of boxes.map((box) => box.height)) expect(height).toBeLessThanOrEqual(tall + (width < 640 ? 32 : 1));
     // On a phone what a row says keeps off the lines above and below it, a state under the words too.
     if (width < 640) {
       const room = await page.locator(BUILT).evaluateAll((all) =>
