@@ -117,7 +117,6 @@ export {
   type GridSort,
 } from './components/DataGrid';
 export { Breakable } from './components/Breakable';
-export { useMedia } from './components/useWindowFacts';
 export { Remedy, type RemedyProps } from './components/Remedy';
 export { FilterBox, type FilterBoxProps } from './components/FilterBox';
 export { ColumnMenu, type ColumnMenuProps } from './components/ColumnMenu';
@@ -221,6 +220,7 @@ export { destructive } from './destructive';
 // console's buttons rather than a second set (`components/buttons.ts`).
 export { btn, btnSecondary, btnPrimary, btnDanger, btnGhost, btnToggle } from './components/buttons';
 export { CloseButton, type CloseButtonProps } from './components/CloseButton';
+export { useMedia } from './components/useWindowFacts';
 
 // The one look of a table, on the argument of the list primitives: an extra's
 // page that draws a table of its own draws it at the lists' size, heading and

@@ -63,34 +63,3 @@ export async function cutText(page: Page): Promise<string[]> {
     return cut;
   });
 }
-
-/** The texts of the page's main area that an edge cuts, its heads included: past
- *  the side of a box that hides what overflows, or past the page. Left out: a
- *  text that ends in an ellipsis, which says that it goes on, and a box that
- *  scrolls, which `sideways` and the checks of the tables read. */
-export async function cutText(page: Page): Promise<string[]> {
-  return page.evaluate(() => {
-    const main = document.querySelector('main') ?? document.body;
-    const walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
-    const cut: string[] = [];
-    for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
-      const parent = node.parentElement;
-      if ((node.nodeValue ?? '').trim() === '' || parent === null || parent.closest('.sr-only, svg, textarea') !== null || !parent.checkVisibility({ visibilityProperty: true })) continue;
-      const range = document.createRange();
-      range.selectNodeContents(node);
-      const rects = [...range.getClientRects()].filter((r) => r.width > 0);
-      if (rects.length === 0) continue;
-      const left = Math.min(...rects.map((r) => r.left));
-      const right = Math.max(...rects.map((r) => r.right));
-      for (let box: Element | null = parent; box !== null; box = box === main ? null : box.parentElement) {
-        const { overflowX, textOverflow } = getComputedStyle(box);
-        if (box !== main && overflowX === 'visible') continue;
-        const edge = box.getBoundingClientRect();
-        if (left >= edge.left - 1 && right <= edge.right + 1) continue;
-        if (textOverflow !== 'ellipsis' && (box === main || !/auto|scroll/.test(overflowX))) cut.push((node.nodeValue ?? '').trim().slice(0, 60));
-        break;
-      }
-    }
-    return cut;
-  });
-}
