@@ -104,15 +104,37 @@ describe('the Kafka clusters', () => {
     await waitFor(() => expect(all('[data-kafka-card]')).toHaveLength(1));
   });
 
-  it('blames no broker for the state of its cluster, and draws an outline for those it was not told of', async () => {
+  it('draws in green the brokers of a ready cluster alone, and in red those the operator names', async () => {
     const o = kafkaAnswers('demo')[BASE] as Overview;
     const [one] = o.clusters;
     if (one === undefined) throw new Error('the fixture holds no cluster');
-    const clusters = [{ ...one, name: 'down', health: 'notReady' as const, brokers: 3 }, { ...one, name: 'unread', brokers: null }, { ...one, name: 'zero', brokers: 0 }];
+    const pools = [{ name: 'main', roles: ['broker'], replicas: 3 }, { name: 'quorum', roles: ['controller'], replicas: 3 }];
+    const down = (name: string, reason?: string) => ({ ...one, name, health: 'notReady' as const, brokers: 3, pools, ...(reason === undefined ? { reason: '' } : { reason }) });
+    const clusters = [
+      { ...one, name: 'fine', health: 'ready' as const, brokers: 3 },
+      down('silent'),
+      down('named', 'Exceeded the timeout waiting for Pods named-main-2, named-main-0 to be ready.'),
+      // Said twice, once at the end of a sentence.
+      down('twice', 'Pod twice-main-1 is not ready: see twice-main-1.'),
+      // A controller's pod, another cluster's, and a Service: no broker of this one.
+      down('others', 'Pods others-quorum-4, named-main-2 and others-main-bootstrap'),
+      { ...one, name: 'mute', health: 'unknown' as const, brokers: 3 },
+      { ...one, name: 'unread', brokers: null },
+      { ...one, name: 'zero', brokers: 0 },
+    ];
     draw('', { [BASE]: { ...o, clusters } });
     await drawn('[data-kafka-card]');
-    const plates = (name: string) => all(`[data-kafka-card$="/${name}"] [data-plate]`).map((e) => e.getAttribute('data-plate'));
-    expect([plates('down'), plates('unread'), plates('zero')]).toEqual([['ok', 'ok', 'ok'], ['unknown'], ['off']]);
+    const plates = (name: string) => all(`[data-kafka-card$="/${name}"] [data-plate]`).map((e) => e.getAttribute('data-plate')).reverse();
+    expect(Object.fromEntries(clusters.map((c) => [c.name, plates(c.name).join(' ')]))).toEqual({
+      fine: 'ok ok ok',
+      silent: 'unknown unknown unknown',
+      named: 'bad bad unknown',
+      twice: 'bad unknown unknown',
+      others: 'unknown unknown unknown',
+      mute: 'unknown unknown unknown',
+      unread: 'unknown',
+      zero: 'off',
+    });
     expect(document.querySelector('[data-kafka-card$="/zero"] [data-facts]')?.textContent).toContain('0 brokers');
   });
 
@@ -339,6 +361,19 @@ describe('one Kafka cluster', () => {
     draw('/clusters/shop/events?tab=brokers', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, controller: null } });
     await drawn('[data-broker="1"]');
     expect(document.body.textContent).not.toContain('Controller');
+  });
+
+  it("fills a broker's bar in the color of its disk, where there are too many to draw whole", async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const [one] = s.brokers;
+    if (one === undefined) throw new Error('the fixture holds no broker');
+    const used = (id: number) => (id === 1 ? 80 : id === 2 ? 95 : 10);
+    const brokers = Array.from({ length: 14 }, (_, id) => ({ ...one, id, ready: id !== 3, disk: { used: used(id), total: 100, usable: 100 - used(id) } }));
+    draw('/clusters/shop/events?tab=brokers', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, brokers } });
+    await drawn('li[data-broker="3"]');
+    const color = (id: number) => document.querySelector<HTMLElement>(`li[data-broker="${String(id)}"] .h-1\\.5 > span`)?.style.background;
+    // The pod of the last is not ready, and its disk is fine.
+    expect([0, 1, 2, 3].map(color)).toEqual(['var(--color-ok)', 'var(--color-warn)', 'var(--color-bad)', 'var(--color-ok)']);
   });
 
   it('draws a stopped broker once, as not registered', async () => {

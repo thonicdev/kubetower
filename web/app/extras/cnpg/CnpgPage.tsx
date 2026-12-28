@@ -4,7 +4,7 @@ import { useParams } from 'react-router';
 import { ListHead, OldAnswer, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type Level, type TileFact, type Trouble } from '@kubetower/ui';
 
 import { CnpgProblem, clusterHref, overviewQuery, type Overview, type Summary } from './data';
-import { backupSays, clusterLevel, clusterSays, healthLevel, instanceLevel } from './figures';
+import { backupSays, clusterLevel, clusterSays, healthLevel, instances, plates } from './figures';
 import { HEALTH_LABEL, instanceWords, major, until } from './parts';
 import { Problem, Sources } from './states';
 
@@ -119,7 +119,7 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
                     to={clusterHref(cluster, s.namespace, s.name)}
                     name={s.name}
                     sub={s.namespace}
-                    drawing={<Tower plates={instances(s).map(instanceLevel)} old={old} />}
+                    drawing={<Tower plates={plates(s)} old={old} />}
                     troubles={troubles(s, now)}
                     facts={facts(s, now, bare)}
                     title={about(s, now)}
@@ -133,9 +133,6 @@ function Board({ overview: o, cluster, old, stale }: { overview: Overview; clust
     </>
   );
 }
-
-/** The primary first: the top of its tower. */
-const instances = (s: Summary) => [...s.instances].sort((a, b) => Number(b.role === 'primary') - Number(a.role === 'primary'));
 
 const cap = (text: string): string => text.charAt(0).toUpperCase() + text.slice(1);
 
