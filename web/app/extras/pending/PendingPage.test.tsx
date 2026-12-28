@@ -81,17 +81,41 @@ function page(rows: Row[], over: Partial<PageAnswer> = {}): PageAnswer {
 }
 
 describe('Pending', () => {
-  it('files the pods into tiles that filter the list', async () => {
-    stub(page([row('a', 'resources'), row('b', 'resources'), row('c', 'taints')]));
+  const part = (key: string) => document.querySelector(`[data-part="${key}"]`) as HTMLElement;
+  const drawn = async () => await waitFor(() => expect(document.querySelectorAll('[data-row]').length).toBeGreaterThan(0));
+
+  it('counts each reason at its head, the gravest first, and filters the list on it', async () => {
+    stub(page([row('a', 'resources'), row('b', 'resources'), row('c', 'taints'), row('d', 'starting'), row('e', 'gated', { stage: 'gated' })]));
+    const router = mount();
+    await drawn();
+    expect([...document.querySelectorAll('[data-total], [data-part]')].map((e) => e.textContent)).toEqual(['5pending', '2Resources', '1Taints', '1Starting', '1Gated']);
+    fireEvent.click(part('taints'));
+    await waitFor(() => expect([...document.querySelectorAll('[data-row]')].map((e) => e.getAttribute('data-row'))).toEqual(['shop/c']));
+    expect(router.state.location.search).toBe('?cat=taints');
+    fireEvent.click(part('taints'));
+    await waitFor(() => expect(document.querySelectorAll('[data-row]')).toHaveLength(5));
+  });
+
+  it('draws the nodes its reason refused, and an outline where no node refused it', async () => {
+    const said = (nodes: number, total = 12) => ({ verdict: { total, reasons: [{ text: 'no room', nodes, category: 'resources' as const }] } });
+    stub(page([row('ten', 'resources', said(10)), row('all', 'resources', said(-1)), row('one', 'resources', said(1, 1000)), row('most', 'resources', said(999, 1000)), row('unsaid', 'resources', said(-1, -1)), row('starts', 'starting')]));
     mount();
-    const tile = await screen.findByRole('button', { name: /Taints/ });
-    expect(tile.getAttribute('data-count')).toBe('1');
-    expect(document.querySelectorAll('[data-row]')).toHaveLength(3);
-    fireEvent.click(tile);
-    await waitFor(() => expect(document.querySelectorAll('[data-row]')).toHaveLength(1));
-    expect(document.querySelector('[data-row="shop/c"]')).not.toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Taints/ }));
-    await waitFor(() => expect(document.querySelectorAll('[data-row]')).toHaveLength(3));
+    await drawn();
+    const drawing = (name: string) => {
+      const svg = document.querySelector<SVGElement>(`[data-row="shop/${name}"] button svg`);
+      return svg?.dataset['slots'] ?? `outline ${svg?.dataset['outline'] ?? ''}`;
+    };
+    expect(['ten', 'all', 'one', 'most', 'unsaid', 'starts'].map(drawing)).toEqual(['10/12', '12/12', '1/12', '11/12', 'outline warn', 'outline busy']);
+    expect(document.querySelector('[data-row="shop/ten"]')?.textContent).toContain('Resources · no room (10/12 nodes)');
+    expect(document.querySelector('[data-row="shop/ten"]')?.textContent).toContain('closest node-1 · 1 failed');
+  });
+
+  it('says pods that were not read, and counts none', async () => {
+    stub(page([], { pods: { state: 'failed', complete: false, note: 'timeout' } }));
+    mount();
+    expect(await screen.findByText('Not read')).toBeTruthy();
+    expect(document.querySelector('[data-nothing-pending]')).toBeNull();
+    expect(document.querySelector('[data-total="0"]')).toBeNull();
   });
 
   it('lays a picked pod’s request over the nodes, green where it fits and red where not', async () => {
@@ -103,9 +127,14 @@ describe('Pending', () => {
     const [cpu, mem] = [...document.querySelectorAll('[data-fill="pod"]')];
     expect(cpu?.getAttribute('data-fits')).toBe('false');
     expect(mem?.getAttribute('data-fits')).toBe('true');
+    // The row picks and lets go too, and its name only opens the pod.
+    fireEvent.click(document.querySelector('[data-row] [data-why]') as Element);
+    await waitFor(() => expect(document.querySelectorAll('[data-fill="pod"]')).toHaveLength(0));
+    fireEvent.click(document.querySelector('[data-row] [data-why]') as Element);
+    await waitFor(() => expect(screen.getByTitle('Lay its request over the nodes').getAttribute('aria-pressed')).toBe('true'));
   });
 
-  it('says a gated pod with its chip alone, the sentence in its tooltip', async () => {
+  it('says a gated pod in its word alone, the sentence in its tooltip', async () => {
     const message = 'Held back by its scheduling gates: example.com/quota-check.';
     const gated = row('held', 'gated', { stage: 'gated', message, verdict: { total: 0, reasons: [] } });
     delete gated.closest;
@@ -116,8 +145,8 @@ describe('Pending', () => {
       expect(el).not.toBeNull();
       return el as HTMLElement;
     });
-    expect(held.querySelector('[title]')?.getAttribute('title')).toBe(message);
-    expect(held.querySelectorAll('p')).toHaveLength(0);
+    expect(held.querySelector('[data-why]')?.getAttribute('title')).toBe(message);
+    expect(held.querySelector('[data-why]')?.textContent).toBe('Gated');
     expect(screen.queryByText(message)).toBeNull();
   });
 
@@ -126,7 +155,7 @@ describe('Pending', () => {
     const fetch = stub(page(rows));
     const started = performance.now();
     mount();
-    await screen.findByRole('button', { name: /Taints/ });
+    await drawn();
     expect(document.querySelectorAll('[data-row]')).toHaveLength(PAGE_ROWS);
     withinCeiling(performance.now() - started, 5000);
     fireEvent.click(screen.getByRole('button', { name: /Show 200 more of 4800/ }));
@@ -141,7 +170,7 @@ describe('Pending', () => {
     const mem = { text: 'Insufficient memory', nodes: 3, category: 'resources' as const };
     stub(page([row('big', 'resources', { verdict: { total: 4, reasons: [taint, mem] } })]));
     mount();
-    expect(await screen.findByText('Insufficient memory (3/4 nodes) + 1 more')).toBeTruthy();
+    expect(await screen.findByText(/Insufficient memory \(3\/4 nodes\) \+ 1 more/)).toBeTruthy();
   });
 
   it('opens filtered from ?namespace= and writes the choice back by replacing the entry', async () => {
@@ -191,7 +220,7 @@ describe('Pending', () => {
     );
     mount();
     expect(await screen.findByText(/2 of 2 used · asked 3/)).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Cannot create pods/ }).getAttribute('data-count')).toBe('1');
+    expect(part('create').textContent).toBe('1Cannot create pods');
   });
 });
 
@@ -213,6 +242,8 @@ describe('one pod', () => {
     expect(document.querySelector('[data-cell="resource:cpu"]')?.getAttribute('data-ok')).toBe('false');
     expect(document.querySelector('[data-cell="podAffinity"]')?.getAttribute('data-ok')).toBe('unknown');
     expect(screen.getByText(/CPU needs 1, 500m free of 2/)).toBeTruthy();
+    // With no room for the columns, the same in words: what refuses, and what nothing computed.
+    expect(document.querySelector('[data-fit-node="node-1"]')?.textContent).toBe('★ node-1CPU · needs 1, 500m free of 2Not computed: Pod affinity');
     expect(document.querySelectorAll('[data-event]')).toHaveLength(1);
   });
 

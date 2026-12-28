@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { focusRing } from '@kubetower/ui';
+import { Mark, focusRing } from '@kubetower/ui';
 
 import { CATEGORY_HINT, CATEGORY_LABEL, ago, format, type Category, type Column, type Failure, type Fit, type NodeBar, type Preemption, type Reason, type Section, type TimelineEvent } from './data';
 
@@ -253,10 +253,10 @@ export function Matrix({ columns, fits, total, limit = 30, nominated }: { column
   const [all, setAll] = useState(false);
   const shown = all ? fits : fits.slice(0, limit);
   return (
-    <div data-matrix="" className="flex flex-col gap-2">
+    <div data-matrix="" className="@container flex flex-col gap-2">
       {/* A grid of colored cells, not a list's rows: drawn with ARIA's table
           roles so it reads as one, without the lists' table look. */}
-      <div className="overflow-x-auto">
+      <div className="hidden overflow-x-auto @md:block">
         {/* One grid for every row: a check is at least as wide as its longest
             word, and at most 3.5rem, so the names stay whole in a narrow panel. */}
         <div
@@ -310,6 +310,7 @@ export function Matrix({ columns, fits, total, limit = 30, nominated }: { column
           ))}
         </div>
       </div>
+      <FitList columns={columns} fits={shown} {...(nominated === undefined ? {} : { nominated })} />
       {total > fits.length ? <p className="text-2xs text-muted">{fits.length} of {total} nodes</p> : null}
       {fits.length > limit ? (
         <button type="button" className={`self-start text-xs text-accent underline ${focusRing}`} onClick={() => setAll((v) => !v)}>
@@ -317,6 +318,47 @@ export function Matrix({ columns, fits, total, limit = 30, nominated }: { column
         </button>
       ) : null}
     </div>
+  );
+}
+
+/** The same answer with no room for a column each: every node with what refuses it, in words. */
+function FitList({ columns, fits, nominated }: { columns: readonly Column[]; fits: readonly Fit[]; nominated?: string }): ReactNode {
+  const label = (key: string) => columns.find((c) => c.key === key)?.label ?? key;
+  return (
+    <ul aria-label="Node fit" data-fit-list="" className="flex flex-col divide-y divide-line/50 text-xs @md:hidden">
+      {fits.map((f, i) => {
+        const refused = f.cells.filter((c) => c.ok === false);
+        const unknown = f.cells.filter((c) => c.ok === null);
+        return (
+          <li key={f.node} data-fit-node={f.node} className="flex flex-col gap-0.5 py-1.5">
+            <span className="font-medium wrap-anywhere">
+              {i === 0 ? <span className="text-accent">★ </span> : null}
+              {f.node}
+              {nominated === f.node ? <span className="text-accent"> ◆ nominated</span> : null}
+            </span>
+            {refused.map((c) => (
+              <span key={c.key} className="flex items-start gap-1.5">
+                <span className="flex h-4 shrink-0 items-center">
+                  <Mark level="bad" size={10} />
+                </span>
+                <span className="min-w-0 wrap-anywhere">
+                  {label(c.key)}
+                  {c.detail === undefined || c.detail === '' ? null : <span className="text-muted"> · {c.detail}</span>}
+                </span>
+              </span>
+            ))}
+            {unknown.length === 0 ? null : (
+              <span className="flex items-start gap-1.5 text-muted">
+                <span className="flex h-4 shrink-0 items-center">
+                  <Mark level="unknown" size={10} />
+                </span>
+                <span className="min-w-0">Not computed: {unknown.map((c) => label(c.key)).join(', ')}</span>
+              </span>
+            )}
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 

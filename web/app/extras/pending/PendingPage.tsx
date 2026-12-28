@@ -1,11 +1,10 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { BackArrow, Failure, PageHeader, Pending as Waiting, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
+import { BackArrow, Failure, ListHead, Mark, PageHeader, Pending as Waiting, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
 
 import {
   CATEGORIES,
-  CATEGORY_HINT,
   CATEGORY_LABEL,
   PAGE_ROWS,
   ago,
@@ -17,20 +16,21 @@ import {
   type PageAnswer,
   type Row,
 } from './data';
-import { CATEGORY_DOT, CategoryChip, NodeBars, QuotaBar, SectionNote } from './parts';
+import { Outline, Slots, levelOf } from './figures';
+import { NodeBars, QuotaBar, SectionNote } from './parts';
 import { leadReason } from './reasons';
 import { PodView } from './PodView';
 
-/** The tile that shows the workloads whose pods could not be created. */
+/** The filter that shows the workloads whose pods could not be created. */
 const CREATE = 'create';
 type Filter = Category | typeof CREATE | '';
 
 /**
  * Pending, at `/c/:cluster/x/pending`: every pod that waits, filed by why.
  *
- * **Read top-down**: tiles that count each reason and filter the list; the
- * pods, longest waiting first, each with its reason and the node that comes
- * closest; the nodes' room, with the picked pod's request laid over it; the
+ * **Read top-down**: a head that counts each reason and filters the list; the
+ * pods, longest waiting first, each with the nodes that refused it, its reason
+ * and the node that comes closest; the nodes' room, with the picked pod's request laid over it; the
  * workloads that cannot even create their pods (a quota refuses a pod before
  * it exists, so it is never Pending). The address carries `cat` and `ns`, so a
  * link lands on the same view.
@@ -59,15 +59,17 @@ export function PendingPage(): ReactNode {
 
   return (
     <div id="pending" className="flex flex-col gap-4 p-4" aria-busy={query.isFetching}>
-      <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">Pod Debugging</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="min-w-0 flex-1 max-sm:basis-full">
+          {page === undefined ? <h1 className="text-xl font-medium">Pod Debugging</h1> : <Head page={page} ns={ns} filter={filter} onFilter={(v) => set('cat', v)} />}
+        </div>
         <span className="ml-auto flex items-center gap-2">
           {page === undefined ? null : <NamespacePicker page={page} ns={ns} onPick={(v) => set('namespace', v)} />}
           <button type="button" className={btnSecondary} onClick={() => void query.refetch()} disabled={query.isFetching}>
             {query.isFetching ? 'Reading…' : 'Read again'}
           </button>
         </span>
-      </header>
+      </div>
       {page === undefined ? (
         query.isError ? (
           <Failure error={query.error} onRetry={() => void query.refetch()} />
@@ -77,10 +79,31 @@ export function PendingPage(): ReactNode {
       ) : (
         <>
           {query.isError ? <Failure error={query.error} onRetry={() => void query.refetch()} /> : null}
-          <Body cluster={cluster} page={page} filter={filter} ns={ns} onFilter={(v) => set('cat', v)} />
+          <Body cluster={cluster} page={page} filter={filter} ns={ns} />
         </>
       )}
     </div>
+  );
+}
+
+/** How many wait and why, each reason a filter. Pods that were not read are said so, never counted as none. */
+function Head({ page, ns, filter, onFilter }: { page: PageAnswer; ns: string; filter: Filter; onFilter: (f: string) => void }): ReactNode {
+  const here = (r: { namespace: string }) => ns === '' || r.namespace === ns;
+  const rows = page.rows.filter(here);
+  return (
+    <ListHead
+      title="Pod Debugging"
+      noun="pending"
+      one="pending"
+      total={page.pods.state === 'read' ? rows.length : null}
+      floor={page.capped || !page.pods.complete}
+      picked={filter}
+      onPick={onFilter}
+      parts={[
+        { key: CREATE, level: 'bad', label: 'Cannot create pods', count: page.failures.filter(here).length },
+        ...CATEGORIES.map((c) => ({ key: c, level: levelOf(c), label: CATEGORY_LABEL[c], count: rows.filter((r) => r.main === c).length })),
+      ]}
+    />
   );
 }
 
@@ -103,15 +126,10 @@ function NamespacePicker({ page, ns, onPick }: { page: PageAnswer; ns: string; o
   );
 }
 
-function Body({ cluster, page, filter, ns, onFilter }: { cluster: string; page: PageAnswer; filter: Filter; ns: string; onFilter: (f: string) => void }): ReactNode {
+function Body({ cluster, page, filter, ns }: { cluster: string; page: PageAnswer; filter: Filter; ns: string }): ReactNode {
   const [picked, setPicked] = useState('');
   const inScope = useMemo(() => (ns === '' ? page.rows : page.rows.filter((r) => r.namespace === ns)), [page.rows, ns]);
   const failures = useMemo(() => (ns === '' ? page.failures : page.failures.filter((f) => f.namespace === ns)), [page.failures, ns]);
-  const counts = useMemo(() => {
-    const out: Partial<Record<Category, number>> = {};
-    for (const r of inScope) out[r.main] = (out[r.main] ?? 0) + 1;
-    return out;
-  }, [inScope]);
   const rows = filter === '' || filter === CREATE ? inScope : inScope.filter((r) => r.main === filter);
   const pickedRow = inScope.find((r) => `${r.namespace}/${r.name}` === picked);
   const nothing = page.total === 0 && page.failures.length === 0 && page.pods.state === 'read';
@@ -133,7 +151,6 @@ function Body({ cluster, page, filter, ns, onFilter }: { cluster: string; page: 
         </section>
       ) : (
         <>
-          <Tiles counts={counts} failures={failures.length} filter={filter} onFilter={onFilter} total={inScope.length} />
           {filter === CREATE ? (
             <Failures failures={failures} />
           ) : (
@@ -163,49 +180,6 @@ function Body({ cluster, page, filter, ns, onFilter }: { cluster: string; page: 
   );
 }
 
-function Tiles({
-  counts,
-  failures,
-  filter,
-  onFilter,
-  total,
-}: {
-  counts: Partial<Record<Category, number>>;
-  failures: number;
-  filter: Filter;
-  onFilter: (f: string) => void;
-  total: number;
-}): ReactNode {
-  const shown = CATEGORIES.filter((c) => (counts[c] ?? 0) > 0);
-  const tile = (key: Filter, count: number, label: string, hint: string, dot: string) => {
-    const on = filter === key;
-    return (
-      <li key={key || 'all'} className="min-w-0">
-        <button
-          type="button"
-          data-tile={key || 'all'}
-          data-count={count}
-          aria-pressed={on}
-          title={hint}
-          onClick={() => onFilter(on ? '' : key)}
-          className={`flex w-full items-center gap-2 rounded-md border px-3 py-1.5 ${on ? 'border-accent bg-panel-2' : 'border-line bg-panel hover:bg-panel-2'} ${focusRing}`}
-        >
-          {dot === '' ? null : <span className={`size-2.5 rounded-full ${dot}`} />}
-          <span className={`text-2xl font-semibold tabular-nums ${count === 0 ? 'text-muted' : ''}`}>{count}</span>
-          <span className="text-xs text-muted">{label}</span>
-        </button>
-      </li>
-    );
-  };
-  return (
-    <ul aria-label="Why pods wait" className="grid grid-cols-2 gap-2 md:grid-cols-4 xl:grid-cols-6">
-      {tile('', total, 'Pending', 'Every pending pod', '')}
-      {shown.map((c) => tile(c, counts[c] ?? 0, CATEGORY_LABEL[c], CATEGORY_HINT[c], CATEGORY_DOT[c]))}
-      {failures > 0 ? tile(CREATE, failures, 'Cannot create pods', 'Workloads whose pods were refused before they existed: quota, admission policy', 'bg-bad') : null}
-    </ul>
-  );
-}
-
 /**
  * The pods, PAGE_ROWS at a time: a cluster with thousands waiting draws one
  * screen of rows, never all of them.
@@ -214,44 +188,12 @@ function PodList({ cluster, rows, read, picked, onPick }: { cluster: string; row
   const [pages, setPages] = useState(1);
   const shown = rows.slice(0, pages * PAGE_ROWS);
   return (
-    <section aria-label="Pending pods" className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel px-3.5 py-3">
-      <h2 className="text-sm font-semibold">
-        Pods <span className="font-normal text-muted">{rows.length}</span>
-      </h2>
+    <section aria-label="Pending pods" className="flex min-w-0 flex-col gap-2">
       {rows.length === 0 ? <p className="text-xs text-muted">None</p> : null}
-      <ul className="flex flex-col divide-y divide-line">
+      <ul className={rows.length === 0 ? 'hidden' : 'overflow-hidden rounded-lg border border-line bg-panel'}>
         {shown.map((r) => {
           const key = `${r.namespace}/${r.name}`;
-          const on = key === picked;
-          return (
-            <li key={key} data-row={key} data-main={r.main} className={`flex flex-col gap-1 py-2 ${on ? 'bg-panel-2' : ''}`}>
-              <div className="flex flex-wrap items-center gap-2" title={r.stage === 'gated' ? r.message : undefined}>
-                <button
-                  type="button"
-                  aria-pressed={on}
-                  title="Lay its request over the nodes"
-                  onClick={() => onPick(on ? '' : key)}
-                  className={`size-3 shrink-0 rounded-full border ${on ? 'border-accent bg-accent' : 'border-line'} ${focusRing}`}
-                />
-                <Link to={podHref(cluster, r.namespace, r.name)} className={`min-w-0 truncate text-sm text-accent hover:underline ${focusRing}`}>
-                  <span className="text-muted">{r.namespace}/</span>
-                  {r.name}
-                </Link>
-                <CategoryChip category={r.main} main />
-                <span className="ml-auto shrink-0 text-2xs tabular-nums text-muted">{ago(r.since ?? r.created, read)}</span>
-              </div>
-              {r.stage === 'gated' ? null : (
-                <p className="truncate pl-5 text-xs text-muted" title={r.message}>
-                  {summary(r)}
-                </p>
-              )}
-              {r.closest === undefined ? null : (
-                <p className="pl-5 text-2xs text-muted">
-                  closest <span className="text-fg">{r.closest.node}</span> · {r.closest.failing} failed
-                </p>
-              )}
-            </li>
-          );
+          return <PodRow key={key} cluster={cluster} row={r} read={read} picked={key === picked} onPick={() => onPick(key === picked ? '' : key)} />;
         })}
       </ul>
       {rows.length > shown.length ? (
@@ -260,6 +202,70 @@ function PodList({ cluster, rows, read, picked, onPick }: { cluster: string; row
         </button>
       ) : null}
     </section>
+  );
+}
+
+/**
+ * One pod: the nodes that refused it, its reason in words, how long it waits
+ * and the node that comes closest. The drawing is a button that lays its
+ * request over the nodes; a click anywhere on the row but its name does too.
+ */
+function PodRow({ cluster, row: r, read, picked, onPick }: { cluster: string; row: Row; read: string; picked: boolean; onPick: () => void }): ReactNode {
+  const level = levelOf(r.main);
+  const first = r.stage === 'unschedulable' ? leadReason(r.verdict.reasons) : undefined;
+  const closest =
+    r.closest === undefined ? null : (
+      <>
+        closest <span className="text-fg">{r.closest.node}</span> · {r.closest.failing} failed
+      </>
+    );
+  return (
+    <li
+      data-row={`${r.namespace}/${r.name}`}
+      data-main={r.main}
+      onClick={onPick}
+      className={`grid cursor-pointer grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-2.5 border-b border-line/50 px-2 py-1.5 last:border-b-0 hover:bg-panel-2 ${picked ? 'bg-panel-2' : ''}`}
+    >
+      <button
+        type="button"
+        aria-pressed={picked}
+        aria-label={`Lay the request of ${r.name} over the nodes`}
+        title="Lay its request over the nodes"
+        onClick={(e) => {
+          e.stopPropagation();
+          onPick();
+        }}
+        className={`rounded-md p-1 pointer-coarse:min-h-11 ${picked ? 'ring-1 ring-accent ring-inset' : ''} ${focusRing}`}
+      >
+        {first !== undefined && r.verdict.total > 0 ? <Slots refused={first.nodes} total={r.verdict.total} level={level} /> : <Outline level={level} />}
+      </button>
+      <span className="min-w-0">
+        <span className="block text-sm leading-5 max-sm:wrap-anywhere sm:truncate">
+          <Link data-name="" to={podHref(cluster, r.namespace, r.name)} onClick={(e) => e.stopPropagation()} className={`font-medium hover:underline ${focusRing}`}>
+            {r.name}
+          </Link>{' '}
+          <span className="text-xs text-muted">{r.namespace}</span>
+        </span>
+        <span className="flex min-w-0 items-start gap-1.5 text-xs leading-4" data-why={level} title={r.message}>
+          <span className="flex h-4 shrink-0 items-center">
+            <Mark level={level} size={11} />
+          </span>
+          <span className="min-w-0 max-sm:wrap-anywhere sm:truncate">
+            {CATEGORY_LABEL[r.main]}
+            {r.stage === 'gated' ? null : <span className="text-muted"> · {summary(r)}</span>}
+          </span>
+        </span>
+        {closest === null ? null : (
+          <span data-narrow="closest" className="block text-2xs text-muted sm:hidden">
+            {closest}
+          </span>
+        )}
+      </span>
+      <span className="text-right text-xs leading-5 text-muted tabular-nums">
+        {ago(r.since ?? r.created, read)}
+        {closest === null ? null : <span className="hidden text-2xs leading-4 sm:block">{closest}</span>}
+      </span>
+    </li>
   );
 }
 
@@ -274,21 +280,22 @@ function summary(r: Row): string {
 
 function Failures({ failures }: { failures: readonly FailureData[] }): ReactNode {
   return (
-    <section aria-label="Workloads that cannot create pods" className="flex flex-col gap-2 rounded-lg border border-bad/40 bg-panel px-3.5 py-3">
-      <h2 className="text-sm font-semibold" title="Pods refused before they existed, from the FailedCreate events of the last hour">
+    <section aria-label="Workloads that cannot create pods" className="flex flex-col gap-2 rounded-lg border border-line bg-panel px-3.5 py-3">
+      <h2 className="flex items-center gap-1.5 text-sm font-semibold" title="Pods refused before they existed, from the FailedCreate events of the last hour">
+        <Mark level="bad" size={12} />
         Workloads that cannot create pods
       </h2>
       <ul className="flex flex-col gap-2">
         {failures.slice(0, PAGE_ROWS).map((f) => (
           <li key={`${f.namespace}/${f.kind}/${f.name}`} data-failure={f.category} className="flex flex-col gap-1 border-t border-line pt-2 text-xs">
             <div className="flex flex-wrap items-baseline gap-2">
-              <span className="font-semibold">
+              <span className="min-w-0 font-semibold wrap-anywhere">
                 <span className="text-muted">
                   {f.namespace}/{f.kind}/
                 </span>
                 {f.name}
               </span>
-              <span className="rounded-full border border-bad/50 px-2 text-2xs text-bad">{f.category}</span>
+              <span className="text-2xs">{f.category}</span>
               <span className="ml-auto text-2xs text-muted">×{f.count}</span>
             </div>
             <p className="text-muted wrap-anywhere">{f.message}</p>
