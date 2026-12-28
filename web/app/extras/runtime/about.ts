@@ -17,6 +17,7 @@ import memoryHistory from './assets/memory-history.png';
  * memory bar is drawn against.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Java', 'Go', 'Node.js', 'Python'],
   description:
     'Reads which runtime each container runs, Java, Go, Node.js or Python, from its pod’s spec alone (the command line, ' +
     'the environment, the image, or the kubetower.io/runtime annotation, which wins), shows it in a "Runtime" column ' +

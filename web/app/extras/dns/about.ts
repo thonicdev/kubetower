@@ -10,6 +10,7 @@ import screenshot from './assets/preview.png';
  * two in step.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Queries', 'Errors', 'Latency'],
   description:
     'CoreDNS health from its Prometheus metrics: queries per second, NXDOMAIN and SERVFAIL share, p50 and p99 latency and cache hit rate, ' +
     'per pod and per upstream, over 15 minutes, 1 hour or 6 hours. Tiles filter the bars under them; an upstream that stopped answering reads "No answers". ' +
