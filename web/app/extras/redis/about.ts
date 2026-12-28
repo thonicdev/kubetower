@@ -8,6 +8,7 @@ import screenshot from './assets/preview.png';
  * step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Keys', 'Memory', 'Stats'],
   description:
     'Lists the Redis and Valkey deployments the cluster runs, with their health and version read from their pods, ' +
     'and opens each one on its statistics, keys, values and memory. It connects only when you open an instance, through a tunnel opened and closed with the ' +

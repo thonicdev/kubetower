@@ -50,7 +50,7 @@ const EXTRAS = {
   events: { ready: ['[data-timeline] [data-strip]', '[data-cause]'] },
   certmanager: { ready: ['[data-strip]', 'table tbody tr'] },
   dns: { ready: ['[data-dns] [data-tile]', '[data-bar]'] },
-  redis: { ready: ['[data-deployment] [data-ring]'] },
+  redis: { ready: ['[data-deployment] [data-modules]'] },
   cnpg: { ready: ['[data-cluster-card]'] },
   kafka: { ready: ['[data-kafka-card]'] },
   security: { ready: ['[data-workload-row]', '[data-namespaces] [data-ns]'] },
