@@ -1870,6 +1870,22 @@ export const EXTRA_SCENES = {
   'extra-argocd-neither': { key: 'argocd', answers: ARGOCD_NEITHER_ANSWERS },
   'extra-argocd-flux': { key: 'argocd', answers: ARGOCD_FLUX_ANSWERS },
   'extra-kubecron': { key: 'kubecron', answers: KUBECRON_ANSWERS },
+  // What the ordinary cluster does not have: a firing missed, a schedule nobody can read, runs in flight at once.
+  'extra-kubecron-odd': {
+    key: 'kubecron',
+    answers: {
+      ...KUBECRON_ANSWERS,
+      [base('kubecron')]: {
+        ...CRON_BOARD,
+        cronJobs: [
+          ...CRONJOBS,
+          cron('data', 'nightly-snapshot-of-the-orders-warehouse', '0 1 * * *', { ago: 32 * HOUR, ahead: 16 * HOUR }, { runs: 6, failed: 0, avg: 61_000, max: 90_000 }, { verdict: 'missed', lateMs: 8 * HOUR }),
+          cron('shop', 'price-refresh', '*/5 * * * *', { ago: MINUTE, ahead: 4 * MINUTE }, { runs: 2016, failed: 4, avg: 301_000, max: 640_000 }, { activeCount: 3 }),
+          { namespace: 'platform', name: 'audit-export', schedule: '0 4 * * *', timeZone: 'Mars/Olympus', suspended: false, verdict: 'unknown', unresolved: 'spec.timeZone is "Mars/Olympus", which is not an IANA zone name', activeCount: 0, runs: [{ name: 'audit-export-1', status: 'Failed', class: 'bad', durationMs: 4_000 }] },
+        ],
+      } satisfies Board & { cronJobs: CronJob[] },
+    },
+  },
   'extra-kubeadjust': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS },
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-kubeadjust-apply': { key: 'kubeadjust', answers: KUBEADJUST_APPLY_ANSWERS, at: 'x/kubeadjust?ns=shop' },
