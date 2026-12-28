@@ -137,7 +137,10 @@ describe("the page of one of the menu's headings", () => {
               kinds: { services: kind(3, { wrong: [{ count: 1, word: 'no endpoint', tone: 'bad' }] }), [routes]: kind(2) },
               trouble: {
                 state: 'ok',
-                items: [{ kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'checkout', href: '/c/prod/services/shop/checkout' }, detail: 'No pod selected', tone: 'bad' }],
+                items: [
+                  { kind: { text: 'HTTPRoute' }, scope: { text: 'media' }, object: { text: 'upload' }, detail: 'BackendNotFound', tone: 'bad', age: '4h', since: '2026-12-27T20:00:00Z' },
+                  { kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'checkout', href: '/c/prod/services/shop/checkout' }, detail: 'No pod selected', tone: 'bad' },
+                ],
               },
             },
           },
@@ -150,6 +153,72 @@ describe("the page of one of the menu's headings", () => {
     const cells = [...page.querySelectorAll('tbody td')];
     expect(cells.at(-1)?.textContent).toBe('—');
     expect(page.querySelector('table')?.getAttribute('aria-label')).toBe('What is not in the state it should be in');
+  });
+
+  it('draws the Access Control page with a binding that is in no namespace', async () => {
+    const base = cluster({ kinds: {} });
+    const page = await open(
+      {
+        ...base,
+        '/api/c/prod/nav': {
+          body: { state: 'ok', data: { groups: [{ key: 'access-control', label: 'Access Control', deferred: false, items: [entry('ClusterRoleBindings', 'clusterrolebindings')] }] } },
+        },
+        '/api/c/prod/groups/access-control': {
+          body: {
+            state: 'ok',
+            data: {
+              collectedAt: '2026-12-28T00:00:00Z',
+              kinds: { clusterrolebindings: kind(4, { note: '1 to cluster-admin' }) },
+              trouble: {
+                state: 'ok',
+                items: [
+                  {
+                    kind: { text: 'ClusterRoleBinding' },
+                    scope: { text: '—' },
+                    object: { text: 'legacy', href: '/c/prod/clusterrolebindings/legacy' },
+                    detail: 'ClusterRole metrics-v1 not found',
+                    tone: 'warn',
+                  },
+                ],
+              },
+            },
+          },
+        },
+      } as unknown as ReturnType<typeof cluster>,
+      '/c/prod/group/access-control',
+    );
+    expect(tile(page, 'clusterrolebindings')?.textContent).toBe('ClusterRoleBindings41 to cluster-admin');
+    expect(page.querySelector('[data-kind-column]')?.textContent).toBe('ClusterRoleBinding');
+    expect(page.querySelector('tbody a[href="/c/prod/clusterrolebindings/legacy"]')?.textContent).toBe('legacy');
+    expect(page.querySelector('[data-why]')?.textContent).toBe('ClusterRole metrics-v1 not found');
+    // No row has a date, so there is no column of dashes.
+    expect([...page.querySelectorAll('th')].map((one) => one.textContent)).toEqual(['State', 'Namespace', 'Name', 'Kind', 'Namespace', 'What']);
+    // Nor a dash on a phone, before what is wrong: it is only heard.
+    const phone = [...page.querySelectorAll('tbody td.md\\:hidden')];
+    expect(phone.map((one) => [one.textContent, one.classList.contains('max-md:sr-only')])).toEqual([['—', true]]);
+  });
+
+  it('is opened from the menu by the headings Configuration and Access Control', async () => {
+    const base = cluster({ kinds: {} });
+    const headings = [
+      { key: 'configuration', label: 'Configuration', deferred: false, items: [entry('Secrets', 'secrets')] },
+      { key: 'access-control', label: 'Access Control', deferred: false, items: [entry('Roles', 'roles')] },
+    ];
+    await open({
+      ...base,
+      '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [...base['/api/c/prod/nav'].body.data.groups, ...headings] } } },
+    });
+    for (const { key } of headings) {
+      expect(document.querySelector(`[data-group="${key}"] [data-group-link]`)?.getAttribute('href')).toBe(`/c/prod/group/${key}`);
+    }
+  });
+
+  it('keeps the column of dates where the only one with a date is a page further', async () => {
+    const undated = (n: number) => ({ ...down, object: { text: `checkout-${String(n)}` }, age: undefined });
+    const items = [...Array.from({ length: 10 }, (_, n) => undated(n)), down];
+    const page = await open(cluster({ kinds: { deployments: kind(20) }, trouble: { state: 'ok', items } }));
+    expect(page.querySelectorAll('tbody tr')).toHaveLength(10);
+    expect([...page.querySelectorAll('th')].at(-1)?.textContent).toBe('Since');
   });
 
   it('leaves out the kinds the menu leaves out', async () => {
@@ -194,6 +263,27 @@ describe("the page of one of the menu's headings", () => {
     expect(alone.textContent).toMatch(/Stopped\s*2(?!\d)/);
     expect(alone.textContent).not.toContain('Not in the state it should be in');
     expect(fine(alone)).not.toBeNull();
+  });
+
+  it('names the list for who hears it, by what it holds', async () => {
+    const stopped = { kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'web' }, detail: 'Stopped', tone: 'muted' };
+    const base = cluster({ kinds: {} });
+    const named = async (items: unknown[]) => {
+      document.body.replaceChildren();
+      const page = await open(
+        {
+          ...base,
+          '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [{ key: 'network', label: 'Network', deferred: false, items: [entry('Services', 'services')] }] } } },
+          '/api/c/prod/groups/network': {
+            body: { state: 'ok', data: { collectedAt: '2026-12-28T00:00:00Z', partial: false, kinds: { services: kind(3) }, trouble: { state: 'ok', items } } },
+          },
+        } as unknown as ReturnType<typeof cluster>,
+        '/c/prod/group/network',
+      );
+      return page.querySelector('table')?.getAttribute('aria-label');
+    };
+    expect(await named([stopped])).toBe('What is stopped');
+    expect(await named([{ ...stopped, detail: 'No pod selected', tone: 'bad' }, stopped])).toBe('What is not in the state it should be in');
   });
 
   it('counts at least what is in trouble only where a kind it comes from is missing', async () => {

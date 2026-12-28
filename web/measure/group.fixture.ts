@@ -31,11 +31,12 @@ const kind = (total: number, more: Partial<Schemas['GroupKind']> = {}) => ({
 });
 const row = (what: string, slug: string, scope: string, name: string, detail: string, tone: 'bad' | 'warn' | 'muted', age?: string) => ({
   kind: { text: what },
-  scope: { text: scope, href: `${at('pods')}?namespace=${scope}` },
-  object: { text: name, href: `${at(slug)}/${scope}/${name}`, hint: `Open ${name}` },
+  // The server's own dash for what is in no namespace.
+  scope: scope === '' ? { text: '—' } : { text: scope, href: `${at('pods')}?namespace=${scope}` },
+  object: { text: name, href: [at(slug), scope, name].filter((part) => part !== '').join('/'), hint: `Open ${name}` },
   detail,
   tone,
-  // Kubernetes dates neither a Service's trouble nor an Ingress's.
+  // Kubernetes dates no Service's trouble, no Ingress's, no quota's and no binding's.
   ...(age === undefined ? {} : { age, since: '2026-12-24T08:00:00Z' }),
 });
 
@@ -99,16 +100,16 @@ export const GROUP_FINE_ANSWERS = answers({
 /* The page of the Network heading, invented: Services with nothing behind them,
    an Ingress and two routes that lead nowhere, a load balancer still waiting. */
 const GATEWAY = 'gateway.networking.k8s.io';
-const network = (page: unknown): Readonly<Record<string, unknown>> =>
+const wholeMenu = (group: string, page: unknown): Readonly<Record<string, unknown>> =>
   underTheWholeMenu({
     ...OVERVIEW_ANSWERS,
     [`/api/c/${CLUSTER}/namespaces`]: { state: 'ok', items: [{ name: 'shop' }, { name: 'billing' }] },
-    [`/api/c/${CLUSTER}/groups/network`]: { state: 'ok', data: page },
+    [`/api/c/${CLUSTER}/groups/${group}`]: { state: 'ok', data: page },
   });
 
 export const NETWORK_AT = at('group/network');
 
-export const NETWORK_BUSY_ANSWERS = network({
+export const NETWORK_BUSY_ANSWERS = wholeMenu('network', {
   collectedAt: '2026-12-28T08:00:00Z',
   kinds: {
     services: kind(318, {
@@ -146,7 +147,7 @@ export const NETWORK_BUSY_ANSWERS = network({
   },
 });
 
-export const NETWORK_FINE_ANSWERS = network({
+export const NETWORK_FINE_ANSWERS = wholeMenu('network', {
   collectedAt: '2026-12-28T08:00:00Z',
   kinds: {
     services: kind(24, { note: '2 load balancers' }),
@@ -161,7 +162,7 @@ export const NETWORK_FINE_ANSWERS = network({
 });
 
 /* Nothing wrong, and two Services whose workloads were scaled to zero. */
-export const NETWORK_STOPPED_ANSWERS = network({
+export const NETWORK_STOPPED_ANSWERS = wholeMenu('network', {
   collectedAt: '2026-12-28T08:00:00Z',
   kinds: {
     services: kind(24, { note: '2 load balancers' }),
@@ -176,4 +177,104 @@ export const NETWORK_STOPPED_ANSWERS = network({
     state: 'ok',
     items: [row('Service', 'services', 'reports', 'nightly-export', 'Stopped', 'muted'), row('Service', 'services', 'shop', 'summer-sale', 'Stopped', 'muted')],
   },
+});
+
+/* The page of the Configuration heading, invented: quotas used up, autoscalers
+   stuck or out of room, budgets that hold a drain back, and Secrets refused. */
+export const CONFIGURATION_AT = at('group/configuration');
+
+export const CONFIGURATION_BUSY_ANSWERS = wholeMenu('configuration', {
+  collectedAt: '2026-12-28T08:00:00Z',
+  partial: false,
+  kinds: {
+    configmaps: kind(500, { more: true }),
+    secrets: { state: 'forbidden', reason: { code: 'forbidden', message: 'You may not list secrets.' } },
+    resourcequotas: kind(18, { wrong: [{ count: 2, word: 'full', tone: 'bad' }] }),
+    limitranges: kind(12),
+    horizontalpodautoscalers: kind(64, {
+      wrong: [
+        { count: 2, word: 'not scaling', tone: 'bad' },
+        { count: 3, word: 'at maximum', tone: 'warn' },
+      ],
+    }),
+    poddisruptionbudgets: kind(71, { wrong: [{ count: 4, word: 'allow none', tone: 'warn' }] }),
+    priorityclasses: kind(6),
+    leases: kind(143),
+  },
+  trouble: {
+    state: 'ok',
+    items: [
+      row('HorizontalPodAutoscaler', 'horizontalpodautoscalers', 'media', 'media-preview', 'FailedGetScale', 'bad', '4h'),
+      row('HorizontalPodAutoscaler', 'horizontalpodautoscalers', 'catalog', 'search-indexer', 'FailedGetResourceMetric', 'bad', '1h'),
+      row('ResourceQuota', 'resourcequotas', 'billing', 'team-billing', 'requests.memory · 64 of 64 GiB', 'bad'),
+      row('ResourceQuota', 'resourcequotas', 'media', 'team-media', 'pods · 80 of 80, and 1 more', 'bad'),
+      row('HorizontalPodAutoscaler', 'horizontalpodautoscalers', 'catalog', 'recommendations', '5 of 5 replicas · memory 88 of 80 %', 'warn', '2h'),
+      row('PodDisruptionBudget', 'poddisruptionbudgets', 'billing', 'invoice-render', '0 healthy, 1 required', 'warn', '48m'),
+      row('HorizontalPodAutoscaler', 'horizontalpodautoscalers', 'shop', 'storefront-web', '12 of 12 replicas · CPU 81 of 70 %', 'warn', '38m'),
+      row('PodDisruptionBudget', 'poddisruptionbudgets', 'shop', 'session-cache', '1 healthy, 1 required', 'warn', '37m'),
+      row('HorizontalPodAutoscaler', 'horizontalpodautoscalers', 'shop', 'checkout-api', '6 of 6 replicas · CPU 94 of 70 %', 'warn', '12m'),
+      row('PodDisruptionBudget', 'poddisruptionbudgets', 'shop', 'orders-db', '2 healthy, 2 required', 'warn', '9m'),
+      row('PodDisruptionBudget', 'poddisruptionbudgets', 'catalog', 'search-cluster-with-a-name-longer-than-its-column', '3 healthy, 3 required', 'warn', '5m'),
+    ],
+  },
+});
+
+export const CONFIGURATION_FINE_ANSWERS = wholeMenu('configuration', {
+  collectedAt: '2026-12-28T08:00:00Z',
+  partial: false,
+  kinds: {
+    configmaps: kind(61),
+    secrets: kind(44),
+    resourcequotas: kind(1),
+    limitranges: kind(1),
+    horizontalpodautoscalers: kind(2),
+    poddisruptionbudgets: kind(5),
+    priorityclasses: kind(2),
+    leases: kind(12),
+  },
+  trouble: { state: 'empty', items: [] },
+});
+
+/* The page of the Access Control heading, invented: bindings that lead to
+   nothing. */
+export const ACCESS_AT = at('group/access-control');
+
+export const ACCESS_BUSY_ANSWERS = wholeMenu('access-control', {
+  collectedAt: '2026-12-28T08:00:00Z',
+  partial: false,
+  kinds: {
+    serviceaccounts: kind(486),
+    clusterroles: kind(231),
+    clusterrolebindings: kind(188, { wrong: [{ count: 1, word: 'no role', tone: 'warn' }] }),
+    roles: kind(94),
+    rolebindings: kind(167, {
+      wrong: [
+        { count: 3, word: 'no account', tone: 'warn' },
+        { count: 1, word: 'no role', tone: 'warn' },
+      ],
+    }),
+  },
+  trouble: {
+    state: 'ok',
+    items: [
+      row('ClusterRoleBinding', 'clusterrolebindings', '', 'legacy-metrics-reader', 'ClusterRole metrics-reader-v1 not found', 'warn'),
+      row('RoleBinding', 'rolebindings', 'billing', 'deploy-bot', 'Role deployer not found', 'warn'),
+      row('RoleBinding', 'rolebindings', 'catalog', 'preview-admin', 'ServiceAccount preview not found', 'warn'),
+      row('RoleBinding', 'rolebindings', 'media', 'ci-runner', 'ServiceAccount ci/runner not found', 'warn'),
+      row('RoleBinding', 'rolebindings', 'shop', 'backup-writer', 'ServiceAccount backup not found', 'warn'),
+    ],
+  },
+});
+
+export const ACCESS_FINE_ANSWERS = wholeMenu('access-control', {
+  collectedAt: '2026-12-28T08:00:00Z',
+  partial: false,
+  kinds: {
+    serviceaccounts: kind(53),
+    clusterroles: kind(88),
+    clusterrolebindings: kind(67, { note: '2 to cluster-admin' }),
+    roles: kind(19),
+    rolebindings: kind(21),
+  },
+  trouble: { state: 'empty', items: [] },
 });

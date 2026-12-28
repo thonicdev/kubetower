@@ -3,8 +3,10 @@ import { expect, test } from '@playwright/test';
 /** The page of a heading: nothing goes sideways, no tile's words are cut, and a
  *  refused kind has no figure. */
 for (const [scene, refused] of [
-  ['group-workloads', 'statefulsets'],
+  ['group-workloads', 'StatefulSets'],
   ['group-network', undefined],
+  ['group-configuration', 'Secrets'],
+  ['group-access-control', undefined],
 ] as const)
 for (const width of [1280, 820, 390, 320]) {
   test(`${scene} holds in its column at ${String(width)}px`, async ({ page }) => {
@@ -34,12 +36,20 @@ for (const width of [1280, 820, 390, 320]) {
       const halfKind = await page.locator('[data-group-page] tbody [data-kind-word]').evaluateAll((all) =>
         all.filter((one) => {
           const [word, line] = [one.getBoundingClientRect(), one.parentElement?.getBoundingClientRect()];
-          return line === undefined || word.right > line.right + 1 || (word.top < line.bottom - 1 && word.bottom > line.bottom + 1);
+          if (line === undefined) return true;
+          // A word that had no room went to the next line, which is not drawn.
+          if (word.top >= line.bottom - 1) return false;
+          return word.right > line.right + 1 || word.bottom > line.bottom + 1;
         }).length,
       );
       expect(halfKind).toBe(0);
     }
-    if (refused !== undefined) await expect(page.locator(`[data-kind-tile="${refused}"]`)).toHaveText('StatefulSetsRefused');
+    // Where the kind has a column of its own, it is read whole there.
+    const cutKind = await page.locator('[data-group-page] tbody [data-kind-column]').evaluateAll((all) =>
+      all.filter((one) => one.scrollWidth > one.clientWidth).map((one) => one.textContent),
+    );
+    expect(cutKind).toEqual([]);
+    if (refused !== undefined) await expect(page.locator(`[data-kind-tile="${refused.toLowerCase()}"]`)).toHaveText(`${refused}Refused`);
   });
 }
 

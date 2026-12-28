@@ -67,7 +67,10 @@ export function nameTitle(scope: Ref | undefined, name: string, kind?: string): 
   return kind === undefined ? whole : `${kind} ${whole}`;
 }
 
-function TroubleRow({ row, columns }: { row: TroubleEntry; columns: boolean }): ReactNode {
+/** The longest kind a 32 wide column holds whole. */
+const SHORT_KIND = 'ClusterRoleBinding'.length;
+
+function TroubleRow({ row, columns, longKinds, dated }: { row: TroubleEntry; columns: boolean; longKinds: boolean; dated: boolean }): ReactNode {
   const inside = placed(row.scope);
   return (
     <tr className={`${LINE_ROW} max-md:grid-cols-[auto_auto_minmax(0,1fr)_auto]`}>
@@ -77,16 +80,17 @@ function TroubleRow({ row, columns }: { row: TroubleEntry; columns: boolean }): 
           <span className={`sr-only ${columns ? '@4xl:hidden' : ''}`}>{row.kind?.text ?? '—'}</span>
         </span>
       </td>
-      <td className={`${PHONE_ONLY} ${LINE_CELL} max-md:col-start-2 max-md:row-start-2 max-md:self-start max-md:text-xs ${bodyCell(false, PAD)}`}>
-        {row.scope === undefined ? (
-          '—'
-        ) : (
+      {inside === undefined ? (
+        // Heard and not drawn: the line starts with what is wrong.
+        <td className={`${PHONE_ONLY} ${bodyCell(false, PAD)} max-md:sr-only`}>—</td>
+      ) : (
+        <td className={`${PHONE_ONLY} ${LINE_CELL} max-md:col-start-2 max-md:row-start-2 max-md:self-start max-md:text-xs ${bodyCell(false, PAD)}`}>
           <span className="block max-w-36 max-md:max-w-24">
-            <RefLink reference={row.scope} fill />
+            <RefLink reference={inside} fill />
           </span>
-        )}
-      </td>
-      <td className={`${LINE_CELL} max-md:col-span-2 max-md:col-start-2 max-md:row-start-1 ${bodyCell(false, PAD)}`}>
+        </td>
+      )}
+      <td className={`${LINE_CELL} ${dated ? 'max-md:col-span-2' : 'max-md:col-span-3'} max-md:col-start-2 max-md:row-start-1 ${bodyCell(false, PAD)}`}>
         <span className={columns ? 'block max-md:flex max-md:h-5 max-md:flex-wrap max-md:gap-x-2 max-md:overflow-hidden md:w-52 md:@2xl:w-72' : 'block md:w-52 md:@2xl:w-72 md:@5xl:w-96'}>
           <Named reference={row.object} scope={row.scope} title={nameTitle(row.scope, row.object.text, row.kind?.text)} columns={columns} />
           {/* On a phone after the name where the line has room for it whole:
@@ -101,7 +105,7 @@ function TroubleRow({ row, columns }: { row: TroubleEntry; columns: boolean }): 
       {columns ? (
         <>
           <td className={`${WIDE_ONLY} ${bodyCell(false, PAD)} text-muted`}>
-            <span className="block w-32 truncate" title={row.kind?.text}>
+            <span className={`block truncate ${longKinds ? 'w-44' : 'w-32'}`} title={row.kind?.text} data-kind-column="">
               {row.kind?.text ?? '—'}
             </span>
           </td>
@@ -112,23 +116,25 @@ function TroubleRow({ row, columns }: { row: TroubleEntry; columns: boolean }): 
       ) : null}
       {/* What takes what the other columns leave, on one line, and is whole on
           hover. A phone has no hover, so there it wraps. */}
-      <td className={`w-full max-w-0 max-md:col-span-2 max-md:col-start-3 max-md:row-start-2 max-md:max-w-none max-md:text-xs ${LINE_CELL} ${bodyCell(false, PAD)}`}>
+      <td className={`w-full max-w-0 ${inside === undefined ? 'max-md:col-span-3 max-md:col-start-2' : 'max-md:col-span-2 max-md:col-start-3'} max-md:row-start-2 max-md:max-w-none max-md:text-xs ${LINE_CELL} ${bodyCell(false, PAD)}`}>
         <span className={`block md:truncate max-md:whitespace-normal max-md:wrap-anywhere ${row.tone === 'muted' ? 'text-muted' : ''}`} title={row.detail} data-why="">
           {row.detail}
         </span>
       </td>
       {/* The server's own age, and the instant on hover. A kind that keeps no
           record of it draws the dash and says why: never "0s". */}
-      <td
-        className={`${LINE_CELL} text-right max-md:col-start-4 max-md:row-start-1 ${bodyCell(false, PAD)} whitespace-nowrap text-muted tabular-nums`}
-        title={
-          row.since === undefined
-            ? 'this kind keeps no record of when it left the state it declares'
-            : formatInstant(row.since, { year: true, seconds: true })
-        }
-      >
-        {row.age ?? '—'}
-      </td>
+      {dated ? (
+        <td
+          className={`${LINE_CELL} text-right max-md:col-start-4 max-md:row-start-1 ${bodyCell(false, PAD)} whitespace-nowrap text-muted tabular-nums`}
+          title={
+            row.since === undefined
+              ? 'this kind keeps no record of when it left the state it declares'
+              : formatInstant(row.since, { year: true, seconds: true })
+          }
+        >
+          {row.age ?? '—'}
+        </td>
+      ) : null}
     </tr>
   );
 }
@@ -150,6 +156,9 @@ export function TroubleList({
   /** What the rows are, for who hears the table and does not see its title. */
   label?: string;
 }): ReactNode {
+  const longKinds = rows.some((row) => (row.kind?.text.length ?? 0) > SHORT_KIND);
+  // Of the whole list and not of the page shown: a column does not come and go.
+  const dated = rows.some((row) => row.age !== undefined);
   return (
     <Paged items={rows} size={ATTENTION_ROWS} what={label}>
       {(shown) => (
@@ -168,11 +177,11 @@ export function TroubleList({
                 ]
               : []),
             { key: 'what', text: 'What' },
-            { key: 'since', text: 'Since' },
+            ...(dated ? [{ key: 'since', text: 'Since' }] : []),
           ]}
         >
           {shown.map((row, index) => (
-            <TroubleRow key={`${row.object.text}:${String(index)}`} row={row} columns={columns} />
+            <TroubleRow key={`${row.object.text}:${String(index)}`} row={row} columns={columns} longKinds={longKinds} dated={dated} />
           ))}
         </PanelTable>
       )}

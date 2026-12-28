@@ -85,8 +85,8 @@ export function CronJobPage(): ReactNode {
         kind="CronJob"
         name={name}
         namespace={namespace}
-        // Under the name on a phone: beside it, they left it no room.
-        className="max-sm:flex-wrap"
+        // On a phone the whole name, on two lines where it needs them, and the buttons under it.
+        className="max-sm:flex-wrap max-sm:[&_:is(h1,[data-header-context])]:overflow-visible max-sm:[&_:is(h1,[data-header-context])]:whitespace-normal max-sm:[&_:is(h1,[data-header-context])]:wrap-anywhere"
         actions={
           <span className="flex flex-wrap items-center gap-1 max-sm:w-full">
         <ObjectVerbs
@@ -317,15 +317,15 @@ function Runs({
         </div>
       )}
       {/* `relative`: the hidden "Log" heading is placed from here, or it widens the page. */}
-      <div className="relative overflow-x-auto">
+      <div className="@container relative overflow-x-auto">
         <table className={`${TABLE} w-full`}>
           <thead>
             <tr className={HEAD_ROW}>
-              <th className={headCell()}>Started</th>
-              <th className={headCell()}>Outcome</th>
-              <th className={headCell()}>Duration</th>
-              <th className={headCell()}>Exit</th>
-              {sampled ? <th className={headCell()}>Peak CPU / memory</th> : null}
+              <th className={`${headCell()} @max-2xs:pr-1`}>Started</th>
+              <th className={`${headCell()} @max-2xs:px-1`}>Outcome</th>
+              <th className={`${headCell()} hidden @xl:table-cell`}>Duration</th>
+              <th className={`${headCell()} hidden @xl:table-cell`}>Exit</th>
+              {sampled ? <th className={`${headCell()} hidden @xl:table-cell`}>Peak CPU / memory</th> : null}
               <th className={headCell()}>
                 <span className="sr-only">Log</span>
               </th>
@@ -345,26 +345,33 @@ function Runs({
             ) : (
               runs.map((r) => (
                 <tr key={r.id} data-run={r.id} aria-selected={r.id === selected} className={`${ROW} hover:bg-panel-2 ${r.id === log ? 'bg-panel-2' : ''}`}>
-                  <td className={bodyCell()}>
+                  <td className={`${bodyCell()} @max-xl:whitespace-normal @max-2xs:pr-1`}>
                     <button type="button" onClick={() => onSelect(r.id)} className={`text-accent underline-offset-2 hover:underline ${focusRing}`}>
                       {momentOn(r.startedAt, day)}
                     </button>
                     {r.trigger === 'manual' ? (
-                      <span className="ml-1">
+                      <span className="ml-1 @max-xl:ml-0">
                         <Pill tone="warn" title="Started by hand: says nothing about whether the schedule fired.">
                           manual
                         </Pill>
                       </span>
                     ) : null}
+                    <span data-narrow="run" className="block text-2xs whitespace-normal text-muted tabular-nums @xl:hidden">
+                      {[
+                        ...(r.durationMs === undefined ? [] : [duration(r.durationMs)]),
+                        ...(r.exitCode === undefined ? [] : [`exit ${String(r.exitCode)}`]),
+                        ...(r.maxCpuMillicores === undefined && r.maxMemoryBytes === undefined ? [] : [`peak ${peak(r)}`]),
+                      ].join(' · ')}
+                    </span>
                   </td>
-                  <td className={bodyCell()}>
+                  <td className={`${bodyCell()} @max-2xs:px-1`}>
                     <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
-                    {r.retryCount > 0 ? <span className="ml-1 text-xs text-muted">{r.retryCount} retries</span> : null}
+                    {r.retryCount > 0 ? <span className="ml-1 text-xs text-muted @max-xl:ml-0 @max-xl:block">{r.retryCount} retries</span> : null}
                   </td>
-                  <td className={`${bodyCell()} tabular-nums`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
-                  <td className={`${bodyCell()} tabular-nums`}>{r.exitCode === undefined ? '—' : r.exitCode}</td>
-                  {sampled ? <td className={`${bodyCell()} text-muted tabular-nums`}>{peak(r)}</td> : null}
-                  <td className={`${bodyCell()} text-right`}>
+                  <td className={`${bodyCell()} hidden tabular-nums @xl:table-cell`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
+                  <td className={`${bodyCell()} hidden tabular-nums @xl:table-cell`}>{r.exitCode === undefined ? '—' : r.exitCode}</td>
+                  {sampled ? <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{peak(r)}</td> : null}
+                  <td className={`${bodyCell()} text-right @max-2xs:pl-0`}>
                     <LogToggle id={r.id} open={r.id === log} onToggle={() => onLog(r.id)} />
                   </td>
                 </tr>

@@ -609,3 +609,109 @@ func webhookBackend(config admissionv1.WebhookClientConfig) string {
 	}
 	return ""
 }
+
+// QuotaFull is the resources of a quota that are used up, as `pods · 80 of 80`
+// or `requests.memory · 64 of 64 GiB`.
+// A limit of zero is a refusal written on purpose, and not one that filled up.
+func QuotaFull(q *corev1.ResourceQuota) []string {
+	names := make([]string, 0, len(q.Status.Hard))
+	for name := range q.Status.Hard {
+		names = append(names, string(name))
+	}
+	sort.Strings(names)
+	var full []string
+	for _, name := range names {
+		limit := q.Status.Hard[corev1.ResourceName(name)]
+		used, measured := q.Status.Used[corev1.ResourceName(name)]
+		if measured && !limit.IsZero() && used.Cmp(limit) >= 0 {
+			full = append(full, name+" · "+outOf(used.String(), limit.String()))
+		}
+	}
+	return full
+}
+
+// scalingDisabled is ScalingActive's reason on an HPA whose workload was set to
+// zero replicas: it was stopped, and does not fail.
+const scalingDisabled = "ScalingDisabled"
+
+// HPAStuck is why an HPA cannot scale, in the reason the cluster gave, and since
+// when; empty where it can, or where its workload was stopped.
+func HPAStuck(h *autoscalingv2.HorizontalPodAutoscaler) (reason string, since time.Time) {
+	said, class, _ := hpaStatus(h)
+	if class != ClassBad || said == scalingDisabled {
+		return "", time.Time{}
+	}
+	for _, c := range h.Status.Conditions {
+		if c.Status == corev1.ConditionFalse && (c.Type == autoscalingv2.AbleToScale || c.Type == autoscalingv2.ScalingActive) {
+			return said, c.LastTransitionTime.Time
+		}
+	}
+	return said, time.Time{}
+}
+
+// HPAAtMaximum is an HPA that asks for more replicas than its maximum, by the
+// cluster's own condition, and since when. over is the first metric past its
+// target, as `CPU 94 of 70 %`, and empty where none can be compared.
+func HPAAtMaximum(h *autoscalingv2.HorizontalPodAutoscaler) (over string, since time.Time, limited bool) {
+	for _, c := range h.Status.Conditions {
+		if c.Type != autoscalingv2.ScalingLimited || c.Status != corev1.ConditionTrue || c.Reason != "TooManyReplicas" {
+			continue
+		}
+		for _, want := range h.Spec.Metrics {
+			name, target := specMetric(want)
+			for _, is := range h.Status.CurrentMetrics {
+				if is.Type == want.Type && currentMetricName(is) == name && pastTarget(want, is) {
+					return strings.Replace(name, "cpu", "CPU", 1) + " " + outOf(currentMetricValue(is), target), c.LastTransitionTime.Time, true
+				}
+			}
+		}
+		return "", c.LastTransitionTime.Time, true
+	}
+	return "", time.Time{}, false
+}
+
+// pastTarget is whether a metric reads above its target, by the first of the
+// three figures both give. One no figure of which is on both sides is not.
+func pastTarget(want autoscalingv2.MetricSpec, is autoscalingv2.MetricStatus) bool {
+	var target autoscalingv2.MetricTarget
+	var current autoscalingv2.MetricValueStatus
+	switch {
+	case want.Resource != nil && is.Resource != nil:
+		target, current = want.Resource.Target, is.Resource.Current
+	case want.ContainerResource != nil && is.ContainerResource != nil:
+		target, current = want.ContainerResource.Target, is.ContainerResource.Current
+	case want.Pods != nil && is.Pods != nil:
+		target, current = want.Pods.Target, is.Pods.Current
+	case want.Object != nil && is.Object != nil:
+		target, current = want.Object.Target, is.Object.Current
+	case want.External != nil && is.External != nil:
+		target, current = want.External.Target, is.External.Current
+	}
+	switch {
+	case target.AverageUtilization != nil && current.AverageUtilization != nil:
+		return *current.AverageUtilization > *target.AverageUtilization
+	case target.AverageValue != nil && current.AverageValue != nil:
+		return current.AverageValue.Cmp(*target.AverageValue) > 0
+	case target.Value != nil && current.Value != nil:
+		return current.Value.Cmp(*target.Value) > 0
+	}
+	return false
+}
+
+// sharedUnits are the units two figures say once when both are in it.
+var sharedUnits = []struct{ suffix, word string }{
+	{"%", " %"}, {"Ki", " KiB"}, {"Mi", " MiB"}, {"Gi", " GiB"}, {"Ti", " TiB"},
+}
+
+// outOf is a figure out of another: `64 of 64 GiB`, or `900m of 1` where they
+// share no unit.
+func outOf(used, limit string) string {
+	for _, unit := range sharedUnits {
+		u, inUsed := strings.CutSuffix(used, unit.suffix)
+		l, inLimit := strings.CutSuffix(limit, unit.suffix)
+		if inUsed && inLimit {
+			return u + " of " + l + unit.word
+		}
+	}
+	return used + " of " + limit
+}

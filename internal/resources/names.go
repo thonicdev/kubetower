@@ -40,7 +40,7 @@ func Names(ctx context.Context, r Reader, q Question) ([]Named, access.Visible, 
 				return nil, ErrTooManyNames
 			}
 			raw, err := apiraw.Do(ctx, r.Clients.CoreV1().RESTClient().Get().
-				AbsPath(objectsPath(q, "")...).
+				AbsPath(objectsPath(q, q.Attrs.Namespace)...).
 				VersionedParams(&opts, scheme.ParameterCodec).
 				SetHeader("Accept", MetadataOnly))
 			if err != nil {
