@@ -423,8 +423,9 @@ function Highlights({ of, onOpen }: { of: readonly Highlight[]; onOpen: () => vo
     onOpen();
   };
   const extras = of.filter((each) => each.extra !== undefined);
-  const added = of.filter((each) => each.kind === 'added' && each.extra === undefined);
-  const fixed = of.filter((each) => each.kind === 'fixed');
+  const groups = ([['changed', 'Changed'], ['added', 'New'], ['fixed', 'Fixed']] as const)
+    .map(([kind, label]) => ({ kind, label, of: of.filter((each) => each.kind === kind && each.extra === undefined) }))
+    .filter((group) => group.of.length > 0);
   return (
     <>
       {extras.length === 0 ? null : (
@@ -448,10 +449,11 @@ function Highlights({ of, onOpen }: { of: readonly Highlight[]; onOpen: () => vo
           ))}
         </ul>
       )}
-      {added.length + fixed.length === 0 ? null : (
-        <div className={`grid gap-x-6 gap-y-4 ${added.length > 0 && fixed.length > 0 ? 'sm:grid-cols-2' : ''}`}>
-          <Group kind="added" label="New" of={added} />
-          <Group kind="fixed" label="Fixed" of={fixed} />
+      {groups.length === 0 ? null : (
+        <div className={`grid gap-x-6 gap-y-4 ${groups.length > 1 ? 'sm:grid-cols-2' : ''}`}>
+          {groups.map((group) => (
+            <Group key={group.kind} {...group} />
+          ))}
         </div>
       )}
     </>
@@ -459,8 +461,7 @@ function Highlights({ of, onOpen }: { of: readonly Highlight[]; onOpen: () => vo
 }
 
 /** One list, its lines led by the shape of what they are. */
-function Group({ kind, label, of }: { kind: 'added' | 'fixed'; label: string; of: readonly Highlight[] }): ReactNode {
-  if (of.length === 0) return null;
+function Group({ kind, label, of }: { kind: Highlight['kind']; label: string; of: readonly Highlight[] }): ReactNode {
   return (
     <div className="flex min-w-0 flex-col gap-2" data-whats-new-group={kind}>
       <h3 className="text-xs font-semibold text-muted">{label}</h3>
@@ -476,8 +477,8 @@ function Group({ kind, label, of }: { kind: 'added' | 'fixed'; label: string; of
   );
 }
 
-/** A plate for what is new, an outlined one with a check for what is fixed. */
-function Glyph({ kind }: { kind: 'added' | 'fixed' }): ReactNode {
+/** A plate for what is new, one drawn again over its outline for what changed, an outlined one with a check for what is fixed. */
+function Glyph({ kind }: { kind: Highlight['kind'] }): ReactNode {
   return (
     <span aria-hidden="true" className="flex h-[1lh] shrink-0 items-center" data-glyph={kind}>
       <svg viewBox="0 0 20 14" className="h-3.5 w-5">
@@ -485,6 +486,11 @@ function Glyph({ kind }: { kind: 'added' | 'fixed' }): ReactNode {
           <>
             <path d="M1 6 L10 10.5 L19 6 L19 8.5 L10 13 L1 8.5 Z" className="fill-deck/60" />
             <path d="M10 1.5 L19 6 L10 10.5 L1 6 Z" className="fill-deck" />
+          </>
+        ) : kind === 'changed' ? (
+          <>
+            <path d="M1 8.5 L10 13 L19 8.5" className="fill-none stroke-muted" strokeWidth={1.2} />
+            <path d="M10 1.5 L19 6 L10 10.5 L1 6 Z" className="fill-deck/30 stroke-deck" strokeWidth={1.2} />
           </>
         ) : (
           <>

@@ -40,10 +40,11 @@ Every list an extra makes goes through `Host.List`, reviewed for the person and 
 
 - **Every extra is off until it is turned on**, on the desktop, in a container
   and in a cluster. **Settings → Extra** lists every extra this build carries,
-  one card each: its icon, its state, one switch that turns it on (and off
-  again) for every cluster, **Edit** for the extra's own settings (Argo CD's
-  column in the lists, for one) and **About** for what it does, reads and
-  needs; the choice is kept in the state directory.
+  one tile each, a row on a phone: its emblem, gray while the extra is off, its
+  state, one switch that turns it on (and off again) for every cluster, and
+  **Edit** for the extra's own settings (Argo CD's column in the lists, for
+  one). Its name opens **About**: what the extra does, reads and needs. The
+  choice is kept in the state directory.
 - **An extra that cannot run on the picked cluster** - what it reads is not
   served there, or the person may not `use` it - carries an **Unavailable**
   badge naming what is missing; it is left out of that cluster's menu and its
@@ -53,7 +54,7 @@ Every list an extra makes goes through `Host.List`, reviewed for the person and 
   viewer - the console may suggest turning it on, in a one-line banner with
   *Turn on* and *Not now*.
 - **On the desktop and in a container**, `KT_EXTRAS`, a comma-separated list of
-  keys read at start-up, pins one on or off for every cluster, and its card
+  keys read at start-up, pins one on or off for every cluster, and its tile
   then says so, its switch disabled.
 - **In a cluster**, the chart's `extras` value says which extras this
   installation **may** turn on. It reaches the console as `KT_EXTRAS`, which
