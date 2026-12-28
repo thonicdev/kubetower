@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { brokenWords } from './words';
 
 /* Labels and dates of two extras in the whole console, whose rail and menu
  * take room a window's width does not tell. */
@@ -113,4 +114,20 @@ for (const scene of ['certmanager', 'storage', 'storage-orphans']) {
       expect(past).toEqual(past.map(() => 0));
     });
   }
+}
+
+/* A phone has the name and the days left; the issuer and the state are under the name. */
+for (const width of [320, 344, 390]) {
+  test(`at ${String(width)}, the certificates have no table to scroll, and no word is cut into pieces`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-certmanager&welcome=off');
+    await expect(page.locator('[data-cert]').first()).toBeVisible();
+    const past = () => page.locator('table').evaluateAll((all) => all.map((t) => (t.parentElement as Element).scrollWidth - (t.parentElement as Element).clientWidth));
+    expect(await past()).toEqual([0]);
+    const columns = await page.locator('thead th').evaluateAll((all) => all.filter((h) => h.getBoundingClientRect().width > 0).map((h) => h.textContent));
+    expect(columns).toEqual(['Certificate', 'Expires']);
+    expect(await brokenWords(page)).toEqual([]);
+    await page.locator('[data-name]').evaluateAll((all, long) => all.forEach((e) => (e.textContent = long)), LONG);
+    expect(await past()).toEqual([0]);
+  });
 }

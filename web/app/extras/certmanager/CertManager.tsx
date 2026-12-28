@@ -223,8 +223,8 @@ export function Certificates({ cluster, data, show, focus }: { cluster: string; 
             <tr className={HEAD_ROW}>
               <th className={`${headCell()} sm:max-w-0 sm:truncate`}>Certificate</th>
               <th className={headCell()}>Expires</th>
-              <th className={`${headCell()} max-sm:hidden`}>State</th>
-              <th className={headCell()}>Issuer</th>
+              <th className={`${headCell()} ${COLUMN}`}>State</th>
+              <th className={`${headCell()} ${COLUMN}`}>Issuer</th>
               <th className={`${headCell()} ${ROOM} w-full`}>Names</th>
             </tr>
           </thead>
@@ -253,6 +253,22 @@ export function Certificates({ cluster, data, show, focus }: { cluster: string; 
 /** The names take what the table has left, where that is some of it. */
 const ROOM = 'hidden @wide:table-cell';
 
+/** On a phone the table is the name and the days left, with nothing to scroll to. */
+const COLUMN = 'hidden @xl:table-cell';
+
+/** An issuer of the whole cluster is told from one of the namespace. */
+const issuerOf = (c: Certificate): ReactNode => (
+  <>
+    {c.issuerKind === 'ClusterIssuer' ? (
+      <>
+        cluster/
+        <wbr />
+      </>
+    ) : null}
+    {c.issuerName}
+  </>
+);
+
 /** An issuer takes its own width up to a cap, then breaks. */
 const ISSUER = 'block w-max max-w-36 whitespace-normal wrap-anywhere @wide:max-w-56';
 
@@ -266,15 +282,18 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
           names have no room of their own, they are on hover and on the
           certificate's page. */}
       <td className={`${bodyCell()} min-w-16 max-sm:min-w-36 @max-3xs:min-w-20 whitespace-normal wrap-anywhere`}>
-        <span className="flex items-center gap-2.5">
+        <span className="flex items-center gap-2.5 @max-3xs:flex-col @max-3xs:items-start @max-3xs:gap-1">
           <Seal days={c.daysLeft} level={level} />
           <span className="block min-w-0 @wide:w-max @wide:max-w-56 @7xl:max-w-96">
             <Link data-name="" to={objectHref(cluster, CERTIFICATES, c.namespace, c.name)} title={names === '' ? undefined : names} className={`text-fg hover:underline ${focusRing}`}>
               {c.name}
             </Link>
             <span className="block text-muted @wide:ml-1.5 @wide:inline">{c.namespace}</span>
-            {/* On a phone the state is under the name, not past the edge. */}
-            <span className="block text-xs text-fg sm:hidden" data-narrow-state="">
+            {/* On a phone the issuer and the state are under the name, not past the edge. */}
+            <span className="block text-2xs text-muted @xl:hidden" data-narrow="issuer">
+              {issuerOf(c)}
+            </span>
+            <span className="block text-xs text-fg @xl:hidden" data-narrow-state="">
               <State c={c} level={level} small />
             </span>
           </span>
@@ -285,13 +304,12 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
           <span className={`block tabular-nums sm:whitespace-nowrap max-sm:whitespace-normal ${level === 'ok' || c.daysLeft === null ? 'text-muted' : 'font-semibold'}`}>{daysWord(c)}</span>
         </div>
       </td>
-      <td className={`${bodyCell()} max-sm:hidden`}>
+      <td className={`${bodyCell()} ${COLUMN}`}>
         <State c={c} level={level} />
       </td>
-      <td className={`${bodyCell()} text-muted`}>
+      <td className={`${bodyCell()} ${COLUMN} text-muted`}>
         <span data-name="" className={ISSUER}>
-          {c.issuerKind === 'ClusterIssuer' ? 'cluster/' : ''}
-          {c.issuerName}
+          {issuerOf(c)}
         </span>
       </td>
       <td className={`${bodyCell()} ${ROOM} max-w-0 truncate text-muted`} title={names}>

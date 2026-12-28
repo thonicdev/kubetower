@@ -86,6 +86,51 @@ describe('the Cert Manager page', () => {
     expect(row('platform/grafana')?.querySelector('[data-narrow-state]')?.textContent).toBe('Does not exist');
     // An issuer of the whole cluster is told from one of the namespace.
     expect(row('shop/storefront')?.textContent).toContain('cluster/letsencrypt');
+    expect(row('shop/storefront')?.querySelector('[data-narrow="issuer"]')?.textContent).toBe('cluster/letsencrypt');
+    expect(row('identity/login')?.querySelector('[data-narrow="issuer"]')?.textContent).toBe('internal-ca');
+  });
+
+  it('turns a certificate far from its end amber where its renewal is late', async () => {
+    const [good] = CERTMANAGER_OVERVIEW.certificates.filter((c) => c.name === 'service-01');
+    const certificates = [{ ...(good as Certificate), name: 'late', renewalOverdue: true }, good as Certificate];
+    stub({ [ROUTE]: { body: { ...CERTMANAGER_OVERVIEW, certificates, shown: 2 } } });
+    mount();
+    await screen.findByRole('list', { name: 'Certificates expiring per day' });
+    expect([...document.querySelectorAll('[data-cert]')].map((el) => [el.getAttribute('data-level'), el.querySelector('[data-seal]')?.getAttribute('data-seal')])).toEqual([
+      ['warn', 'warn'],
+      ['ok', 'ok'],
+    ]);
+  });
+
+  it('draws the ring of a certificate never issued in dashes, and of no other', async () => {
+    stub({ [ROUTE]: { body: CERTMANAGER_OVERVIEW } });
+    mount();
+    await screen.findByRole('list', { name: 'Certificates expiring per day' });
+    const dashes = (name: string) => document.querySelector(`[data-cert="${name}"] [data-seal] circle`)?.getAttribute('stroke-dasharray');
+    expect(dashes('platform/grafana')).toBe('2.5 2');
+    expect(dashes('shop/storefront')).toBeNull();
+  });
+
+  it('colors a day of the strip by how near it is', async () => {
+    const strip = Array.from({ length: 90 }, (_, day) => ([6, 7, 29, 30].includes(day) ? 1 : 0));
+    stub({ [ROUTE]: { body: { ...CERTMANAGER_OVERVIEW, strip } } });
+    mount();
+    await screen.findByRole('list', { name: 'Certificates expiring per day' });
+    const fill = (day: number) => /bg-(bad|warn|ok)/.exec(document.querySelector(`[data-day="${String(day)}"]`)?.className ?? '')?.[1];
+    expect([6, 7, 29, 30].map(fill)).toEqual(['bad', 'warn', 'warn', 'ok']);
+  });
+
+  it('keeps on hover the message, the date and the names of a certificate, and how many more there are', async () => {
+    const certificates = CERTMANAGER_OVERVIEW.certificates.map((c) => (c.name === 'service-01' ? { ...c, moreNames: 3 } : c));
+    stub({ [ROUTE]: { body: { ...CERTMANAGER_OVERVIEW, certificates } } });
+    mount();
+    await screen.findByRole('list', { name: 'Certificates expiring per day' });
+    const titles = (name: string) => [...document.querySelectorAll(`[data-cert="${name}"] [title]`)].map((el) => el.getAttribute('title'));
+    expect(titles('platform/registry')).toContain('The certificate request has failed to complete and will be retried');
+    expect(titles('platform/registry')).toContain('Never issued');
+    const service = CERTMANAGER_OVERVIEW.certificates.find((c) => c.name === 'service-01');
+    expect(titles('shop/service-01')).toContain(`Not after ${String(service?.notAfter)}`);
+    expect(document.querySelector('[data-cert="shop/service-01"] a')?.getAttribute('title')).toBe('svc1.example.com, www.svc1.example.com +3');
   });
 
   it('filters on a count, and keeps the one pressed in the address', async () => {
