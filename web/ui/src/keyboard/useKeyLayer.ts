@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 import type { KeyLayer } from './layers';
 import { claimKey, type KeyClaim } from './stack';
@@ -15,8 +15,10 @@ export function useKeyLayer(layer: KeyLayer | number, claim: KeyClaim, active = 
   const latest = useRef(claim);
   // Written in an effect rather than during render: a render may be thrown away
   // under concurrent rendering, and a ref written by a discarded render is a
-  // handler nobody asked for.
-  useEffect(() => {
+  // handler nobody asked for. A layout effect, so that what is on the screen and
+  // what answers the key change together: an ordinary one runs after the paint,
+  // and a key pressed in between was taken by the handler of the screen before.
+  useLayoutEffect(() => {
     latest.current = claim;
   });
 
