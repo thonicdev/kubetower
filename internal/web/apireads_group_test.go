@@ -63,8 +63,14 @@ func TestAGroupPageIsReviewedForThePerson(t *testing.T) {
 			t.Fatalf("GroupPage: %+v", fail)
 		}
 		for slug := range page.Kinds {
-			if got := groupJSON(t, page, slug); !strings.Contains(got, `"state":"forbidden"`) || strings.Contains(got, `"total"`) {
+			if got := groupJSON(t, page, slug); strings.Contains(got, `"total"`) {
 				t.Errorf("in %v, %s: %s; the person may list none", chosen, slug, got)
+			}
+		}
+		// The API server here answers metadata only: a kind read whole is not refused, it fails.
+		for _, slug := range []string{"replicasets", "replicationcontrollers"} {
+			if got := groupJSON(t, page, slug); !strings.Contains(got, `"state":"forbidden"`) {
+				t.Errorf("in %v, %s: %s; want it refused", chosen, slug, got)
 			}
 		}
 		if !page.Partial {

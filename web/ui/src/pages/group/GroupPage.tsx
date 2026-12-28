@@ -72,7 +72,7 @@ export function GroupPage(): ReactNode {
       <ValueView query={page} what="this page">
         {(answer) => (
           <>
-            <ValueView query={nav} what="the kinds" compact>
+            <ValueView query={nav} what="the kinds">
               {() =>
                 heading === undefined ? null : (
                   <Tiles cluster={cluster} heading={heading} kinds={answer.kinds} namespaces={namespaces} />
