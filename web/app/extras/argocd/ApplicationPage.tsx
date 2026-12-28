@@ -5,6 +5,8 @@ import {
   ApiError,
   DataGrid,
   Failure,
+  PageHeader,
+  WayBack,
   Pending,
   Pill,
   focusRing,
@@ -71,29 +73,28 @@ export function ApplicationPage(): ReactNode {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      <header className="flex flex-wrap items-baseline gap-2">
-        <Link
-          to={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`}
-          className={`text-xs text-muted hover:text-fg ${focusRing}`}
-        >
-          Delivery Center
-        </Link>
-        <span aria-hidden="true" className="text-xs text-muted">
-          /
-        </span>
-        <h1 className="text-xl font-medium">{name}</h1>
-        <span className="text-xs text-muted">{namespace}</span>
-        <span className="flex-1" />
-        <RefreshApplication cluster={cluster} namespace={namespace} name={name} label="Refresh Application" />
-        <button
-          type="button"
-          onClick={() => void query.refetch()}
-          disabled={query.isFetching}
-          className={btnSecondary}
-        >
-          {query.isFetching ? 'Reading…' : 'Refresh'}
-        </button>
-      </header>
+      <PageHeader
+        heading="h1"
+        back={<WayBack fallback={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} />}
+        kind="Application"
+        name={name}
+        namespace={namespace}
+        // On a phone the whole name, on two lines where it needs them, and the buttons under it.
+        className="max-sm:flex-wrap max-sm:[&_:is(h1,[data-header-context])]:overflow-visible max-sm:[&_:is(h1,[data-header-context])]:whitespace-normal max-sm:[&_:is(h1,[data-header-context])]:wrap-anywhere"
+        actions={
+          <span className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:pl-10">
+            <RefreshApplication cluster={cluster} namespace={namespace} name={name} label="Refresh Application" />
+            <button
+              type="button"
+              onClick={() => void query.refetch()}
+              disabled={query.isFetching}
+              className={btnSecondary}
+            >
+              {query.isFetching ? 'Reading…' : 'Refresh'}
+            </button>
+          </span>
+        }
+      />
 
       {query.isPending ? (
         <Pending what="this Application" />

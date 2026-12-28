@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { FilterBox, Pending, Pill, Windowed, btnSecondary, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
+import { FilterBox, Pending, Pill, WayBack, Windowed, btnSecondary, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
 import { as, clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
 import { GroupsView } from './GroupsView';
 import { Messages } from './Messages';
-import { Back, Bar, DASH, Tabs, ViaPill, bytes, count } from './parts';
+import { Bar, DASH, Tabs, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, unreadHint } from './states';
 
 /** One topic: where its partitions live, what they hold, and its settings. */
@@ -20,7 +20,7 @@ export function TopicPage(): ReactNode {
   return (
     <div className="flex flex-col gap-4 p-4" data-kafka-topic="" aria-busy={query.isFetching}>
       <header className="flex items-start gap-3">
-        <Back to={up} label={`Back to ${name}`} />
+        <WayBack fallback={up} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 className="text-xl font-medium break-all">{topic}</h1>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">

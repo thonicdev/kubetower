@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { BackArrow, Failure, PageHeader, Pending as Waiting, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
+import { Failure, PageHeader, Pending as Waiting, btnSecondary, focusRing, useDeclarePageFacts, WayBack } from '@kubetower/ui';
 
 import {
   CATEGORIES,
@@ -308,7 +308,7 @@ export function PodPage(): ReactNode {
     <div className="flex flex-col gap-4 p-4">
       <PageHeader
         heading="h1"
-        back={<BackArrow to={`/c/${encodeURIComponent(cluster)}/x/pending`} />}
+        back={<WayBack fallback={`/c/${encodeURIComponent(cluster)}/x/pending`} />}
         kind="Pod"
         name={name}
         namespace={namespace}

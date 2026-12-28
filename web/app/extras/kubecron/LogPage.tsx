@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, type ReactNode } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
-import { BackArrow, CloseButton, CopyButton, LogsButton, Pill, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
+import { Link, useParams } from 'react-router';
+import { CloseButton, CopyButton, LogsButton, Pill, WayBack, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
 
-import { FROM_CONSOLE, cronJobPagePath, logPagePath, openedFromConsole, runQuery, type RunAnswer, type RunLog } from './data';
+import { cronJobPagePath, logPagePath, runQuery, type RunAnswer, type RunLog } from './data';
 import { dayOfInstant } from './calendar';
 import { bytes, duration, moment } from './format';
 import { tokenize, type Level, type TokenKind } from './logTokens';
@@ -40,19 +40,11 @@ export function LogPage(): ReactNode {
 function Log({ cluster, answer }: { cluster: string; answer: RunAnswer }): ReactNode {
   const { run, log } = answer;
   const day = dayOfInstant(run.startedAt);
-  // **Back is back**: the log is
-  // opened from the page's heatmap, a CronJob's page or a tab, and the arrow
-  // returns there, to the day and run that were picked. Opened any other way -
-  // a pasted link, or after signing in - there is nowhere in the console to
-  // return to, and no arrow: only the link to the CronJob.
-  const navigate = useNavigate();
-  const location = useLocation();
-  const cameFrom = openedFromConsole(location.state);
   const cronJobRunsOfDay = `${cronJobPagePath(cluster, answer.namespace, answer.cronJob)}${day === undefined ? '' : `?day=${day}`}`;
   return (
     <>
       <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-sm">
-        {cameFrom ? <BackArrow onClick={() => void navigate(-1)} /> : <BackArrow to={cronJobRunsOfDay} />}
+        <WayBack fallback={cronJobRunsOfDay} />
         <Link
           to={cronJobRunsOfDay}
           className={`font-mono text-accent hover:underline ${focusRing}`}
@@ -114,7 +106,6 @@ export function InlineLog({
               {r.log !== undefined && r.log.lines.length > 0 ? <CopyButton value={r.log.lines.map((l) => l.text).join('\n')} label="Copy" /> : null}
               <Link
                 to={logPagePath(cluster, id)}
-                state={FROM_CONSOLE}
                 // A full page opened in another browser tab leaves this view
                 // where it is: no way back to keep.
                 onClick={(e) => {

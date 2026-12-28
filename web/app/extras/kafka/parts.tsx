@@ -1,6 +1,5 @@
-import { useState, type ReactNode } from 'react';
-import { useLocation, useNavigate } from 'react-router';
-import { BackArrow, Pill, focusRing } from '@kubetower/ui';
+import type { ReactNode } from 'react';
+import { Pill, focusRing } from '@kubetower/ui';
 
 import type { Health, Listener, User, Via } from './data';
 
@@ -124,16 +123,4 @@ export function Tabs<T extends string>({ tabs, value, onPick, label }: { tabs: r
       ))}
     </div>
   );
-}
-
-/** The step back in this tab when the page was opened from the console, so the
- *  list comes back with its filter; a link when the page was the tab's first. */
-export function Back({ to, label }: { to: string; label: string }): ReactNode {
-  const navigate = useNavigate();
-  const arrival = useLocation().key;
-  const [inConsole] = useState(() => {
-    const idx: unknown = (window.history.state as { idx?: unknown } | null)?.idx;
-    return typeof idx === 'number' ? idx > 0 : arrival !== 'default';
-  });
-  return inConsole ? <BackArrow onClick={() => void navigate(-1)} data-back="" /> : <BackArrow to={to} label={label} data-back="" />;
 }

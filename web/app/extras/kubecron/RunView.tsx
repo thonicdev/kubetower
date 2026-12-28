@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Pill, focusRing, metricsQuery, type MetricsPanel, btnSecondary, btnToggle } from '@kubetower/ui';
+import { BackArrow, Pill, focusRing, metricsQuery, type MetricsPanel, btnSecondary, btnToggle } from '@kubetower/ui';
 
 import { runQuery, type RunAnswer, type RunRecord, type Samples } from './data';
 import { bytes, duration, moment } from './format';
@@ -22,7 +22,6 @@ export function RunPanel({
   cluster,
   id,
   onClose,
-  closeLabel = 'Close',
   older,
   newer,
   onOpen,
@@ -31,10 +30,8 @@ export function RunPanel({
 }: {
   cluster: string;
   id: string;
-  onClose?: (() => void) | undefined;
-  /** What the control that leaves the run says: "Close" under a list, "← All
-   *  runs" where the run has taken the list's place. */
-  closeLabel?: string;
+  /** Leaves the run, whose place in the page is the list's. */
+  onClose: () => void;
   /** The runs on either side, in the list it was opened from. The
    *  arrows show only with `onOpen`, and one is disabled at its end. */
   older?: string | undefined;
@@ -48,6 +45,7 @@ export function RunPanel({
   return (
     <section aria-label="One run" className="rounded-lg border border-line bg-panel p-3">
       <div className="mb-2 flex flex-wrap items-center gap-2">
+        <BackArrow onClick={onClose} label="Back to all runs" />
         {/* When it started, which is how a person names a run; the collector's
             identifier is kept as the title, for copying. */}
         <h2 className="flex-1 text-base font-medium" title={id}>
@@ -74,11 +72,6 @@ export function RunPanel({
               Newer →
             </button>
           </span>
-        )}
-        {onClose === undefined ? null : (
-          <button type="button" onClick={onClose} className={btnSecondary}>
-            {closeLabel}
-          </button>
         )}
       </div>
       <View query={run} what="this run">

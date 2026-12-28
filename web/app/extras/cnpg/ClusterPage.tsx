@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
-import { BackArrow, CopyButton, Mark, OldAnswer, Pending, Pill, Tower, ink, trail, useDeclarePageFacts } from '@kubetower/ui';
+import { Link, useParams } from 'react-router';
+import { CopyButton, Mark, OldAnswer, Pending, Pill, Tower, WayBack, ink, trail, useDeclarePageFacts } from '@kubetower/ui';
 
 import { PAGE_PATH, backupsRead, clusterQuery, lagQuery, type Command, type Detail, type Disk, type Lag, type Member, type Summary } from './data';
 import {
@@ -34,32 +34,13 @@ export function ClusterPage(): ReactNode {
     <div className="flex flex-col gap-3 p-4" data-cnpg-cluster="" aria-busy={query.isFetching}>
       <OldAnswer query={query} />
       {query.data !== undefined ? (
-        <ClusterView detail={query.data} cluster={cluster} back={<Back cluster={cluster} />} old={query.isError} />
+        <ClusterView detail={query.data} cluster={cluster} back={<WayBack fallback={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} />} old={query.isError} />
       ) : query.isError ? (
         <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (
         <Pending what="this Postgres cluster" />
       )}
     </div>
-  );
-}
-
-/**
- * The way back to the list, as the Redis viewer's: the step back in this tab
- * when the page was opened from the console - so the list comes back with
- * its filter - and a link to the list when the page was the tab's first.
- */
-function Back({ cluster }: { cluster: string }): ReactNode {
-  const navigate = useNavigate();
-  const arrival = useLocation().key;
-  const [inConsole] = useState(() => {
-    const idx: unknown = (window.history.state as { idx?: unknown } | null)?.idx;
-    return typeof idx === 'number' ? idx > 0 : arrival !== 'default';
-  });
-  return inConsole ? (
-    <BackArrow onClick={() => void navigate(-1)} data-back="" />
-  ) : (
-    <BackArrow to={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} label="Back to Postgres (CNPG)" data-back="" />
   );
 }
 

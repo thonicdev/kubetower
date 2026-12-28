@@ -18,13 +18,14 @@ import {
   useDeclarePageFacts,
   useUrlParameter,
   ink,
+  WayBack,
 } from '@kubetower/ui';
 
 import { askedAs, clusterQuery, listHref, stateQuery, topicHref, type Broker, type Detail, type State, type Topic } from './data';
 import { AclsView } from './AclsView';
 import { BrokerFacts, BrokerName, Brokers, TOWERS, brokerLevel, clusterLevel, diskLevel, taken, topicLevel } from './figures';
 import { GroupsView } from './GroupsView';
-import { Back, Bar, DASH, HealthPill, ListenerPill, Tabs, UserPick, ViaPill, bytes, count } from './parts';
+import { Bar, DASH, HealthPill, ListenerPill, Tabs, UserPick, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, cutNote, noteOf, unreadHint } from './states';
 
 /** One Kafka cluster: what Kubernetes says of it, then its topics and brokers
@@ -55,7 +56,7 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
   return (
     <>
       <header className="flex items-start gap-3">
-        <Back to={listHref(cluster)} label="Back to Kafka Explorer" />
+        <WayBack fallback={listHref(cluster)} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h1 className="flex min-w-0 items-center gap-3 text-3xl font-semibold">
             <Mark level={clusterLevel(s)} size={22} />
