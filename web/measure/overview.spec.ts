@@ -259,20 +259,21 @@ test("a tile's chips answer the pointer, and a click on them still opens the til
 });
 
 // Ten rows of an attention list are read at a glance: a row is one line on a
-// desktop and two on a phone, whatever its cause says, and what says how bad it
-// is - the object, its count, its age - is whole.
-for (const [width, high] of [
-  [1280, 40],
-  [390, 60],
+// desktop and two on a phone, and what says how bad it is - the object, its
+// count, its age - is whole. What is wrong with a workload wraps on a phone,
+// where nothing can be hovered to read the rest: four lines at most here.
+for (const [width, high, wrapped] of [
+  [1280, 40, 40],
+  [390, 60, 110],
 ] as const) {
   test(`a row of the attention lists stays short at ${String(width)}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/?scene=overview-long');
-    for (const label of ['Workloads not in the state they declare', 'Containers that keep exiting']) {
+    for (const [label, tallest] of [['Workloads not in the state they declare', wrapped], ['Containers that keep exiting', high]] as const) {
       const table = page.locator(`table[aria-label="${label}"]`);
       await table.locator('tbody tr').first().waitFor();
       const rows = await table.locator('tbody tr').evaluateAll((all) => all.map((row) => Math.round(row.getBoundingClientRect().height)));
-      expect(Math.max(...rows), `${label}: ${rows.join(', ')}`).toBeLessThanOrEqual(high);
+      expect(Math.max(...rows), `${label}: ${rows.join(', ')}`).toBeLessThanOrEqual(tallest);
       const last = await table.locator('tbody tr').evaluateAll((all) =>
         all.flatMap((row) => [...row.querySelectorAll('td:last-child, td [data-tone]')]).filter((el) => el.scrollWidth > el.clientWidth + 1 && el.clientWidth > 8).map((el) => el.textContent),
       );

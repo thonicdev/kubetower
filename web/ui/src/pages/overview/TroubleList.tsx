@@ -59,7 +59,7 @@ function TroubleRow({ row }: { row: TroubleEntry }): ReactNode {
           <span className="sr-only">{row.kind?.text ?? '—'}</span>
         </span>
       </td>
-      <td className={`${PHONE_ONLY} ${LINE_CELL} max-md:col-start-2 max-md:row-start-2 max-md:text-xs ${bodyCell(false, PAD)}`}>
+      <td className={`${PHONE_ONLY} ${LINE_CELL} max-md:col-start-2 max-md:row-start-2 max-md:self-start max-md:text-xs ${bodyCell(false, PAD)}`}>
         {row.scope === undefined ? (
           '—'
         ) : (
@@ -73,10 +73,10 @@ function TroubleRow({ row }: { row: TroubleEntry }): ReactNode {
           <Named reference={row.object} scope={row.scope} title={nameTitle(row.scope, row.object.text, row.kind?.text)} />
         </span>
       </td>
-      {/* What takes what the other columns leave, on one line. The object's page
-          says it whole. */}
+      {/* What takes what the other columns leave, on one line, and is whole on
+          hover. A phone has no hover, so there it wraps. */}
       <td className={`w-full max-w-0 max-md:col-span-2 max-md:col-start-3 max-md:row-start-2 max-md:max-w-none max-md:text-xs ${LINE_CELL} ${bodyCell(false, PAD)}`}>
-        <span className="block truncate" title={row.detail}>
+        <span className="block md:truncate max-md:whitespace-normal max-md:wrap-anywhere" title={row.detail}>
           {row.detail}
         </span>
       </td>
