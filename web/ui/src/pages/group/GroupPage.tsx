@@ -3,6 +3,7 @@ import { Link, useParams } from 'react-router';
 
 import { useNamespaces, useNav, useNavGroup, useNavOccupancy, type NavGroup, type Ref, type ValueResult } from '../../api';
 import { clusterPath } from '../../clusters/clusterPath';
+import { Breakable } from '../../components/Breakable';
 import { Icon, type IconName } from '../../components/Icon';
 import { NamespaceMenu, namespaceNote, namespacesOf } from '../../components/NamespaceMenu';
 import { Pill } from '../../components/Pill';
