@@ -25,6 +25,8 @@ export function RefLink({
   ring = focusRing,
   fill = false,
   wraps = false,
+  quiet = false,
+  title: said,
 }: {
   reference: Ref;
   /** One line as wide as the cell gives it, cut with an ellipsis at the end,
@@ -38,20 +40,24 @@ export function RefLink({
   /** Whole, on as many lines as it needs, where a cut name has no room for a
    *  hover: a phone. */
   wraps?: boolean;
+  /** Gray until it is pointed at: a namespace beside the name it follows. */
+  quiet?: boolean;
   /** Which of `focus.ts`'s rings. `focusRing` wherever the link has room
    *  outside itself; `focusRingInside` inside a `Pill`, whose `truncate` clips
    *  at a padding of one pixel top and bottom and cut the default ring off
    *  there. */
   ring?: string;
+  /** What the hover says of a name whose namespace has no room beside it. */
+  title?: string | undefined;
 }): ReactNode {
   const href = reference.href;
   // `truncate` only cuts a box, so a filling reference is a block.
   const shape = wraps ? 'wrap-anywhere' : fill ? 'block truncate' : 'truncate';
-  const title = fill ? reference.text : reference.hint;
+  const title = said ?? (fill ? reference.text : reference.hint);
 
   if (href === undefined || !href.startsWith('/')) {
     return (
-      <span title={title} className={shape}>
+      <span title={title} className={quiet ? `${shape} text-muted` : shape}>
         {reference.text}
       </span>
     );
@@ -64,7 +70,7 @@ export function RefLink({
       // Only where the hover gave the hint up: elsewhere `title` is the hint,
       // and an `aria-label` equal to it would add nothing.
       aria-label={fill ? reference.hint : undefined}
-      className={`${shape} rounded-xs text-accent underline-offset-2 hover:underline ${ring}`}
+      className={`${shape} rounded-xs ${quiet ? 'text-muted' : 'text-accent'} underline-offset-2 hover:underline ${ring}`}
     >
       {reference.text}
     </Link>
