@@ -2020,7 +2020,12 @@ function answerRedis(): void {
 
 function RedisScene(): ReactNode {
   const [router] = useState(() => createMemoryRouter([{ path: 'c/:cluster', children: redis.routes }], { initialEntries: [REDIS_AT] }));
-  return <RouterProvider router={router} />;
+  return (
+    <>
+      <RouterProvider router={router} />
+      <IconSprite />
+    </>
+  );
 }
 if (scene === 'redis-hash') answerRedis();
 if (scene === 'pvc-storage') answerFromFixture(STORAGE_ANSWERS);
