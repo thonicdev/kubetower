@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { extras } from '.';
-import { home as delivery, stateOf as argocd, stateOfReport, wrongOf, wrongOfFlux } from './argocd/home';
+import { home as delivery, stateOf as argocd, stateOfReport, wrongOfFlux } from './argocd/home';
+import { troublesOf } from './argocd/troubles';
 import type { AreaView, View } from './argocd/report';
 import type { Application } from './argocd/data';
 import type { FluxObject } from './argocd/flux';
@@ -40,7 +41,7 @@ it('is given by every extra of the menu', () => {
 
 const app = (of: Partial<Application> = {}): Application => ({ namespace: 'argocd', name: 'web', sync: 'Synced', health: 'Healthy', deleting: false, ...of });
 const flux = (of: Partial<FluxObject> = {}): FluxObject => ({ kind: 'Kustomization', namespace: 'flux-system', name: 'web', ready: 'True', reconciling: false, stalled: false, suspended: false, deleting: false, ...of });
-const engine = (apps: Application[], floor = false) => ({ absent: false, wrong: apps.flatMap(wrongOf), total: apps.length, floor });
+const engine = (apps: Application[], floor = false) => ({ absent: false, wrong: apps.flatMap(troublesOf), total: apps.length, floor });
 
 describe('Delivery Center', () => {
   it('says the gravest word, and how many have it', () => {
