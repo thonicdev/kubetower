@@ -54,12 +54,13 @@ const short = (text: string): string => (text.length > LONG ? `${text.slice(0, L
 /**
  * One of a list, small: its drawing, its name, what is wrong with it if
  * anything is, and a line of facts. Every trouble is named, the worst with what
- * was answered about it: none is cut.
+ * was answered about it: none is cut. With nothing to open it is no link.
  */
-export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { to: string; name: string; sub: string; drawing: ReactNode; troubles: readonly Trouble[]; facts: readonly TileFact[]; title: string }): ReactNode {
+export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { to?: string | undefined; name: string; sub: string; drawing: ReactNode; troubles: readonly Trouble[]; facts: readonly TileFact[]; title: string }): ReactNode {
   const [first, ...rest] = [...troubles].sort((a, b) => rank(a.level) - rank(b.level));
-  return (
-    <Link to={to} title={title} className={`flex h-full flex-col gap-2 rounded-lg border border-line bg-panel p-3 hover:bg-panel-2 ${focusRing}`}>
+  const box = 'flex h-full flex-col gap-2 rounded-lg border border-line bg-panel p-3';
+  const inside = (
+    <>
       <span className="flex items-center gap-2.5">
         {drawing}
         <span className="min-w-0 flex-1">
@@ -88,6 +89,15 @@ export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { 
           </span>
         ))}
       </span>
+    </>
+  );
+  return to === undefined ? (
+    <div title={title} className={box}>
+      {inside}
+    </div>
+  ) : (
+    <Link to={to} title={title} className={`${box} hover:bg-panel-2 ${focusRing}`}>
+      {inside}
     </Link>
   );
 }

@@ -8,6 +8,7 @@ import screenshot from './assets/preview.png';
  * step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Topics', 'Lag', 'Messages'],
   description:
     'Shows the Kafka clusters the Strimzi operator runs: their brokers, topics, partitions, replicas in sync, sizes and settings, their consumer groups and how far behind they are, their ACLs, and the messages of a topic where the Messages setting is on. ' +
     'The brokers are asked through a tunnel to each of their pods, as a KafkaUser where a listener asks for credentials. It changes nothing.',

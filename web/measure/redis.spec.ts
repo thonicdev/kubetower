@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { px, show } from './layoutkit';
 import { sideways } from './sideways';
+import { brokenWords } from './words';
 
 /* -------------------------------------------------------------------------- */
 /* The Redis viewer's hash table: a long field name is one line, ≤ 40 %       */
@@ -67,3 +68,36 @@ test('the scene answers all its page asks for, and any other request is a miss',
   expect(asked).toEqual([404, 404]);
   expect(await misses()).toEqual(['GET /api/none', 'GET /x/demo/redis/none']);
 });
+
+/** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and no table goes past its box. */
+for (const width of [320, 350, 360, 375, 390]) {
+  for (const scene of ['extra-redis', 'extra-redis-odd', 'extra-redis-instance']) {
+    test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-${scene}&welcome=off`);
+      await page.locator('main :is(h1, h2, h3, table, li, dl):visible').first().waitFor();
+      await page.waitForLoadState('networkidle');
+      expect(await brokenWords(page)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+      const past = await page.locator('main table').evaluateAll((all) => all.map((t) => (t.parentElement?.scrollWidth ?? 0) - (t.parentElement?.clientWidth ?? 0)));
+      expect(past.filter((n) => n > 0)).toEqual([]);
+    });
+  }
+}
+
+for (const [what, hasTouch, side] of [['a mouse', false, 32], ['a finger', true, 44]] as const) {
+  test.describe(`the way back, to ${what}`, () => {
+    test.use({ hasTouch, viewport: { width: 390, height: 844 } });
+
+    test(`is ${String(side)}px a side and draws its arrow`, async ({ page }) => {
+      await show(page, 'redis-hash');
+      const back = page.locator('[data-back]');
+      await back.waitFor();
+      const box = await back.boundingBox();
+      expect([Math.round(box?.width ?? 0), Math.round(box?.height ?? 0)]).toEqual([side, side]);
+      // An icon whose sheet is not in the page keeps its box and draws nothing.
+      const drawn = await back.locator('use').evaluate((use) => document.querySelector(use.getAttribute('href') ?? '#none') !== null);
+      expect(drawn, 'the arrow has no drawing').toBe(true);
+    });
+  });
+}

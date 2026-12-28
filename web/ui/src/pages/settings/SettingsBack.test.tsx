@@ -135,7 +135,7 @@ describe('Settings opened from a console page', () => {
     await openFromTopbar(router);
 
     expect(back()?.getAttribute('title')).toBe(ORIGIN);
-    expect(back()?.textContent).toBe('Back');
+    expect(back()?.getAttribute('aria-label')).toBe('Back');
     expect(back()?.querySelector('svg use')?.getAttribute('href')).toBe('#i-back');
 
     fireEvent.click(back() as HTMLButtonElement);

@@ -29,6 +29,13 @@ describe('ListHead', () => {
     expect(said(render(head({ parts: [], ...over })).container)).toEqual([text]);
   });
 
+  it('draws a kind among them after what is wrong, with no mark', () => {
+    const { container } = render(head({ parts: [{ key: 'valkey', label: 'Valkey', count: 3 }, ...PARTS] }));
+    expect(said(container).at(-1)).toBe('3Valkey');
+    expect(container.querySelector('[data-part="valkey"] svg')).toBeNull();
+    expect(container.querySelector('[data-part="degraded"] svg')).not.toBeNull();
+  });
+
   it('says with no number what holds for every one', () => {
     expect(said(render(head({ parts: [{ key: 'none', level: 'off', label: 'None backed up', count: 9, all: true }] })).container)).toEqual(['9clusters', 'None backed up']);
   });
