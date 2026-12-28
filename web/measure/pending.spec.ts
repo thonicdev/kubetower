@@ -97,10 +97,15 @@ for (const width of [320, 640, 820, 1280, 1600, 1920]) {
   });
 }
 
+/** The table has a whole line at 820, and half of one at 1280, beside the room on the nodes. */
 test('a pod of twelve checks has its table back with the room for it', async ({ page }) => {
   await page.setViewportSize({ width: 820, height: 900 });
   await page.goto('/?scene=console-extra-pending-checks&welcome=off');
+  const table = page.locator('[data-matrix="table"] [role="table"]');
+  await expect(table).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 900 });
   await expect(page.locator('[data-matrix="words"] [data-fit-list]')).toBeVisible();
-  await page.setViewportSize({ width: 2560, height: 900 });
-  await expect(page.locator('[data-matrix="table"] [role="table"]')).toBeVisible();
+  await expect(table).toHaveCount(0);
+  await page.setViewportSize({ width: 820, height: 900 });
+  await expect(table).toBeVisible();
 });

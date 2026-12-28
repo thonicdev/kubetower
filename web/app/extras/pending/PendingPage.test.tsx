@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { PAGE_ROWS, type Category, type PageAnswer, type Preemption, type PodView, type Row } from './data';
 import { PendingPage } from './PendingPage';
+import { Matrix } from './parts';
 import { PodBody } from './PodView';
 import { withinCeiling } from '../../../ui/src/testing/ceiling';
 
@@ -298,6 +299,19 @@ describe('Pending', () => {
     mount();
     expect(await screen.findByText(/2 of 2 used · asked 3/)).toBeTruthy();
     expect(part('create').textContent).toBe('1Cannot create pods');
+  });
+});
+
+describe('the nodes of a pod, in words', () => {
+  it('says of a node that no check refused it, and not where one was not computed', () => {
+    const columns = [{ key: 'taints', label: 'Taints', computed: true, scheduler: 0 }, { key: 'spread', label: 'Spread', computed: false, scheduler: 1 }];
+    const fit = (node: string, taints: boolean, spread: boolean | null) => ({ node, cells: [{ key: 'taints', ok: taints }, { key: 'spread', ok: spread }], failing: taints ? 0 : 1, excluded: 0, deficit: 0 });
+    render(<Matrix columns={columns} fits={[fit('open', true, true), fit('refused', false, true), fit('unsure', true, null)]} total={3} />);
+    const said = (node: string) => document.querySelector(`[data-fit-node="${node}"]`)?.textContent;
+    expect(said('open')).toContain('No check failed');
+    expect(said('refused')).toContain('Taints');
+    expect(said('refused')).not.toContain('No check failed');
+    expect(said('unsure')).not.toContain('No check failed');
   });
 });
 

@@ -258,9 +258,9 @@ export const PENDING_ANSWERS = (cluster: string): Readonly<Record<string, unknow
   [`${base(cluster)}brief/shop/${POD_ROW.name}`]: { pending: true, row: POD_ROW } satisfies Brief,
 });
 
-/** The same with the long names a managed cluster gives its nodes. */
+/** The same with the long names a managed cluster gives its nodes: their ends tell them apart. */
 export const PENDING_LONG_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> =>
-  JSON.parse(JSON.stringify(PENDING_ANSWERS(cluster)).replace(/node-pool-([abc]\d)/g, 'gke-production-node-pool-$1-1a2b3c4d-x7k9')) as Record<string, unknown>;
+  JSON.parse(JSON.stringify(PENDING_ANSWERS(cluster)).replace(/node-pool-([abc]\d)/g, 'gke-production-node-pool-$1-1a2b3c4d-x$1k')) as Record<string, unknown>;
 
 /** A pod with a GPU and a volume has more checks than the others: twelve columns. */
 const MORE = [
