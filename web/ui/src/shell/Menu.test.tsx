@@ -2082,14 +2082,9 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
     await waitFor(() => {
       expect(menu().textContent).toContain('Services');
     });
-    // Opened by arriving on its page: a click before that would open it.
-    await waitFor(() => {
-      expect(group('cluster').hasAttribute('data-open')).toBe(true);
-    });
-    fireEvent.click(group('cluster').querySelector('[data-group-toggle]') as Element);
-    await waitFor(() => {
-      expect(group('cluster').hasAttribute('data-open')).toBe(false);
-    });
+    // Its rows stay in the page, hidden: the arrows have to know it.
+    expect(group('cluster').hasAttribute('data-open')).toBe(false);
+    expect(group('cluster').querySelector('[data-kind]')).not.toBeNull();
     fireEvent.keyDown(box(), { key: 'ArrowDown' });
     expect(document.activeElement?.getAttribute('data-kind')).toBe('services');
   });
