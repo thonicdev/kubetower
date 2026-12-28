@@ -40,7 +40,7 @@ async function settle(page) {
 }
 
 export const SITE_SHOTS = [
-  { file: 'overview.png', scene: 'site-overview', viewport: HERO, clock: CONSOLE_CLOCK, ready: ['text=Kubernetes v1.31.4', 'text=Cluster totals over the last 6 hours'] },
+  { file: 'overview.png', scene: 'site-overview', viewport: HERO, clock: CONSOLE_CLOCK, ready: ['text=Kubernetes v1.31.4', '[data-capacity] figure'] },
   { file: 'drawer.png', scene: 'site-drawer', viewport: HERO, clock: CONSOLE_CLOCK, ready: ['text=checkout-api-config'], layout: true },
   {
     file: 'logs.png',

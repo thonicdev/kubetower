@@ -16,7 +16,7 @@ export const about: ExtensionAbout = {
     'Inventories the PersistentVolumes, PersistentVolumeClaims and StorageClasses, and flags the orphans: ' +
     'released or never-bound volumes, unmounted claims, claims whose StatefulSet is gone, unused classes. ' +
     'Grades how full each mounted claim is at 80 and 90 %, and shows the last VolumeSnapshot of each. ' +
-    'Read-only. Adds a Storage tab to Pods and claims, and a tile to the Overview.',
+    "Read-only. Adds a Storage tab to Pods and claims, and a tile to the cluster's page.",
   reads: [
     'PersistentVolumes, PersistentVolumeClaims and StorageClasses',
     'Pods and StatefulSets, for what mounts each claim',
@@ -36,6 +36,6 @@ export const about: ExtensionAbout = {
   gallery: [
     { src: orphans, caption: 'Orphans, by kind' },
     { src: claimTab, caption: 'Storage tab of a claim' },
-    { src: tile, caption: 'Tile on the Overview' },
+    { src: tile, caption: "Tile on the cluster's page" },
   ],
 };

@@ -11,7 +11,7 @@ export const about: ExtensionAbout = {
   keywords: ['Reasons', 'Node fit', 'Quotas'],
   description:
     'Shows why each Pending pod waits - not enough CPU or memory, a taint, a node selector, pod affinity, a volume, a quota - ' +
-    'in tiles that filter the list. Each pod opens on a node-fit matrix, the room on the closest nodes with its request laid ' +
+    'in counts that filter the list. Each pod opens on a node-fit matrix, the room on the closest nodes with its request laid ' +
     'over them, what it would take to start it, and its events on a timeline. A pending pod gets a Pod Debugging tab and tile in its panel, ' +
     'and the Pods list a Pending column. It reads only: nothing is changed in the cluster.',
   reads: [

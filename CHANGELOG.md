@@ -16,6 +16,100 @@ entry whose subject a later release removed carries `<!-- gone -->`, and the
 dialog no longer draws it. What follows the version in a release's heading is
 its short title there.
 
+## 0.12.0 — A page for each heading of the menu
+
+### Added
+
+- **The headings of the menu open a page.** Press the name of one for a tile per
+  kind, with its count and what is wrong in it, then one list of what is not in
+  the state it should be in, worst first. The namespaces you chose apply to both.
+  A kind you may not list says `Refused`, and nothing is read once the page is
+  closed.
+  - `Workloads`: a failing pod is in the row of its workload (#961, #960).
+  - `Network`: a Service with no pod ready behind it, a load balancer without an
+    address, an Ingress whose Service or port does not exist, and a route its
+    Gateway refused. A Service whose workloads were all scaled to zero says
+    `Stopped`, in gray, and is not counted (#962).
+  - `Configuration`: a quota used up, an autoscaler that cannot scale or that asks
+    for more than its maximum, and a disruption budget that allows no disruption.
+    Secrets and ConfigMaps are read without their content (#991).
+  - `Access Control`: a binding whose role or ServiceAccount does not exist, and
+    how many ClusterRoleBindings lead to `cluster-admin` (#991).
+  - `Storage`: a claim that is lost or pending, and a volume that failed or was
+    released and kept. A pending claim says why: its class is missing, the volume
+    it names is not found, too small or kept for another claim, or the cluster's
+    last warning (#992).
+  - `Custom Resources`: a tile for each API group of the cluster, which opens the
+    page of its kinds, and the definitions that are not established. Only the
+    definitions are judged, so the page says `No definition in trouble` where all
+    is well (#992).
+  - `Favorites`: a tile for each favorite, in the menu's order, with no list under
+    them. An extra's tile says its state, as on the page of `Extra`. A star takes
+    one out (#997, #993).
+  - `Extra`: tiles alone too, one for each extra of the menu, with the first thing
+    wrong in it or what is fine, the worst first. Those that are off come last.
+    The extras are read one after another, and again every five minutes while the
+    page is in sight (#993).
+- **KubeAdjust applies a suggestion from its page.** `Apply…` shows a dry run
+  first: the value now and after, how many pods restart and how, and what may put
+  the old value back. The change is confirmed and recorded. It needs your own right
+  to change that workload, and is refused if the workload changed in between or on
+  a read-only cluster (#958).
+
+### Changed
+
+- **The page of a cluster fits one screen and a bit.** The nodes, the capacity and
+  the workloads are at the top, in low tiles, and what is wrong is beside what
+  restarted most, one line each, with the namespace. The page is called
+  `Cluster` (#952). <!-- highlight -->
+- **Seven extras are drawn anew, what is wrong first and in words.** The counts at
+  the head of their lists are the filters, and what is well carries no badge.
+  <!-- highlight -->
+  - Cert Manager: each certificate is a seal that empties with its days (#970).
+  - Storage Inspector: each claim is a disk filled to its share, and the lost and
+    pending claims are among the counts (#971).
+  - Redis viewer: each deployment is its memory modules, the primary at the
+    top (#969).
+  - Pod Debugging: each waiting pod is beside the nodes that refused it. A pod is
+    under `Taints` for a control-plane node only where that is its one
+    reason (#975).
+  - Delivery Center: each Argo CD application is Git joined to its cluster, or cut
+    from it. The groups by project are gone; the project filter stays (#973).
+  - KubeCron: each CronJob is a clock, its rim the share of its runs that failed.
+    The timeline draws the weeks that fit, with `Earlier` and `Later` (#974).
+  - Kafka Explorer: the page of a cluster is aligned lines, its brokers then its
+    topics, the worst first. The map of the topics is one press away (#957).
+- **What is healthy is drawn in green in Postgres (CNPG) and Kafka Explorer.**
+  Orange and red are left to problems, and a cluster in trouble is never all
+  green (#956). <!-- highlight -->
+- **The menu folds with an arrow, and its names are links.** `Cluster` opens the
+  cluster's page, and the `Overview` row is gone. Favorites folds too. The box
+  above the menu also finds a heading that has a page (#960).
+- **The page of a Postgres cluster is one line for each instance**: its role, its
+  node, its disks and its lag. A day of many backups shows its failures first
+  (#954).
+- **One way back on every page of a detail: an arrow, to the left of the title.**
+  It leads where you came from, with the list's filter, or to the list when the
+  page was opened from a link. In a run of KubeCron it leads back to the runs. It is
+  larger to a finger (#976).
+- **Each extra in Settings says what it is about**, in a few words under its name
+  (#989).
+- **The dependencies are updated**, among them a library that talks to AWS and
+  the editor of the manifests (#1013).
+
+### Fixed
+
+- **The counts at the head of an extra are all in view on a phone.** They take
+  several lines and no longer scroll sideways (#985).
+- **The menu keeps its stars and its hidden kinds while a failed read is asked
+  again**, and an open Arrange dialog no longer closes (#987).
+- **A key pressed as a dialog changes goes to what is on the screen.** Escape could
+  be answered by the screen before, and be lost (#993).
+- **The extras' lists fit a phone.** Cert Manager, the Storage Inspector and a
+  Postgres cluster no longer scroll sideways from 350 px, and Kafka Explorer,
+  KubeCron and the Flux CD table draw fewer columns, the rest under the
+  name (#998, #957, #973, #974).
+
 ## 0.11.1 — Smaller tiles, and the capacity first
 
 ### Changed
