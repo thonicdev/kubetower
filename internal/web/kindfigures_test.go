@@ -83,8 +83,8 @@ func TestAChosenKindMayBeUnderAnyHeading(t *testing.T) {
 	if _, ok := figures.Kinds["nodes"]; !ok {
 		t.Error("the Nodes have no figure")
 	}
-	if got := groupJSON(t, api.GroupPage{Kinds: figures.Kinds}, "kafkarebalances.kafka.strimzi.io"); !strings.Contains(got, "not established") {
-		t.Errorf("the custom resource: %s; want its definition said not established", got)
+	if _, ok := figures.Kinds["kafkarebalances.kafka.strimzi.io"]; !ok {
+		t.Error("the custom resource has no figure")
 	}
 	if len(figures.Kinds) != 2 {
 		t.Errorf("%d figures; want 2", len(figures.Kinds))
@@ -92,8 +92,9 @@ func TestAChosenKindMayBeUnderAnyHeading(t *testing.T) {
 }
 
 // The lists a verdict needs are read for that verdict and for nothing else, and
-// one that is refused is said on the tile, not taken for an empty one.
-func TestAListAVerdictNeedsIsReadForItOnlyAndSaidWhenRefused(t *testing.T) {
+// have no figure even when they are refused. What the tile then says is tested
+// where it is judged (internal/overview).
+func TestAListAVerdictNeedsIsReadForItOnly(t *testing.T) {
 	figures := func(refused string, slugs ...string) (map[string]api.Value[api.GroupKind], []string) {
 		t.Helper()
 		objects := &fakeObjects{}
@@ -121,13 +122,6 @@ func TestAListAVerdictNeedsIsReadForItOnlyAndSaidWhenRefused(t *testing.T) {
 			kinds, _ := figures(need, slug)
 			if _, tile := kinds[need]; tile || len(kinds) != 1 {
 				t.Errorf("%s refused: figures of %v; want %s only", need, kinds, slug)
-			}
-			if slug == "persistentvolumeclaims" {
-				// Said where a claim is pending, and there is none here.
-				continue
-			}
-			if got := groupJSON(t, api.GroupPage{Kinds: kinds}, slug); !strings.Contains(got, `"unread":"`) {
-				t.Errorf("%s refused: %s is %s; want it said", need, slug, got)
 			}
 		}
 	}

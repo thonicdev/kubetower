@@ -9,6 +9,7 @@ import { clusterPath } from '../clusters/clusterPath';
 import { CUSTOM_HEADING, FAVOURITES_PAGE, GROUP, GROUPS_WITH_A_PAGE, isApiGroup } from '../router/pages';
 import { NON_KIND_SEGMENTS } from '../router/routes';
 import { extraFavouriteOfHref } from './favouriteExtras';
+import { favouriteOf, favouriteRows } from './favourites';
 import {
   createContext,
   useContext,

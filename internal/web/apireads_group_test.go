@@ -147,6 +147,10 @@ func TestAGroupPageCarriesWhatItsReadingSays(t *testing.T) {
 	if got := groupJSON(t, bounded, "replicasets"); !strings.Contains(got, `"total":500,"more":true`) || bounded.AccessNote != "" {
 		t.Errorf("%s, note %q; want at least 500, and no note", got, bounded.AccessNote)
 	}
+	unread := groupPageOf("prod", overview.Group{Tiles: []overview.GroupTile{{Slug: "ingresses", Total: 3, Unread: "Services not read"}}})
+	if got := groupJSON(t, unread, "ingresses"); !strings.Contains(got, `"unread":"Services not read"`) {
+		t.Errorf("%s; want the list that was not read said", got)
+	}
 	for _, seen := range []access.Visible{{Narrowed: true}, {Unreviewed: true}} {
 		if groupPageOf("prod", overview.Group{Access: seen}).AccessNote == "" {
 			t.Errorf("%+v: the page does not say it", seen)
