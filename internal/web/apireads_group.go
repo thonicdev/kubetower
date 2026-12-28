@@ -19,6 +19,7 @@ var groupPages = map[string]func(context.Context, *access.Gate, *cluster.Client,
 	"network":        overview.NetworkGroup,
 	"configuration":  overview.ConfigurationGroup,
 	"access-control": overview.AccessControlGroup,
+	"storage":        overview.StorageGroup,
 }
 
 // GroupPage reads the page of one of the menu's headings, for the kinds the

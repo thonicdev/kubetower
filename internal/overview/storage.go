@@ -1,0 +1,234 @@
+package overview
+
+import (
+	"context"
+
+	corev1 "k8s.io/api/core/v1"
+	storagev1 "k8s.io/api/storage/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/thonicdev/kubetower/internal/access"
+	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/resources"
+)
+
+const claimsSlug, classesSlug = "persistentvolumeclaims", "storageclasses"
+
+// StorageGroup reads the page of the menu's Storage heading: the claims that are
+// lost or still wait, and the volumes that failed or were released and kept. The
+// pods and the events are read only where a claim is pending: they say whether
+// anything waits for it, and why it is not bound.
+func StorageGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, scope resources.Scope, kinds []GroupKind) (Group, error) {
+	var (
+		claims  []corev1.PersistentVolumeClaim
+		volumes []corev1.PersistentVolume
+		classes []storagev1.StorageClass
+	)
+	namespace := ""
+	g, err := readGroup(ctx, gate, client, scope, kinds, func(r resources.Reader, ns string) map[string]groupList {
+		namespace = ns
+		return map[string]groupList{
+			claimsSlug: shown(&claims, scope, func(p *corev1.PersistentVolumeClaim) string { return p.Namespace },
+				func() ([]corev1.PersistentVolumeClaim, access.Visible, error) {
+					return resources.Listed(ctx, r, resources.InNamespace("", "v1", claimsSlug, ns), all(),
+						r.Clients.CoreV1().PersistentVolumeClaims(ns).List,
+						func(l *corev1.PersistentVolumeClaimList) []corev1.PersistentVolumeClaim { return l.Items })
+				}),
+			"persistentvolumes": shown(&volumes, scope, nil,
+				func() ([]corev1.PersistentVolume, access.Visible, error) {
+					return resources.Listed(ctx, r, resources.ClusterScoped("", "v1", "persistentvolumes"), all(),
+						r.Clients.CoreV1().PersistentVolumes().List,
+						func(l *corev1.PersistentVolumeList) []corev1.PersistentVolume { return l.Items })
+				}),
+			classesSlug: shown(&classes, scope, nil,
+				func() ([]storagev1.StorageClass, access.Visible, error) {
+					return resources.Listed(ctx, r, resources.ClusterScoped("storage.k8s.io", "v1", classesSlug), all(),
+						r.Clients.StorageV1().StorageClasses().List,
+						func(l *storagev1.StorageClassList) []storagev1.StorageClass { return l.Items })
+				}),
+		}
+	})
+	if err != nil {
+		return Group{}, err
+	}
+
+	g.answered(claimsSlug, func(t *GroupTile) []Trouble {
+		found := g.claimTrouble(ctx, namespace, claims, classes)
+		t.Total, t.Wrong = len(claims), byWord(found, rowWord)
+		return found
+	})
+	g.answered("persistentvolumes", func(t *GroupTile) []Trouble {
+		var found []Trouble
+		for i := range volumes {
+			if row, wrong := volumeTrouble(&volumes[i]); wrong {
+				since := row.Since
+				found = append(found, dated(row, since, g.Collected))
+			}
+		}
+		t.Total, t.Wrong = len(volumes), byWord(found, rowWord)
+		return found
+	})
+	g.answered(classesSlug, func(t *GroupTile) []Trouble {
+		t.Total = len(classes)
+		if byDefault := resources.DefaultStorageClass(classes); byDefault != nil {
+			t.Note = byDefault.Name + " by default"
+		}
+		return nil
+	})
+	return g.done(), nil
+}
+
+// claimKey names a claim, and the claim a pod mounts.
+type claimKey struct{ namespace, name string }
+
+// claimTrouble is the claims that lost their volume, and those pending that
+// something waits for.
+func (g *groupReading) claimTrouble(ctx context.Context, namespace string, claims []corev1.PersistentVolumeClaim, classes []storagev1.StorageClass) []Trouble {
+	var pending []*corev1.PersistentVolumeClaim
+	var out []Trouble
+	for i := range claims {
+		switch p := &claims[i]; p.Status.Phase {
+		case corev1.ClaimLost:
+			// Kubernetes keeps no date of the loss.
+			out = append(out, Trouble{Kind: "PersistentVolumeClaim", Namespace: p.Namespace, Name: p.Name,
+				Word: "lost", Detail: "Lost · its volume is gone", Class: ClassBad})
+		case corev1.ClaimPending:
+			pending = append(pending, p)
+		}
+	}
+	if len(pending) == 0 {
+		return out
+	}
+
+	var (
+		pods            []corev1.Pod
+		events          []corev1.Event
+		podsSeen        access.Visible
+		podErr, eventEr error
+	)
+	gather(
+		guard(&podErr, "the pods that wait for a claim", func() { pods, podsSeen, podErr = listPods(ctx, g.r, namespace) }),
+		// Without the events a pending claim is still one, with no reason of its own.
+		guard(&eventEr, "the events of the claims", func() {
+			options := all()
+			options.FieldSelector = "involvedObject.kind=PersistentVolumeClaim,type=Warning"
+			events, _, eventEr = resources.Listed(ctx, g.r, resources.InNamespace("", "v1", "events", namespace), options,
+				g.r.Clients.CoreV1().Events(namespace).List, func(l *corev1.EventList) []corev1.Event { return l.Items })
+		}),
+	)
+	awaited, podsIn := map[claimKey]bool{}, map[string]bool{}
+	for i := range pods {
+		podsIn[pods[i].Namespace] = true
+		if pods[i].Status.Phase != corev1.PodPending {
+			continue
+		}
+		for _, volume := range pods[i].Spec.Volumes {
+			switch {
+			case volume.PersistentVolumeClaim != nil:
+				awaited[claimKey{pods[i].Namespace, volume.PersistentVolumeClaim.ClaimName}] = true
+			case volume.Ephemeral != nil:
+				awaited[claimKey{pods[i].Namespace, pods[i].Name + "-" + volume.Name}] = true
+			}
+		}
+	}
+	reasons := claimReasons(events)
+
+	for _, p := range pending {
+		of := claimKey{p.Namespace, p.Name}
+		why, waitsForPod := g.unbound(p, classes)
+		if waitsForPod && !awaited[of] {
+			// Nobody asked for it yet, or nobody could be seen asking.
+			if podErr != nil || (podsSeen.Filtered() && !podsIn[p.Namespace]) {
+				g.Partial = true
+			}
+			continue
+		}
+		if why == "" {
+			why = reasons[of]
+		}
+		if why == "" && waitsForPod && !g.unread(classesSlug) {
+			why = string(storagev1.VolumeBindingWaitForFirstConsumer)
+		}
+		row := Trouble{Kind: "PersistentVolumeClaim", Namespace: p.Namespace, Name: p.Name, Word: "pending", Detail: "Pending", Class: ClassWarn}
+		if why != "" {
+			row.Detail += " · " + why
+		}
+		// A claim is created pending, so it has been since then.
+		out = append(out, dated(row, p.CreationTimestamp.Time, g.Collected))
+	}
+	return out
+}
+
+// unbound is what the classes say of a pending claim: why it cannot be bound, and
+// whether it only waits for its first pod. Where the classes could not be read
+// it may be waiting for one, and is not accused.
+func (g *groupReading) unbound(p *corev1.PersistentVolumeClaim, classes []storagev1.StorageClass) (why string, waitsForPod bool) {
+	if p.Spec.StorageClassName != nil && *p.Spec.StorageClassName == "" {
+		// Bound by hand, to a volume that is not there.
+		return "", false
+	}
+	if g.unread(classesSlug) {
+		return "", true
+	}
+	class := resources.DefaultStorageClass(classes)
+	if p.Spec.StorageClassName != nil {
+		class = nil
+		for i := range classes {
+			if classes[i].Name == *p.Spec.StorageClassName {
+				class = &classes[i]
+			}
+		}
+		if class == nil {
+			return "class " + *p.Spec.StorageClassName + " not found", false
+		}
+	}
+	if class == nil {
+		return "no default class", false
+	}
+	return "", class.VolumeBindingMode != nil && *class.VolumeBindingMode == storagev1.VolumeBindingWaitForFirstConsumer
+}
+
+// claimReasons is the newest warning of each claim, in one word.
+func claimReasons(events []corev1.Event) map[claimKey]string {
+	out, newest := map[claimKey]string{}, map[claimKey]metav1.Time{}
+	for i := range events {
+		e := &events[i]
+		if e.InvolvedObject.Kind != "PersistentVolumeClaim" || e.Type != corev1.EventTypeWarning {
+			continue
+		}
+		at := e.LastTimestamp
+		if at.IsZero() {
+			at = metav1.Time{Time: e.EventTime.Time}
+		}
+		of := claimKey{e.InvolvedObject.Namespace, e.InvolvedObject.Name}
+		if held, seen := newest[of]; !seen || held.Before(&at) {
+			out[of], newest[of] = e.Reason, at
+		}
+	}
+	return out
+}
+
+// volumeTrouble is a volume that failed, or that was released and is kept: its
+// data is there, and no claim can have it. One that is about to be deleted is
+// doing what it was asked.
+func volumeTrouble(p *corev1.PersistentVolume) (Trouble, bool) {
+	row := Trouble{Kind: "PersistentVolume", Name: p.Name}
+	if p.Status.LastPhaseTransitionTime != nil {
+		row.Since = p.Status.LastPhaseTransitionTime.Time
+	}
+	switch {
+	case p.Status.Phase == corev1.VolumeFailed:
+		row.Word, row.Detail, row.Class = "failed", "Failed", ClassBad
+		if p.Status.Reason != "" {
+			row.Detail += " · " + p.Status.Reason
+		}
+	case p.Status.Phase == corev1.VolumeReleased && p.Spec.PersistentVolumeReclaimPolicy == corev1.PersistentVolumeReclaimRetain:
+		row.Word, row.Detail, row.Class = "released", "Released", ClassWarn
+		if size, ok := p.Spec.Capacity[corev1.ResourceStorage]; ok {
+			row.Detail += " · " + formatBytes(size.Value()) + " kept"
+		}
+	default:
+		return Trouble{}, false
+	}
+	return row, true
+}

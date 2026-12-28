@@ -1,6 +1,7 @@
 package resources
 
 import (
+	"slices"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -27,11 +28,7 @@ func storageClassRow(c *storagev1.StorageClass, now time.Time) []Cell {
 		text(c.Provisioner),
 		text(reclaim),
 		text(binding),
-		defaultClass(c.Annotations,
-			"storageclass.kubernetes.io/is-default-class",
-			// The beta spelling, still written by some older charts and
-			// provisioners.
-			"storageclass.beta.kubernetes.io/is-default-class"),
+		defaultClass(c.Annotations, defaultStorageClass...),
 		age(c.CreationTimestamp, now),
 	}
 }
@@ -137,4 +134,26 @@ func volumeUsed(usage *Usage, claim string) Cell {
 	}
 	cell.Hint = unmeasuredClaim
 	return cell
+}
+
+// defaultStorageClass is how a class says it is the default. The second is the
+// beta spelling, still written by some older charts and provisioners.
+var defaultStorageClass = []string{"storageclass.kubernetes.io/is-default-class", "storageclass.beta.kubernetes.io/is-default-class"}
+
+// DefaultStorageClass is the class a claim that names none gets, nil without
+// one. Where several say they are the default the newest is it, then the first
+// by name, as the API server picks.
+func DefaultStorageClass(classes []storagev1.StorageClass) *storagev1.StorageClass {
+	var out *storagev1.StorageClass
+	for i := range classes {
+		c := &classes[i]
+		if !slices.ContainsFunc(defaultStorageClass, func(key string) bool { return c.Annotations[key] == "true" }) {
+			continue
+		}
+		if out == nil || out.CreationTimestamp.Before(&c.CreationTimestamp) ||
+			(out.CreationTimestamp.Equal(&c.CreationTimestamp) && c.Name < out.Name) {
+			out = c
+		}
+	}
+	return out
 }
