@@ -1687,7 +1687,7 @@ const CONSOLES: Readonly<
   'group-configuration-fine': { at: CONFIGURATION_AT, answers: CONFIGURATION_FINE_ANSWERS },
   'group-access-control': { at: ACCESS_AT, answers: ACCESS_BUSY_ANSWERS },
   'group-access-control-fine': { at: ACCESS_AT, answers: ACCESS_FINE_ANSWERS },
-  'group-favourites': { at: FAVOURITES_AT, answers: FAVOURITES_ANSWERS },
+  'group-favourites': { at: FAVOURITES_AT, answers: FAVOURITES_ANSWERS, extensions: extras.filter((one) => one.key === 'kafka' || one.key === 'argocd') },
   'group-storage': { at: STORAGE_AT, answers: STORAGE_BUSY_ANSWERS },
   'group-storage-fine': { at: STORAGE_AT, answers: STORAGE_FINE_ANSWERS },
   'group-custom': { at: CUSTOM_AT, answers: CUSTOM_BUSY_ANSWERS },
