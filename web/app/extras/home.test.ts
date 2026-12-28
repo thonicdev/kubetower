@@ -47,7 +47,7 @@ describe('Delivery Center', () => {
     expect(argocd([engine([app({ sync: 'OutOfSync' }), app({ health: 'Degraded' }), app({ health: 'Degraded' })])])).toEqual({ level: 'bad', text: '2 degraded' });
     expect(argocd([engine([app({ sync: 'OutOfSync' }), app()])])).toEqual({ level: 'warn', text: '1 out of sync' });
     expect(argocd([engine([app({ health: 'Unknown' })])])).toEqual({ level: 'unknown', text: '1 health unknown' });
-    expect(argocd([engine([app({ condition: { type: 'ComparisonError', message: 'no' } })])])).toEqual({ level: 'bad', text: '1 comparison error' });
+    expect(argocd([engine([app({ condition: { type: 'ComparisonError', message: 'no', error: true } })])])).toEqual({ level: 'bad', text: '1 comparison error' });
   });
   it('is never fine over a list cut short, and off where no engine is', () => {
     expect(argocd([engine([app()], true)])).toEqual({ level: 'unknown', text: '≥ 1 applications' });

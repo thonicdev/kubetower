@@ -47,7 +47,7 @@ export function useExtraStates(cluster: string, keys: readonly string[]): Readon
     };
   }, [client, asked, cluster]);
   return new Map(
-    asked.map((one, i) => {
+    asked.map((one, i): [string, ExtraAnswer] => {
       const answer = answers[i];
       // One whose refresh failed says so: its last answer may no longer hold.
       if (answer?.isError === true) return [one.key, { error: answer.error }];

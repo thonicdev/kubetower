@@ -14,13 +14,11 @@ import {
   focusRing,
   headCell,
   useDeclarePageFacts,
-  type ListPart,
 } from '@kubetower/ui';
 
 import {
   age,
   bytes,
-  fillKnown,
   objectHref,
   overviewQuery,
   passes,

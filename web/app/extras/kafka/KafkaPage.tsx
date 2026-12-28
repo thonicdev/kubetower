@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { ListHead, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type Level, type TileFact, type Trouble } from '@kubetower/ui';
+import { ListHead, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type TileFact, type Trouble } from '@kubetower/ui';
 
 import { KafkaProblem, clusterHref, overviewQuery, type Overview, type Summary } from './data';
 import { clusterLevel, plates } from './figures';

@@ -18,7 +18,6 @@ import {
   focusRing,
   useDeclarePageFacts,
   type Level,
-  type ListPart,
 } from '@kubetower/ui';
 
 import {
