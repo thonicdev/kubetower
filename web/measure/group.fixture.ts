@@ -369,3 +369,15 @@ export const FAVOURITES_ANSWERS: Readonly<Record<string, unknown>> = {
     },
   },
 };
+
+/* The same favorites where nothing is wrong. */
+export const FAVOURITES_FINE_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...FAVOURITES_ANSWERS,
+  [`/api/c/${CLUSTER}/figures`]: {
+    state: 'ok',
+    data: {
+      collectedAt: '2026-12-28T08:00:00Z',
+      kinds: { pods: kind(38, { note: '35 running · 3 completed' }), deployments: kind(12), ingresses: kind(9, { note: '11 hosts' }), secrets: kind(41) },
+    },
+  },
+};
