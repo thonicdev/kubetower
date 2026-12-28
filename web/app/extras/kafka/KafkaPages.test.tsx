@@ -356,6 +356,15 @@ describe('one Kafka cluster', () => {
     await waitFor(() => expect(topics()).toEqual(['denied']));
   });
 
+  it('says of a topic that was not read that its KafkaTopic is not ready too, and names it on hover', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const one = { ...(s.topics[0] as State['topics'][number]), name: 'denied', offline: 0, under: 0, declared: { name: 'denied-topic', ready: false }, unread: { code: 'denied', message: 'no' } };
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one] } });
+    await drawn('[data-topic="denied"]');
+    expect(document.querySelector('[data-topic="denied"]')?.textContent).toContain('Not read · KafkaTopic not ready');
+    expect(document.querySelector('[data-topic="denied"] [title="KafkaTopic denied-topic"]')?.textContent).toBe('KafkaTopic not ready');
+  });
+
   it('draws the state of its cluster, each broker once they answer, and every listener', async () => {
     const d = kafkaAnswers('demo')[EVENTS] as Detail;
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
@@ -372,6 +381,40 @@ describe('one Kafka cluster', () => {
     expect(all('[data-listener]').map((e) => e.textContent)).toEqual(['plain 9092', 'tls 9093 TLS tls', 'scram 9094 TLS scram-sha-512']);
     expect(all('[data-listener][data-used]').map((e) => e.getAttribute('data-listener'))).toEqual(['plain']);
     expect(document.querySelector('[data-broker="1"]')?.textContent).toContain('events-main-1');
+  });
+
+  it('says in its head the namespace, the version and the state, and why a listener is refused on hover', async () => {
+    const d = kafkaAnswers('demo')[EVENTS] as Detail;
+    const listeners = d.cluster.listeners.map((l) => (l.name === 'tls' ? { ...l, refused: 'unverified' as const } : l));
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [EVENTS]: { ...d, cluster: { ...d.cluster, listeners } } });
+    await drawn('[data-broker="0"]');
+    const head = document.querySelector('header')?.textContent;
+    expect(head).toContain('shop');
+    expect(head).toContain('Kafka 4.4.0');
+    expect(document.querySelector('header [data-health]')?.textContent).toBe('Ready');
+    expect(document.querySelector('[data-listener="tls"]')?.getAttribute('title')).toBe('No certificate published: no credentials are sent');
+    expect(document.querySelector('[data-listener="plain"]')?.getAttribute('title')).toBe('The listener this page reads through');
+  });
+
+  it("gives a broker's rack and what is taken of its disk, at least what was read where topics were not", async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const GIB = 1024 ** 3;
+    const brokers = s.brokers.map((b) => ({ ...b, disk: b.id === 1 ? { used: 3 * GIB, total: null, usable: null } : { used: GIB, total: 100 * GIB, usable: 60 * GIB } }));
+    const lines = { ...s, brokers, totals: { ...s.totals, unread: 1 } };
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: lines });
+    await drawn('[data-broker="0"]');
+    const line = (id: number) => document.querySelector(`[data-broker="${String(id)}"]`)?.textContent.replaceAll('\u00a0', ' ');
+    expect(line(0)).toContain('zone-a');
+    expect(line(0)).toMatch(/(?<!≥ )40(\.0)? GiB \/ 100(\.0)? GiB$/);
+    // Its size is not known: what its topics hold is all there is, and some were not read.
+    expect(line(1)).toContain('zone-b');
+    expect(line(1)).toMatch(/≥ 3(\.0)? GiB$/);
+  });
+
+  it('marks a topic no KafkaTopic declares, where the others have one', async () => {
+    draw('/clusters/shop/events');
+    await drawn('[data-topic]');
+    expect(all('[data-topic]').filter((e) => e.textContent.includes('No KafkaTopic')).map((e) => e.getAttribute('data-topic'))).toEqual(['tmp-replay-orders']);
   });
 
   it('lets go of the sort on the way back to the map', async () => {
@@ -471,6 +514,12 @@ describe('a refresh that fails', () => {
     await drawn('[data-stale]');
     expect(document.querySelector('[data-stale]')?.textContent).toMatch(/Old: read at \d\d:\d\d:\d\d.*events-main-0 did not answer/);
     expect(document.querySelector(row)).not.toBeNull();
+    if (row.startsWith('[data-broker')) {
+      // What was read before is gray: the tower, the lines and the topics.
+      expect(document.querySelector('header [data-tower]')?.hasAttribute('data-old')).toBe(true);
+      expect(document.querySelector(row)?.closest('.grayscale')).not.toBeNull();
+      expect(document.querySelector('[data-topic]')?.closest('.grayscale')).not.toBeNull();
+    }
     answers[route] = before;
     fireEvent.click(document.querySelector('[data-refresh]') as Element);
     await waitFor(() => expect(document.querySelector('[data-stale]')).toBeNull());

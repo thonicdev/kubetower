@@ -129,7 +129,7 @@ for (const [width, columns, high] of [
 
 /** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and nothing scrolls sideways. */
 for (const width of [320, 350, 360, 375, 390]) {
-  for (const scene of ['kafka', 'kafka-cluster', 'kafka-warned-many', 'kafka-large-brokers', 'kafka-groups', 'kafka-group-members', 'kafka-acls', 'kafka-topic']) {
+  for (const scene of ['kafka', 'kafka-cluster', 'kafka-warned-many', 'kafka-large-brokers', 'kafka-groups', 'kafka-group-members', 'kafka-acls', 'kafka-topic', 'kafka-map', 'kafka-config']) {
     test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/?scene=console-extra-${scene}&welcome=off`);
@@ -138,6 +138,8 @@ for (const width of [320, 350, 360, 375, 390]) {
       expect(await brokenWords(page)).toEqual([]);
       expect(await cutText(page)).toEqual([]);
       expect(await sideways(page)).toBe(0);
+      const past = await page.locator('main table').evaluateAll((all) => all.map((t) => (t.parentElement?.scrollWidth ?? 0) - (t.parentElement?.clientWidth ?? 0)));
+      expect(past.filter((n) => n > 0)).toEqual([]);
       // Nor is a name cut to its first letters.
       const cut = await page.locator('main [data-name]').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth < 100).map((e) => e.textContent));
       expect(cut).toEqual([]);

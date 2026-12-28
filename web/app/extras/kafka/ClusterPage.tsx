@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import {
@@ -294,7 +294,17 @@ function TopicRow({ t, to, largest, marked }: { t: Topic; to: string; largest: n
               <Mark level={level} size={11} />
             </span>
           )}
-          {t.unread !== undefined ? <span title={unreadHint(t.unread)}>Not read</span> : words.length === 0 ? null : <span className="min-w-0 wrap-anywhere">{words.join(' · ')}</span>}
+          {t.unread === undefined && words.length === 0 ? null : (
+            <span className="min-w-0 wrap-anywhere">
+              {t.unread === undefined ? null : <span title={unreadHint(t.unread)}>Not read</span>}
+              {words.map((word, i) => (
+                <Fragment key={word}>
+                  {i > 0 || t.unread !== undefined ? ' · ' : ''}
+                  <span title={word === NOT_READY && t.declared !== undefined ? `KafkaTopic ${t.declared.name}` : undefined}>{word}</span>
+                </Fragment>
+              ))}
+            </span>
+          )}
           {undeclared ? <span className="text-muted">No KafkaTopic</span> : null}
         </span>
         <span className={`text-xs text-muted tabular-nums ${two}`} title={t.unread === undefined ? `${String(t.partitions)} partitions, ${String(t.replicas)} replicas each` : undefined}>
@@ -336,10 +346,10 @@ function TopicMap({ list, sized, marked, old, href, onList }: { list: readonly T
         <ul className={`flex flex-wrap gap-1.5 ${old ? 'opacity-60 grayscale' : ''}`} aria-label="Topics with no size">
           {chips.map((t) => (
             <li key={t.name} className="max-w-full" data-topic-flat={t.name}>
-              <Link to={href(t.name)} title={about(t, marked)} className={`flex items-center gap-1.5 rounded-md border border-dashed border-line px-2 py-1 text-xs hover:bg-panel ${focusRing}`}>
+              <Link to={href(t.name)} title={about(t, marked)} className={`flex items-center gap-1.5 rounded-md border border-dashed border-line px-2 py-1 text-xs max-sm:flex-wrap max-sm:gap-y-0 hover:bg-panel ${focusRing}`}>
                 {topicLevel(t) === 'ok' ? null : <Mark level={topicLevel(t)} size={11} />}
                 <span className="truncate">{t.name}</span>
-                <span className="shrink-0 text-muted tabular-nums">{t.unread !== undefined ? 'Not read' : wrong(t).join(', ') || (t.bytes === null ? DASH : 'empty')}</span>
+                <span className="shrink-0 text-muted tabular-nums max-sm:min-w-0 max-sm:shrink">{t.unread !== undefined ? 'Not read' : wrong(t).join(', ') || (t.bytes === null ? DASH : 'empty')}</span>
               </Link>
             </li>
           ))}
@@ -356,18 +366,20 @@ function TopicMap({ list, sized, marked, old, href, onList }: { list: readonly T
   );
 }
 
-/** What is wrong with a topic the brokers described. */
+const NOT_READY = 'KafkaTopic not ready';
+
+/** What is wrong with a topic, besides that it was not read. */
 function wrong(t: Topic): string[] {
   return [
     ...(t.offline > 0 ? [`${String(t.offline)} offline`] : []),
     ...(t.under > 0 ? [`${String(t.under)} under-replicated`] : []),
-    ...(t.declared?.ready === false ? ['KafkaTopic not ready'] : []),
+    ...(t.declared?.ready === false ? [NOT_READY] : []),
   ];
 }
 
 /** What the list says of a topic, on one line. */
 function about(t: Topic, marked: boolean): string {
-  if (t.unread !== undefined) return `Not read: ${unreadHint(t.unread)}`;
+  if (t.unread !== undefined) return [`Not read: ${unreadHint(t.unread)}`, ...wrong(t)].join(' · ');
   return [
     bytes(t.bytes),
     `${String(t.partitions)} × ${String(t.replicas)}`,

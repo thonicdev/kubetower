@@ -162,7 +162,9 @@ function Setting({ c }: { c: Config }): ReactNode {
       className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-0.5 border-b border-line px-3 py-2 last:border-b-0 md:grid-cols-[20rem_minmax(0,1fr)_auto]" // style-allow: columns that line up from one row to the next
       data-setting={c.name}
     >
-      <dt className={`wrap-anywhere ${c.own ? 'font-medium' : 'text-muted'}`}>{c.name}</dt>
+      <dt className={`wrap-anywhere ${c.own ? 'font-medium' : 'text-muted'}`}>
+        <Breakable text={c.name} />
+      </dt>
       <dd className="order-3 col-span-2 font-mono text-xs break-all md:order-none md:col-span-1">
         {c.sensitive ? <Pill neutral="muted">Hidden</Pill> : c.value === null || c.value === '' ? <span className="text-muted">{DASH}</span> : c.value}
         {c.cut === true ? <Pill tone="warn">Cut</Pill> : null}
