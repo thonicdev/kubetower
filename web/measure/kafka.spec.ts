@@ -140,6 +140,8 @@ for (const width of [320, 350, 360, 375, 390]) {
       expect(await sideways(page)).toBe(0);
       const past = await page.locator('main table').evaluateAll((all) => all.map((t) => (t.parentElement?.scrollWidth ?? 0) - (t.parentElement?.clientWidth ?? 0)));
       expect(past.filter((n) => n > 0)).toEqual([]);
+      // Every tab is seen, on a second line where one is not enough.
+      expect(await page.locator('main [role="tablist"]').evaluateAll((all) => all.map((e) => e.scrollWidth - e.clientWidth).filter((n) => n > 0))).toEqual([]);
       // Nor is a name cut to its first letters.
       const cut = await page.locator('main [data-name]').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth < 100).map((e) => e.textContent));
       expect(cut).toEqual([]);

@@ -358,7 +358,7 @@ describe('one Kafka cluster', () => {
 
   it('says of a topic that was not read that its KafkaTopic is not ready too, and names it on hover', async () => {
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
-    const one = { ...(s.topics[0] as State['topics'][number]), name: 'denied', offline: 0, under: 0, declared: { name: 'denied-topic', ready: false }, unread: { code: 'denied', message: 'no' } };
+    const one = { ...(s.topics[0] as State['topics'][number]), name: 'denied', internal: false, offline: 0, under: 0, declared: { name: 'denied-topic', ready: false }, unread: { code: 'denied', message: 'no' } };
     draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one] } });
     await drawn('[data-topic="denied"]');
     expect(document.querySelector('[data-topic="denied"]')?.textContent).toContain('Not read · KafkaTopic not ready');
