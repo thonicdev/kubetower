@@ -567,6 +567,14 @@ function detail(over: Partial<Detail> = {}): Detail {
 const cveRows = () => document.querySelectorAll('[data-cve-row]').length;
 
 describe('a workload of Security Center', () => {
+  it('has the arrow back to the list it was opened from, with its filter', async () => {
+    stub({ [DETAIL]: { body: detail() } });
+    const router = mount('x/security?q=checkout');
+    await act(() => router.navigate('/c/kind/x/security/shop/Deployment/checkout'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/c/kind/x/security?q=checkout'));
+  });
+
   it('draws its containers, OS, EOSL and exposure, then the CVEs 100 at a time', async () => {
     stub({ [DETAIL]: { body: detail() } });
     mount('x/security/shop/Deployment/checkout');

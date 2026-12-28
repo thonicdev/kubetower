@@ -38,7 +38,8 @@ async function faults(page: Page): Promise<string[]> {
       const past = parts.some((box) => box.right > edge.right + 0.5 || box.left < edge.left || box.top < edge.top - 0.5 || box.bottom > edge.bottom + 0.5);
       // A state is whole, and a version too. A custom extra's long name may be cut, and so may the
       // component an extra lacks, a text of any length: both are whole in About.
-      const cut = [...(tile.hasAttribute('data-extra') ? [name] : []), ...tile.querySelectorAll<HTMLElement>('[data-extra-badges] > :not([data-extra-absent-state]) [data-pill], [data-custom-version-shown]')].some((one) => one.scrollWidth > one.clientWidth);
+      const words = tile.querySelector<HTMLElement>('[data-extra-keywords]');
+      const cut = (words !== null && words.scrollWidth > words.clientWidth) || [...(tile.hasAttribute('data-extra') ? [name] : []), ...tile.querySelectorAll<HTMLElement>('[data-extra-badges] > :not([data-extra-absent-state]) [data-pill], [data-custom-version-shown]')].some((one) => one.scrollWidth > one.clientWidth);
       return over || past || cut ? [`${name.textContent ?? ''}:${over ? ' over' : ''}${past ? ' past' : ''}${cut ? ' cut' : ''}`] : [];
     }),
   );
@@ -46,9 +47,9 @@ async function faults(page: Page): Promise<string[]> {
 
 for (const [width, height, across, tall] of [
   [390, 844, 1, 44],
-  [820, 1180, 2, 64],
-  [1280, 800, 4, 64],
-  [1600, 900, 4, 64],
+  [820, 1180, 2, 80],
+  [1280, 800, 4, 80],
+  [1600, 900, 4, 80],
 ] as const) {
   test(`the list at ${String(width)}`, async ({ page }) => {
     await open(page, width, height);
@@ -57,8 +58,23 @@ for (const [width, height, across, tall] of [
     expect(boxes.filter((box) => box.top === boxes[0]?.top)).toHaveLength(across);
     const custom = await page.locator(CUSTOM).evaluateAll((all) => all.map((one) => one.getBoundingClientRect().height));
     expect(custom).toHaveLength(5);
-    // A row's frame line is within the pixel.
-    for (const height of [...boxes.map((box) => box.height), ...custom]) expect(Math.abs(height - tall)).toBeLessThanOrEqual(1);
+    // A row's frame line is within the pixel. On a phone one with a badge has three lines, and its margin.
+    for (const height of boxes.map((box) => box.height)) expect(height).toBeLessThanOrEqual(tall + (width < 640 ? 32 : 1));
+    // On a phone what a row says keeps off the lines above and below it, a state under the words too.
+    if (width < 640) {
+      const room = await page.locator(BUILT).evaluateAll((all) =>
+        all.map((row) => {
+          const box = row.getBoundingClientRect();
+          const said = [...row.querySelectorAll('[data-extra-about], [data-extra-keywords], [data-extra-badges] > *')].map((one) => one.getBoundingClientRect()).filter((one) => one.height > 0);
+          return Math.min(Math.min(...said.map((one) => one.top)) - box.top, box.bottom - Math.max(...said.map((one) => one.bottom)));
+        }),
+      );
+      expect(Math.min(...room)).toBeGreaterThanOrEqual(4.5);
+    }
+    // One that says no word keeps no room for them.
+    for (const height of custom) expect(Math.abs(height - (width < 640 ? 44 : 64))).toBeLessThanOrEqual(1);
+    await expect(page.locator(`${CUSTOM} [data-extra-keywords]`)).toHaveCount(0);
+    await expect(page.locator(`${BUILT} [data-extra-keywords]`)).toHaveCount(14);
 
     // The 14 are on screen without scrolling, on a computer.
     if (width >= 1280) expect(Math.max(...boxes.map((box) => box.bottom))).toBeLessThan(height);
@@ -100,6 +116,31 @@ for (const width of [320, 360]) {
       await page.screenshot({ path: `${SHOTS}/${String(width)}.png` });
     }
   });
+}
+
+// A phone's scrollbar takes no room, a narrow window's does: the words keep one line in both.
+for (const width of [350, 360, 375, 390]) {
+  for (const bar of ['with', 'without']) {
+    test(`at ${String(width)}, ${bar} the room of a scrollbar, the words of each extra are one line, under its buttons`, async ({ page }) => {
+      await open(page, width, 800);
+      if (bar === 'without') await page.addStyleTag({ content: '* { scrollbar-width: none !important; }' });
+      const drawn = await page.locator(BUILT).evaluateAll((all) =>
+        all.map((row) => {
+          const said = row.querySelector('[data-extra-keywords]') as Element;
+          const words = document.createRange();
+          words.selectNodeContents(said);
+          // Of the line and not of its letters, whose box is a little taller than the line.
+          const { top } = said.getBoundingClientRect();
+          const over = [...row.querySelectorAll('button:not([data-extra-about]), a')].some((one) => one.getBoundingClientRect().width > 0 && one.getBoundingClientRect().bottom > top + 0.5);
+          return `${row.getAttribute('data-extra') ?? ''}: ${String(new Set([...words.getClientRects()].map((one) => Math.round(one.top))).size)} line${over ? ', a button over it' : ''}`;
+        }),
+      );
+      expect(drawn).toHaveLength(14);
+      expect(drawn.filter((one) => !one.endsWith(': 1 line'))).toEqual([]);
+      expect(await faults(page)).toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+  }
 }
 
 test('on a phone the row opens About, beside its buttons and its badges', async ({ page }) => {

@@ -168,3 +168,42 @@ func TestAGroupPageRefusesNothingOnOldNamespaces(t *testing.T) {
 		t.Errorf("replicasets: %s; want neither a refusal nor a count", got)
 	}
 }
+
+// The Network page reads its Services whole, to judge them: a page that only
+// counts asks for their metadata.
+func TestTheNetworkPageIsReadByItsOwnReading(t *testing.T) {
+	objects := &fakeObjects{}
+	s, _, _ := occupancyServer(t, false, objects, []string{"default"}, nil)
+	if _, fail := (apiReads{s: s}).GroupPage(context.Background(), "prod", "network", nil); fail != nil {
+		t.Fatalf("GroupPage: %+v", fail)
+	}
+	whole := map[string]bool{}
+	for _, r := range objects.requests() {
+		whole[r.URL.Path] = !strings.Contains(r.Header.Get("Accept"), "PartialObjectMetadataList")
+	}
+	for path, want := range map[string]bool{
+		"/api/v1/services": true, "/apis/discovery.k8s.io/v1/endpointslices": true, "/apis/networking.k8s.io/v1/ingresses": true,
+		"/apis/networking.k8s.io/v1/networkpolicies": false,
+	} {
+		if got, asked := whole[path]; !asked || got != want {
+			t.Errorf("%s: asked %v, whole %v; want whole %v", path, asked, got, want)
+		}
+	}
+}
+
+// The console ships no HTTPRoutes: a row's object is under the kind's full name.
+func TestTheRowOfAKindTheConsoleDoesNotShipOpensItsObject(t *testing.T) {
+	const slug = "httproutes.gateway.networking.k8s.io"
+	rows := troubleEntries("prod", []overview.Trouble{{Kind: "HTTPRoute", Slug: slug, Namespace: "media", Name: "upload"}})
+	if got, want := rows[0].Object.Href, "/c/prod/"+slug+"?namespace=media&search=upload&open=upload"; got != want {
+		t.Errorf("the row opens %q; want %q", got, want)
+	}
+}
+
+// The page counts by the tone: a row that is no fault must say that it is not.
+func TestARowThatIsNoFaultSaysSoByItsTone(t *testing.T) {
+	rows := troubleEntries("prod", []overview.Trouble{{Kind: "Service", Name: "a", Class: overview.ClassBad}, {Kind: "Service", Name: "b", Class: overview.ClassMuted}})
+	if rows[0].Tone != "bad" || rows[1].Tone != "muted" {
+		t.Errorf("tones %q and %q; want bad and muted", rows[0].Tone, rows[1].Tone)
+	}
+}

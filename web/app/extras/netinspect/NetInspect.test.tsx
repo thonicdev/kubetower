@@ -619,3 +619,13 @@ describe('observed traffic', () => {
     expect(document.querySelector('[data-list-tab="flows"]')).toBeNull();
   });
 });
+
+describe("a pod's page", () => {
+  it('has the arrow back to the list it was opened from, with its filter', async () => {
+    stub({});
+    const router = mount('?tab=pods&q=api');
+    await act(() => router.navigate('/c/kind/x/netinspect/pods/shop/api-0'));
+    fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(`${router.state.location.pathname}${router.state.location.search}`).toBe('/c/kind/x/netinspect?tab=pods&q=api'));
+  });
+});

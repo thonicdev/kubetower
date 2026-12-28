@@ -226,6 +226,22 @@ describe("the page of one of the menu's headings", () => {
     expect(fine(page)).toBeNull();
   });
 
+  it('says in gray what was stopped on purpose, and does not count it', async () => {
+    const stopped = { ...down, detail: 'Stopped', tone: 'muted' };
+    const kinds = { deployments: kind(2), jobs: kind(0), pods: kind(4) };
+    const both = await open(cluster({ kinds, trouble: { state: 'ok', items: [down, stopped] } }));
+    expect(both.textContent).toMatch(/Not in the state it should be in\s*1(?!\d)/);
+    expect(fine(both)).toBeNull();
+    expect([...both.querySelectorAll('tbody [data-tone]')].map((one) => one.getAttribute('data-tone'))).toEqual(['bad', 'muted']);
+    expect([...both.querySelectorAll('[data-why]')].map((one) => one.classList.contains('text-muted'))).toEqual([false, true]);
+    document.body.replaceChildren();
+
+    const alone = await open(cluster({ kinds, trouble: { state: 'ok', items: [stopped, stopped] } }));
+    expect(alone.textContent).toMatch(/Stopped\s*2(?!\d)/);
+    expect(alone.textContent).not.toContain('Not in the state it should be in');
+    expect(fine(alone)).not.toBeNull();
+  });
+
   it('counts at least what is in trouble only where a kind it comes from is missing', async () => {
     const kinds = { deployments: kind(2), jobs: { state: 'forbidden', reason: reason('no') }, pods: kind(4) };
     const trouble = { state: 'ok', items: [down] };

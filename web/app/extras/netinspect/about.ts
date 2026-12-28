@@ -10,6 +10,7 @@ import { ENGINES } from './data';
  */
 export const about: ExtensionAbout = {
   badges: ENGINES,
+  keywords: ['Policies', 'Flows', 'Isolation'],
   description:
     'Shows which policies select each pod - Kubernetes NetworkPolicies, Cilium and Calico policies with their tiers, and AdminNetworkPolicies - ' +
     'which peers and ports their rules allow, and whether one pod would reach ' +

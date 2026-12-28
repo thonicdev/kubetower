@@ -61,6 +61,13 @@ function mount(path = 'x/storage'): void {
 }
 
 const ROUTE = '/x/prod/storage/';
+const part = (key: string) => document.querySelector(`[data-part="${key}"]`);
+const kind = (key: string) => document.querySelector(`[data-kind="${key}"]`);
+const disk = (claim: string) => {
+  const el = row(claim).querySelector('[data-disk]');
+  return [el?.getAttribute('data-disk'), el?.getAttribute('data-share')];
+};
+const says = (claim: string) => row(claim).querySelector('[data-troubles]')?.textContent;
 
 function row(claim: string): HTMLElement {
   const el = document.querySelector<HTMLElement>(`[data-claim="${claim}"]`);
@@ -69,14 +76,17 @@ function row(claim: string): HTMLElement {
 }
 
 describe('the Storage Inspector page', () => {
-  it('draws the tiles from the counts and the claims fullest first', async () => {
+  it('draws the head from the counts and the claims fullest first', async () => {
     stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
     mount();
     await screen.findByRole('table');
     const c = STORAGE_OVERVIEW.counts;
-    expect(document.querySelector('[data-filter="orphans"]')?.getAttribute('data-count')).toBe(String(c.orphans));
-    expect(document.querySelector('[data-filter="full"]')?.getAttribute('data-count')).toBe(String(c.warn + c.bad));
-    expect(document.querySelector('[data-filter="full"]')?.getAttribute('data-tone')).toBe('bad');
+    expect(part('orphans')?.textContent).toBe(`${String(c.orphans)}Orphans`);
+    expect(part('full')?.textContent).toBe(`${String(c.warn + c.bad)}≥ 80 %, some not read`);
+    expect(part('full')?.querySelector('[data-mark="bad"]')).not.toBeNull();
+    expect(part('lost')).toBeNull();
+    expect(kind('volumes')?.textContent).toBe(`Volumes ${String(c.volumes)}`);
+    expect(kind('all')?.getAttribute('title')).toBe(`${String(c.bound)} bound · ${String(c.pending)} pending · ${String(c.lost)} lost`);
     expect(document.querySelectorAll('[data-claim]')[0]?.getAttribute('data-claim')).toBe('shop/data-orders-db-0');
   });
 
@@ -87,10 +97,144 @@ describe('the Storage Inspector page', () => {
     expect(row('shop/data-orders-db-0').querySelector('[data-fill]')?.getAttribute('data-level')).toBe('bad');
     expect(row('search/data-index-1').querySelector('[data-fill]')?.getAttribute('data-level')).toBe('warn');
     expect(row('billing/ledger').querySelector('[data-fill]')?.getAttribute('data-level')).toBe('ok');
-    expect(row('shop/data-orders-db-0').querySelector('.bg-bad')).not.toBeNull();
-    expect(row('search/data-index-1').querySelector('.bg-warn')).not.toBeNull();
-    expect(row('billing/ledger').querySelector('.bg-ok')).not.toBeNull();
+    expect(disk('shop/data-orders-db-0')).toEqual(['bad', '0.92']);
+    expect(disk('search/data-index-1')).toEqual(['warn', '0.84']);
+    expect(disk('billing/ledger')).toEqual(['ok', '0.42']);
     expect(within(row('shop/data-orders-db-0')).getByText('92%')).toBeTruthy();
+  });
+
+  it('says what is wrong with a claim in words, and nothing of one that is well', async () => {
+    const [full, warm, shared, ledger] = STORAGE_OVERVIEW.claims as [Claim, Claim, Claim, Claim];
+    const lost: Claim = { ...ledger, name: 'lost', phase: 'Lost' };
+    const odd: Claim = { ...ledger, name: 'odd', phase: 'Resizing', mount: 'unknown' };
+    const well: Claim = { ...full, name: 'well', fill: ledger.fill };
+    stub({ [ROUTE]: { body: { ...STORAGE_OVERVIEW, claims: [full, warm, shared, ledger, lost, odd, well, ...STORAGE_OVERVIEW.claims.slice(4)], counts: { ...STORAGE_OVERVIEW.counts, lost: 1 } } } });
+    mount();
+    await screen.findByRole('table');
+    expect(says('shop/data-orders-db-0')).toBe('Almost full');
+    expect(says('search/data-index-1')).toBe('Filling up');
+    expect(says('billing/ledger')).toBe('Snapshot not ready');
+    expect(says('search/scratch')).toBe('Pending · Unmounted');
+    expect(says('analytics/data-warehouse-0')).toBe('Workload gone');
+    expect(says('billing/reports')).toBe('No metrics');
+    expect(says('shop/cart-cache')).toBeUndefined();
+    // On a phone it is under the name, in the same words.
+    expect(row('search/scratch').querySelector('[data-narrow-state]')?.textContent).toBe('Pending · Unmounted');
+    expect(says('shop/well')).toBeUndefined();
+    expect(disk('shop/well')[0]).toBe('ok');
+    // A claim that is not bound, or in a phase nobody knows, has no healthy disk.
+    expect(disk('billing/lost')[0]).toBe('bad');
+    expect(row('billing/lost').querySelector('[data-troubles]')?.getAttribute('data-troubles')).toBe('bad');
+    expect(disk('billing/odd')[0]).toBe('unknown');
+    expect(says('billing/odd')).toBe('Resizing · Snapshot not ready · Mount not read');
+    fireEvent.click(part('lost') as Element);
+    await waitFor(() => expect([...document.querySelectorAll('[data-claim]')].map((el) => el.getAttribute('data-claim'))).toEqual(['billing/lost']));
+  });
+
+  it('says Retain beside the class, and under the name where the class has no room', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    const kept = row('shop/data-orders-db-0');
+    expect(kept.textContent).toContain('gp3-retain · Retain');
+    expect([...kept.querySelectorAll('[data-under]')].map((el) => el.textContent)).toContain('Retain');
+    expect(row('search/data-index-1').textContent).not.toContain('Retain');
+  });
+
+  it('names a shared filesystem, whose size used has no share', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    const shared = row('shop/cart-cache').querySelector('[data-fill="shared"]');
+    expect(shared?.textContent).toBe('3.2 GiBshared');
+    expect(shared?.getAttribute('title')).toBe('Shared filesystem: the capacity is the whole share');
+    expect(row('billing/ledger').textContent).not.toContain('shared');
+  });
+
+  it('counts the claims that are pending, and lists them alone', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    expect(part('pending')?.textContent).toBe(`${String(STORAGE_OVERVIEW.counts.pending)}Pending`);
+    expect(part('pending')?.querySelector('[data-mark="warn"]')).not.toBeNull();
+    fireEvent.click(part('pending') as Element);
+    await waitFor(() => expect([...document.querySelectorAll('[data-claim]')].map((el) => el.getAttribute('data-claim'))).toEqual(['search/scratch']));
+  });
+
+  it('keeps on a phone what its columns say elsewhere', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    const under = (el: Element | null, what: string) => el?.querySelector(`[data-narrow="${what}"]`)?.textContent;
+    expect(under(row('shop/data-orders-db-0'), 'class')).toBe('gp3-retain · Retain');
+    expect(under(row('search/data-index-1'), 'class')).toBe('gp3');
+    fireEvent.click(kind('volumes') as Element);
+    await screen.findByLabelText('Volumes');
+    expect(under(document.querySelector('[data-volume="pvc-0c41f7d9"]'), 'class')).toBe('gp3-retain · Retain');
+    expect(under(document.querySelector('[data-volume="pvc-0c41f7d9"]'), 'claim')).toBe('shop/data-orders-db-0');
+    fireEvent.click(kind('classes') as Element);
+    await screen.findByLabelText('Classes');
+    expect(under(document.querySelector('[data-class="gp3-retain"]'), 'class')).toBe('ebs.csi.aws.comRetain · WaitForFirstConsumer2 claims · 2 volumes');
+  });
+
+  it('says how a claim may be mounted, and by how many pods', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    expect(row('shop/cart-cache').textContent).toContain('5 GiBRWX');
+    expect(row('shop/cart-cache').textContent).toContain('2 pods');
+    expect(row('billing/ledger').textContent).not.toContain('pods');
+  });
+
+  it('says a partial list is a floor, and that the mounts were not read', async () => {
+    stub({ [ROUTE]: { body: { ...STORAGE_OVERVIEW, complete: false, mountsRead: { state: 'refused', message: 'Refused' } } } });
+    mount();
+    await screen.findByRole('table');
+    expect(document.querySelector('[data-total]')?.textContent).toBe(`≥ ${String(STORAGE_OVERVIEW.counts.claims)}claims`);
+    expect(part('orphans')?.textContent).toBe(`≥ ${String(STORAGE_OVERVIEW.counts.orphans)}Orphans`);
+    expect(document.querySelector('[data-glance="mounts"] [data-section="refused"]')?.textContent).toBe('Refused');
+    cleanup();
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    expect(document.querySelector('[data-glance="mounts"]')).toBeNull();
+  });
+
+  it('says there is no orphan, and lists no kind as the one shown', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount('x/storage?show=orphans');
+    await screen.findByLabelText('Volumes');
+    expect(document.querySelector('[data-kind][aria-pressed="true"]')).toBeNull();
+    cleanup();
+    const none = <T extends { orphan?: unknown }>(all: readonly T[]) => all.filter((one) => one.orphan === undefined);
+    stub({ [ROUTE]: { body: { ...STORAGE_OVERVIEW, claims: none(STORAGE_OVERVIEW.claims), volumes: none(STORAGE_OVERVIEW.volumes), classes: none(STORAGE_OVERVIEW.classes) } } });
+    mount('x/storage?show=orphans');
+    expect((await screen.findByText('No orphan')).getAttribute('data-state')).toBe('empty');
+  });
+
+  it('switches between the claims, the volumes and the classes', async () => {
+    stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
+    mount();
+    await screen.findByRole('table');
+    expect(kind('all')?.getAttribute('aria-pressed')).toBe('true');
+    fireEvent.click(kind('volumes') as Element);
+    await screen.findByLabelText('Volumes');
+    expect(kind('volumes')?.getAttribute('aria-pressed')).toBe('true');
+    expect(kind('all')?.getAttribute('aria-pressed')).toBe('false');
+    expect(document.querySelector('[data-claim]')).toBeNull();
+    fireEvent.click(kind('classes') as Element);
+    await screen.findByLabelText('Classes');
+    fireEvent.click(kind('all') as Element);
+    await screen.findByLabelText('Claims');
+  });
+
+  it('gives no number for the volumes nobody could read, and a floor where some were not', async () => {
+    stub({ [ROUTE]: { body: { ...STORAGE_OVERVIEW, complete: false, volumesRead: { state: 'refused', message: 'Refused' } } } });
+    mount('x/storage?show=volumes');
+    await waitFor(() => expect(kind('volumes')?.textContent).toBe('Volumes –'));
+    expect(kind('volumes')?.getAttribute('title')).toBe('Not read');
+    expect(kind('classes')?.textContent).toBe(`Classes ≥ ${String(STORAGE_OVERVIEW.counts.classes)}`);
+    expect(document.querySelector('[data-section="refused"]')?.textContent).toBe('Refused');
   });
 
   it('never draws a percentage for a claim with no figure', async () => {
@@ -98,28 +242,25 @@ describe('the Storage Inspector page', () => {
     mount();
     await screen.findByRole('table');
     for (const el of document.querySelectorAll('[data-claim]')) {
-      expect(el.querySelector('[role="meter"]')).toBeNull();
+      expect(el.querySelector('[data-disk]')?.getAttribute('data-disk')).toBe('none');
       expect(el.textContent).not.toMatch(/\b0%/);
     }
     expect(row('billing/reports').querySelector('[data-fill]')?.getAttribute('data-fill')).toBe('unread');
-    // A mounted claim with no figure is the shared No metrics available, not
-    // an ad-hoc word (#91).
-    const none = row('billing/reports').querySelector('[data-fill="unread"] [data-no-metrics]');
-    expect(none?.textContent).toBe('No metrics available');
-    expect(none?.querySelector('[title]')?.getAttribute('title')).toContain('metrics backend nor the kubelet');
+    expect(says('billing/reports')).toBe('No metrics');
+    expect(row('billing/reports').querySelector('[data-trouble="unread"]')?.getAttribute('title')).toContain('metrics backend nor the kubelet');
     expect(row('shop/legacy-uploads').querySelector('[data-fill]')?.getAttribute('data-fill')).toBe('unmounted');
   });
 
-  it('names what gave the fill figures as one badge (#91)', async () => {
+  it('names what gave the fill figures (#91)', async () => {
     stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
     mount();
     await screen.findByRole('table');
     const via = document.querySelector('[data-glance="fill"] [data-fill-via]');
     expect(via?.getAttribute('data-fill-via')).toBe('victoriametrics,kubelet');
     expect(via?.textContent).toBe('VictoriaMetrics + kubelet');
-    expect(via?.querySelector('[title]')?.getAttribute('title')).toBe('Fill read from VictoriaMetrics and kubelet');
+    expect(via?.getAttribute('title')).toBe('Fill read from VictoriaMetrics and kubelet');
     cleanup();
-    // Nothing gave a figure: no badge.
+    // Nothing gave a figure: no name.
     stub({ [ROUTE]: { body: STORAGE_BARE } });
     mount();
     await waitFor(() => {
@@ -140,9 +281,12 @@ describe('the Storage Inspector page', () => {
     expect(line.getAttribute('title')).toContain('Fill unreadable · needs nodes/proxy (chart: rbac.nodeProxy)');
     // Never the red sentence of before #91.
     expect(screen.queryByText('Fill unreadable · needs nodes/proxy (chart: rbac.nodeProxy)')).toBeNull();
-    // How many are full is unknown, never 0.
-    expect(document.querySelector('[data-filter="full"]')?.getAttribute('data-count')).toBe('-1');
-    expect(document.querySelector('[data-filter="full"]')?.textContent).toContain('–');
+    // How many are full is unknown, never 0: only how many were not read is said.
+    expect(part('full')).toBeNull();
+    expect(part('unmeasured')?.textContent).toBe('5Unread');
+    cleanup();
+    mount('x/storage?show=full');
+    await waitFor(() => expect(part('full')?.textContent).toBe('Fill not read'));
   });
 
   it('tells absent snapshot kinds from refused ones', async () => {
@@ -152,6 +296,8 @@ describe('the Storage Inspector page', () => {
     const absent = document.querySelector('[data-glance="snapshots"] [data-section]');
     expect(absent?.getAttribute('data-section')).toBe('absent');
     expect(absent?.textContent).toBe('Not installed');
+    // Nothing to read is not a read that failed.
+    expect(part('unsnapshotted')).toBeNull();
     cleanup();
 
     stub({ [ROUTE]: { body: STORAGE_SNAPSHOTS_REFUSED } });
@@ -160,7 +306,7 @@ describe('the Storage Inspector page', () => {
     const refused = document.querySelector('[data-glance="snapshots"] [data-section]');
     expect(refused?.getAttribute('data-section')).toBe('refused');
     expect(refused?.textContent).toBe('Refused');
-    expect(document.querySelector('[data-filter="unsnapshotted"]')?.getAttribute('data-count')).toBe('-1');
+    expect(part('unsnapshotted')?.textContent).toBe('Snapshots not read');
   });
 
   it('lists every orphan by kind, each with its reason and a link to its page', async () => {
@@ -170,16 +316,17 @@ describe('the Storage Inspector page', () => {
     const orphans = document.querySelector('[data-orphans]');
     expect(orphans?.querySelectorAll('[data-claim]')).toHaveLength(3);
     const released = document.querySelector('[data-volume="pvc-5b1e0c2a"]');
-    expect(released?.querySelector('[data-orphan]')?.getAttribute('data-orphan')).toBe('released');
+    expect(released?.querySelector('[data-troubles]')?.textContent).toBe('Released · No claim');
+    expect(released?.querySelector('[data-trouble="released"]')?.getAttribute('title')).toBe('Its claim was deleted');
     expect(released?.textContent).toContain('Retain');
     expect(released?.querySelector('a')?.getAttribute('href')).toBe('/c/prod/persistentvolumes/pvc-5b1e0c2a');
-    expect(document.querySelector('[data-class="st1-cold"] [data-orphan]')?.getAttribute('data-orphan')).toBe('unusedClass');
-    expect(row('analytics/data-warehouse-0').querySelector('[data-orphan]')?.getAttribute('data-orphan')).toBe('workloadGone');
+    expect(document.querySelector('[data-class="st1-cold"] [data-troubles]')?.textContent).toBe('Unused');
+    expect(says('analytics/data-warehouse-0')).toBe('Workload gone');
     // Read-only: nothing on the page deletes or resizes.
     expect(screen.queryByRole('button', { name: /delete|resize|expand/i })).toBeNull();
   });
 
-  it('filters by a tile and back', async () => {
+  it('filters by a count and back', async () => {
     stub({ [ROUTE]: { body: STORAGE_OVERVIEW } });
     mount();
     await screen.findByRole('table');
@@ -274,9 +421,11 @@ describe('the Overview tile', () => {
     stub({ [ROUTE]: { body: partly } });
     mount();
     await screen.findByRole('table');
-    const full = document.querySelector('[data-filter="full"]');
-    expect(full?.textContent).toContain('0+');
-    expect(full?.textContent).not.toMatch(/(^|[^0-9])0(?!\+)/);
+    expect(part('unmeasured')?.textContent).toBe('7Unread');
+    expect(document.querySelector('[data-total]')?.textContent).not.toContain('all');
+    cleanup();
+    mount('x/storage?show=full');
+    await waitFor(() => expect(part('full')?.textContent).toBe('0≥ 80 %, some not read'));
   });
 
   it('carries no grade when the kubelets answered and measured no claim', async () => {
@@ -291,7 +440,8 @@ describe('the Overview tile', () => {
     stub({ [ROUTE]: { body: answered } });
     mount();
     await screen.findByRole('table');
-    expect(document.querySelector('[data-filter="full"]')?.getAttribute('data-count')).toBe('-1');
+    expect(part('full')).toBeNull();
+    expect(part('unmeasured')?.textContent).toBe('5Unread');
   });
 
   it('draws no fill badge on a cluster with no claim at all (#182)', async () => {

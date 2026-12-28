@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { createMemoryRouter, RouterProvider } from 'react-router';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { createBrowserRouter, createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { KEEP_MS, PAGE_ROWS, STALE_MS, type Detail } from './data';
@@ -28,7 +28,16 @@ function stub(replies: Record<string, unknown>): string[] {
 }
 
 function mount(path: string) {
-  const router = createMemoryRouter([{ path: 'c/:cluster', children: security.routes }], { initialEntries: [`/c/kind/${path}`] });
+  return draw(createMemoryRouter([{ path: 'c/:cluster', children: security.routes }], { initialEntries: [`/c/kind/${path}`] }));
+}
+
+/** In a tab, whose history says where each entry is. */
+function mountInATab(path: string) {
+  window.history.replaceState(null, '', `/c/kind/${path}`);
+  return draw(createBrowserRouter([{ path: 'c/:cluster', children: security.routes }]));
+}
+
+function draw(router: ReturnType<typeof createMemoryRouter>) {
   render(
     <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
       <RouterProvider router={router} />
@@ -182,6 +191,26 @@ describe('the Policies view', () => {
     });
     expect(row.getAttribute('title')).toBe("label 'owner' is required");
     expect(row.textContent).toContain('fail · audit');
+  });
+
+  it('a policy has the arrow back to where it was opened from, another policy included', async () => {
+    stub({ [`${BASE}policies`]: overview(THREE) });
+    const router = mountInATab('x/security?view=policies&pq=label');
+    const list = router.state.location.search;
+    const [one, other] = ['kyverno/require-labels', 'kyverno/disallow-latest'].map((name) => `?view=policies&policy=${encodeURIComponent(name)}`);
+    const back = () => {
+      const header = document.querySelector('[data-policy-detail] [data-page-header]');
+      expect(header).not.toBeNull();
+      fireEvent.click(within(header as HTMLElement).getByRole('button', { name: 'Back' }));
+    };
+    await screen.findByText('require-labels');
+    await act(() => router.navigate(one!));
+    await act(() => router.navigate(other!));
+    back();
+    await waitFor(() => expect(router.state.location.search).toBe(one));
+    back();
+    await waitFor(() => expect(router.state.location.search).toBe(list));
+    router.dispose();
   });
 });
 
