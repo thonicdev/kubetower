@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { BackArrow, Failure, HEAD_ROW, PageHeader, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, useUrlParameter } from '@kubetower/ui';
+import { WayBack, Failure, HEAD_ROW, PageHeader, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, useUrlParameter } from '@kubetower/ui';
 
 import { n, pageOf, workloadHref } from './data';
 import { Pager, SEV, SevChip, SourcePills } from './parts';
@@ -381,7 +381,7 @@ function OnePolicy({ cluster, engine, name, row }: { cluster: string; engine: st
   return (
     <section aria-label={name} className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel px-3.5 py-3" data-policy-detail={`${engine}/${name}`}>
       <PageHeader
-        back={<BackArrow to="?view=policies" />}
+        back={<WayBack fallback="?view=policies" />}
         kind={policy?.kind ?? 'Policy'}
         name={name}
         badges={

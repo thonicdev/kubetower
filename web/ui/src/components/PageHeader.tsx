@@ -4,7 +4,9 @@ import { Link, type LinkProps } from 'react-router';
 import { focusRing } from '../focus';
 import { Icon } from './Icon';
 
-const arrow = `inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg ${focusRing}`;
+// 44 px to a finger: the margin takes back what the size adds, so the title
+// stays where it is.
+const arrow = `inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted hover:text-fg pointer-coarse:-m-1.5 pointer-coarse:size-11 ${focusRing}`;
 
 /**
  * The one way back, a plain arrow with no frame. A link where the way back is
