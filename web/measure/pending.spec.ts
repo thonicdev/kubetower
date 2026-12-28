@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
-import { brokenWords } from './words';
+import { brokenWords, cutText } from './words';
 
 const LONG = 'nightly-export-of-every-invoice-to-the-accounting-archive-7f9c6d5b4-x2k8p';
 
@@ -52,6 +52,9 @@ for (const width of [320, 350, 360, 375, 390]) {
       await page.locator('main :is(h1, h2, h3, table, li, dl):visible').first().waitFor();
       await page.waitForLoadState('networkidle');
       expect(await brokenWords(page)).toEqual([]);
+      expect(await cutText(page)).toEqual([]);
+      // The one it is about, whole.
+      expect(await page.locator('main h1').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.textContent))).toEqual([]);
       expect(await sideways(page)).toBe(0);
       const past = await page.locator('main table').evaluateAll((all) => all.map((t) => (t.parentElement?.scrollWidth ?? 0) - (t.parentElement?.clientWidth ?? 0)));
       expect(past.filter((n) => n > 0)).toEqual([]);

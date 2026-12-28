@@ -323,11 +323,12 @@ export function PodPage(): ReactNode {
         namespace={namespace}
         cluster={cluster}
         actions={
-          <Link to={`/c/${encodeURIComponent(cluster)}/pods/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`} className={`text-xs text-accent hover:underline ${focusRing}`}>
+          <Link to={`/c/${encodeURIComponent(cluster)}/pods/${encodeURIComponent(namespace)}/${encodeURIComponent(name)}`} className={`text-xs text-accent hover:underline max-sm:w-full max-sm:pl-10 ${focusRing}`}>
             Open the pod
           </Link>
         }
-        className=""
+        // On a phone the whole name, on two lines where it needs them, and the link under it.
+        className="max-sm:flex-wrap max-sm:[&_:is(h1,[data-header-context])]:overflow-visible max-sm:[&_:is(h1,[data-header-context])]:whitespace-normal max-sm:[&_:is(h1,[data-header-context])]:wrap-anywhere"
       />
       <PodView cluster={cluster} namespace={namespace} name={name} />
     </div>
