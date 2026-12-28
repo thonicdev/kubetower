@@ -72,9 +72,13 @@ export function GroupPage(): ReactNode {
       <ValueView query={page} what="this page">
         {(answer) => (
           <>
-            {heading === undefined ? null : (
-              <Tiles cluster={cluster} heading={heading} kinds={answer.kinds} namespaces={namespaces} />
-            )}
+            <ValueView query={nav} what="the kinds">
+              {() =>
+                heading === undefined ? null : (
+                  <Tiles cluster={cluster} heading={heading} kinds={answer.kinds} namespaces={namespaces} />
+                )
+              }
+            </ValueView>
             <Trouble answer={answer} group={group} />
           </>
         )}
@@ -90,7 +94,7 @@ function nothingWrong(answer: GroupAnswer): boolean {
 }
 
 function whole(answer: GroupAnswer): boolean {
-  return answer.accessNote === undefined && Object.values(answer.kinds).every((kind) => kind.state === 'ok');
+  return !answer.partial && answer.accessNote === undefined && Object.values(answer.kinds).every((kind) => kind.state === 'ok');
 }
 
 function Tiles({
@@ -144,9 +148,11 @@ function KindTile({
   return (
     <li
       data-kind-tile={kindSlugOf(item.href)}
-      className={`relative flex min-h-16 min-w-0 items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2 hover:bg-panel-2 max-sm:min-h-14 ${read === undefined ? 'opacity-70' : ''}`}
+      className="relative flex min-h-16 min-w-0 items-center gap-3 rounded-lg border border-line bg-panel px-3 py-2 hover:bg-panel-2 max-sm:min-h-14"
     >
-      <span className="grid size-9 shrink-0 place-items-center rounded-lg bg-deck/15 text-deck [--icon:calc(var(--spacing)*5)]">
+      <span
+        className={`grid size-9 shrink-0 place-items-center rounded-lg bg-deck/15 text-deck [--icon:calc(var(--spacing)*5)] ${read === undefined ? 'opacity-70' : ''}`}
+      >
         <Icon name={glyphForEntry(item.href, heading)} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -197,7 +203,7 @@ function Trouble({ answer, group }: { answer: GroupAnswer; group: string }): Rea
   if (answer.trouble.state !== 'ok' || answer.trouble.items.length === 0) return null;
   const rows = answer.trouble.items;
   return (
-    <Panel title="Not in the state it should be in" note={`${whole(answer) ? '' : '≥ '}${String(rows.length)}`} flush>
+    <Panel title="Not in the state it should be in" note={`${answer.partial ? '≥ ' : ''}${String(rows.length)}`} flush>
       <TroubleList rows={rows} columns {...(group === 'workloads' ? {} : { label: 'What is not in the state it should be in' })} />
     </Panel>
   );

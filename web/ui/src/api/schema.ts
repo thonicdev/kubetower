@@ -2737,6 +2737,8 @@ export interface components {
         GroupPage: {
             /** Format: date-time */
             collectedAt?: string;
+            /** @description A kind `trouble` comes from was not read, or only in some namespaces: there may be more in trouble than it holds. A kind that is only counted does not make a page partial. */
+            partial: boolean;
             /** @description Keyed by the kind's slug, the last path segment of its menu entry's `href`. A kind the menu draws and this does not name was not read. */
             kinds: {
                 [key: string]: components["schemas"]["GroupKindEnvelope"];

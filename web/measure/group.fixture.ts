@@ -68,6 +68,7 @@ export const GROUP_BUSY_ANSWERS = answers({
       note: '1123 running · 64 completed',
     }),
   },
+  partial: false,
   trouble: {
     state: 'ok',
     items: [
@@ -91,6 +92,7 @@ export const GROUP_FINE_ANSWERS = answers({
     cronjobs: kind(1),
     pods: kind(37, { note: '37 running' }),
   },
+  partial: false,
   trouble: { state: 'empty', items: [] },
 });
 

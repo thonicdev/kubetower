@@ -2,6 +2,7 @@ package overview
 
 import (
 	"context"
+	"errors"
 	"reflect"
 	"testing"
 
@@ -15,6 +16,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/resources"
@@ -33,7 +35,7 @@ func networkGroup(t *testing.T, c *cluster.Client, namespaces ...string) Group {
 	if c.Dynamic != nil {
 		kinds = append(kinds[:len(kinds):len(kinds)], GroupKind{Slug: httpRoutesSlug, Question: resources.InNamespace(gatewayAPI.Group, gatewayAPI.Version, "httproutes", "")})
 	}
-	got, err := NetworkGroup(context.Background(), accesstest.Allow(), c, namespaces, kinds)
+	got, err := NetworkGroup(context.Background(), accesstest.Allow(), c, resources.Scope{Chosen: namespaces}, kinds)
 	if err != nil {
 		t.Fatalf("NetworkGroup: %v", err)
 	}
@@ -192,5 +194,50 @@ func TestARouteItsGatewayRefusedIsWrongInTheGatewaysWords(t *testing.T) {
 	}
 	if tile := tileOf(t, got, httpRoutesSlug); tile.Total != 5 || len(tile.Wrong) != 2 {
 		t.Errorf("routes: %+v", tile)
+	}
+}
+
+// A list narrowed to nothing is not an empty one, here as on the Workloads page.
+func TestANetworkKindThePersonMayListNowhereIsRefusedAndNotZero(t *testing.T) {
+	kinds := []GroupKind{
+		{Slug: "services", Question: resources.InNamespace("", "v1", "services", "")},
+		{Slug: "endpointslices", Question: resources.InNamespace("discovery.k8s.io", "v1", "endpointslices", "")},
+		{Slug: "ingresses", Question: resources.InNamespace("networking.k8s.io", "v1", "ingresses", "")},
+		{Slug: httpRoutesSlug, Question: resources.InNamespace(gatewayAPI.Group, gatewayAPI.Version, "httproutes", "")},
+	}
+	read := func(may string, chosen ...string) Group {
+		t.Helper()
+		c := client(service("api", corev1.ServiceTypeClusterIP, true, 80),
+			ingress("front", networkingv1.IngressServiceBackend{Name: "gone", Port: networkingv1.ServiceBackendPort{Number: 80}}))
+		c.Dynamic = dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+			map[schema.GroupVersionResource]string{gatewayAPI.WithResource("httproutes"): "HTTPRouteList"},
+			route("web", "Accepted", "False", "NoMatchingParent", 0))
+		gate := (&accesstest.Reviews{Answer: func(q accesstest.Question) (bool, error) {
+			return q.Attributes.Namespace == may, nil
+		}}).Gate()
+		got, err := NetworkGroup(context.Background(), gate, c,
+			resources.Scope{Chosen: chosen, All: func() []string { return []string{"shop", "web"} }}, kinds)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got
+	}
+	for _, chosen := range [][]string{nil, {"shop"}, {"shop", "web"}} {
+		got := read("elsewhere", chosen...)
+		for _, tile := range got.Tiles {
+			var refused *access.Refused
+			if !errors.As(tile.Err, &refused) {
+				t.Errorf("in %v, %s: total %d, error %v; want the refusal", chosen, tile.Slug, tile.Total, tile.Err)
+			}
+		}
+		if !got.Partial || len(got.Trouble) != 0 {
+			t.Errorf("in %v: partial %v, trouble %+v", chosen, got.Partial, got.Trouble)
+		}
+	}
+	// Where the person may look and there is nothing, zero is the answer.
+	for _, tile := range read("web").Tiles {
+		if tile.Err != nil || tile.Total != 0 {
+			t.Errorf("%s where there is none: %+v", tile.Slug, tile)
+		}
 	}
 }

@@ -2,6 +2,8 @@ package web
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"time"
 
 	"github.com/thonicdev/kubetower/internal/access"
@@ -12,7 +14,7 @@ import (
 )
 
 // groupPages are the headings that have a page, by menu key.
-var groupPages = map[string]func(context.Context, *access.Gate, *cluster.Client, []string, []overview.GroupKind) (overview.Group, error){
+var groupPages = map[string]func(context.Context, *access.Gate, *cluster.Client, resources.Scope, []overview.GroupKind) (overview.Group, error){
 	"workloads": overview.WorkloadsGroup,
 	"network":   overview.NetworkGroup,
 }
@@ -31,25 +33,44 @@ func (r apiReads) GroupPage(ctx context.Context, name, group string, namespaces 
 	if fail != nil {
 		return api.GroupPage{}, fail
 	}
+	project, unserved, _ := r.s.projectNav(ctx, name)
 	var kinds []overview.GroupKind
 	for _, d := range resources.Kinds() {
-		if q, ok := d.ListQuestion(); ok && navKey(d.Group) == group {
+		if q, ok := d.ListQuestion(); ok && navKey(d.Group) == group && !slices.Contains(unserved, d.Kind) {
 			kinds = append(kinds, overview.GroupKind{Slug: d.Kind, Question: q})
 		}
 	}
 	// And the project's kinds discovery adds under the heading, ControllerRevisions
 	// for one: they are rows of the menu like the others.
-	project, _, _ := r.s.projectNav(ctx, name)
 	for _, d := range project {
 		if navKey(d.Section) == group {
 			kinds = append(kinds, overview.GroupKind{Slug: d.Slug(), Question: definitionQuestion(d)})
 		}
 	}
-	read, err := page(ctx, r.s.gate, client, namespaces, kinds)
+	scope := resources.Scope{Chosen: namespaces, All: sync.OnceValue(func() []string {
+		// Only a fresh reading may say that a person may list a kind nowhere.
+		if held := r.s.namespaceAnswer(ctx, name); held.state() == namespacesListed {
+			return held.names
+		}
+		return nil
+	})}
+	read, err := page(ctx, r.s.gate, client, scope, kinds)
 	if err != nil {
 		return api.GroupPage{}, stateOf(err, api.Scope{Cluster: name, Verb: "list"})
 	}
 	return groupPageOf(name, read), nil
+}
+
+// groupAccessNote is overviewAccessNote for a page that holds counts and no
+// events or nodes.
+func groupAccessNote(seen access.Visible) string {
+	switch {
+	case seen.Narrowed:
+		return "You may not list every kind of this page in every namespace: such a kind is counted in those where you may."
+	case seen.Unreviewed:
+		return "A namespace whose access review could not be made is left out of what this page counts."
+	}
+	return ""
 }
 
 // groupPageOf puts each kind in its own envelope, so a refused list is a refused
@@ -60,7 +81,8 @@ func groupPageOf(name string, read overview.Group) api.GroupPage {
 		CollectedAt: &collected,
 		Kinds:       make(map[string]api.Value[api.GroupKind], len(read.Tiles)),
 		Trouble:     api.Items(troubleEntries(name, read.Trouble)),
-		AccessNote:  overviewAccessNote(read.Access),
+		Partial:     read.Partial,
+		AccessNote:  groupAccessNote(read.Access),
 	}
 	for _, tile := range read.Tiles {
 		if fail := stateOf(tile.Err, api.Scope{Cluster: name, Resource: tile.Slug, Verb: "list"}); fail != nil {

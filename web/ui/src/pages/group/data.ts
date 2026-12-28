@@ -12,6 +12,8 @@ export type TroubleEntry = Schemas['TroubleEntry'];
 export interface GroupAnswer {
   readonly kinds: Readonly<Record<string, ValueResult<GroupKind>>>;
   readonly trouble: ListResult<TroubleEntry>;
+  /** There may be more in trouble than the list holds. */
+  readonly partial: boolean;
   readonly accessNote: string | undefined;
 }
 
@@ -35,6 +37,7 @@ export async function getGroupPage(
     data: {
       kinds,
       trouble: asList(page.data.trouble as ListEnvelopeWire<TroubleEntry>),
+      partial: page.data.partial,
       accessNote: page.data.accessNote,
     },
   };

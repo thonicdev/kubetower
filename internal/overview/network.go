@@ -26,12 +26,12 @@ const httpRoutesSlug = "httproutes.gateway.networking.k8s.io"
 // Services with nothing behind them, the load balancers without an address, and
 // the Ingresses and HTTPRoutes that lead nowhere. The Gateway API's kinds are
 // among kinds only where the cluster serves them.
-func NetworkGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, namespaces []string, kinds []GroupKind) (Group, error) {
+func NetworkGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, scope resources.Scope, kinds []GroupKind) (Group, error) {
 	if client == nil || client.Clients == nil {
 		return Group{}, fmt.Errorf("no client for this cluster")
 	}
 	r := resources.ReaderFor(gate, client)
-	namespace := ""
+	namespaces, namespace := scope.Chosen, ""
 	if len(namespaces) == 1 {
 		namespace = namespaces[0]
 	}
@@ -76,21 +76,23 @@ func NetworkGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 			}
 		default:
 			read = func() {
-				tile.Total, tile.More, *visible, tile.Err = resources.CountObjects(ctx, r, kind.Question, namespaces)
+				tile.Total, tile.More, *visible, tile.Err = resources.CountObjects(ctx, r, kind.Question, scope)
 			}
 		}
 		tasks = append(tasks, guard(&tile.Err, "the list of "+kind.Slug, read))
 	}
 	gather(tasks...)
-	for _, v := range seen {
-		out.Access = out.Access.Merge(v)
-	}
 	if len(namespaces) > 1 {
 		services = within(services, namespaces, func(s *corev1.Service) string { return s.Namespace })
 		slices = within(slices, namespaces, func(s *discoveryv1.EndpointSlice) string { return s.Namespace })
 		ingresses = within(ingresses, namespaces, func(i *networkingv1.Ingress) string { return i.Namespace })
 		routes = within(routes, namespaces, func(u *unstructured.Unstructured) string { return u.GetNamespace() })
 	}
+	// The EndpointSlices have no row of their own, and the Services' verdicts
+	// come from them.
+	out.settle(ctx, r, scope, kinds, seen, map[string]int{
+		"services": len(services), "endpointslices": len(slices), "ingresses": len(ingresses), httpRoutesSlug: len(routes),
+	}, nil)
 
 	// known is a list that can be believed when it holds nothing for an object:
 	// read, and for the namespace of that object.

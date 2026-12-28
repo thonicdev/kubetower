@@ -2,6 +2,7 @@ import { waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
+import { setKindsMemory } from '../../shell/kindsMemory';
 import { resetNamespaceMemory } from '../../shell/namespaceMemory';
 import { mountApp, stubFetch } from '../../testing/harness';
 import type { GroupKind } from './data';
@@ -10,6 +11,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   resetKeyboardStack();
   resetNamespaceMemory();
+  setKindsMemory({ showUnused: false, favourites: {} });
   localStorage.clear();
 });
 
@@ -51,7 +53,7 @@ function cluster(page: Record<string, unknown>, occupancy: Record<string, { stat
     '/api/c/prod/nav/occupancy': { body: { state: 'ok', data: { kinds: occupancy } } },
     '/api/c/prod/namespaces': { body: { state: 'ok', items: [{ name: 'shop' }, { name: 'web' }] } },
     '/api/c/prod/groups/workloads': {
-      body: { state: 'ok', data: { collectedAt: '2026-12-28T00:00:00Z', trouble: { state: 'empty', items: [] }, ...page } },
+      body: { state: 'ok', data: { collectedAt: '2026-12-28T00:00:00Z', trouble: { state: 'empty', items: [] }, partial: false, ...page } },
     },
   };
 }
@@ -96,9 +98,10 @@ describe("the page of one of the menu's headings", () => {
 
   it('says a refused kind is refused, never zero, and does not call the group well', async () => {
     const page = await open(
-      cluster({ kinds: { deployments: { state: 'forbidden', reason: reason('no list on deployments') }, jobs: kind(0), pods: kind(4) } }),
+      cluster({ partial: true, kinds: { deployments: { state: 'forbidden', reason: reason('no list on deployments') }, jobs: kind(0), pods: kind(4) } }),
     );
     expect(tile(page, 'deployments')?.textContent).toBe('DeploymentsRefused');
+    expect(tile(page, 'deployments')?.querySelector('[title="no list on deployments"]')).not.toBeNull();
     expect(tile(page, 'jobs')?.textContent).toBe('Jobs0');
     expect(fine(page)).toBeNull();
   });
@@ -166,5 +169,82 @@ describe("the page of one of the menu's headings", () => {
     );
     expect(asked.filter((one) => one.includes('/groups/'))).toEqual(['/api/c/prod/groups/workloads?namespace=shop']);
     expect(tile(page, 'pods')?.querySelector('a')?.getAttribute('href')).toBe('/c/prod/pods?namespace=shop');
+  });
+
+  it('says a kind that failed was not read, and why on hover', async () => {
+    const page = await open(
+      cluster({ kinds: { deployments: kind(2), jobs: { state: 'unreachable', reason: { code: 'unreachable', message: 'no answer in 5s' } }, pods: kind(4) } }),
+    );
+    expect(tile(page, 'jobs')?.textContent).toBe('JobsNot read');
+    expect(tile(page, 'jobs')?.querySelector('[title="no answer in 5s"]')).not.toBeNull();
+    expect(fine(page)).toBeNull();
+  });
+
+  it('counts at least what is in trouble only where a kind it comes from is missing', async () => {
+    const kinds = { deployments: kind(2), jobs: { state: 'forbidden', reason: reason('no') }, pods: kind(4) };
+    const trouble = { state: 'ok', items: [down] };
+    const count = (page: HTMLElement) =>
+      [...page.querySelectorAll('section')].find((one) => one.textContent.includes('Not in the state'))?.textContent ?? '';
+    expect(count(await open(cluster({ kinds, trouble, partial: true })))).toContain('≥ 1');
+    document.body.replaceChildren();
+    const page = await open(cluster({ kinds, trouble }));
+    expect(count(page)).toContain('checkout');
+    expect(count(page)).not.toContain('≥');
+  });
+
+  it('puts the namespace and the kind of a row in their columns', async () => {
+    const page = await open(cluster({ kinds: { deployments: kind(2) }, trouble: { state: 'ok', items: [down] } }));
+    const cells = [...page.querySelectorAll('tbody tr:first-child > *')].map((one) => one.textContent);
+    expect(cells[3]).toBe('Deployment');
+    expect(cells[4]).toBe('shop');
+  });
+
+  it('marks a page that holds only what the person may list', async () => {
+    const page = await open(cluster({ kinds: { deployments: kind(2) }, accessNote: 'Counted where you may.' }));
+    expect(page.querySelector('[title="Counted where you may."]')?.textContent).toBe('Your namespaces');
+  });
+
+  it('keeps an unused kind that is a favorite, or that the person asked to see', async () => {
+    const kinds = { deployments: kind(2), jobs: kind(0), pods: kind(0) };
+    const unused = { jobs: { state: 'none' }, pods: { state: 'none' } };
+    const drawn = async (choice: object) => {
+      setKindsMemory({ showUnused: false, favourites: {}, ...choice });
+      document.body.replaceChildren();
+      const page = await open(cluster({ kinds }, unused));
+      const seen = () => ['jobs', 'pods'].filter((slug) => tile(page, slug) !== null);
+      return { seen };
+    };
+    const none = await drawn({});
+    await waitFor(() => expect(none.seen()).toEqual([]));
+    const favorite = await drawn({ favourites: { prod: ['pods'] } });
+    await waitFor(() => expect(favorite.seen()).toEqual(['pods']));
+    // The kinds held are read by then: with the choice off, both are gone.
+    const all = await drawn({ showUnused: true });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(all.seen()).toEqual(['jobs', 'pods']);
+  });
+
+  it('says why it has no tiles where the menu could not be read', async () => {
+    const routes = {
+      ...cluster({ kinds: { deployments: kind(2) } }),
+      '/api/c/prod/nav': { body: { state: 'unreachable', reason: { code: 'unreachable', message: 'the menu did not answer' } } },
+    };
+    stubFetch(routes);
+    mountApp('/c/prod/group/workloads');
+    await waitFor(() => expect(document.querySelector('[data-group-page]')?.textContent).toContain('the menu did not answer'));
+  });
+
+  it('reads the page again every 15 seconds', async () => {
+    const asked: string[] = [];
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      await open(cluster({ kinds: { deployments: kind(2) } }), undefined, asked);
+      const reads = () => asked.filter((one) => one.includes('/groups/')).length;
+      expect(reads()).toBe(1);
+      await vi.advanceTimersByTimeAsync(15_100);
+      expect(reads()).toBe(2);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -4994,9 +4994,15 @@ components:
 
     GroupPage:
       type: object
-      required: [kinds, trouble]
+      required: [kinds, trouble, partial]
       properties:
         collectedAt: { type: string, format: date-time }
+        partial:
+          type: boolean
+          description: >-
+            A kind `trouble` comes from was not read, or only in some namespaces:
+            there may be more in trouble than it holds. A kind that is only counted
+            does not make a page partial.
         kinds:
           type: object
           description: >-
