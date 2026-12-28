@@ -427,6 +427,19 @@ describe('one Kafka cluster', () => {
     expect([0, 1, 2, 3].map(color)).toEqual(['var(--color-ok)', 'var(--color-warn)', 'var(--color-bad)', 'var(--color-ok)']);
   });
 
+  it("fills a broker's bar in the color of its disk, where there are too many to draw whole", async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const [one] = s.brokers;
+    if (one === undefined) throw new Error('the fixture holds no broker');
+    const used = (id: number) => (id === 1 ? 80 : id === 2 ? 95 : 10);
+    const brokers = Array.from({ length: 14 }, (_, id) => ({ ...one, id, ready: id !== 3, disk: { used: used(id), total: 100, usable: 100 - used(id) } }));
+    draw('/clusters/shop/events?tab=brokers', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, brokers } });
+    await drawn('li[data-broker="3"]');
+    const color = (id: number) => document.querySelector<HTMLElement>(`li[data-broker="${String(id)}"] .h-1\\.5 > span`)?.style.background;
+    // The pod of the last is not ready, and its disk is fine.
+    expect([0, 1, 2, 3].map(color)).toEqual(['var(--color-ok)', 'var(--color-warn)', 'var(--color-bad)', 'var(--color-ok)']);
+  });
+
   it('draws a stopped broker once, as not registered', async () => {
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
     const brokers = s.brokers.map((b) => (b.id === 2 ? { ...b, registered: false, disk: null, unread: { code: 'not_registered', message: 'Broker 2 is not registered.' } } : b));

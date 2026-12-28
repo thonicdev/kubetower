@@ -85,12 +85,12 @@ export function UserPick({ users, value, open, onPick }: { users: readonly User[
   );
 }
 
-/** A thin bar, `part` of `whole`; empty when either is unknown. */
-export function Bar({ part, whole, tone = 'bg-accent', label }: { part: number | null; whole: number | null; tone?: string; label?: string }): ReactNode {
+/** A thin bar, `part` of `whole`; empty when either is unknown. One that says a state takes its `color`. */
+export function Bar({ part, whole, tone = 'bg-accent', color, label }: { part: number | null; whole: number | null; tone?: string; color?: string; label?: string }): ReactNode {
   const share = part === null || whole === null || whole <= 0 ? 0 : Math.min(1, part / whole);
   return (
     <span className="flex h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-white/5" title={label}>
-      <span className={`h-full rounded-full ${tone}`} style={{ width: `${String(share === 0 ? 0 : Math.max(2, share * 100))}%` }} />
+      <span className={`h-full rounded-full ${color === undefined ? tone : ''}`} style={{ width: `${String(share === 0 ? 0 : Math.max(2, share * 100))}%`, background: color }} />
     </span>
   );
 }
