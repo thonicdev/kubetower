@@ -1060,6 +1060,11 @@ func (fakeReads) RevealHelmNotes(_ context.Context, q HelmRevealQuery) (HelmNote
 // rather than one member doing both jobs.
 const undecodableRelease = "undecodable"
 
+func (f fakeReads) KindFigures(ctx context.Context, _ string, _, _ []string) (KindFigures, *Failure) {
+	page, fail := f.GroupPage(ctx, "", "", nil)
+	return KindFigures{CollectedAt: page.CollectedAt, Kinds: page.Kinds, AccessNote: "You may not list every kind."}, fail
+}
+
 // GroupPage carries a kind that answered, one whose count stopped at its bound
 // and one refused, so each shape is validated.
 func (fakeReads) GroupPage(context.Context, string, string, []string) (GroupPage, *Failure) {

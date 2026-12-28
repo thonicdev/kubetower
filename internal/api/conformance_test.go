@@ -167,7 +167,7 @@ var order = []string{
 	"listNamespaces",
 	"listResources", "getFields", "getClusterScopedResource", "getNamespacedResource",
 	"listHelmReleases", "getHelmRelease", "revealHelmValues", "revealHelmNotes",
-	"getOverview", "getGroupPage", "getMetricsPanel", "getChangesPanel", "revealEnvValue",
+	"getOverview", "getGroupPage", "getKindFigures", "getMetricsPanel", "getChangesPanel", "revealEnvValue",
 	"getDataPanel", "getManifest",
 	"previewData", "applyData",
 	"previewManifest", "applyManifest",
@@ -263,6 +263,7 @@ func exercises() map[string]exercise {
 
 		"getOverview":     {status: 200, path: at("/api/c/prod/overview")},
 		"getGroupPage":    {status: 200, path: at("/api/c/prod/groups/workloads")},
+		"getKindFigures":  {status: 200, path: at("/api/c/prod/figures?kind=deployments&kind=jobs")},
 		"getMetricsPanel": {status: 200, path: at("/api/c/prod/metrics" + object + "&range=6h")},
 		"getChangesPanel": {status: 200, path: at("/api/c/prod/changes" + object)},
 		"revealEnvValue":  {status: 200, path: at("/api/c/prod/env" + object + "&key=CONNECTION_URL")},

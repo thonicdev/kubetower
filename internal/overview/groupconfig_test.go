@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -367,5 +368,22 @@ func TestAKindTheseTwoPagesMayNotListIsRefusedAndNeverZero(t *testing.T) {
 				t.Errorf("in %v: partial %v, rows %v", chosen, got.Partial, details(got))
 			}
 		}
+	}
+}
+
+func TestAChosenNodesTileSaysWhichNodesAreNotWell(t *testing.T) {
+	node := func(name string, conditions ...corev1.NodeCondition) *corev1.Node {
+		return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name}, Status: corev1.NodeStatus{Conditions: conditions}}
+	}
+	ready := corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionTrue}
+	kinds := []GroupKind{{Slug: "nodes", Question: resources.ClusterScoped("", "v1", "nodes")}}
+	page := pageFrom(t, ClusterKinds, kinds, holding(map[string][]metav1.Object{"nodes": {
+		node("node-1", ready),
+		node("node-2", corev1.NodeCondition{Type: corev1.NodeReady, Status: corev1.ConditionFalse}),
+		node("node-3", ready, corev1.NodeCondition{Type: corev1.NodeMemoryPressure, Status: corev1.ConditionTrue}),
+	}}), anyone)
+	want := []WrongCount{{Count: 1, Word: "NotReady", Class: ClassBad}, {Count: 1, Word: "MemoryPressure", Class: ClassWarn}}
+	if tile := page.Tiles[0]; tile.Total != 3 || !slices.Equal(tile.Wrong, want) {
+		t.Errorf("%+v; want 3 nodes and %+v", tile, want)
 	}
 }

@@ -553,6 +553,8 @@ type Reads interface {
 	// GroupPage is the page of one of the menu's headings, in namespaces or
 	// everywhere where there are none. A heading with no page is `absent`.
 	GroupPage(ctx context.Context, cluster, group string, namespaces []string) (GroupPage, *Failure)
+	// KindFigures is what those pages say of the kinds in slugs, and of no other.
+	KindFigures(ctx context.Context, cluster string, slugs, namespaces []string) (KindFigures, *Failure)
 	Metrics(ctx context.Context, q MetricsQuery) (MetricsPanel, *Failure)
 	Changes(ctx context.Context, ref ObjectRef) (ChangesPanel, *Failure)
 	RevealEnv(ctx context.Context, q EnvQuery) (EnvValue, *Failure)

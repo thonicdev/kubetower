@@ -438,6 +438,16 @@ type GroupPage struct {
 	AccessNote string `json:"accessNote,omitempty"`
 }
 
+// KindFigures is the figures of the kinds a person asked for, wherever the menu
+// lists them.
+type KindFigures struct {
+	CollectedAt *time.Time `json:"collectedAt,omitempty"`
+	// Kinds is GroupPage's: a kind that is not served is left out.
+	Kinds map[string]Value[GroupKind] `json:"kinds"`
+	// AccessNote says the figures hold only what the person may list.
+	AccessNote string `json:"accessNote,omitempty"`
+}
+
 // GroupKind is one kind's figures.
 type GroupKind struct {
 	Total int `json:"total"`
