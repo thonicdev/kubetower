@@ -380,8 +380,8 @@ function Row({ cronJob: r, cluster, back }: { cronJob: CronJob; cluster: string;
   const ok = lagging && r.lastSuccessfulTime !== undefined ? `ok ${relative(r.lastSuccessfulTime)}` : undefined;
   return (
     <tr className={ROW} data-cronjob={`${r.namespace}/${r.name}`}>
-      <td className={`${bodyCell()} min-w-16 whitespace-normal wrap-anywhere`}>
-        <span className="flex items-center gap-2.5 @max-3xs:flex-col @max-3xs:items-start @max-3xs:gap-1">
+      <td className={`${bodyCell()} min-w-16 whitespace-normal wrap-anywhere @max-2xs:min-w-26`}>
+        <span className="flex items-center gap-2.5 @max-2xs:flex-col @max-2xs:items-start @max-2xs:gap-1">
           <Dial cronJob={r} />
           <span className="min-w-0">
             <Link
@@ -435,7 +435,7 @@ function Row({ cronJob: r, cluster, back }: { cronJob: CronJob; cluster: string;
         {last}
         {ok === undefined ? null : <span className="block text-2xs">{ok}</span>}
       </td>
-      <td className={`${bodyCell()} tabular-nums`}>
+      <td className={`${bodyCell()} tabular-nums @max-2xs:whitespace-normal`}>
         {h === undefined ? (
           <span className="text-muted" title="No collector answered for it">
             —
@@ -446,7 +446,7 @@ function Row({ cronJob: r, cluster, back }: { cronJob: CronJob; cluster: string;
               {h.failed} of {h.runs}
             </span>
             {h.lastFailure === undefined ? null : (
-              <span data-last-failure="" className="block text-2xs whitespace-nowrap text-muted">
+              <span data-last-failure="" className="block text-2xs whitespace-nowrap text-muted @max-2xs:whitespace-normal">
                 last {relative(h.lastFailure)}
               </span>
             )}

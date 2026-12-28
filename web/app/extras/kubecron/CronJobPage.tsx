@@ -351,12 +351,12 @@ function Runs({
             ) : (
               runs.map((r) => (
                 <tr key={r.id} data-run={r.id} aria-selected={r.id === selected} className={`${ROW} hover:bg-panel-2 ${r.id === log ? 'bg-panel-2' : ''}`}>
-                  <td className={bodyCell()}>
+                  <td className={`${bodyCell()} @max-xl:whitespace-normal`}>
                     <button type="button" onClick={() => onSelect(r.id)} className={`text-accent underline-offset-2 hover:underline ${focusRing}`}>
                       {momentOn(r.startedAt, day)}
                     </button>
                     {r.trigger === 'manual' ? (
-                      <span className="ml-1">
+                      <span className="ml-1 @max-xl:ml-0">
                         <Pill tone="warn" title="Started by hand: says nothing about whether the schedule fired.">
                           manual
                         </Pill>
@@ -377,7 +377,7 @@ function Runs({
                   <td className={`${bodyCell()} hidden tabular-nums @xl:table-cell`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
                   <td className={`${bodyCell()} hidden tabular-nums @xl:table-cell`}>{r.exitCode === undefined ? '—' : r.exitCode}</td>
                   {sampled ? <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{peak(r)}</td> : null}
-                  <td className={`${bodyCell()} text-right`}>
+                  <td className={`${bodyCell()} text-right @max-2xs:pl-0`}>
                     <LogToggle id={r.id} open={r.id === log} onToggle={() => onLog(r.id)} />
                   </td>
                 </tr>
