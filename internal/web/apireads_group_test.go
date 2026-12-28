@@ -117,6 +117,7 @@ func TestAGroupPageHoldsEveryKindOfItsHeading(t *testing.T) {
 	menu, _ := readMenu(t, s)
 	for label, added := range map[string]string{
 		"Workloads": "controllerrevisions.apps", "Network": "httproutes.gateway.networking.k8s.io",
+		"Configuration": "horizontalpodautoscalers", "Access Control": "rolebindings",
 	} {
 		heading := menuHeading(menu, label)
 		if heading == nil {

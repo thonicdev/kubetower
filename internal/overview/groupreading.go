@@ -1,0 +1,112 @@
+package overview
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+
+	"github.com/thonicdev/kubetower/internal/access"
+	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/resources"
+)
+
+// groupReading is a heading's page being read: the lists the page grades, whole,
+// and a count of every other kind.
+type groupReading struct {
+	Group
+	r     resources.Reader
+	scope resources.Scope
+	kinds []GroupKind
+	seen  []access.Visible
+	at    map[string]int
+}
+
+// groupList is one kind read whole. read fills what the page grades, and held is
+// how many of them are in the namespaces shown, once every list has answered.
+type groupList struct {
+	read func() (access.Visible, error)
+	held func() int
+}
+
+// readGroup reads the kinds of a page. lists is given the one namespace asked
+// for, empty for every one, and answers the kinds read whole, by slug.
+func readGroup(ctx context.Context, gate *access.Gate, client *cluster.Client, scope resources.Scope, kinds []GroupKind,
+	lists func(r resources.Reader, namespace string) map[string]groupList) (*groupReading, error) {
+	if client == nil || client.Clients == nil {
+		return nil, fmt.Errorf("no client for this cluster")
+	}
+	g := &groupReading{Group: Group{Collected: time.Now(), Tiles: make([]GroupTile, len(kinds))},
+		r: resources.ReaderFor(gate, client), scope: scope, kinds: kinds,
+		seen: make([]access.Visible, len(kinds)), at: make(map[string]int, len(kinds))}
+	namespace := ""
+	if len(scope.Chosen) == 1 {
+		namespace = scope.Chosen[0]
+	}
+	whole := lists(g.r, namespace)
+	tasks := make([]task, 0, len(kinds))
+	for i, kind := range kinds {
+		tile, visible := &g.Tiles[i], &g.seen[i]
+		tile.Slug = kind.Slug
+		g.at[kind.Slug] = i
+		read := func() {
+			tile.Total, tile.More, *visible, tile.Err = resources.CountObjects(ctx, g.r, kind.Question, scope)
+		}
+		if list, ok := whole[kind.Slug]; ok {
+			read = func() { *visible, tile.Err = list.read() }
+		}
+		tasks = append(tasks, guard(&tile.Err, "the list of "+kind.Slug, read))
+	}
+	gather(tasks...)
+	held := make(map[string]int, len(whole))
+	for slug, list := range whole {
+		held[slug] = list.held()
+	}
+	g.settle(ctx, g.r, scope, kinds, g.seen, held, nil)
+	return g, nil
+}
+
+// shown is a list of a page: read by list, kept to the namespaces chosen.
+func shown[T any](into *[]T, scope resources.Scope, namespaceOf func(*T) string, list func() ([]T, access.Visible, error)) groupList {
+	return groupList{
+		read: func() (seen access.Visible, err error) {
+			*into, seen, err = list()
+			return seen, err
+		},
+		held: func() int {
+			if namespaceOf != nil && len(scope.Chosen) > 1 {
+				*into = within(*into, scope.Chosen, namespaceOf)
+			}
+			return len(*into)
+		},
+	}
+}
+
+// answered runs fill for a kind that is on the page and was read.
+func (g *groupReading) answered(slug string, fill func(*GroupTile) []Trouble) {
+	if i, ok := g.at[slug]; ok && g.Tiles[i].Err == nil {
+		g.Trouble = append(g.Trouble, fill(&g.Tiles[i])...)
+	}
+}
+
+// unread is a kind this page could not read.
+func (g *groupReading) unread(slug string) bool {
+	i, ok := g.at[slug]
+	return !ok || g.Tiles[i].Err != nil
+}
+
+// knows is whether a list can be believed when it holds nothing for an object of
+// namespace: it was read, for that namespace. holds is the namespaces it has
+// something in, which is all that is certain of a list that was narrowed.
+func (g *groupReading) knows(slug, namespace string, holds map[string]bool) bool {
+	if g.unread(slug) || (namespace != "" && len(g.scope.Chosen) > 0 && !slices.Contains(g.scope.Chosen, namespace)) {
+		return false
+	}
+	return !g.seen[g.at[slug]].Filtered() || holds[namespace]
+}
+
+// done is the page, worst first.
+func (g *groupReading) done() Group {
+	sortTrouble(g.Trouble)
+	return g.Group
+}
