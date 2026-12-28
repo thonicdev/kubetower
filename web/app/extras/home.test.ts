@@ -14,6 +14,7 @@ import type { Counts, Overview as Certificates } from './certmanager/data';
 import { home as postgres, stateOf as cnpg } from './cnpg/home';
 import { cnpg as postgresExtra } from './cnpg';
 import type { Overview as Postgres, Summary as PostgresCluster } from './cnpg/data';
+import { dns as dnsExtra } from './dns';
 import { stateOf as dns } from './dns/home';
 import type { Stats } from './dns/data';
 import { stateOf as events } from './events/home';
@@ -184,6 +185,29 @@ it('Postgres says what fails before what is late', () => {
   expect(of([one({ backup: { state: 'never', late: false } }), one()])).toEqual({ level: 'warn', text: '1 never backed up' });
 });
 
+/** The page of the extras, with a healthy one beside `one`, whose first request answers `reply`. */
+async function pageBeside(one: Extension, path: string, reply: { status: number; body: unknown }): Promise<{ said: string; fine: boolean }> {
+  const calm: Extension = { key: 'calm', nav: { label: 'Calm', path: 'x/calm' }, routes: [], home: () => Promise.resolve({ level: 'ok', text: '9 healthy' }) };
+  const items = [calm, one].map((each) => ({ text: each.nav.label, href: `/c/prod/x/${each.key}` }));
+  stubFetch({
+    '/api/session': { body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' } },
+    '/api/clusters': { body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] } },
+    '/api/c/prod/extensions': { body: { state: 'ok', items: [] } },
+    '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [{ key: 'extra', label: 'Extra', deferred: false, items }] } } },
+    '/api/c/prod/nav/occupancy': { body: { state: 'ok', data: { kinds: {} } } },
+    '/api/c/prod/namespaces': { body: { state: 'ok', items: [] } },
+    [path]: reply,
+  });
+  mountApp('/c/prod/group/extra', [calm, one]);
+  const tile = await waitFor(() => {
+    expect(document.querySelector('[aria-label="Extras"]')?.getAttribute('aria-busy')).toBe('false');
+    const found = document.querySelector(`[data-extra-tile="${one.key}"]`);
+    if (found === null) throw new Error('no tile yet');
+    return found;
+  });
+  return { said: tile.textContent, fine: document.querySelector('[data-group-fine]') !== null };
+}
+
 describe('Postgres with no list to judge', () => {
   const refusal = (status: number, code: string) => ({ status, body: { code, message: 'no' } });
   const answered = ({ status, body }: ReturnType<typeof refusal>) => {
@@ -201,23 +225,9 @@ describe('Postgres with no list to judge', () => {
     [404, 'kind_unknown', 'Not installed', true],
     [502, 'kind_unresolved', 'Not read', false],
   ] as const)('leaves the page of the extras fine only where it is known to be absent: %i %s', async (status, code, said, fine) => {
-    const calm: Extension = { key: 'calm', nav: { label: 'Calm', path: 'x/calm' }, routes: [], home: () => Promise.resolve({ level: 'ok', text: '9 healthy' }) };
-    const items = [calm, postgresExtra].map((one) => ({ text: one.nav.label, href: `/c/prod/x/${one.key}` }));
-    stubFetch({
-      '/api/session': { body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' } },
-      '/api/clusters': { body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] } },
-      '/api/c/prod/extensions': { body: { state: 'ok', items: [] } },
-      '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [{ key: 'extra', label: 'Extra', deferred: false, items }] } } },
-      '/api/c/prod/nav/occupancy': { body: { state: 'ok', data: { kinds: {} } } },
-      '/api/c/prod/namespaces': { body: { state: 'ok', items: [] } },
-      '/x/prod/cnpg/': refusal(status, code),
-    });
-    mountApp('/c/prod/group/extra', [calm, postgresExtra]);
-    await waitFor(() => {
-      expect(document.querySelector('[aria-label="Extras"]')?.getAttribute('aria-busy')).toBe('false');
-      expect(document.querySelector('[data-extra-tile="cnpg"]')?.textContent).toContain(said);
-    });
-    expect(document.querySelector('[data-group-fine]') !== null).toBe(fine);
+    const page = await pageBeside(postgresExtra, '/x/prod/cnpg/', refusal(status, code));
+    expect(page.said).toContain(said);
+    expect(page.fine).toBe(fine);
   });
 });
 
@@ -308,6 +318,18 @@ it('DNS says the figure past its threshold', () => {
   expect(of({ pods: [pod({})], zones: [zone], upstreams: [upstream(0)] })).toEqual({ level: 'ok', text: '120 QPS' });
   expect(of({ state: 'no-prometheus' })).toEqual({ level: 'off', text: 'Prometheus absent' });
   expect(of({ state: 'unreadable' })).toEqual({ level: 'unknown', text: 'Unreadable' });
+});
+
+it('DNS is not known where CoreDNS is there and nothing measures it, and the page is not fine over it', async () => {
+  const empty = { state: 'empty', span: '1h', pods: [], upstreams: [] } as unknown as Stats;
+  expect(dns({ ...empty, namespace: 'kube-system' })).toEqual({ level: 'unknown', text: 'No metrics' });
+  expect(dns(empty)).toEqual({ level: 'off', text: 'No CoreDNS' });
+  for (const [namespace, said, fine] of [['kube-system', 'No metrics', false], ['', 'No CoreDNS', true]] as const) {
+    const page = await pageBeside(dnsExtra, '/x/prod/dns/stats', { status: 200, body: { ...empty, namespace } });
+    expect(page.said).toContain(said);
+    expect(page.fine).toBe(fine);
+    cleanup();
+  }
 });
 
 it('Event Intelligence is fine only over all the events and the pods', () => {

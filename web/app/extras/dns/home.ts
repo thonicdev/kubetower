@@ -8,7 +8,9 @@ export const home = async (cluster: string, signal: AbortSignal): Promise<Extens
 
 export function stateOf(stats: Stats): ExtensionState {
   const word = stateWord(stats);
-  if (word !== null) return { level: stats.state === 'unreadable' ? 'unknown' : 'off', text: word };
+  // CoreDNS is there and nothing measures it: that is not known, where no CoreDNS is an answer.
+  const unmeasured = stats.state === 'empty' && (stats.namespace ?? '') !== '';
+  if (word !== null) return { level: stats.state === 'unreadable' || unmeasured ? 'unknown' : 'off', text: word };
   const now = stats.now;
   const upstreams = upstreamBars(stats, 'qps', false);
   const silent = upstreams.filter((bar) => bar.word !== undefined).length;

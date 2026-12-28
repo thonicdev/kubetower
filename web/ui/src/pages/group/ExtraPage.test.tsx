@@ -132,6 +132,17 @@ describe('the page of the extras', () => {
     expect(page.querySelector('[data-extra-off] a')?.getAttribute('title')).toBe('It needs a newer cluster.');
   });
 
+  it.each([
+    ['not_served', true],
+    ['permission', true],
+    ['unreviewable', false],
+  ] as const)('is fine beside one that cannot open here only where that is an answer: %s', async (code, said) => {
+    const page = await open([extra('calm', says({ level: 'ok', text: '9 healthy' }))], [{ key: 'spare', label: 'Spare', enabled: true, unavailable: { code, reason: 'no' } }]);
+    await waitFor(() => {
+      expect([tiles(page), fine(page)]).toEqual([['calm9 healthy', 'SpareUnavailable'], said]);
+    });
+  });
+
   it('keeps the answers of each cluster apart', async () => {
     const page = await open([extra('one', (cluster) => Promise.resolve({ level: 'ok', text: `of ${cluster}` }))]);
     await waitFor(() => {

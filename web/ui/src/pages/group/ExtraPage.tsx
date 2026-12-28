@@ -41,13 +41,15 @@ export function ExtraPage({ cluster }: { cluster: string }): ReactNode {
     return level === undefined ? rank('ok') : level === 'off' ? rank('ok') + 1 : rank(level);
   };
   const ordered = ready ? [...items].sort((a, b) => place(a.key) - place(b.key)) : items;
-  // Gone with the first answer that is not fine, and back only once a whole round is.
-  const fine = ready && nothingWrong(states) && (before === undefined || nothingWrong(before));
   // One that is not in the menu when it is on has no tile when it is off.
   const known = new Set([...items.map((one) => one.key), ...extensions.filter((one) => one.nav.menu === false).map((one) => one.key)]);
   const off = (listing?.state === 'ok' ? listing.items : [])
     .filter((one) => !known.has(one.key) && (!one.enabled || one.unavailable !== undefined))
     .sort((a, b) => a.label.localeCompare(b.label));
+  // Whether the person may use it could not be told, so nothing of it was: a refusal is an answer, and this is none.
+  const untold = off.some((one) => one.enabled && one.unavailable?.code === 'unreviewable');
+  // Gone with the first answer that is not fine, and back only once a whole round is.
+  const fine = ready && !untold && nothingWrong(states) && (before === undefined || nothingWrong(before));
   return (
     <div className="flex w-full min-w-0 flex-col gap-4 p-4" data-group-page="extra">
       <header className="flex flex-wrap items-center gap-3">
