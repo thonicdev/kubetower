@@ -28,7 +28,8 @@
 //     the answer wrong and contradict the gate that mounted it.
 //   - **No template or rendering surface.** An extension renders its own
 //     responses.
-//   - **No write door beyond ConfirmToken and RefreshApplication.** Writes go through the core's single
+//   - **No write door beyond ConfirmToken, RefreshApplication and
+//     SetResources.** Writes go through the core's single
 //     guarded path, and a second one is the thing that path exists to prevent.
 //   - **No unreviewed read.** The clients Client hands out answer discovery
 //     and nothing else, at run time: an object read or a change sent through
@@ -591,4 +592,29 @@ type Host interface {
 	// classifiable with errors.Is: ErrDenied when the cluster says no,
 	// ErrUnreviewable when the console could not ask.
 	RefreshApplication(r *http.Request, cluster, namespace, name string) error
+
+	// SetResources sets the request, the limit, or both, of one resource of
+	// one container of one workload, or shows what that would do.
+	//
+	// KubeAdjust: a suggestion applied from the page. **As narrow as
+	// RefreshApplication**: the kinds, the resources and the two fields are
+	// the core's list (ResourceChange), and nothing else of the object can be
+	// named - not a general patch.
+	//
+	// **Two steps.** A Preview makes the dry run and answers what the
+	// container asks for now, how the workload would restart, and a Pin. The
+	// write needs that Pin, and is refused with ErrChanged when the object is
+	// no longer the one previewed. The extension's route holds the second step
+	// to ConfirmToken before it calls this.
+	//
+	// **Reviewed for the person asking**, as `patch` and `get` on the
+	// workload, before anything of it is read, and through the console's one
+	// guarded write path: the read-only guardrail, a dry run, the audit record
+	// and the `write:` line. A refusal is classifiable with errors.Is:
+	// ErrReadOnly, ErrDenied, ErrUnreviewable, ErrChanged, ErrRefused when
+	// the cluster would not take the change, ErrUnmade when the console does
+	// not ask for it, ErrNoChange when it is already in place, ErrUnanswered
+	// when it was sent and whether it happened is not known, and
+	// ErrUnknownCluster.
+	SetResources(r *http.Request, cluster string, change ResourceChange) (ResourceOutcome, error)
 }
