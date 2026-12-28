@@ -169,8 +169,16 @@ function PolicyBlock({ yaml }: { yaml: string }): ReactNode {
         <span className="text-2xs font-bold tracking-wide text-muted uppercase">NetworkPolicy</span>
         <CopyButton value={yaml} label="Copy" selectRef={ref} />
       </div>
-      <pre ref={ref} className="max-h-screen overflow-auto font-mono text-2xs leading-snug whitespace-pre text-fg">
-        {yaml}
+      <pre ref={ref} className="max-h-screen overflow-y-auto font-mono text-2xs leading-snug whitespace-pre-wrap [overflow-wrap:anywhere] text-fg">
+        {/* A line that wraps goes on under its own text, or its rest would read as a line of another level. */}
+        {yaml.split('\n').map((line, i) => {
+          const hang = line.search(/\S|$/) + 2;
+          return (
+            <span key={i} className="block" style={{ paddingLeft: `${String(hang)}ch`, textIndent: `-${String(hang)}ch` }}>
+              {`${line}\n`}
+            </span>
+          );
+        })}
       </pre>
     </div>
   );

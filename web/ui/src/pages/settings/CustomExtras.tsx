@@ -5,7 +5,6 @@ import { copyText } from '../../components/CopyButton';
 import { Dialog, dialogFoot } from '../../components/Dialog';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
-import { TileGrid } from '../../components/Tile';
 import { focusRingTight } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
 import {
@@ -24,12 +23,13 @@ import {
   type CustomViewDecl,
   type ShownState,
 } from '../custom/data';
-import { EmblemBox, failure, NotRefreshed, WriteFailure } from './extraParts';
+import { ExtraSwitch, failure, NotRefreshed, WriteFailure } from './extraParts';
+import { ExtraTile, ExtraTiles, GIVES_WAY, SWITCH_SAYS_IT, TILE_PRESS, TilePress } from './ExtraTile';
 
 /**
  * Settings › Extra › Custom: the person's own extras (`pages/custom/data.ts`).
- * One card each - name, id and version, state, origin, short hash - and the
- * buttons its state allows: a proposal is reviewed then installed, an update
+ * One tile each - name, state, version - and the buttons its state allows;
+ * its name opens About, with its id, origin, hash and all it reads: a proposal is reviewed then installed, an update
  * that reads more is shown as its difference before it is installed, an
  * installed extra is turned off and on, and anything is removed after a
  * confirmation. Drawn only where the console offers custom extras (the
@@ -38,7 +38,7 @@ import { EmblemBox, failure, NotRefreshed, WriteFailure } from './extraParts';
 export function CustomExtras({ cluster }: { cluster: string }): ReactNode {
   const list = useCustomExtras();
   const write = useCustomWrite();
-  const [open, setOpen] = useState<{ what: 'review' | 'update' | 'remove'; id: string; version: string } | null>(null);
+  const [open, setOpen] = useState<{ what: 'about' | 'review' | 'update' | 'remove'; id: string; version: string } | null>(null);
   const [unread, setUnread] = useState(false);
   const [copied, setCopied] = useState<'copied' | 'refused' | null>(null);
   const file = useRef<HTMLInputElement>(null);
@@ -146,23 +146,32 @@ export function CustomExtras({ cluster }: { cluster: string }): ReactNode {
       {write.error === null ? null : <WriteFailure error={write.error} />}
 
       {items.length === 0 ? null : (
-        <TileGrid label="Custom extras" density="emblem">
+        <ExtraTiles label="Custom extras">
           {items.map((extra) => (
             <CustomCard
               key={`${extra.id}@${extra.version}@${extra.state}`}
               cluster={cluster}
               extra={extra}
               pending={write.isPending}
+              onAbout={() => setOpen({ what: 'about', id: extra.id, version: extra.version })}
               onReview={() => setOpen({ what: 'review', id: extra.id, version: extra.version })}
               onUpdate={() => setOpen({ what: 'update', id: extra.id, version: extra.version })}
               onRemove={() => setOpen({ what: 'remove', id: extra.id, version: extra.version })}
               onEnable={(enabled) => write.mutate({ act: 'enable', id: extra.id, enabled })}
             />
           ))}
-        </TileGrid>
+        </ExtraTiles>
       )}
 
-      {opened === undefined || open === null ? null : open.what === 'review' ? (
+      {opened === undefined || open === null ? null : open.what === 'about' ? (
+        <AboutDialog
+          cluster={cluster}
+          extra={opened}
+          pending={write.isPending}
+          onClose={() => setOpen(null)}
+          onRemove={() => setOpen({ what: 'remove', id: opened.id, version: opened.version })}
+        />
+      ) : open.what === 'review' ? (
         <ReviewDialog
           extra={opened}
           installed={
@@ -249,6 +258,7 @@ function CustomCard({
   cluster,
   extra,
   pending,
+  onAbout,
   onReview,
   onUpdate,
   onRemove,
@@ -257,6 +267,7 @@ function CustomCard({
   cluster: string;
   extra: CustomExtra;
   pending: boolean;
+  onAbout: () => void;
   onReview: () => void;
   onUpdate: () => void;
   onRemove: () => void;
@@ -264,107 +275,135 @@ function CustomCard({
 }): ReactNode {
   const state = shownState(extra);
   const active = state === 'active';
+  const installed = active || state === 'disabled';
   return (
-    <li
-      data-custom-extra={extra.id}
-      data-custom-version={extra.version}
-      className={`flex min-w-0 flex-col rounded-xl border bg-panel ${state === 'to review' ? 'border-accent' : 'border-line'}`}
-    >
-      <EmblemBox of={extra.id} state={active ? 'on' : 'off'} />
-      <div className="flex flex-1 flex-col gap-2.5 p-3">
-        <div className="min-w-0">
-          <h3 className="truncate text-sm font-medium text-fg" title={extra.name}>
-            {extra.name}
-          </h3>
-          {/* The version stays whole: the id gives way before it. */}
-          <p className="flex min-w-0 font-mono text-xs whitespace-pre text-muted" title={`${extra.id} ${extra.version}`}>
-            <span className="truncate">{extra.id}</span>
-            <span className="max-w-3/4 shrink-0 truncate" data-custom-version-shown=""> · {extra.version}</span>
-          </p>
-          <div className="mt-2 flex min-w-0 flex-wrap items-center gap-1" data-custom-badges="">
+    <ExtraTile
+      data={{ 'data-custom-extra': extra.id, 'data-custom-version': extra.version }}
+      emblem={undefined}
+      of={extra.id}
+      state={active ? 'on' : 'off'}
+      name={extra.name}
+      anyLength
+      onAbout={onAbout}
+      accent={state === 'to review'}
+      badges={
+        <>
+          {installed ? (
+            <span data-custom-state={state} className={SWITCH_SAYS_IT}>
+              {active ? 'On' : 'Off'}
+            </span>
+          ) : (
             <StatePill extra={extra} />
-            {extra.origin === undefined ? null : (
-              <span data-custom-origin={extra.origin}>
-                <Pill neutral="muted">{extra.origin === 'claude' ? 'Claude' : 'file'}</Pill>
+          )}
+          {extra.update === undefined ? (
+            <span className={`font-mono ${GIVES_WAY}`} title={extra.updates === undefined ? `${extra.id} ${extra.version}` : `${extra.id} ${extra.updates} → ${extra.version}`}>
+              <span className="truncate" data-custom-version-shown="">
+                {extra.updates === undefined ? extra.version : `→ ${extra.version}`}
               </span>
-            )}
-            {state === 'to review' && extra.proposedAt !== undefined ? (
-              <span data-custom-proposed={extra.proposedAt} className="font-mono">
-                <Pill neutral="muted" title={extra.proposedAt}>
-                  {dayOf(extra.proposedAt)}
-                </Pill>
-              </span>
-            ) : null}
-            <span data-custom-hash={extra.sha256} className="font-mono">
-              <Pill neutral="muted" title={`sha256 ${extra.sha256}`}>
-                {shortHash(extra.sha256)}
+            </span>
+          ) : (
+            <span data-custom-held={extra.update.version}>
+              <Pill tone="warn" title={`${extra.version} → ${extra.update.version}`}>
+                {extra.update.version} held
               </Pill>
             </span>
-            {extra.updates === undefined ? null : (
-              <span data-custom-updates={extra.updates}>
-                <Pill neutral="muted" title={`Replaces ${extra.updates}`}>
-                  ← {extra.updates}
-                </Pill>
-              </span>
-            )}
-            {extra.update === undefined ? null : (
-              <span data-custom-held={extra.update.version}>
-                <Pill tone="warn" title={`sha256 ${extra.update.sha256}`}>
-                  {extra.update.version} held
-                </Pill>
-              </span>
-            )}
-          </div>
-        </div>
-
-        <div className="mt-auto flex flex-wrap items-center gap-2 border-t border-line pt-2.5">
-          {state === 'to review' ? (
-            <button type="button" onClick={onReview} disabled={pending} data-custom-review="" className={BUTTON}>
-              <Icon name="info" />
-              Review
-            </button>
-          ) : null}
-          {extra.update !== undefined && (active || state === 'disabled') ? (
-            <button type="button" onClick={onUpdate} disabled={pending} data-custom-update="" className={BUTTON}>
-              <Icon name="refresh" />
-              Update
-            </button>
-          ) : null}
-          {active ? (
-            <button type="button" onClick={() => onEnable(false)} disabled={pending} data-custom-disable="" className={BUTTON}>
-              <Icon name="pause" />
-              Disable
-            </button>
-          ) : null}
-          {state === 'disabled' ? (
-            <button type="button" onClick={() => onEnable(true)} disabled={pending} data-custom-enable="" className={BUTTON}>
-              <Icon name="play" />
-              Enable
-            </button>
-          ) : null}
-          <button
-            type="button"
-            onClick={onRemove}
-            disabled={pending}
-            aria-label={`Remove ${extra.name}`}
-            data-custom-remove=""
-            className={BUTTON}
-          >
-            <Icon name="trash" />
-            Remove
-          </button>
+          )}
+        </>
+      }
+      presses={
+        <>
           {active ? (
             <Link
               to={`/c/${encodeURIComponent(cluster)}/x/custom/${encodeURIComponent(extra.id)}`}
+              title="Open"
+              aria-label={`Open ${extra.name}`}
               data-custom-open=""
-              className={`ml-auto rounded-md text-xs text-accent underline-offset-2 hover:underline ${focusRingTight}`}
+              className={`${TILE_PRESS} text-muted`}
             >
+              <Icon name="external" />
+            </Link>
+          ) : null}
+          {extra.update !== undefined && installed ? (
+            <TilePress icon="refresh" title="Update" label={`Update ${extra.name}`} onClick={onUpdate} disabled={pending} data={{ 'data-custom-update': '' }} />
+          ) : null}
+          {/* On a phone Remove is in About. */}
+          <TilePress icon="trash" title="Remove" label={`Remove ${extra.name}`} onClick={onRemove} disabled={pending} data={{ 'data-custom-remove': '' }} className="max-sm:hidden" />
+        </>
+      }
+      control={
+        installed ? (
+          <ExtraSwitch on={active} label={extra.name} disabled={false} pending={pending} onToggle={() => onEnable(!active)} />
+        ) : state === 'to review' ? (
+          <button type="button" onClick={onReview} disabled={pending} aria-label={`Review ${extra.name}`} data-custom-review="" className={REVIEW}>
+            Review
+          </button>
+        ) : null
+      }
+    />
+  );
+}
+
+const REVIEW = `rounded-md border border-accent/50 px-2 py-px text-xs text-fg hover:bg-panel-2 disabled:opacity-50 ${focusRingTight}`;
+
+/** About one custom extra: which file it is, where it came from, what is wrong
+ *  with it, and all it reads. Its page is opened and it is removed from here
+ *  too. */
+function AboutDialog({
+  cluster,
+  extra,
+  pending,
+  onClose,
+  onRemove,
+}: {
+  cluster: string;
+  extra: CustomExtra;
+  pending: boolean;
+  onClose: () => void;
+  onRemove: () => void;
+}): ReactNode {
+  return (
+    <Dialog title={extra.name} onClose={onClose} layer={KeyLayer.Dialog} size="wide">
+      <div className="flex min-w-0 flex-col gap-3" data-custom-about={extra.id}>
+        <Identity extra={extra} version={extra.updates === undefined ? extra.version : `${extra.updates} → ${extra.version}`} sha256={extra.sha256}>
+          <StatePill extra={extra} />
+          {shownState(extra) === 'to review' && extra.proposedAt !== undefined ? (
+            <span data-custom-proposed={extra.proposedAt} className="font-mono">
+              <Pill neutral="muted" title={extra.proposedAt}>
+                {dayOf(extra.proposedAt)}
+              </Pill>
+            </span>
+          ) : null}
+          {extra.update === undefined ? null : (
+            <span data-custom-about-held="">
+              <Pill tone="warn" title={`sha256 ${extra.update.sha256}`}>
+                {extra.update.version} held
+              </Pill>
+            </span>
+          )}
+        </Identity>
+        {extra.reasons === undefined || extra.reasons.length === 0 ? null : (
+          <ul className="flex flex-col gap-1 text-xs break-words text-bad" data-custom-reasons="">
+            {extra.reasons.map((reason) => (
+              <li key={reason}>{reason}</li>
+            ))}
+          </ul>
+        )}
+        {extra.manifest === undefined ? null : <ManifestTables manifest={extra.manifest} />}
+        <div className={`flex items-center justify-end gap-2 ${dialogFoot}`}>
+          <button type="button" onClick={onRemove} disabled={pending} data-custom-about-remove="" className={`mr-auto ${DANGER}`}>
+            Remove
+          </button>
+          <button type="button" onClick={onClose} className={CANCEL}>
+            Close
+          </button>
+          {shownState(extra) === 'active' ? (
+            <Link to={`/c/${encodeURIComponent(cluster)}/x/custom/${encodeURIComponent(extra.id)}`} data-custom-about-open="" className={PRIMARY}>
               Open
             </Link>
           ) : null}
         </div>
       </div>
-    </li>
+    </Dialog>
   );
 }
 
@@ -498,7 +537,7 @@ export function DiffList({ diff }: { diff: CustomDiff }): ReactNode {
   );
 }
 
-function Identity({ extra, version, sha256 }: { extra: CustomExtra; version: string; sha256: string }): ReactNode {
+function Identity({ extra, version, sha256, children }: { extra: CustomExtra; version: string; sha256: string; children?: ReactNode }): ReactNode {
   return (
     <p className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
       <code className="font-mono">
@@ -509,7 +548,12 @@ function Identity({ extra, version, sha256 }: { extra: CustomExtra; version: str
           {shortHash(sha256)}
         </Pill>
       </span>
-      {extra.origin === undefined ? null : <Pill neutral="muted">{extra.origin === 'claude' ? 'Claude' : 'file'}</Pill>}
+      {extra.origin === undefined ? null : (
+        <span data-custom-origin={extra.origin}>
+          <Pill neutral="muted">{extra.origin === 'claude' ? 'Claude' : 'file'}</Pill>
+        </span>
+      )}
+      {children}
     </p>
   );
 }

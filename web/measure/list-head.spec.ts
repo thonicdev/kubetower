@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
 
 /**
- * `?scene=state-head`: the head of an extra's page with names of one word,
+ * `?scene=list-head`: the head of an extra's page with names of one word,
  * longer than a phone is wide. Nothing is wider than the page, the focus stays
  * on it when the chip that has it goes, and a link is drawn in the blue of text
  * by the stylesheet as it is built, not as `theme.css` is written.
@@ -11,12 +11,12 @@ import { sideways } from './sideways';
 for (const width of [320, 390, 820, 1280]) {
   test(`the head of a page holds in ${String(width)} px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
-    await page.goto('/?scene=state-head');
-    const head = page.locator('[data-state-head]');
+    await page.goto('/?scene=list-head');
+    const head = page.locator('[data-list-head]');
     await head.waitFor();
     const within = await page.evaluate(() => {
       const root = document.scrollingElement as HTMLElement;
-      const past = [...document.querySelectorAll('[data-state-head] *')].filter((e) => e.closest('[data-filters] > li') === null && e.getBoundingClientRect().right > root.clientWidth);
+      const past = [...document.querySelectorAll('[data-list-head] *')].filter((e) => e.closest('[data-filters] > li') === null && e.getBoundingClientRect().right > root.clientWidth);
       return past.length;
     });
     expect(within).toBe(0);
@@ -113,7 +113,7 @@ test('above a phone the filters take the lines they need', async ({ page }) => {
 });
 
 test('the focus stays on the head when the chip that has it goes', async ({ page }) => {
-  await page.goto('/?scene=state-head');
+  await page.goto('/?scene=list-head');
   await page.locator('[data-part="archiving"]').focus();
   // The one after it takes its place.
   const keys = await page.locator('[data-part]').evaluateAll((all) => all.map((e) => String(e.getAttribute('data-part'))));
@@ -125,11 +125,11 @@ test('the focus stays on the head when the chip that has it goes', async ({ page
 });
 
 test('a chip says its state, its count and its name', async ({ page }) => {
-  await page.goto('/?scene=state-head');
+  await page.goto('/?scene=list-head');
   await expect(page.locator('[data-part="paused"]')).toHaveAccessibleName('Off 2 Paused');
 });
 
 test("a link is drawn in the text's blue", async ({ page }) => {
-  await page.goto('/?scene=state-head');
+  await page.goto('/?scene=list-head');
   await expect(page.locator('[data-link]')).toHaveCSS('color', 'rgb(110, 160, 255)');
 });

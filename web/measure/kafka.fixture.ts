@@ -461,6 +461,12 @@ export const kafkaManyAnswers = (cluster: string, n: number): Readonly<Record<st
   return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/`]: { ...OVERVIEW, clusters } };
 };
 
+/** Five of one broker, all ready, of two versions. */
+export const kafkaFiveAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
+  const one = (namespace: string, name: string, version = '4.4.0') => summary(namespace, name, { version, brokers: 1, controllers: 1 });
+  return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/`]: { ...OVERVIEW, clusters: [one('shop', 'events', '4.3.0'), one('logs', 'intake'), one('metrics', 'telemetry'), one('delivery', 'tracking', '4.3.0'), one('search', 'indexing')] } };
+};
+
 /** `n` ready clusters and a paused one, each with a warning. */
 export const kafkaWarnedAnswers = (cluster: string, n: number): Readonly<Record<string, unknown>> => {
   const [, paused, , calm] = OVERVIEW.clusters;

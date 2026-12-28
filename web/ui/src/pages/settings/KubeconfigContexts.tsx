@@ -187,8 +187,12 @@ function Row({ context, cluster }: { context: KubeconfigContext; cluster: Cluste
       <td className={`${bodyCell()} hidden sm:table-cell`} title={context.file}>
         {fileName(context.file)}
       </td>
-      <td className={`${bodyCell()} hidden font-mono sm:table-cell`}>{context.cluster ?? '—'}</td>
-      <td className={`${bodyCell()} hidden font-mono sm:table-cell`}>{context.server ?? '—'}</td>
+      <td className={`${bodyCell()} hidden truncate font-mono sm:table-cell md:max-w-[min(--spacing(72),calc(18vw_-_--spacing(8.9)))]`} title={context.cluster}>
+        {context.cluster ?? '—'}
+      </td>
+      <td className={`${bodyCell()} hidden truncate font-mono sm:table-cell md:max-w-[min(--spacing(72),calc(82vw_-_--spacing(140.1)))]`} title={context.server}>
+        {context.server ?? '—'}
+      </td>
       <td className={bodyCell()}>
         {shadowed ? (
           <DetailTip text={`${context.name} is taken from an earlier file`}>

@@ -21,7 +21,7 @@ function clear({ currentTarget: line, target }: FocusEvent<HTMLUListElement>): v
  * ends between two filters. The one picked is brought into view, and one reached
  * from the keyboard clears the fade.
  */
-export function ChipLine({ label, picked, gap = 'gap-2', children }: { label: string; picked: string; gap?: string; children: ReactNode }): ReactNode {
+export function ChipLine({ label, picked, children }: { label: string; picked: string; children: ReactNode }): ReactNode {
   const line = useRef<HTMLUListElement>(null);
   const [more, setMore] = useState({ before: false, after: false });
   useEffect(() => {
@@ -50,7 +50,7 @@ export function ChipLine({ label, picked, gap = 'gap-2', children }: { label: st
   }, [picked]);
   return (
     <div className="relative min-w-0 max-sm:-mx-1">
-      <ul ref={line} onFocus={clear} data-filters="" aria-label={label} className={`flex ${gap} max-sm:-my-1 max-sm:scroll-px-10 max-sm:overflow-x-auto max-sm:px-1 max-sm:py-1 max-sm:[scrollbar-width:none] sm:flex-wrap`}>
+      <ul ref={line} onFocus={clear} data-filters="" aria-label={label} className={`flex gap-x-1 sm:gap-x-2 max-sm:-my-1 max-sm:scroll-px-10 max-sm:overflow-x-auto max-sm:px-1 max-sm:py-1 max-sm:[scrollbar-width:none] sm:flex-wrap`}>
         {children}
       </ul>
       {more.before ? <span aria-hidden="true" data-more="before" className={`${FADE} left-0 bg-linear-to-r`}><Icon name="chevron" className="size-3 rotate-180" /></span> : null}
