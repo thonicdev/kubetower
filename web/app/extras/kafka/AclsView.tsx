@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { FilterBox, FilterTile, Pending, Pill, TileGrid, Windowed, btnSecondary, useUrlParameter } from '@kubetower/ui';
+import { Breakable, FilterBox, FilterTile, Pending, Pill, TileGrid, Windowed, btnSecondary, useUrlParameter } from '@kubetower/ui';
 
 import { aclsQuery, type Principal, type Rule, type Rules } from './data';
 import { count } from './parts';
@@ -68,7 +68,7 @@ function List({ d, reread, reading }: { d: Rules; reread: () => void; reading: b
         {d.superUsers.map((s) => (
           <dd key={s} className="max-w-full">
             <Pill title="No rule stops them">
-              <span className="break-all">{s}</span>
+              <span className="wrap-anywhere">{s}</span>
             </Pill>
           </dd>
         ))}
@@ -103,7 +103,7 @@ function List({ d, reread, reading }: { d: Rules; reread: () => void; reading: b
       </TileGrid>
       {supers}
       {notes}
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         {again}
         <FilterBox name="acl" value={filter} onChange={setFilter} label="Filter the rules by principal or resource" placeholder="Principal or resource" />
       </div>
@@ -133,7 +133,7 @@ function PrincipalCard({ p, marked }: { p: Principal; marked: boolean }): ReactN
   return (
     <li className="overflow-hidden rounded-lg border border-line bg-panel" data-principal={p.name}>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line px-3 py-2 text-sm">
-        <h2 className="min-w-0 font-medium break-all">{p.name}</h2>
+        <h2 className="min-w-0 font-medium wrap-anywhere">{p.name}</h2>
         {p.super === true ? <Pill title="No rule stops them">Super user</Pill> : null}
         {p.user === undefined ? null : <Pill neutral="muted">KafkaUser {p.user}</Pill>}
       </div>
@@ -161,12 +161,12 @@ function RuleRow({ r, marked }: { r: Rule; marked: boolean }): ReactNode {
     >
       <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
         <span className="text-xs text-muted">{r.resource}</span>
-        {r.resource === 'cluster' ? null : <span className="min-w-0 break-all">{r.name}</span>}
+        {r.resource === 'cluster' ? null : <span className="min-w-0 wrap-anywhere"><Breakable text={r.name} /></span>}
         {r.pattern === 'literal' ? null : <span className="text-xs text-muted">{r.pattern}</span>}
-        {r.host === '*' ? null : <span className="text-xs break-all text-muted">from {r.host}</span>}
+        {r.host === '*' ? null : <span className="text-xs wrap-anywhere text-muted">from <Breakable text={r.host} /></span>}
       </span>
       <span className="col-span-2 row-start-2 text-xs text-muted md:col-span-1 md:row-start-auto md:text-sm">{r.operations.join(', ')}</span>
-      <span className="col-start-2 row-start-1 flex flex-wrap justify-end gap-1 md:col-start-3">
+      <span className="col-start-2 row-start-1 flex flex-wrap justify-end gap-1 max-sm:flex-col max-sm:items-end md:col-start-3">
         {marked && !r.declared ? (
           <Pill tone="warn" title="No KafkaUser declares it">
             Not declared
