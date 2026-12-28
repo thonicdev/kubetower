@@ -161,6 +161,7 @@ describe('the Storage Inspector page', () => {
     stub({ [ROUTE]: { body: { ...STORAGE_OVERVIEW, complete: false, volumesRead: { state: 'refused', message: 'Refused' } } } });
     mount('x/storage?show=volumes');
     await waitFor(() => expect(kind('volumes')?.textContent).toBe('Volumes –'));
+    expect(kind('volumes')?.getAttribute('title')).toBe('Not read');
     expect(kind('classes')?.textContent).toBe(`Classes ≥ ${String(STORAGE_OVERVIEW.counts.classes)}`);
     expect(document.querySelector('[data-section="refused"]')?.textContent).toBe('Refused');
   });

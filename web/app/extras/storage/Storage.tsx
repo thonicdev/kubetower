@@ -285,7 +285,7 @@ export function Claims({ cluster, data, rows }: { cluster: string; data: Overvie
                       ) : null}
                       {/* On a phone the state is under the name, not past the edge. */}
                       <span data-narrow-state="" className="block sm:hidden">
-                        <Troubles of={troublesOf(c)} />
+                        <Troubles of={troublesOf(c)} small />
                       </span>
                     </span>
                   </span>
@@ -405,7 +405,6 @@ export function Classes({ cluster, data, rows }: { cluster: string; data: Overvi
         <thead className="bg-panel">
           <tr className={HEAD_ROW}>
             <th className={`${headCell()} ${FIRST_HEAD}`}>Class</th>
-            <th className={headCell()}>State</th>
             <th className={headCell()}>Provisioner</th>
             <th className={headCell()}>Reclaim</th>
             <th className={headCell()}>Binding</th>
@@ -425,9 +424,7 @@ export function Classes({ cluster, data, rows }: { cluster: string; data: Overvi
                   {k.default ? <Pill tone="info">default</Pill> : null}
                   {k.expansion ? <Pill title="allowVolumeExpansion">expand</Pill> : null}
                 </span>
-              </td>
-              <td className={bodyCell()}>
-                <Troubles of={stateOf(undefined, k.orphan)} />
+                <Troubles of={stateOf(undefined, k.orphan)} small />
               </td>
               <td className={bodyCell()}>
                 <span data-name="" className={NAME}>

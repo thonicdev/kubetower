@@ -102,12 +102,12 @@ export function troublesOf(c: Claim): Trouble[] {
 }
 
 /** The words of what is wrong, after one mark: the gravest one's. */
-export function Troubles({ of }: { of: readonly Trouble[] }): ReactNode {
+export function Troubles({ of, small = false }: { of: readonly Trouble[]; small?: boolean }): ReactNode {
   const worst = [...of].sort((a, b) => rank(a.level) - rank(b.level))[0];
   if (worst === undefined) return null;
   return (
-    <span className="flex items-start gap-1.5" data-troubles={worst.level}>
-      <span className="flex h-5 shrink-0 items-center">
+    <span className={`flex items-start gap-1.5 ${small ? 'text-xs' : ''}`} data-troubles={worst.level}>
+      <span className={`flex shrink-0 items-center ${small ? 'h-4' : 'h-5'}`}>
         <Mark level={worst.level} size={11} />
       </span>
       <span className="whitespace-normal">
