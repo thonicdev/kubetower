@@ -265,7 +265,7 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
           it are on the screen, and its heading asks for no width; where the DNS
           names have no room of their own, they are on hover and on the
           certificate's page. */}
-      <td className={`${bodyCell()} min-w-16 max-sm:min-w-32 @max-3xs:min-w-20 whitespace-normal wrap-anywhere`}>
+      <td className={`${bodyCell()} min-w-16 max-sm:min-w-36 @max-3xs:min-w-20 whitespace-normal wrap-anywhere`}>
         <span className="flex items-center gap-2.5">
           <Seal days={c.daysLeft} level={level} />
           <span className="block min-w-0 @wide:w-max @wide:max-w-56 @7xl:max-w-96">
@@ -274,15 +274,15 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
             </Link>
             <span className="block text-muted @wide:ml-1.5 @wide:inline">{c.namespace}</span>
             {/* On a phone the state is under the name, not past the edge. */}
-            <span className="block text-fg sm:hidden" data-narrow-state="">
-              <State c={c} level={level} />
+            <span className="block text-xs text-fg sm:hidden" data-narrow-state="">
+              <State c={c} level={level} small />
             </span>
           </span>
         </span>
       </td>
-      <td className={`${bodyCell()} @max-3xs:min-w-28`} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
+      <td className={`${bodyCell()} max-sm:min-w-36 @max-3xs:min-w-28`} title={c.notAfter === '' ? 'Never issued' : `Not after ${c.notAfter}`}>
         <div data-days={c.daysLeft === null ? 'none' : String(c.daysLeft)}>
-          <span className={`block whitespace-nowrap tabular-nums ${level === 'ok' || c.daysLeft === null ? 'text-muted' : 'font-semibold'}`}>{daysWord(c)}</span>
+          <span className={`block tabular-nums sm:whitespace-nowrap max-sm:whitespace-normal ${level === 'ok' || c.daysLeft === null ? 'text-muted' : 'font-semibold'}`}>{daysWord(c)}</span>
         </div>
       </td>
       <td className={`${bodyCell()} max-sm:hidden`}>
@@ -302,7 +302,7 @@ function Row({ cluster, c }: { cluster: string; c: Certificate }): ReactNode {
 }
 
 /** What is wrong with it, in words after one mark; of one that is ready and far from its end, nothing. */
-function State({ c, level }: { c: Certificate; level: Level }): ReactNode {
+function State({ c, level, small = false }: { c: Certificate; level: Level; small?: boolean }): ReactNode {
   const said = [
     ...(c.band === 'expired' ? [{ key: 'expired', word: 'Expired', title: c.message }] : c.ready === 'True' ? [] : [{ key: 'ready', word: c.reason === '' ? 'Not ready' : reasonWords(c.reason), title: c.message }]),
     ...(c.renewalOverdue ? [{ key: 'late', word: 'Renewal late', title: `Renewal was due ${c.renewalTime}` }] : []),
@@ -310,7 +310,7 @@ function State({ c, level }: { c: Certificate; level: Level }): ReactNode {
   if (said.length === 0) return null;
   return (
     <span className="flex items-start gap-1.5" data-troubles={said.length}>
-      <span className="flex h-5 shrink-0 items-center">
+      <span className={`flex shrink-0 items-center ${small ? 'h-4' : 'h-5'}`}>
         <Mark level={level} size={11} />
       </span>
       <span>
