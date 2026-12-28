@@ -2,7 +2,7 @@ import { type ReactNode } from 'react';
 import { NavLink, Navigate, useLocation, useParams, useSearchParams } from 'react-router';
 
 import { useKeepsPreferences } from '../../api';
-import { Icon } from '../../components/Icon';
+import { BackArrow } from '../../components/PageHeader';
 import { focusRing } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
 import { useKeyLayer } from '../../keyboard/useKeyLayer';
@@ -141,16 +141,7 @@ export function SettingsPage(): ReactNode {
     <div className="flex w-full min-w-0 flex-col gap-4 p-4">
       <header className="flex flex-wrap items-center gap-3">
         {way === undefined ? null : (
-          <button
-            type="button"
-            onClick={way.back}
-            title={way.origin.path}
-            data-settings-back={way.origin.path}
-            className={`flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-xs text-fg hover:bg-panel-2 ${focusRing}`}
-          >
-            <Icon name="back" />
-            Back
-          </button>
+          <BackArrow onClick={way.back} title={way.origin.path} data-settings-back={way.origin.path} />
         )}
         <h1 className="text-xl font-medium">Settings</h1>
       </header>

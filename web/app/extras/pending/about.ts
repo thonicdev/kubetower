@@ -8,6 +8,7 @@ import screenshot from './assets/preview.png';
  * step when a read is added.
  */
 export const about: ExtensionAbout = {
+  keywords: ['Reasons', 'Node fit', 'Quotas'],
   description:
     'Shows why each Pending pod waits - not enough CPU or memory, a taint, a node selector, pod affinity, a volume, a quota - ' +
     'in tiles that filter the list. Each pod opens on a node-fit matrix, the room on the closest nodes with its request laid ' +
