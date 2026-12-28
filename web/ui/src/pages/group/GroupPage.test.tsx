@@ -235,18 +235,19 @@ describe("the page of one of the menu's headings", () => {
     expect(fine(page)?.textContent).toContain('No definition in trouble');
   });
 
-  it('does not call the definitions well where kinds were left out, and says why some are', async () => {
+  it.each([
+    ['the menu leaves kinds out', { accessNote: 'Only the kinds you may list.' }, false],
+    ['the page may hold more', {}, true],
+  ])('does not call the definitions well where %s', async (_, menu, partial) => {
     const kinds = { 'cert-manager.io': kind(1), 'keda.sh': kind(2) };
-    const at = '/c/prod/group/custom-resources';
-    const short = await open(apiGroups('custom-resources', { ...fineTrouble, kinds }, { accessNote: 'Only the kinds you may list.' }), at);
-    expect(tile(short, 'keda.sh')).not.toBeNull();
-    expect(fine(short)).toBeNull();
-    document.body.replaceChildren();
-    const unread = await open(apiGroups('custom-resources', { ...fineTrouble, partial: true, kinds }), at);
-    expect(fine(unread)).toBeNull();
-    document.body.replaceChildren();
-    const noted = await open(apiGroups('custom-resources', { ...fineTrouble, kinds }, { note: 'Two groups did not answer.' }), at);
-    expect(noted.textContent).toContain('Two groups did not answer.');
+    const page = await open(apiGroups('custom-resources', { ...fineTrouble, partial, kinds }, menu), '/c/prod/group/custom-resources');
+    expect(tile(page, 'keda.sh')).not.toBeNull();
+    expect(fine(page)).toBeNull();
+  });
+
+  it('says the note of the heading', async () => {
+    const page = await open(apiGroups('custom-resources', { ...fineTrouble, kinds: { 'keda.sh': kind(2) } }, { note: 'Two groups did not answer.' }), '/c/prod/group/custom-resources');
+    expect(page.textContent).toContain('Two groups did not answer.');
   });
 
   it('leaves out the kinds and the groups the menu leaves out', async () => {
