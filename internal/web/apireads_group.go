@@ -160,7 +160,7 @@ func groupPageOf(name string, read overview.Group) api.GroupPage {
 			out.Kinds[tile.Slug] = api.ValueFailed[api.GroupKind](fail.State, fail.Reason)
 			continue
 		}
-		kind := api.GroupKind{Total: tile.Total, More: tile.More, Note: tile.Note, Wrong: make([]api.WrongCount, 0, len(tile.Wrong))}
+		kind := api.GroupKind{Total: tile.Total, More: tile.More, Note: tile.Note, Unread: tile.Unread, Wrong: make([]api.WrongCount, 0, len(tile.Wrong))}
 		for _, wrong := range tile.Wrong {
 			kind.Wrong = append(kind.Wrong, api.WrongCount{Count: wrong.Count, Word: wrong.Word, Tone: toneOf(wrong.Class)})
 		}

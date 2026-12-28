@@ -171,6 +171,10 @@ func TestAClaimIsNotAccusedOnWhatCouldNotBeRead(t *testing.T) {
 		if rows := details(got); !reflect.DeepEqual(rows, tc.want) || got.Partial != tc.partial {
 			t.Errorf("%s refused: %v, partial %v; want %v, %v", tc.refused, rows, got.Partial, tc.want, tc.partial)
 		}
+		said := map[string]string{"pods": "pods not read", classesSlug: "classes not read"}[tc.refused]
+		if tile := tileOf(t, got, claimsSlug); tile.Unread != said {
+			t.Errorf("%s refused: the claims say %q; want %q", tc.refused, tile.Unread, said)
+		}
 	}
 	// Without the events the reason is missing, and not the claim.
 	want := without(storageTrouble)

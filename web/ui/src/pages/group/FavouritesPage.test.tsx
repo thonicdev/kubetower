@@ -21,7 +21,7 @@ const entry = (text: string, slug: string) => ({ text, href: `/c/prod/${slug}`, 
 const group = (key: string, label: string, items: unknown[]) => ({ key, label, deferred: false, items });
 const wrong = [{ count: 2, word: 'not ready', tone: 'bad' }];
 const figures = {
-  deployments: { state: 'ok', data: { total: 12, more: false, wrong } },
+  deployments: { state: 'ok', data: { total: 12, more: false, wrong, unread: 'pods not read' } },
   secrets: { state: 'forbidden', reason: { code: 'forbidden', message: 'no list on secrets' } },
 };
 
@@ -66,7 +66,7 @@ describe('the page of the favorites', () => {
   it("has the menu's favorites in their order, and asks only for their kinds", async () => {
     const asked: string[] = [];
     const page = await open('/c/prod/group/favourites?namespace=shop', asked);
-    expect(tiles(page)).toEqual(['SecretsRefused', 'Kafka Explorer', 'Deployments12Failing2 not ready']);
+    expect(tiles(page)).toEqual(['SecretsRefused', 'Kafka Explorer', 'Deployments12Failing2 not readypods not read']);
     expect(figuresAsked(asked)).toEqual(['/api/c/prod/figures?kind=secrets&kind=deployments&namespace=shop']);
     expect(asked.filter((one) => one.includes('/groups/'))).toEqual([]);
   });
@@ -77,7 +77,7 @@ describe('the page of the favorites', () => {
     if (star === null) throw new Error('no star');
     fireEvent.click(star);
     await waitFor(() => {
-      expect(tiles(page)).toEqual(['Kafka Explorer', 'Deployments12Failing2 not ready']);
+      expect(tiles(page)).toEqual(['Kafka Explorer', 'Deployments12Failing2 not readypods not read']);
     });
   });
 

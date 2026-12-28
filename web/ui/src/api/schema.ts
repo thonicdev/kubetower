@@ -2752,6 +2752,8 @@ export interface components {
             wrong: components["schemas"]["WrongCount"][];
             /** @description What is worth a word when nothing is wrong. */
             note?: string;
+            /** @description A list the kind is also judged by, and that was refused or failed: there may be more wrong than `wrong` says. */
+            unread?: string;
         };
         GroupKindEnvelope: components["schemas"]["Envelope"] & components["schemas"]["ValueArms"] & {
             data?: components["schemas"]["GroupKind"];

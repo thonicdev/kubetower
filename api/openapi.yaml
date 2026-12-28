@@ -5022,6 +5022,11 @@ components:
         note:
           type: string
           description: What is worth a word when nothing is wrong.
+        unread:
+          type: string
+          description: >-
+            A list the kind is also judged by, and that was refused or failed:
+            there may be more wrong than `wrong` says.
 
     GroupKindEnvelope:
       allOf:

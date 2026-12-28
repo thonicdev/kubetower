@@ -334,8 +334,16 @@ func TestAnUnreadRoleOrAccountIsNotAMissingOne(t *testing.T) {
 		if !refusedTile(t, got, tc.refused) || !got.Partial {
 			t.Errorf("%s refused: its tile is %+v, partial %v", tc.refused, tileOf(t, got, tc.refused), got.Partial)
 		}
-		if tile := tileOf(t, got, "clusterrolebindings"); tile.Note != tc.note {
-			t.Errorf("%s refused: the note is %q; want %q", tc.refused, tile.Note, tc.note)
+		if tile := tileOf(t, got, "rolebindings"); tile.Unread != tc.note {
+			t.Errorf("%s refused: the tile says %q; want %q", tc.refused, tile.Unread, tc.note)
+		}
+		// A ClusterRoleBinding names no Role of a namespace.
+		everywhere := tc.note
+		if tc.refused == "roles" {
+			everywhere = ""
+		}
+		if tile := tileOf(t, got, "clusterrolebindings"); tile.Unread != everywhere {
+			t.Errorf("%s refused: the ClusterRoleBindings say %q; want %q", tc.refused, tile.Unread, everywhere)
 		}
 	}
 	// Accounts seen in one namespace say nothing of the others.

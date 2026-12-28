@@ -53,8 +53,8 @@ func StorageGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 	}
 
 	g.answered(claimsSlug, func(t *GroupTile) []Trouble {
-		found := g.claimTrouble(ctx, namespace, claims, classes)
-		t.Total, t.Wrong = len(claims), byWord(found, rowWord)
+		found, unread := g.claimTrouble(ctx, namespace, claims, classes)
+		t.Total, t.Wrong, t.Unread = len(claims), byWord(found, rowWord), unread
 		return found
 	})
 	g.answered("persistentvolumes", func(t *GroupTile) []Trouble {
@@ -82,10 +82,9 @@ func StorageGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 type claimKey struct{ namespace, name string }
 
 // claimTrouble is the claims that lost their volume, and those pending that
-// something waits for.
-func (g *groupReading) claimTrouble(ctx context.Context, namespace string, claims []corev1.PersistentVolumeClaim, classes []storagev1.StorageClass) []Trouble {
+// something waits for. unread is what kept one of them from being judged.
+func (g *groupReading) claimTrouble(ctx context.Context, namespace string, claims []corev1.PersistentVolumeClaim, classes []storagev1.StorageClass) (out []Trouble, unread string) {
 	var pending []*corev1.PersistentVolumeClaim
-	var out []Trouble
 	for i := range claims {
 		switch p := &claims[i]; p.Status.Phase {
 		case corev1.ClaimLost:
@@ -97,7 +96,7 @@ func (g *groupReading) claimTrouble(ctx context.Context, namespace string, claim
 		}
 	}
 	if len(pending) == 0 {
-		return out
+		return out, ""
 	}
 
 	var (
@@ -139,7 +138,7 @@ func (g *groupReading) claimTrouble(ctx context.Context, namespace string, claim
 		if waitsForPod && !awaited[of] {
 			// Nobody asked for it yet, or nobody could be seen asking.
 			if podErr != nil || (podsSeen.Filtered() && !podsIn[p.Namespace]) {
-				g.Partial = true
+				g.Partial, unread = true, "pods not read"
 			}
 			continue
 		}
@@ -156,7 +155,10 @@ func (g *groupReading) claimTrouble(ctx context.Context, namespace string, claim
 		// A claim is created pending, so it has been since then.
 		out = append(out, dated(row, p.CreationTimestamp.Time, g.Collected))
 	}
-	return out
+	if g.unread(classesSlug) {
+		unread = "classes not read"
+	}
+	return out, unread
 }
 
 // unbound is what the classes say of a pending claim: why it cannot be bound, and

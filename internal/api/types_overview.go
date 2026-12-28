@@ -456,6 +456,9 @@ type GroupKind struct {
 	Wrong []WrongCount `json:"wrong"`
 	// Note is what is worth a word when nothing is wrong.
 	Note string `json:"note,omitempty"`
+	// Unread is a list the kind is also judged by and that was not read: there
+	// may be more wrong than Wrong says.
+	Unread string `json:"unread,omitempty"`
 }
 
 // WrongCount is how many objects of a kind share one word, worst first.

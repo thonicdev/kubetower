@@ -119,7 +119,7 @@ func NetworkGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 		found := serviceTrouble(services, slices, known("endpointslices", held))
 		t.Total, t.Wrong, t.Note = len(services), byWord(found, networkWord), serviceNote(services)
 		if i, ok := at["endpointslices"]; !ok || out.Tiles[i].Err != nil {
-			t.Note = "endpoints not read"
+			t.Unread = "endpoints not read"
 		}
 		return found
 	})
@@ -131,7 +131,7 @@ func NetworkGroup(ctx context.Context, gate *access.Gate, client *cluster.Client
 		found := ingressTrouble(ingresses, services, known("services", held))
 		t.Total, t.Wrong, t.Note = len(ingresses), byWord(found, networkWord), ingressNote(ingresses)
 		if i, ok := at["services"]; !ok || out.Tiles[i].Err != nil {
-			t.Note = "Services not read"
+			t.Unread = "Services not read"
 		}
 		return found
 	})

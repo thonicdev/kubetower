@@ -152,7 +152,7 @@ func TestAnUnreadListAccusesNobody(t *testing.T) {
 		if rows := details(got); !reflect.DeepEqual(rows, want.rows) {
 			t.Errorf("%s refused: %v; want %v", refused, rows, want.rows)
 		}
-		if tile := tileOf(t, got, want.tile); tile.Err != nil || tile.Total != 1 || tile.Note != want.note {
+		if tile := tileOf(t, got, want.tile); tile.Err != nil || tile.Total != 1 || tile.Unread != want.note {
 			t.Errorf("%s refused: the tile of %s is %+v", refused, want.tile, tile)
 		}
 		if tileOf(t, got, refused).Err == nil {

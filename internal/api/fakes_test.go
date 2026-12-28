@@ -1074,7 +1074,7 @@ func (fakeReads) GroupPage(context.Context, string, string, []string) (GroupPage
 		Kinds: map[string]Value[GroupKind]{
 			"deployments": Data(GroupKind{Total: 3, Wrong: []WrongCount{{Count: 1, Word: "degraded", Tone: "warn"}}}),
 			"replicasets": Data(GroupKind{Total: 500, More: true, Wrong: []WrongCount{}}),
-			"cronjobs":    Data(GroupKind{Total: 4, Wrong: []WrongCount{}, Note: "1 suspended"}),
+			"cronjobs":    Data(GroupKind{Total: 4, Wrong: []WrongCount{}, Note: "1 suspended", Unread: "pods not read"}),
 			"jobs":        ValueFailed[GroupKind](StateForbidden, Because(CodeReadDenied, "you may not list jobs")),
 		},
 		Trouble: Items([]TroubleEntry{{

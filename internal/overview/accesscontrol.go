@@ -97,7 +97,7 @@ func AccessControlGroup(ctx context.Context, gate *access.Gate, client *cluster.
 				found = append(found, Trouble{Kind: "RoleBinding", Namespace: b.Namespace, Name: b.Name, Word: word, Detail: detail, Class: ClassWarn})
 			}
 		}
-		t.Total, t.Wrong, t.Note = len(bindings), byWord(found, rowWord), g.unreadBeside()
+		t.Total, t.Wrong, t.Unread = len(bindings), byWord(found, rowWord), g.unreadBeside("roles", "clusterroles", "serviceaccounts")
 		return found
 	})
 	g.answered("clusterrolebindings", func(t *GroupTile) []Trouble {
@@ -112,8 +112,8 @@ func AccessControlGroup(ctx context.Context, gate *access.Gate, client *cluster.
 				found = append(found, Trouble{Kind: "ClusterRoleBinding", Name: b.Name, Word: word, Detail: detail, Class: ClassWarn})
 			}
 		}
-		t.Total, t.Wrong, t.Note = len(clusterBindings), byWord(found, rowWord), g.unreadBeside()
-		if t.Note == "" && admins > 0 {
+		t.Total, t.Wrong, t.Unread = len(clusterBindings), byWord(found, rowWord), g.unreadBeside("clusterroles", "serviceaccounts")
+		if admins > 0 {
 			t.Note = fmt.Sprintf("%d to %s", admins, clusterAdmin)
 		}
 		return found
@@ -139,13 +139,17 @@ func (g *groupReading) exists(slug string, list []resources.Named) func(namespac
 	}
 }
 
-// unreadBeside is what a binding is judged by and this page could not read.
-func (g *groupReading) unreadBeside() string {
-	switch {
-	case g.unread("clusterroles"), g.unread("roles"):
-		return "roles not read"
-	case g.unread("serviceaccounts"):
-		return "accounts not read"
+// unreadBeside is which of the lists a binding is judged by this page could not
+// read, the first of them.
+func (g *groupReading) unreadBeside(needs ...string) string {
+	for _, slug := range needs {
+		switch {
+		case !g.unread(slug):
+		case slug == "serviceaccounts":
+			return "accounts not read"
+		default:
+			return "roles not read"
+		}
 	}
 	return ""
 }
