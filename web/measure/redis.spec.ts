@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { px, show } from './layoutkit';
 import { sideways } from './sideways';
+import { brokenWords } from './words';
 
 /* -------------------------------------------------------------------------- */
 /* The Redis viewer's hash table: a long field name is one line, ≤ 40 %       */
@@ -67,3 +68,19 @@ test('the scene answers all its page asks for, and any other request is a miss',
   expect(asked).toEqual([404, 404]);
   expect(await misses()).toEqual(['GET /api/none', 'GET /x/demo/redis/none']);
 });
+
+/** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and no table goes past its box. */
+for (const width of [320, 350, 360, 375, 390]) {
+  for (const scene of ['extra-redis', 'extra-redis-odd', 'extra-redis-instance']) {
+    test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-${scene}&welcome=off`);
+      await page.locator('main :is(h1, h2, h3, table, li, dl):visible').first().waitFor();
+      await page.waitForLoadState('networkidle');
+      expect(await brokenWords(page)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+      const past = await page.locator('main table').evaluateAll((all) => all.map((t) => (t.parentElement?.scrollWidth ?? 0) - (t.parentElement?.clientWidth ?? 0)));
+      expect(past.filter((n) => n > 0)).toEqual([]);
+    });
+  }
+}
