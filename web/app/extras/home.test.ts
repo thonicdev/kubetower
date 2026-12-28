@@ -192,7 +192,7 @@ async function pageBeside(one: Extension, path: string, reply: { status: number;
   stubFetch({
     '/api/session': { body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' } },
     '/api/clusters': { body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] } },
-    '/api/c/prod/extensions': { body: { state: 'ok', items: [] } },
+    '/api/c/prod/extensions': { body: { state: 'empty', items: [] } },
     '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [{ key: 'extra', label: 'Extra', deferred: false, items }] } } },
     '/api/c/prod/nav/occupancy': { body: { state: 'ok', data: { kinds: {} } } },
     '/api/c/prod/namespaces': { body: { state: 'ok', items: [] } },
@@ -362,7 +362,7 @@ it('Network Inspector says what is not enforced', () => {
   expect(of({ policies: 0 }, { cni: { name: 'flannel', enforces: 'no', detail: '' } })).toEqual({ level: 'bad', text: 'Not enforced: flannel' });
   expect(of({}, { unevaluated: [{}] })).toEqual({ level: 'warn', text: '1 kind not evaluated' });
   expect(of({}, { unevaluated: [{}, {}] })).toEqual({ level: 'warn', text: '2 kinds not evaluated' });
-  expect(of({}, { notes: ['Calico policies were not read.'] }).toEqual({ level: 'unknown', text: 'Partly read' });
+  expect(of({}, { notes: ['Calico policies were not read.'] })).toEqual({ level: 'unknown', text: 'Partly read' });
   expect(of({}, { cilium: { notEvaluated: ['L7 rules'] } as unknown as NonNullable<Network['cilium']> })).toEqual({ level: 'unknown', text: 'Partly read' });
 });
 

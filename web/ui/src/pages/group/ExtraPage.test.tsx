@@ -23,7 +23,7 @@ const extra = (key: string, home?: Home, menu?: false): Extension => ({ key, nav
 const says = (state: ExtensionState): Home => () => Promise.resolve(state);
 
 const ofCluster = (name: string, extensions: Extension[], off: unknown[]): Parameters<typeof stubFetch>[0] => ({
-  [`/api/c/${name}/extensions`]: { body: { state: 'ok', items: off } },
+  [`/api/c/${name}/extensions`]: { body: { state: off.length === 0 ? 'empty' : 'ok', items: off } },
   [`/api/c/${name}/nav`]: {
     body: { state: 'ok', data: { groups: [{ key: 'extra', label: 'Extra', deferred: false, items: extensions.map((one) => ({ text: one.key, href: `/c/${name}/x/${one.key}` })) }] } },
   },
@@ -161,7 +161,7 @@ describe('the page of the extras', () => {
     const after = new Promise<void>((done) => {
       release = done;
     });
-    const page = await open([calm], [], undefined, { '/api/c/prod/extensions': { body: { state: 'ok', items: [] }, after } });
+    const page = await open([calm], [], undefined, { '/api/c/prod/extensions': { body: { state: 'empty', items: [] }, after } });
     await waitFor(() => {
       expect(tiles(page)).toEqual(['calm9 healthy']);
     });
