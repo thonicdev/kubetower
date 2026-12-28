@@ -98,7 +98,7 @@ describe('the menu says where discovery stands with an icon and no sentence', ()
     mountApp('/c/prod');
 
     await waitFor(() => {
-      expect(menu().textContent).toContain('Overview');
+      expect(menu().textContent).toContain('Cluster');
     });
     expect(menu().querySelector('[data-discovery]')).toBeNull();
   });
