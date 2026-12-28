@@ -1631,6 +1631,8 @@ describe('what a list or a tile must not leave unsaid', () => {
   it('marks the workloads where a kind could not be counted', async () => {
     await at({ notShown: unread('counts') });
     expect(section('Workloads')?.hasAttribute('data-incomplete')).toBe(true);
+    // Said beside the title too, for who looks at the page.
+    expect(section('Workloads')?.querySelector('h2')?.parentElement?.querySelector('[title="counts: the read failed"]')?.textContent).toBe('incomplete');
   });
 
   it('tells a line that could not be read from one with no sample', async () => {
