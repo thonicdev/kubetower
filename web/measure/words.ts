@@ -5,8 +5,9 @@ const SHORT = 12;
 
 /** The words of the page's main area drawn on more than one line, as `wor|d`. A
  *  column squeezed to a few pixels goes past no edge and scrolls nothing: its
- *  words in pieces are what says that it cannot be read. */
-export async function brokenWords(page: Page): Promise<string[]> {
+ *  words in pieces are what says that it cannot be read. `letters` is the
+ *  longest word asked to be whole. */
+export async function brokenWords(page: Page, letters = SHORT): Promise<string[]> {
   return page.evaluate((short) => {
     const main = document.querySelector('main') ?? document.body;
     const walk = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
@@ -29,7 +30,7 @@ export async function brokenWords(page: Page): Promise<string[]> {
       }
     }
     return broken;
-  }, SHORT);
+  }, letters);
 }
 
 /** The texts of the page's main area that an edge cuts, its heads included: past
