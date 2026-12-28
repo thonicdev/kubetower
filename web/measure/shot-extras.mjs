@@ -41,7 +41,7 @@ const CLOCK = new Date('2026-03-11T09:40:00Z');
  * page that arrives last.
  */
 const EXTRAS = {
-  argocd: { ready: ['[data-argo-project] [data-app]', '[data-argo-catalogue]'] },
+  argocd: { ready: ['[data-app]', '[data-argo-catalogue]'] },
   kubecron: { ready: ['section[aria-label="Heatmap"]', 'table tbody tr'] },
   kubeadjust: { ready: ['h1'] },
   runtime: { ready: ['[data-jvm-container]'] },
