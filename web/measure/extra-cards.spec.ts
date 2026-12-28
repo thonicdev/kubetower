@@ -118,6 +118,31 @@ for (const width of [320, 360]) {
   });
 }
 
+// A phone's scrollbar takes no room, a narrow window's does: the words keep one line in both.
+for (const width of [350, 360, 375, 390]) {
+  for (const bar of ['with', 'without']) {
+    test(`at ${String(width)}, ${bar} the room of a scrollbar, the words of each extra are one line, under its buttons`, async ({ page }) => {
+      await open(page, width, 800);
+      if (bar === 'without') await page.addStyleTag({ content: '* { scrollbar-width: none !important; }' });
+      const drawn = await page.locator(BUILT).evaluateAll((all) =>
+        all.map((row) => {
+          const said = row.querySelector('[data-extra-keywords]') as Element;
+          const words = document.createRange();
+          words.selectNodeContents(said);
+          // Of the line and not of its letters, whose box is a little taller than the line.
+          const { top } = said.getBoundingClientRect();
+          const over = [...row.querySelectorAll('button:not([data-extra-about]), a')].some((one) => one.getBoundingClientRect().width > 0 && one.getBoundingClientRect().bottom > top + 0.5);
+          return `${row.getAttribute('data-extra') ?? ''}: ${String(new Set([...words.getClientRects()].map((one) => Math.round(one.top))).size)} line${over ? ', a button over it' : ''}`;
+        }),
+      );
+      expect(drawn).toHaveLength(14);
+      expect(drawn.filter((one) => !one.endsWith(': 1 line'))).toEqual([]);
+      expect(await faults(page)).toEqual([]);
+      expect(await sideways(page)).toBeLessThanOrEqual(0);
+    });
+  }
+}
+
 test('on a phone the row opens About, beside its buttons and its badges', async ({ page }) => {
   await open(page, 390, 1900);
   // Where a press on the row lands: 3 px from its top and its bottom, from the emblem to the buttons.
