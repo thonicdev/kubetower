@@ -78,6 +78,8 @@ describe('the way back of a Kafka page', () => {
   it.each(pages)('gives back what %s was opened from, with its filter', async (_, path) => {
     draw('?q=event');
     await act(() => router.navigate(`/c/demo/x/kafka${path}`));
+    // The answer brings a head of its own, and its arrow with it.
+    await drawn('[aria-busy="false"]:is([data-kafka-cluster], [data-kafka-topic], [data-kafka-group])');
     fireEvent.click(await back());
     await waitFor(() => expect(here()).toBe('/c/demo/x/kafka?q=event'));
   });

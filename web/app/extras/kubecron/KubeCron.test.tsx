@@ -1060,7 +1060,7 @@ describe("the page's heatmap", () => {
     fireEvent.click(await screen.findByRole('link', { name: /Full page/ }));
     await waitFor(() => expect(document.querySelector('[data-kubecron-log="r1"]')).not.toBeNull());
     fireEvent.click(await screen.findByRole('button', { name: 'Back' }));
-    expect(await waitFor(() => document.querySelector('[data-inline-log="r1"]'))).not.toBeNull();
+    await waitFor(() => expect(document.querySelector('[data-inline-log="r1"]')).not.toBeNull());
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => expect(`${window.location.pathname}${window.location.search}`).toBe(list));
   });

@@ -883,7 +883,7 @@ describe("a cluster page's way back", () => {
   it('is there, once, while the cluster is read and when it cannot be', async () => {
     stub({});
     mount('x/cnpg/clusters/db/pg');
-    expect(screen.getAllByRole('link', { name: 'Back' })).toHaveLength(1);
+    expect(await screen.findAllByRole('link', { name: 'Back' })).toHaveLength(1);
     await waitFor(() => expect(document.querySelector('[data-cnpg-cluster]')?.getAttribute('aria-busy')).toBe('false'));
     expect(screen.getAllByRole('link', { name: 'Back' })).toHaveLength(1);
   });
