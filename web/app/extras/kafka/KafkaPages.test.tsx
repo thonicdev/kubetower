@@ -104,15 +104,37 @@ describe('the Kafka clusters', () => {
     await waitFor(() => expect(all('[data-kafka-card]')).toHaveLength(1));
   });
 
-  it('blames no broker for the state of its cluster, and draws an outline for those it was not told of', async () => {
+  it('draws in green the brokers of a ready cluster alone, and in red those the operator names', async () => {
     const o = kafkaAnswers('demo')[BASE] as Overview;
     const [one] = o.clusters;
     if (one === undefined) throw new Error('the fixture holds no cluster');
-    const clusters = [{ ...one, name: 'down', health: 'notReady' as const, brokers: 3 }, { ...one, name: 'unread', brokers: null }, { ...one, name: 'zero', brokers: 0 }];
+    const pools = [{ name: 'main', roles: ['broker'], replicas: 3 }, { name: 'quorum', roles: ['controller'], replicas: 3 }];
+    const down = (name: string, reason?: string) => ({ ...one, name, health: 'notReady' as const, brokers: 3, pools, ...(reason === undefined ? { reason: '' } : { reason }) });
+    const clusters = [
+      { ...one, name: 'fine', health: 'ready' as const, brokers: 3 },
+      down('silent'),
+      down('named', 'Exceeded the timeout waiting for Pods named-main-2, named-main-0 to be ready.'),
+      // Said twice, once at the end of a sentence.
+      down('twice', 'Pod twice-main-1 is not ready: see twice-main-1.'),
+      // A controller's pod, another cluster's, and a Service: no broker of this one.
+      down('others', 'Pods others-quorum-4, named-main-2 and others-main-bootstrap'),
+      { ...one, name: 'mute', health: 'unknown' as const, brokers: 3 },
+      { ...one, name: 'unread', brokers: null },
+      { ...one, name: 'zero', brokers: 0 },
+    ];
     draw('', { [BASE]: { ...o, clusters } });
     await drawn('[data-kafka-card]');
-    const plates = (name: string) => all(`[data-kafka-card$="/${name}"] [data-plate]`).map((e) => e.getAttribute('data-plate'));
-    expect([plates('down'), plates('unread'), plates('zero')]).toEqual([['ok', 'ok', 'ok'], ['unknown'], ['off']]);
+    const plates = (name: string) => all(`[data-kafka-card$="/${name}"] [data-plate]`).map((e) => e.getAttribute('data-plate')).reverse();
+    expect(Object.fromEntries(clusters.map((c) => [c.name, plates(c.name).join(' ')]))).toEqual({
+      fine: 'ok ok ok',
+      silent: 'unknown unknown unknown',
+      named: 'bad bad unknown',
+      twice: 'bad unknown unknown',
+      others: 'unknown unknown unknown',
+      mute: 'unknown unknown unknown',
+      unread: 'unknown',
+      zero: 'off',
+    });
     expect(document.querySelector('[data-kafka-card$="/zero"] [data-facts]')?.textContent).toContain('0 brokers');
   });
 

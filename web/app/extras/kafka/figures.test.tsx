@@ -18,6 +18,9 @@ describe("a broker's state", () => {
     expect(brokerLevel(broker({}))).toBe('ok');
     expect(brokerLevel(broker({ unread: { code: 'timeout', message: 'No answer.' } }))).toBe('unknown');
     expect(brokerLevel(broker({ registered: false }))).toBe('bad');
+    expect(brokerLevel(broker({ pod: 'events-main-1', ready: false }))).toBe('bad');
+    // No pod was read: whether it is ready was not said.
+    expect(brokerLevel(broker({ ready: false }))).toBe('ok');
     expect(brokerLevel(broker({ disk: disk(80) }))).toBe('warn');
     expect(brokerLevel(broker({ disk: disk(95) }))).toBe('bad');
   });

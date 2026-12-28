@@ -39,6 +39,21 @@ export const promoting = (i: Instance, s: Summary): boolean => i.target === true
 
 export const memberLevel = (m: Member, s: Summary): Level => worst([instanceLevel(m), diskLevel(m.data), diskLevel(m.wal), strayed(m, s) ? 'warn' : 'ok']);
 
+/** The primary first: the top of its tower. */
+export const instances = (s: Summary): Instance[] => [...s.instances].sort((a, b) => Number(b.role === 'primary') - Number(a.role === 'primary'));
+
+/**
+ * A plate for each instance, the primary first. Those a cluster in trouble is
+ * short of are outlines; and where it is in trouble with every instance said to
+ * be fine, none is green: what is wrong is not known to be elsewhere.
+ */
+export function plates(s: Summary): Level[] {
+  const said = instances(s).map(instanceLevel);
+  if (healthLevel(s) !== 'bad') return said;
+  const all = [...said, ...Array.from({ length: Math.max(0, s.expected - said.length) }, (): Level => 'unknown')];
+  return all.every((level) => level === 'ok') ? all.map(() => 'unknown') : all;
+}
+
 /** What an instance is told apart by: P, or the number its name ends with. */
 export const shortName = (i: Instance, at: number): string => (i.role === 'primary' ? 'P' : (/-(\d+)$/.exec(i.name)?.[1] ?? String(at + 1)));
 

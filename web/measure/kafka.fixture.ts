@@ -457,7 +457,12 @@ const THINGS = ['orders', 'catalog', 'invoices', 'users', 'stock', 'reviews', 's
 export const kafkaManyAnswers = (cluster: string, n: number): Readonly<Record<string, unknown>> => {
   const [failed, paused, large, calm] = OVERVIEW.clusters;
   const from = (i: number) => (n > 1 && i % 97 === 5 ? failed : i % 60 === 11 ? paused : i % 5 === 1 ? large : calm) ?? EVENTS;
-  const clusters = Array.from({ length: n }, (_, i): Summary => ({ ...from(i), namespace: TEAMS[Math.floor(i / 7) % 10] ?? 'shop', name: `${THINGS[i % 10] ?? 'bus'}-${String(Math.floor(i / 10) + 1).padStart(2, '0')}` }));
+  const clusters = Array.from({ length: n }, (_, i): Summary => {
+    const of = from(i);
+    const name = `${THINGS[i % 10] ?? 'bus'}-${String(Math.floor(i / 10) + 1).padStart(2, '0')}`;
+    // The operator names a pod by its own cluster's name.
+    return { ...of, namespace: TEAMS[Math.floor(i / 7) % 10] ?? 'shop', name, ...(of.reason === undefined ? {} : { reason: of.reason.replace(`${of.name}-`, `${name}-`) }) };
+  });
   return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/`]: { ...OVERVIEW, clusters } };
 };
 
@@ -465,6 +470,30 @@ export const kafkaManyAnswers = (cluster: string, n: number): Readonly<Record<st
 export const kafkaFiveAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
   const one = (namespace: string, name: string, version = '4.4.0') => summary(namespace, name, { version, brokers: 1, controllers: 1 });
   return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/`]: { ...OVERVIEW, clusters: [one('shop', 'events', '4.3.0'), one('logs', 'intake'), one('metrics', 'telemetry'), one('delivery', 'tracking', '4.3.0'), one('search', 'indexing')] } };
+};
+
+/** Three that are not ready: a broker named, none named, and no status; and a ready one. */
+export const kafkaDownAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
+  const clusters = [
+    summary('payments', 'invoices', { health: 'notReady', reason: 'Pod invoices-main-2 is not ready' }),
+    summary('shop', 'orders', { health: 'notReady', reason: 'The certificate of the listener tls could not be read' }),
+    summary('data', 'intake', { health: 'unknown' }),
+    EVENTS,
+  ];
+  return { ...kafkaAnswers(cluster), [`/x/${cluster}/kafka/`]: { ...OVERVIEW, clusters } };
+};
+
+/** The page of one that is not ready: the pod of its third broker is not. */
+export const kafkaBrokerDownAnswers = (cluster: string): Readonly<Record<string, unknown>> => {
+  const all = kafkaAnswers(cluster);
+  const at = `/x/${cluster}/kafka/clusters/shop/events`;
+  const state = all[`${at}/brokers`] as State;
+  const down: Summary = { ...EVENTS, health: 'notReady', reason: 'Pod events-main-2 is not ready' };
+  return {
+    ...all,
+    [at]: { ...DETAIL, cluster: down, nodes: DETAIL.nodes.map((n) => (n.id === 2 ? { ...n, ready: false } : n)) },
+    [`${at}/brokers`]: { ...state, brokers: state.brokers.map((b) => (b.id === 2 ? { ...b, pod: 'events-main-2', ready: false } : b)) },
+  };
 };
 
 /** `n` ready clusters and a paused one, each with a warning. */

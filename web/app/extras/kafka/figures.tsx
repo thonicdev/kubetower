@@ -13,6 +13,26 @@ const HEALTH_LEVEL: Readonly<Record<Summary['health'], Level>> = { ready: 'ok', 
 /** What a cluster has to say: its health, and a ready one's warnings. */
 export const clusterLevel = (s: Summary): Level => (s.health === 'ready' && s.warnings.length > 0 ? 'warn' : HEALTH_LEVEL[s.health]);
 
+/** How many brokers the operator's reason names. Strimzi calls a pod by its
+ *  cluster, its pool and its number: any other name is not a broker's. */
+function named(s: Summary): number {
+  const pools = s.pools.filter((p) => p.roles.includes('broker')).map((p) => p.name);
+  const words = new Set((s.reason ?? '').split(/[^a-z0-9.-]+/).map((word) => word.replace(/\.+$/, '')));
+  return [...words].filter((word) => pools.some((pool) => word.startsWith(`${s.name}-${pool}-`) && /^\d+$/.test(word.slice(`${s.name}-${pool}-`.length)))).length;
+}
+
+/**
+ * A plate for each broker, green only where the operator says the cluster is
+ * ready. Of one that is not, those its reason names are red, first; nothing is
+ * known of the others, and no broker is blamed where none is named.
+ */
+export function plates(s: Summary): Level[] {
+  if (s.brokers === null) return ['unknown'];
+  const bad = s.health === 'notReady' ? named(s) : 0;
+  const rest: Level = s.health === 'ready' ? 'ok' : s.health === 'paused' ? 'off' : 'unknown';
+  return Array.from({ length: s.brokers }, (_, i) => (i < bad ? 'bad' : rest));
+}
+
 export const topicLevel = (t: Topic): Level =>
   t.unread !== undefined ? 'unknown' : t.offline > 0 ? 'bad' : t.under > 0 || t.declared?.ready === false ? 'warn' : 'ok';
 
@@ -27,9 +47,16 @@ export function diskShare(b: Broker): number | null {
   return part === null || total === null || total <= 0 ? null : part / total;
 }
 
+/** Its pod was read, and is not ready. Without a pod, nothing is said of one. */
+export const podDown = (b: Broker): boolean => b.pod !== undefined && !b.ready;
+
 export function brokerLevel(b: Broker): Level {
-  if (!b.registered) return 'bad';
-  if (b.unread !== undefined) return 'unknown';
+  if (!b.registered || podDown(b)) return 'bad';
+  return b.unread !== undefined ? 'unknown' : diskLevel(b);
+}
+
+/** The disk alone: a broker may be in trouble with room to spare. */
+function diskLevel(b: Broker): Level {
   const share = diskShare(b);
   return share === null || share <= 0.75 ? 'ok' : share > 0.9 ? 'bad' : 'warn';
 }
@@ -79,7 +106,7 @@ function percent(b: Broker): string {
   return share === null ? DASH : `${String(Math.round(share * 100))}%`;
 }
 
-const said = (b: Broker) => (!b.registered ? 'Not registered' : b.unread !== undefined ? 'Not read' : `disk ${percent(b)}`);
+const said = (b: Broker) => (!b.registered ? 'Not registered' : podDown(b) ? 'Pod not ready' : b.unread !== undefined ? 'Not read' : `disk ${percent(b)}`);
 
 function Tower({ b, floor, controller, old }: { b: Broker; floor: string; controller: boolean; old: boolean }): ReactNode {
   const share = diskShare(b);
@@ -93,7 +120,7 @@ function Tower({ b, floor, controller, old }: { b: Broker; floor: string; contro
       <div className="flex min-w-0 flex-1 flex-col gap-1 pb-1">
         <BrokerName b={b} controller={controller} />
         <span className="flex items-center gap-2 text-3xl font-semibold tabular-nums">
-          {level === 'ok' || share === null ? null : <Mark level={level} size={20} />}
+          {diskLevel(b) === 'ok' || share === null ? null : <Mark level={diskLevel(b)} size={20} />}
           {percent(b)}
         </span>
         <BrokerFacts b={b} floor={floor} />
@@ -109,6 +136,7 @@ export function BrokerName({ b, controller }: { b: Broker; controller: boolean }
       <span className="flex flex-wrap items-center gap-1.5 text-sm font-semibold">
         Broker {b.id}
         {b.registered ? null : <Pill tone="bad">Not registered</Pill>}
+        {b.registered && podDown(b) ? <Pill tone="bad">Pod not ready</Pill> : null}
         {b.unread === undefined || !b.registered ? null : (
           <Pill tone="warn" title={unreadHint(b.unread)}>
             Not read
