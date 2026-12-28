@@ -23,6 +23,8 @@ import (
 // apiServer is a cluster: what its discovery documents say, and its CRDs.
 type apiServer struct {
 	gatewayAPI bool
+	// revisions adds ControllerRevisions, which the menu files under Workloads.
+	revisions bool
 	// refuse answers the two discovery roots 403.
 	refuse bool
 	// beforeCronJobsV1 is a cluster older than 1.21: its CronJobs are
@@ -111,6 +113,9 @@ func (a apiServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		`{"name":"volumeattachments","kind":"VolumeAttachment","namespaced":false,"verbs":["get","list"]}`)
 	served["cluster.x-k8s.io/v1beta1"] = []string{`{"name":"clusters","kind":"Cluster","namespaced":true,"verbs":["get","list"]}`}
 	served["apiextensions.k8s.io/v1"] = []string{`{"name":"customresourcedefinitions","kind":"CustomResourceDefinition","namespaced":false,"verbs":["get","list"]}`}
+	if a.revisions {
+		served["apps/v1"] = append(served["apps/v1"], `{"name":"controllerrevisions","kind":"ControllerRevision","namespaced":true,"verbs":["get","list"]}`)
+	}
 	crds := []string{crdJSON("cluster.x-k8s.io", "v1beta1", "Cluster", "clusters", "Namespaced")}
 	if a.gatewayAPI {
 		served["gateway.networking.k8s.io/v1"] = []string{

@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react';
-import { IsoScene, MAX_PLATES, Mark, deckOf, ink, rank, worst, type Level, type Stack, type Wire } from '@kubetower/ui';
+import { MAX_PLATES, Mark, ink, rank, worst, type Level } from '@kubetower/ui';
 
-import type { BackupMark, Disk, Instance, Lag, Member, Summary } from './data';
-import { ago, instanceWords, seconds } from './parts';
+import type { BackupMark, Disk, Instance, Member, Summary } from './data';
+import { ago } from './parts';
 
 /** Postgres' words as the six states every drawing uses, and what is drawn of a
  *  cluster and of its backups. */
@@ -43,12 +43,16 @@ export const memberLevel = (m: Member, s: Summary): Level => worst([instanceLeve
 export const instances = (s: Summary): Instance[] => [...s.instances].sort((a, b) => Number(b.role === 'primary') - Number(a.role === 'primary'));
 
 /**
- * A plate for each instance, the primary first. Those a cluster in trouble is
- * short of are outlines; and where it is in trouble with every instance said to
- * be fine, none is green: what is wrong is not known to be elsewhere.
+ * A plate for each instance, the primary first; its disks count once they are
+ * measured. Those a cluster in trouble is short of are outlines; and where it is
+ * in trouble with every instance said to be fine, none is green: what is wrong
+ * is not known to be elsewhere.
  */
-export function plates(s: Summary): Level[] {
-  const said = instances(s).map(instanceLevel);
+export function plates(s: Summary, members: readonly Member[] = []): Level[] {
+  const said = instances(s).map((i) => {
+    const m = members.find((each) => each.name === i.name);
+    return m === undefined ? instanceLevel(i) : memberLevel(m, s);
+  });
   if (healthLevel(s) !== 'bad') return said;
   const all = [...said, ...Array.from({ length: Math.min(MAX_PLATES, Math.max(0, s.expected - said.length)) }, (): Level => 'unknown')];
   return all.every((level) => level === 'ok') ? all.map(() => 'unknown') : all;
@@ -56,99 +60,6 @@ export function plates(s: Summary): Level[] {
 
 /** What an instance is told apart by: P, or the number its name ends with. */
 export const shortName = (i: Instance, at: number): string => (i.role === 'primary' ? 'P' : (/-(\d+)$/.exec(i.name)?.[1] ?? String(at + 1)));
-
-const MAX_REPLICAS = 7;
-const PLATES = { primary: 6, replica: 3 } as const;
-
-/**
- * The primary, what it streams to, and where its WAL is archived: the deck is
- * the cluster, and the archive stands off it. The heights are the roles; once
- * the disks are measured, ten plates are an instance's whole disk.
- */
-export function ClusterScene({
-  s,
-  unit,
-  old = false,
-  members,
-  lag,
-  highlight,
-}: {
-  s: Summary;
-  unit: number;
-  old?: boolean;
-  members?: readonly Member[];
-  lag?: Lag | undefined;
-  highlight?: string | undefined;
-}): ReactNode {
-  const measured = members?.some((m) => diskShare(m.data) !== null) === true;
-  const primary = s.instances.find((i) => i.role === 'primary');
-  const replicas = s.instances.filter((i) => i !== primary);
-  const levelOf = (i: Instance): Level => {
-    const m = measured ? members.find((each) => each.name === i.name) : undefined;
-    return m === undefined ? instanceLevel(i) : memberLevel(m, s);
-  };
-  // The replicas in the worst state are never the ones left out.
-  const ranked = replicas.length <= MAX_REPLICAS ? replicas : [...replicas].sort((a, b) => rank(levelOf(a)) - rank(levelOf(b)));
-  const shown = ranked.slice(0, MAX_REPLICAS);
-  const left = ranked.slice(MAX_REPLICAS);
-  const one = (i: Instance, gx: number, gy: number, n: number): Stack => {
-    const m = measured ? members.find((each) => each.name === i.name) : undefined;
-    const share = diskShare(m?.data);
-    const plates = measured ? 10 : PLATES[i.role];
-    return {
-      key: i.name,
-      gx,
-      gy,
-      level: levelOf(i),
-      plates,
-      filled: measured ? (share === null ? null : share === 0 ? 0 : Math.max(1, Math.round(share * 10))) : i.state === 'unknown' ? null : plates,
-      size: i.role === 'primary' ? 0.95 : 0.8,
-      top: shortName(i, n),
-      ring: highlight === undefined ? promoting(i, s) : i.name === highlight,
-      title: `${i.name}: ${instanceWords(i)}${i.timeline === undefined ? '' : `, timeline ${String(i.timeline)}`}`,
-    };
-  };
-  const spread = shown.length < 3 ? 3.6 : 2.4;
-  const stacks: Stack[] = [
-    ...(primary === undefined ? [] : [one(primary, 0, 0, 0)]),
-    ...shown.map((r, n) => one(r, 2.7, (n - (shown.length - 1) / 2) * spread, n + 1)),
-  ];
-  // An empty deck: the operator has named no instance yet.
-  if (stacks.length === 0) stacks.push({ key: '', gx: 0, gy: 0, level: 'unknown', plates: PLATES.replica, filled: 0 });
-  const decks = [deckOf(stacks, healthLevel(s), 1.25)];
-  const wires: Wire[] =
-    primary === undefined
-      ? []
-      : shown.map((r) => {
-          const row = lag?.replicas.find((l) => l.name === r.name);
-          return {
-            key: r.name,
-            from: primary.name,
-            to: r.name,
-            level: promoting(r, s) ? 'busy' : instanceLevel(r),
-            title: lag === undefined ? `${r.name}: ${instanceWords(r)}` : row === undefined ? `${r.name} is not in the primary's replication list` : row.replay === undefined ? 'Replay lag not measured: nothing was replayed lately' : `Replay lag ${seconds(row.replay)}`,
-            text: lag === undefined ? undefined : row?.replay === undefined ? '—' : seconds(row.replay),
-          };
-        });
-  const archive = ARCHIVE_LEVEL[s.archive.state];
-  if (archive !== 'off' && primary !== undefined) {
-    const title = `WAL archive: ${s.archive.message ?? s.archive.state}`;
-    stacks.push({ key: 'archive', gx: -3.1, gy: 0, level: archive, plates: 2, filled: archive === 'unknown' ? null : 2, size: 0.62, title });
-    wires.push({ key: 'archive', from: primary.name, to: 'archive', level: archive, title });
-  }
-  const said = `Topology: ${s.instances.map(instanceWords).join('; ')}${archive === 'off' ? '' : `; WAL archive ${s.archive.state}`}`;
-  const scene = <IsoScene label={said} stacks={stacks} decks={decks} wires={wires} unit={unit} old={old} />;
-  if (left.length === 0) return scene;
-  const level = worst(left.map(levelOf));
-  return (
-    <span className="flex min-w-0 flex-col items-center gap-1">
-      {scene}
-      <span className="flex items-center gap-1 text-xs text-muted" title={left.map((i) => `${i.name}: ${instanceWords(i)}`).join('\n')} data-left-out={left.length}>
-        {level === 'ok' ? null : <Mark level={level} size={11} />}+{left.length} {left.length === 1 ? 'replica' : 'replicas'}
-      </span>
-    </span>
-  );
-}
 
 /** One line on a cluster: its operator's reason, or its phase and who it is about. */
 export function clusterSays(s: Summary): string {
@@ -172,6 +83,21 @@ function Plate({ b }: { b: BackupMark }): ReactNode {
   return <span className={`min-h-0 w-full flex-1 rounded-xs ${known ? '' : 'border border-dashed border-muted'}`} style={known ? { background: ink(level) } : undefined} data-mark={b.phase} data-level={level} />;
 }
 
+/** How many backups of one day are a plate each. Over it, one for each level, as tall as its share. */
+const PLATES_A_DAY = 4;
+
+/** A day of many backups, the gravest at the top. However few, a level keeps enough height to be seen. */
+function Levels({ backups }: { backups: readonly BackupMark[] }): ReactNode {
+  const levels = backups.map((b) => phaseLevel(b.phase));
+  return [...new Set(levels)]
+    .sort((a, b) => rank(a) - rank(b))
+    .map((level) => {
+      const n = levels.filter((l) => l === level).length;
+      const known = level !== 'unknown';
+      return <span key={level} className={`w-full shrink-0 basis-0.75 rounded-xs ${known ? '' : 'border border-dashed border-muted'}`} style={{ flexGrow: n, ...(known ? { background: ink(level) } : {}) }} data-share={n} data-level={level} />;
+    });
+}
+
 /** Thirty times 24 h, the last at the right: a plate for each backup taken in
  *  them, and an outline where none was. Where they were not `read` whole, an
  *  outline says nothing. */
@@ -186,7 +112,7 @@ export function BackupDays({ backups, now, days = 30, old = false, read = true }
   const older = backups.length - drawn;
   return (
     <figure className={`flex flex-col gap-1.5 ${old ? 'opacity-60 grayscale' : ''}`} data-backup-days={drawn}>
-      <ol className="flex h-16 items-end gap-0.5 sm:gap-1" aria-label={`${String(drawn)} backups in the last ${String(days)} days${older > 0 ? `, ${String(older)} older` : ''}${read ? '' : ', not all read'}`}>
+      <ol className="flex h-9 items-end gap-0.5 sm:gap-1" aria-label={`${String(drawn)} backups in the last ${String(days)} days${older > 0 ? `, ${String(older)} older` : ''}${read ? '' : ', not all read'}`}>
         {slots.map((list, i) => {
           const ago24 = days - 1 - i;
           const when = ago24 === 0 ? 'Last 24 h' : `${String(ago24)} d ago`;
@@ -197,12 +123,10 @@ export function BackupDays({ backups, now, days = 30, old = false, read = true }
               <span className="sr-only">{`${when}: ${said}`}</span>
               {list.length === 0 || mark === 'ok' ? null : <Mark level={mark} size={12} />}
               {list.length === 0 ? (
-                <span className="h-10 w-full rounded-xs border border-dashed border-line" />
+                <span className="h-4 w-full rounded-xs border border-dashed border-line" />
               ) : (
-                <span className="flex h-10 w-full flex-col gap-px">
-                  {list.map((b) => (
-                    <Plate key={b.name} b={b} />
-                  ))}
+                <span className="flex h-4 w-full flex-col gap-px">
+                  {list.length > PLATES_A_DAY ? <Levels backups={list} /> : list.map((b) => <Plate key={b.name} b={b} />)}
                 </span>
               )}
             </li>

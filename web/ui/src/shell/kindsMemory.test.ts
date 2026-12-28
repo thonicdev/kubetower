@@ -1,4 +1,11 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { createElement, type ReactNode } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { useCapabilities, useKindPreferences } from '../api';
+import { createQueryClient } from '../query/client';
+import { stubFetch } from '../testing/harness';
 
 import {
   kindsMemory,
@@ -6,6 +13,7 @@ import {
   resetKindsMemory,
   setKindsMemory,
   subscribeToKindsMemory,
+  useKindsChoice,
   withFavourite,
   withFavouriteMoved,
   withShowUnused,
@@ -13,6 +21,7 @@ import {
 
 afterEach(() => {
   resetKindsMemory();
+  vi.unstubAllGlobals();
 });
 
 describe('what this browser keeps about the kinds column', () => {
@@ -111,5 +120,64 @@ describe('moving a favorite (#471)', () => {
     expect(withFavouriteMoved(choice, 'prod', 'nodes', 'jobs', 'before')).toBe(choice);
     expect(withFavouriteMoved(choice, 'prod', 'jobs', 'nodes', 'before')).toBe(choice);
     expect(withFavouriteMoved(choice, 'staging', 'jobs', 'pods', 'before')).toBe(choice);
+  });
+});
+
+describe('a read that failed, asked again', () => {
+  it.each([
+    ['the capabilities', {}, false],
+    ["the server's copy", { '/api/capabilities': { body: { kindPreferences: true } } }, true],
+  ])('leaves the choice known: %s', async (_, routes, keeps) => {
+    stubFetch(routes);
+    const client = createQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }): ReactNode =>
+      createElement(QueryClientProvider, { client }, children);
+    // The read's own state, drawn with the choice: what is asserted of one is
+    // asserted of the render where the other is pending again.
+    const { result } = renderHook(
+      () => {
+        const [capabilities, server] = [useCapabilities(), useKindPreferences(keeps)];
+        return { read: (keeps ? server : capabilities).status, choice: useKindsChoice('prod') };
+      },
+      { wrapper },
+    );
+    await waitFor(() => {
+      expect(result.current.read).toBe('error');
+    });
+    expect(result.current.choice.ready).toBe(true);
+
+    vi.stubGlobal('fetch', () => new Promise<Response>(() => {}));
+    void client.refetchQueries({ predicate: (query) => query.state.status === 'error' });
+    await waitFor(() => {
+      expect(result.current.read).toBe('pending');
+    });
+    expect(result.current.choice.ready).toBe(true);
+    act(() => {
+      result.current.choice.toggleFavourite('jobs');
+    });
+    expect(result.current.choice.favourites).toEqual(['jobs']);
+  });
+});
+
+describe('a read that has not answered yet', () => {
+  it.each([
+    ['the capabilities', undefined],
+    ["the server's copy", { body: { kindPreferences: true } }],
+  ])('leaves the choice unknown, and the stars wait: %s', async (_, capabilities) => {
+    stubFetch(capabilities === undefined ? {} : { '/api/capabilities': capabilities });
+    const answered = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) =>
+      capabilities !== undefined && input.startsWith('/api/capabilities') ? answered(input, init) : new Promise<Response>(() => {}),
+    );
+    const client = createQueryClient();
+    const wrapper = ({ children }: { children: ReactNode }): ReactNode =>
+      createElement(QueryClientProvider, { client }, children);
+    const { result } = renderHook(() => ({ keeps: useCapabilities().data?.kindPreferences, choice: useKindsChoice('prod') }), { wrapper });
+    if (capabilities !== undefined) {
+      await waitFor(() => {
+        expect(result.current.keeps).toBe(true);
+      });
+    }
+    expect(result.current.choice.ready).toBe(false);
   });
 });
