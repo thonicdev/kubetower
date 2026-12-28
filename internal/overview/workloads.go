@@ -77,6 +77,12 @@ type Trouble struct {
 	Kind      string
 	Namespace string
 	Name      string
+	// Slug is the kind's list where Kind is not one the console ships, a
+	// Gateway API route; empty otherwise.
+	Slug string
+	// Word is what a tile counts the row by, where the kind's own summary does
+	// not already say it.
+	Word string
 	// Detail is the sentence: "1 of 3 replicas ready".
 	Detail string
 	Class  string
