@@ -229,8 +229,8 @@ describe('an unreachable cluster is arrived at on its warning, not on a view', (
     await waitFor(() => {
       expect(document.title).toContain('Unreachable');
     });
-    expect(document.title).not.toContain('Overview');
-    expect(document.getElementById('topbar')?.textContent ?? '').not.toContain('Overview');
+    expect(document.title).not.toContain('Cluster');
+    expect(document.getElementById('topbar')?.textContent ?? '').not.toContain('Cluster');
     // Nothing in the menu column reads as selected: there is no menu.
     expect(document.querySelector('#menu a')).toBeNull();
 
@@ -375,7 +375,7 @@ describe('an unreachable cluster is arrived at on its warning, not on a view', (
     await waitFor(() => {
       expect(document.title).toContain('Unreachable');
     });
-    expect(document.title).not.toContain('Overview');
+    expect(document.title).not.toContain('Cluster');
   });
 
   it('forgets the page it kept once it is left, so Back to it is an arrival again', async () => {
