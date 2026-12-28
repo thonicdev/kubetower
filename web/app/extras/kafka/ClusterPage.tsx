@@ -53,26 +53,33 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
   const used = user === null || user === '' ? d.listener?.name : (state.data?.via.listener ?? d.users.find((u) => u.name === user)?.listener);
   return (
     <>
-      <header className="flex items-start gap-2.5">
+      {/* On a phone the name keeps the drawing's line, and what is said of the cluster has the width under it. */}
+      <header className="flex items-start gap-2.5 max-sm:flex-wrap">
         <Back to={listHref(cluster)} label="Back to Kafka Explorer" />
         <Tower plates={plates(s, state.data?.brokers)} old={state.isError} />
-        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 self-center text-xs text-muted">
-          <h1 className="min-w-0 text-xl font-medium wrap-anywhere text-fg">{s.name}</h1>
-          <span className="wrap-anywhere">{s.namespace}</span>
-          <span className={level === 'ok' ? undefined : 'font-semibold text-fg'} title={s.reason} data-health={s.health}>
-            {level === 'ok' ? null : (
-              <span className="mr-1.5 inline-block align-middle">
-                <Mark level={level} size={12} />
-              </span>
-            )}
-            {HEALTH_LABEL[s.health]}
-          </span>
-          {s.version === undefined ? null : <span>Kafka {s.version}</span>}
-          {s.listeners.map((l) => (
-            <ListenerWords key={l.name} listener={l} used={l.name === used} />
-          ))}
-          {state.data === undefined ? null : <ViaPill via={state.data.via} />}
-          <UserPick users={d.users} value={user ?? ''} open={d.listener} onPick={setPicked} />
+        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 self-center text-xs text-muted max-sm:contents">
+          <div className="contents max-sm:block max-sm:min-w-0 max-sm:flex-1 max-sm:self-center">
+            <h1 className="min-w-0 text-xl font-medium wrap-anywhere text-fg">{s.name}</h1>
+            <span className="wrap-anywhere">{s.namespace}</span>
+          </div>
+          <div className="contents max-sm:order-last max-sm:flex max-sm:basis-full max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-3 max-sm:gap-y-0.5" data-cluster-facts="">
+            <span className={level === 'ok' ? undefined : 'font-semibold text-fg'} title={s.reason} data-health={s.health}>
+              {level === 'ok' ? null : (
+                <span className="mr-1.5 inline-block align-middle">
+                  <Mark level={level} size={12} />
+                </span>
+              )}
+              {HEALTH_LABEL[s.health]}
+            </span>
+            {s.version === undefined ? null : <span>Kafka {s.version}</span>}
+            <div className="contents max-sm:flex max-sm:basis-full max-sm:flex-col max-sm:gap-y-0.5">
+              {s.listeners.map((l) => (
+                <ListenerWords key={l.name} listener={l} used={l.name === used} />
+              ))}
+            </div>
+            {state.data === undefined ? null : <ViaPill via={state.data.via} />}
+            <UserPick users={d.users} value={user ?? ''} open={d.listener} onPick={setPicked} />
+          </div>
         </div>
         <button type="button" className={btnSecondary} onClick={() => void state.refetch()} disabled={user === null || state.isFetching} data-refresh="">
           Refresh

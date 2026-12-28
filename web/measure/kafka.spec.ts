@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
-import { brokenWords } from './words';
+import { brokenWords, cutText } from './words';
 
 /* The consumer groups and the ACLs of Kafka Explorer stay in the narrowest phones. */
 for (const width of [320, 390]) {
@@ -26,6 +26,30 @@ for (const width of [320, 390]) {
         return [...list.querySelectorAll('*')].filter((e) => e.closest('[role="tablist"]') === null && e.getBoundingClientRect().right > edge + 0.5).map((e) => `${e.tagName} ${e.textContent.slice(0, 20)}`);
       });
       expect(past).toEqual([]);
+    });
+  }
+}
+
+/** On a phone what is said of the cluster has the page's width under the drawing, and the counts share a line. */
+for (const width of [320, 350, 360, 375, 390]) {
+  for (const [scene, lines] of [['groups', width < 375 ? 2 : 1], ['acls', width < 375 ? 2 : 1]] as const) {
+    test(`at ${String(width)} in the console, the head of ${scene} is short: a line for each listener, the counts together`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-kafka-${scene}&welcome=off`);
+      await page.locator('[data-filter]').first().waitFor();
+      const drawn = await page.evaluate(() => {
+        const box = (e: Element | null) => e?.getBoundingClientRect() ?? new DOMRect();
+        const facts = document.querySelector('[data-cluster-facts]');
+        return {
+          under: box(facts).top >= box(document.querySelector('[data-kafka-cluster] header svg')).bottom - 1,
+          wide: box(facts).width === box(facts?.closest('header') ?? null).width,
+          listeners: [...document.querySelectorAll('[data-listener]')].map((e) => e.getClientRects().length === 1 && e.getBoundingClientRect().height < 24),
+          lines: new Set([...document.querySelectorAll('[data-filter]')].map((e) => Math.round(e.getBoundingClientRect().top))).size,
+          cut: [...document.querySelectorAll('[data-filter] span')].filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.textContent),
+        };
+      });
+      expect(drawn).toEqual({ under: true, wide: true, listeners: [true, true, true], lines: expect.any(Number) as number, cut: [] });
+      expect(drawn.lines).toBeLessThanOrEqual(lines);
     });
   }
 }
@@ -111,6 +135,7 @@ for (const width of [320, 350, 360, 375, 390]) {
       await page.locator('main :is(h1, h2, h3, table, li, dl):visible').first().waitFor();
       await page.waitForLoadState('networkidle');
       expect(await brokenWords(page)).toEqual([]);
+      expect(await cutText(page)).toEqual([]);
       expect(await sideways(page)).toBe(0);
       // Nor is a name cut to its first letters.
       const cut = await page.locator('main [data-name]').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth < 100).map((e) => e.textContent));
