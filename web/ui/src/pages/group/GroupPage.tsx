@@ -13,13 +13,11 @@ import { rememberNamespaces, withNamespaces } from '../../shell/namespaceMemory'
 import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { kindSlugOf, unusedKind } from '../../shell/unusedKinds';
 import { ValueView } from '../../state/Result';
-import { Paged } from '../overview/Paged';
-import { RefLink } from '../overview/RefLink';
-import { useGroupPage, type GroupAnswer, type GroupKind, type TroubleEntry } from './data';
-
-const ROWS = 10;
-const DOT: Readonly<Record<string, string>> = { bad: 'bg-bad', warn: 'bg-warn' };
-const dot = (tone: string | undefined): string => DOT[tone ?? ''] ?? 'bg-muted';
+import { ToneDot } from '../overview/Bits';
+import { Panel } from '../overview/Panel';
+import { HeadState } from '../overview/Tiles';
+import { TroubleList } from '../overview/TroubleList';
+import { useGroupPage, type GroupAnswer, type GroupKind } from './data';
 
 /** The page of one of the menu's headings: a tile per kind the menu lists under
  *  it, and what is not in the state it should be in. */
@@ -48,9 +46,8 @@ export function GroupPage(): ReactNode {
         </span>
         <h1 className="text-xl font-medium">{title}</h1>
         {page.data?.state === 'ok' && nothingWrong(page.data.data) ? (
-          <span className="flex items-center gap-1.5 text-xs text-muted" data-group-fine="">
-            <span className="size-1.5 rounded-full bg-ok" />
-            Nothing in trouble
+          <span data-group-fine="">
+            <HeadState tone="ok">{group === 'workloads' ? 'No workload in trouble' : 'Nothing in trouble'}</HeadState>
           </span>
         ) : null}
         {page.data?.state === 'ok' && page.data.data.accessNote !== undefined ? (
@@ -179,7 +176,7 @@ function KindTile({
           <span className="flex min-w-0 flex-wrap gap-x-3 text-xs">
             {read.wrong.map((one) => (
               <span key={one.word} className="flex min-w-0 items-center gap-1.5">
-                <span className={`size-1.5 shrink-0 rounded-full ${dot(one.tone)}`} />
+                <ToneDot tone={one.tone} small />
                 <span className="wrap-anywhere">
                   {one.count.toLocaleString('en-US')} {one.word}
                 </span>
@@ -198,48 +195,8 @@ function Trouble({ answer }: { answer: GroupAnswer }): ReactNode {
   if (answer.trouble.state !== 'ok' || answer.trouble.items.length === 0) return null;
   const rows = answer.trouble.items;
   return (
-    <section className="rounded-lg border border-line bg-panel" data-group-trouble="">
-      <h2 className="flex items-center gap-2 border-b border-line px-3 py-2 text-sm font-semibold">
-        Not in the state it should be in
-        <span className="font-normal text-muted tabular-nums">
-          {whole(answer) ? '' : '≥ '}
-          {rows.length}
-        </span>
-      </h2>
-      <div className="[&>nav]:mt-0 [&>nav]:border-t [&>nav]:border-line [&>nav]:px-3 [&>nav]:py-1.5">
-        <Paged items={rows} size={ROWS} what="What is not in the state it should be in">
-          {(shown) => (
-            <ul className="divide-y divide-line">
-              {shown.map((row) => (
-                <TroubleRow key={`${row.kind?.text ?? ''}/${row.scope?.text ?? ''}/${row.object.text}`} row={row} />
-              ))}
-            </ul>
-          )}
-        </Paged>
-      </div>
-    </section>
-  );
-}
-
-/** One line; on a phone two, with what is wrong whole under the name. */
-function TroubleRow({ row }: { row: TroubleEntry }): ReactNode {
-  return (
-    <li className="grid min-h-9 grid-cols-[calc(var(--spacing)*2)_minmax(0,5fr)_calc(var(--spacing)*46)_minmax(0,2fr)_minmax(0,6fr)_calc(var(--spacing)*10)] items-center gap-3 px-3 py-1.5 text-xs hover:bg-panel-2 max-sm:min-h-12 max-sm:grid-cols-[calc(var(--spacing)*2)_minmax(0,1fr)_calc(var(--spacing)*10)] max-sm:gap-x-2.5">
-      <span role="img" aria-label={row.tone === 'bad' ? 'Failing' : 'Degraded'} className={`size-2 rounded-full ${dot(row.tone)}`} />
-      <span className="min-w-0 text-sm font-medium">
-        <RefLink reference={row.object} fill />
-        <span className="block text-xs font-normal wrap-anywhere text-muted sm:hidden">{row.detail}</span>
-      </span>
-      <span className="truncate text-muted max-sm:hidden">{row.kind?.text}</span>
-      <span className="truncate text-muted max-sm:hidden" title={row.scope?.text}>
-        {row.scope?.text}
-      </span>
-      <span className="truncate max-sm:hidden" title={row.detail}>
-        {row.detail}
-      </span>
-      <span className="text-right text-muted tabular-nums" title={row.since}>
-        {row.age}
-      </span>
-    </li>
+    <Panel title="Not in the state it should be in" note={`${whole(answer) ? '' : '≥ '}${String(rows.length)}`} flush>
+      <TroubleList rows={rows} />
+    </Panel>
   );
 }

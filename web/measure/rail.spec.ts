@@ -387,9 +387,12 @@ for (const width of [1440, 500]) {
       await expect(page.locator('#menu')).toBeHidden();
     }
     // Folded, no column stays for it: the page has the window's whole width,
-    // and the button is at the bottom left, over the page and covering no cell.
+    // and the button is at the bottom left, over the page. The page scrolls under
+    // it, and at its end no cell is left there.
     if (width < 640 || !(await page.locator('#menu').isVisible())) {
       const sides = await page.evaluate(() => {
+        const main = document.getElementById('page');
+        main?.scrollTo(0, main.scrollHeight);
         const button = document.querySelector('button[data-kinds-at="corner"]')?.getBoundingClientRect();
         const cells = [...document.querySelectorAll('#page td')].map((cell) => cell.getBoundingClientRect());
         return {
