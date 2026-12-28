@@ -1,6 +1,9 @@
+import { cleanup, waitFor } from '@testing-library/react';
+import type { Extension } from '@kubetower/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { extras } from '.';
+import { mountApp, stubFetch } from '../../ui/src/testing/harness';
 import { home as delivery, stateOf as argocd, stateOfReport, wrongOfFlux } from './argocd/home';
 import { troublesOf } from './argocd/troubles';
 import type { AreaView, View } from './argocd/report';
@@ -9,6 +12,7 @@ import type { FluxObject } from './argocd/flux';
 import { stateOf as certmanager } from './certmanager/home';
 import type { Counts, Overview as Certificates } from './certmanager/data';
 import { home as postgres, stateOf as cnpg } from './cnpg/home';
+import { cnpg as postgresExtra } from './cnpg';
 import type { Overview as Postgres, Summary as PostgresCluster } from './cnpg/data';
 import { stateOf as dns } from './dns/home';
 import type { Stats } from './dns/data';
@@ -32,7 +36,10 @@ import type { Overview as Storage } from './storage/data';
 /** Each extra's own state, on the pages of the extras and of the favorites. The
  *  answers hold what the rules read, and no more. */
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+});
 
 /** An extra's requests answered by their path after its own: what it asked, in order. */
 function answering(key: string, bodies: Readonly<Record<string, unknown>>): string[] {
@@ -177,9 +184,41 @@ it('Postgres says what fails before what is late', () => {
   expect(of([one({ backup: { state: 'never', late: false } }), one()])).toEqual({ level: 'warn', text: '1 never backed up' });
 });
 
-it('Postgres is off, and no failure, where its operator is not installed', async () => {
-  answering('cnpg', { '': () => Promise.resolve(new Response(JSON.stringify({ code: 'kind_unknown', message: 'no' }), { status: 404, headers: { 'Content-Type': 'application/json' } })) });
-  expect(await postgres('prod', new AbortController().signal)).toEqual({ level: 'off', text: 'Not installed' });
+describe('Postgres with no list to judge', () => {
+  const refusal = (status: number, code: string) => ({ status, body: { code, message: 'no' } });
+  const answered = ({ status, body }: ReturnType<typeof refusal>) => {
+    answering('cnpg', { '': () => Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })) });
+    return postgres('prod', new AbortController().signal);
+  };
+  it.each(['kind_unknown', 'kind_not_served'])('is off where the operator is not there: %s', async (code) => {
+    expect(await answered(refusal(404, code))).toEqual({ level: 'off', text: 'Not installed' });
+  });
+  it('is not read where nothing could tell whether the operator is there', async () => {
+    await expect(answered(refusal(502, 'kind_unresolved'))).rejects.toMatchObject({ status: 502, code: 'kind_unresolved' });
+  });
+
+  it.each([
+    [404, 'kind_unknown', 'Not installed', true],
+    [502, 'kind_unresolved', 'Not read', false],
+  ] as const)('leaves the page of the extras fine only where it is known to be absent: %i %s', async (status, code, said, fine) => {
+    const calm: Extension = { key: 'calm', nav: { label: 'Calm', path: 'x/calm' }, routes: [], home: () => Promise.resolve({ level: 'ok', text: '9 healthy' }) };
+    const items = [calm, postgresExtra].map((one) => ({ text: one.nav.label, href: `/c/prod/x/${one.key}` }));
+    stubFetch({
+      '/api/session': { body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' } },
+      '/api/clusters': { body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] } },
+      '/api/c/prod/extensions': { body: { state: 'ok', items: [] } },
+      '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [{ key: 'extra', label: 'Extra', deferred: false, items }] } } },
+      '/api/c/prod/nav/occupancy': { body: { state: 'ok', data: { kinds: {} } } },
+      '/api/c/prod/namespaces': { body: { state: 'ok', items: [] } },
+      '/x/prod/cnpg/': refusal(status, code),
+    });
+    mountApp('/c/prod/group/extra', [calm, postgresExtra]);
+    await waitFor(() => {
+      expect(document.querySelector('[aria-label="Extras"]')?.getAttribute('aria-busy')).toBe('false');
+      expect(document.querySelector('[data-extra-tile="cnpg"]')?.textContent).toContain(said);
+    });
+    expect(document.querySelector('[data-group-fine]') !== null).toBe(fine);
+  });
 });
 
 it('Kafka says what is not ready before the warnings', () => {

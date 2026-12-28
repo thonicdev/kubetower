@@ -54,11 +54,14 @@ export function parts(o: Overview): ListPart[] {
 
 export const calm = (o: Overview): string | undefined => (o.clusters.every((s) => clusterLevel(s) === 'ok') ? 'healthy' : undefined);
 
+/** What says that the operator is not there. Any other code is a read that failed, and tells nothing of it. */
+const ABSENT: ReadonlySet<string> = new Set(['kind_unknown', 'kind_not_served']);
+
 export async function home(cluster: string, signal: AbortSignal): Promise<ExtensionState> {
   try {
     return stateOf(await getOverview(cluster, signal));
   } catch (error) {
-    if (error instanceof CnpgProblem && error.code.startsWith('kind_')) return { level: 'off', text: 'Not installed' };
+    if (error instanceof CnpgProblem && ABSENT.has(error.code)) return { level: 'off', text: 'Not installed' };
     throw error;
   }
 }
