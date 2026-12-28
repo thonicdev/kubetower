@@ -1,5 +1,5 @@
 import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { grid, sumDays, type StateFilter } from './calendar';
 import { CELL, Heatmap } from './Heatmap';
@@ -77,8 +77,8 @@ describe('one size, wherever it is drawn', () => {
     expect(drawnSizes()).toEqual(new Set([CELL]));
     // Nothing is laid out from the width it is given.
     expect(document.querySelector('[style*="grid-template-columns"]')).toBeNull();
-    // A year wider than its room scrolls inside its own box, not the page.
-    expect(document.querySelectorAll('[data-heatmap-scroll].overflow-x-auto')).toHaveLength(2);
+    // And nothing scrolls: in less room it draws fewer weeks.
+    expect(document.querySelector('.overflow-x-auto, .overflow-auto')).toBeNull();
   });
 
   it('draws its legend in the scale its squares are shaded in', () => {
@@ -90,5 +90,52 @@ describe('one size, wherever it is drawn', () => {
     // The busiest failed day is drawn in a shade the legend shows.
     const busiest = document.querySelector('[data-day="2026-10-21"] > *')?.className ?? '';
     expect(swatches.some((c) => c.split(' ').some((k) => k.startsWith('bg-bad') && busiest.split(' ').includes(k)))).toBe(true);
+  });
+});
+
+describe('in less room than a year', () => {
+  const g = grid({ byDay: sumDays([{ days: [day('2026-10-21', 3)] }]), windowDays: 367, today: '2026-10-21', known: undefined, state: 'all' });
+  const days = () => [...document.querySelectorAll('[data-day]')].map((e) => e.getAttribute('data-day') ?? '');
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }));
+
+  // A box of 200 px, whose weeks start at 30 px and are 12 px wide, 15 px apart: 11 fit.
+  const room = () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const at = this.hasAttribute('data-week') ? { x: 30 + 15 * [...(this.parentElement?.children ?? [])].indexOf(this), w: 12 } : { x: 0, w: 200 };
+      return new DOMRect(at.x, 0, at.w, 12);
+    });
+  };
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('draws the newest weeks that fit, and goes to the others and back', () => {
+    room();
+    render(<Heatmap grid={g} onPick={vi.fn()} label="Runs per day" />);
+    expect(document.querySelector('[data-heatmap-weeks]')?.getAttribute('data-heatmap-weeks')).toBe('11');
+    const newest = days();
+    expect(newest.at(-1)).toBe('2026-10-21');
+    expect((screen.getByRole('button', { name: 'Later' }) as HTMLButtonElement).disabled).toBe(true);
+    press('Earlier');
+    expect(days().at(-1)).toBe('2026-08-09');
+    for (let i = 0; i < 5; i++) press('Earlier');
+    expect(days()[0]).toBe(g.weeks.flat().find((c) => c !== null)?.day);
+    expect((screen.getByRole('button', { name: 'Earlier' }) as HTMLButtonElement).disabled).toBe(true);
+    for (let i = 0; i < 6; i++) press('Later');
+    expect(days()).toEqual(newest);
+  });
+
+  it('follows the keyboard to a week that was not drawn', () => {
+    room();
+    render(<Heatmap grid={g} onPick={vi.fn()} label="Runs per day" />);
+    const first = g.weeks.flat().find((c) => c !== null)?.day;
+    (document.querySelector('[data-day="2026-10-21"] button') as HTMLElement).focus();
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Home' });
+    expect(document.activeElement?.closest('[data-day]')?.getAttribute('data-day')).toBe(first);
+    fireEvent.keyDown(document.activeElement as Element, { key: 'End' });
+    expect(document.activeElement?.closest('[data-day]')?.getAttribute('data-day')).toBe('2026-10-21');
+    expect([...document.querySelectorAll('[data-day] button')].filter((b) => (b as HTMLButtonElement).tabIndex === 0)).toHaveLength(1);
   });
 });

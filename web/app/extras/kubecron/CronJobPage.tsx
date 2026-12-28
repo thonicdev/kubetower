@@ -323,15 +323,15 @@ function Runs({
         </div>
       )}
       {/* `relative`: the hidden "Log" heading is placed from here, or it widens the page. */}
-      <div className="relative overflow-x-auto">
+      <div className="@container relative overflow-x-auto">
         <table className={`${TABLE} w-full`}>
           <thead>
             <tr className={HEAD_ROW}>
               <th className={headCell()}>Started</th>
               <th className={headCell()}>Outcome</th>
-              <th className={headCell()}>Duration</th>
-              <th className={headCell()}>Exit</th>
-              {sampled ? <th className={headCell()}>Peak CPU / memory</th> : null}
+              <th className={`${headCell()} hidden @xl:table-cell`}>Duration</th>
+              <th className={`${headCell()} hidden @xl:table-cell`}>Exit</th>
+              {sampled ? <th className={`${headCell()} hidden @xl:table-cell`}>Peak CPU / memory</th> : null}
               <th className={headCell()}>
                 <span className="sr-only">Log</span>
               </th>
@@ -362,14 +362,21 @@ function Runs({
                         </Pill>
                       </span>
                     ) : null}
+                    <span data-narrow="run" className="block text-2xs whitespace-normal text-muted tabular-nums @xl:hidden">
+                      {[
+                        ...(r.durationMs === undefined ? [] : [duration(r.durationMs)]),
+                        ...(r.exitCode === undefined ? [] : [`exit ${String(r.exitCode)}`]),
+                        ...(r.maxCpuMillicores === undefined && r.maxMemoryBytes === undefined ? [] : [`peak ${peak(r)}`]),
+                      ].join(' · ')}
+                    </span>
                   </td>
                   <td className={bodyCell()}>
                     <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
-                    {r.retryCount > 0 ? <span className="ml-1 text-xs text-muted">{r.retryCount} retries</span> : null}
+                    {r.retryCount > 0 ? <span className="ml-1 text-xs text-muted @max-xl:ml-0 @max-xl:block">{r.retryCount} retries</span> : null}
                   </td>
-                  <td className={`${bodyCell()} tabular-nums`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
-                  <td className={`${bodyCell()} tabular-nums`}>{r.exitCode === undefined ? '—' : r.exitCode}</td>
-                  {sampled ? <td className={`${bodyCell()} text-muted tabular-nums`}>{peak(r)}</td> : null}
+                  <td className={`${bodyCell()} hidden tabular-nums @xl:table-cell`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
+                  <td className={`${bodyCell()} hidden tabular-nums @xl:table-cell`}>{r.exitCode === undefined ? '—' : r.exitCode}</td>
+                  {sampled ? <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{peak(r)}</td> : null}
                   <td className={`${bodyCell()} text-right`}>
                     <LogToggle id={r.id} open={r.id === log} onToggle={() => onLog(r.id)} />
                   </td>

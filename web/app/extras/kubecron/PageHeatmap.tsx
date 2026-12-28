@@ -258,6 +258,7 @@ export function RunTotal({ grid }: { grid: Grid }): ReactNode {
   return (
     <span className="text-muted tabular-nums" data-heatmap-total={total}>
       {total} run{total === 1 ? '' : 's'}
+      <span className="sm:hidden"> · 12 months</span>
     </span>
   );
 }
@@ -322,7 +323,7 @@ function DayRuns({
                     {momentOn(r.startedAt, day)}
                   </button>
                 </td>
-                <td className={bodyCell()}>
+                <td className={`${bodyCell()} min-w-16 whitespace-normal wrap-anywhere`}>
                   <Link
                     to={cronJobPagePath(cluster, r.namespace, r.cronJob)}
                     state={back}
@@ -331,13 +332,21 @@ function DayRuns({
                   >
                     {r.namespace}/{r.cronJob}
                   </Link>
+                  <span data-narrow="run" className="block text-2xs text-muted tabular-nums @xl:hidden">
+                    {[
+                      ...(r.durationMs === undefined ? [] : [duration(r.durationMs)]),
+                      ...(r.exitCode === undefined ? [] : [`exit ${String(r.exitCode)}`]),
+                      ...(r.maxCpuMillicores === undefined ? [] : [`${String(r.maxCpuMillicores)}m`]),
+                      ...(r.maxMemoryBytes === undefined ? [] : [bytes(r.maxMemoryBytes)]),
+                    ].join(' · ')}
+                  </span>
                 </td>
                 <td className={bodyCell()}>
                   <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
                 </td>
-                <td className={`${bodyCell()} text-muted tabular-nums`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
-                <td className={`${bodyCell()} text-muted tabular-nums`}>{r.exitCode === undefined ? '—' : `exit ${r.exitCode}`}</td>
-                <td className={`${bodyCell()} text-muted tabular-nums`} title="Peak CPU · memory">
+                <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
+                <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{r.exitCode === undefined ? '—' : `exit ${r.exitCode}`}</td>
+                <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`} title="Peak CPU · memory">
                   {r.maxCpuMillicores === undefined ? '' : `${r.maxCpuMillicores}m`}
                   {r.maxMemoryBytes === undefined ? '' : ` · ${bytes(r.maxMemoryBytes)}`}
                 </td>
@@ -361,7 +370,7 @@ function DayRuns({
     );
   }
   return (
-    <section aria-label={`Runs of ${day}`} className="rounded-md border border-line" data-day-runs={day}>
+    <section aria-label={`Runs of ${day}`} className="@container rounded-md border border-line" data-day-runs={day}>
       <h2 className="border-b border-line px-3 py-1.5 text-xs font-medium text-muted">{day} (UTC)</h2>
       {body}
     </section>
