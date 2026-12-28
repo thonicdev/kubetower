@@ -65,7 +65,8 @@ export function TowerTile({ to, name, sub, drawing, troubles, facts, title, corn
       <span className="flex items-center gap-2.5">
         {drawing}
         <span className={`min-w-0 flex-1 ${corner === undefined ? '' : 'pr-6'}`}>
-          <span className="block text-sm leading-5 max-sm:wrap-anywhere sm:truncate font-semibold">{name}</span>
+          {/* The control takes room from the name, which then goes on two lines before it is cut. */}
+          <span className={`text-sm leading-5 font-semibold ${corner === undefined ? 'block max-sm:wrap-anywhere sm:truncate' : 'wrap-anywhere max-sm:block sm:line-clamp-2'}`}>{name}</span>
           <span className="block text-2xs leading-3.5 max-sm:wrap-anywhere sm:truncate text-muted">{sub}</span>
         </span>
       </span>
