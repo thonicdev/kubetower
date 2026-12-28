@@ -1,3 +1,4 @@
+import { onlineManager } from '@tanstack/react-query';
 import { act, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -309,27 +310,28 @@ describe('the page of the extras', () => {
       vi.useFakeTimers({ shouldAdvanceTime: true });
     });
     afterEach(() => {
+      onlineManager.setOnline(true);
       vi.restoreAllMocks();
     });
 
     const late: ExtensionState = { level: 'warn', text: 'late' };
     const down: ExtensionState = { level: 'bad', text: 'down' };
     const healthy: ExtensionState = { level: 'ok', text: 'healthy' };
-    /** Two extras, that answer `first`, then `then` once `answer` lets each. */
-    async function twice(first: readonly [ExtensionState, ExtensionState] = [healthy, healthy], then: readonly [ExtensionState, ExtensionState] = [late, down]): Promise<{ page: HTMLElement; asked: string[]; answer: () => Promise<void> }> {
+    /** Extras that answer `first`, then `then` once `answer` lets each. */
+    async function twice(first: readonly ExtensionState[] = [healthy, healthy], then: readonly ExtensionState[] = [late, down]): Promise<{ page: HTMLElement; asked: string[]; answer: () => Promise<void> }> {
       const asked: string[] = [];
       let release: (() => void) | undefined;
-      const one = (key: string, at: 0 | 1) =>
+      const one = (key: string, at: number) =>
         extra(key, () => {
           asked.push(key);
-          if (asked.filter((each) => each === key).length === 1) return Promise.resolve(first[at]);
+          if (asked.filter((each) => each === key).length === 1) return Promise.resolve(first[at] ?? healthy);
           return new Promise((done) => {
             release = () => {
-              done(then[at]);
+              done(then[at] ?? healthy);
             };
           });
         });
-      const page = await open([one('one', 0), one('two', 1)]);
+      const page = await open(['one', 'two', 'three'].slice(0, first.length).map(one));
       await waitFor(() => {
         expect(page.querySelector('[aria-busy="false"]')).not.toBeNull();
       });
@@ -373,6 +375,52 @@ describe('the page of the extras', () => {
       await waitFor(() => {
         expect([tiles(page), fine(page)]).toEqual([before, true]);
       });
+    });
+
+    it('leaves a tile where it is when it turns bad before the last one has answered', async () => {
+      const { page, answer } = await twice([healthy, healthy, healthy], [healthy, down, healthy]);
+      await wait(STATE_STALE_MS + 1000);
+      await answer();
+      await answer();
+      expect([tiles(page), fine(page)]).toEqual([['onehealthy', 'twoFailingdown', 'threehealthy'], false]);
+      await answer();
+      await waitFor(() => {
+        expect(tiles(page)).toEqual(['twoFailingdown', 'onehealthy', 'threehealthy']);
+      });
+    });
+
+    it('is not fine without a network', async () => {
+      let asked = 0;
+      const page = await open([
+        extra('one', () => {
+          asked += 1;
+          return asked === 1 ? Promise.resolve(healthy) : Promise.reject(new TypeError('Failed to fetch'));
+        }),
+      ]);
+      await waitFor(() => {
+        expect(fine(page)).toBe(true);
+      });
+      act(() => {
+        onlineManager.setOnline(false);
+      });
+      await wait(STATE_STALE_MS + 1000);
+      await waitFor(() => {
+        expect([tiles(page), fine(page)]).toEqual([['oneNot read'], false]);
+      });
+      expect(asked).toBe(2);
+    });
+
+    it('reads again what was answered before a sleep in the middle of a round', async () => {
+      const { page, asked, answer } = await twice([healthy, healthy], [healthy, healthy]);
+      await wait(STATE_STALE_MS + 1000);
+      await answer();
+      expect(asked).toEqual(['one', 'two', 'one', 'two']);
+      vi.setSystemTime(Date.now() + 8 * 60 * 60_000);
+      await answer();
+      await waitFor(() => {
+        expect(asked).toEqual(['one', 'two', 'one', 'two', 'one']);
+      });
+      expect([tiles(page), fine(page)]).toEqual([['one…', 'twohealthy'], false]);
     });
 
     it('is not read while the tab is hidden, and shows nothing old once it is seen again', async () => {

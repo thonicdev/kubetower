@@ -11,6 +11,9 @@ export const STATE_STALE_MS = 5 * 60_000;
 /** How long an extra has to give its state. Past it the read is dropped and the next one starts. */
 export const STATE_LIMIT_MS = 30_000;
 
+/** Longer than any round, each extra taking all of its time: past it, the computer slept. */
+const SLEPT_MS = 2 * STATE_STALE_MS;
+
 /** What an extra answered. Neither a state nor an error: it is being read, or waits for its turn. */
 export interface ExtraAnswer {
   state?: ExtensionState;
@@ -62,7 +65,7 @@ export function useExtraStates(cluster: string, keys: readonly string[]): { stat
     const next = (): void => {
       if (document.visibilityState !== 'visible') return;
       // A computer that slept wakes with the tab in sight, and answers of hours ago.
-      if (ended === undefined || Date.now() - ended >= 2 * STATE_STALE_MS) {
+      if (ended === undefined || Date.now() - ended >= SLEPT_MS) {
         setRound({ at: Date.now(), again: false });
         return;
       }
@@ -75,8 +78,14 @@ export function useExtraStates(cluster: string, keys: readonly string[]): { stat
     document.addEventListener('visibilitychange', seen);
     void readEach(client, asked, cluster, round, () => here).then(() => {
       if (!here) return;
-      ended = Date.now();
       setHeld(undefined);
+      if (sleptIn(round)) {
+        // What was read before the sleep is too old by now: a new round, at once if the tab is seen.
+        ended = round.at;
+        seen();
+        return;
+      }
+      ended = Date.now();
       timer = setTimeout(next, STATE_STALE_MS);
     });
     return () => {
@@ -111,6 +120,8 @@ const stateQuery = (one: Asked, cluster: string) => ({
   queryKey: ['extension-home', one.key, cluster] as const,
   queryFn: ({ signal }: { signal: AbortSignal }) => inTime(one, cluster, signal),
   retry: false,
+  // Without a network the read fails and its tile says so. It would wait for one otherwise, and the round with it.
+  networkMode: 'always' as const,
 });
 
 /** The extra's state, or an error once its time is up; its requests are dropped then. */
@@ -135,6 +146,8 @@ async function inTime(one: Asked, cluster: string, signal: AbortSignal): Promise
   }
 }
 
+const sleptIn = (round: Round): boolean => Date.now() - round.at >= SLEPT_MS;
+
 const readAt = (last: { dataUpdatedAt: number; errorUpdatedAt: number }): number => Math.max(last.dataUpdatedAt, last.errorUpdatedAt);
 
 /** Whether an answer was already too old when the round began. */
@@ -142,7 +155,7 @@ const isOld = (last: { dataUpdatedAt: number; errorUpdatedAt: number }, at: numb
 
 async function readEach(client: QueryClient, asked: readonly Asked[], cluster: string, round: Round, here: () => boolean): Promise<void> {
   for (const one of asked) {
-    if (!here()) return;
+    if (!here() || sleptIn(round)) return;
     const query = stateQuery(one, cluster);
     const last = client.getQueryState(query.queryKey);
     const read = last !== undefined && last.fetchStatus !== 'fetching' && (round.again ? readAt(last) >= round.at : !isOld(last, round.at));
