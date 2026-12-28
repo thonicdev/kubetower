@@ -4,15 +4,16 @@ import changelog from 'virtual:kubetower-changelog';
  * What's new (#80): the highlights of each release, read from CHANGELOG.md,
  * which the build imports into the bundle. Nothing is fetched.
  *
- * A highlight is an entry of a release's `### Added`, or of its `### Fixed`
- * when it carries `<!-- highlight -->`. It is drawn as its bold lead (the
+ * A highlight is an entry of a release's `### Added`, or of its `### Changed` or
+ * `### Fixed` when it carries `<!-- highlight -->`. It is drawn as its bold lead (the
  * changelog's own short sentence), else as its first sentence, and at most
  * MAX_HIGHLIGHTS per release. An Added entry carrying `<!-- extra: <key> -->`
  * introduces that extra: the dialog draws it first, as a New extra line (#121),
  * and it is kept before the cut to MAX_HIGHLIGHTS, wherever the release lists
  * it (#125). The marker on a Fixed entry is ignored: that entry stays a fix, in
  * its place. A `### Changed` entry carrying `<!-- redone: <key> -->` says that
- * extra is drawn anew, and is a highlight too: no other Changed entry is. A key is
+ * extra is drawn anew, and is a highlight too, with its emblem. An entry carrying `<!-- gone -->` is never one: a later release removed what it
+ * tells of, and the dialog may draw both releases at once. A key is
  * read in lower case with `_` as `-`; `app/extras/changelog.test.ts` refuses a
  * marker naming no shipped extra.
  *
@@ -40,6 +41,7 @@ export const MAX_HIGHLIGHTS = 5;
 
 const HEADING = /^## +([0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)(?:\s+[—-]\s+(.+?)\s*$|\s|$)/;
 const MARK = '<!-- highlight -->';
+const GONE = '<!-- gone -->';
 const EXTRA = /^<!--\s*extra:\s*([^\s>]+?)\s*-->$/;
 const REDONE = /^<!--\s*redone:\s*([^\s>]+?)\s*-->$/;
 /** The characters CommonMark lets a backslash escape: ASCII punctuation. */
@@ -55,15 +57,16 @@ export function parseChangelog(text: string): Release[] {
     if (release === undefined || item === undefined) return;
     const { text, markers } = markersOf(item.join(' '));
     item = undefined;
+    if (markers.includes(GONE)) return;
     const redone = section === 'changed' ? extraKey(markers, REDONE) : undefined;
-    const counts = section === 'added' || redone !== undefined || (section === 'fixed' && markers.includes(MARK));
+    const counts = section === 'added' || redone !== undefined || ((section === 'changed' || section === 'fixed') && markers.includes(MARK));
     if (!counts) return;
     const title = titleOf(text);
     // Only an Added entry introduces an extra: a Fixed one marked so stays a
     // fix, never promoted before an Added extra (#182).
     const extra = section === 'added' ? extraKey(markers, EXTRA) : redone;
     if (title !== '') {
-      release.highlights.push({ title, kind: section === 'added' ? 'added' : redone !== undefined ? 'changed' : 'fixed', ...(extra === undefined ? {} : { extra }) });
+      release.highlights.push({ title, kind: section === 'added' || section === 'changed' ? section : 'fixed', ...(extra === undefined ? {} : { extra }) });
     }
   };
   for (const line of text.split(/\r?\n/)) {
