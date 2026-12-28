@@ -423,3 +423,34 @@ type EnvValue struct {
 	Value  string `json:"value"`
 	Source string `json:"source,omitempty"`
 }
+
+// GroupPage is the page of one of the menu's headings.
+type GroupPage struct {
+	CollectedAt *time.Time `json:"collectedAt,omitempty"`
+	// Kinds is keyed by the kind's slug, as NavOccupancy is. Each has its own
+	// envelope: a kind the person may not list is `forbidden`, never zero.
+	Kinds   map[string]Value[GroupKind] `json:"kinds"`
+	Trouble List[TroubleEntry]          `json:"trouble"`
+	// Partial is a kind Trouble comes from that was not read, or not everywhere:
+	// there may be more in trouble than Trouble holds.
+	Partial bool `json:"partial"`
+	// AccessNote says the page holds only what the person may list.
+	AccessNote string `json:"accessNote,omitempty"`
+}
+
+// GroupKind is one kind's figures.
+type GroupKind struct {
+	Total int `json:"total"`
+	// More is a count that stopped at its bound: there are at least Total.
+	More  bool         `json:"more"`
+	Wrong []WrongCount `json:"wrong"`
+	// Note is what is worth a word when nothing is wrong.
+	Note string `json:"note,omitempty"`
+}
+
+// WrongCount is how many objects of a kind share one word, worst first.
+type WrongCount struct {
+	Count int    `json:"count"`
+	Word  string `json:"word"`
+	Tone  string `json:"tone"`
+}

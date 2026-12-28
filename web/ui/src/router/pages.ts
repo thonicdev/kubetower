@@ -53,6 +53,10 @@ export const CUSTOM = 'custom';
  *  the server's menu spells the same segment (`forwardsNavKey`,
  *  `internal/web/forwardsnav.go`). */
 export const FORWARDS = 'port-forwards';
+/** The page of one of the menu's headings, `/c/:cluster/group/:group`. */
+export const GROUP = 'group';
+/** The headings that have a page. The others only fold. */
+export const GROUPS_WITH_A_PAGE: readonly string[] = ['workloads'];
 
 export type PageKey =
   | 'settings'
@@ -60,6 +64,7 @@ export type PageKey =
   | 'helmList'
   | 'helmRelease'
   | 'forwards'
+  | 'group'
   | 'resourceList'
   | 'object'
   | 'noExtension'
@@ -76,6 +81,7 @@ const PAGES: Readonly<Record<PageKey, () => Promise<ComponentType>>> = {
   helmList: async () => (await import('../pages/helm/HelmList')).HelmList,
   helmRelease: async () => (await import('../pages/helm/HelmRelease')).HelmReleasePage,
   forwards: async () => (await import('../pages/forwards/PortForwards')).PortForwards,
+  group: async () => (await import('../pages/group/GroupPage')).GroupPage,
   resourceList: async () => (await import('../pages/resources/ResourceList')).ResourceList,
   object: async () => (await import('../pages/object/ObjectPage')).ObjectPage,
   noExtension: async () => (await import('../pages/extension/NoExtensionPage')).NoExtensionPage,
@@ -123,6 +129,7 @@ export function pageFor(pathname: string): PageKey | undefined {
   }
   if (third === APPS) return 'overview';
   if (third === FORWARDS) return segments.length === 3 ? 'forwards' : undefined;
+  if (third === GROUP && segments.length === 4) return 'group';
   if (segments.length === 3) return 'resourceList';
   if (segments.length === 4 || segments.length === 5) return 'object';
   return undefined;

@@ -2112,6 +2112,18 @@ export const EXTRA_SCENES = {
     at: 'x/cnpg/clusters/shop/orders',
   },
   'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
+  // A backup every hour, and one of them failed.
+  'extra-cnpg-hourly': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders`]: {
+        ...CNPG_ORDERS,
+        backups: Array.from({ length: 24 * 12 }, (_, h) => ({ name: `orders-hourly-${String(h)}`, phase: h === 77 ? 'failed' : 'completed', stoppedAt: new Date(Date.parse(CNPG_ORDERS.now) - (h + 0.5) * 3_600_000).toISOString(), ...(h === 77 ? { error: 'connection reset by peer' } : {}) })),
+      } satisfies CnpgDetail,
+    },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
   // The table window: the owner's session and a page of orders.
   'extra-cnpg-window': {
     key: 'cnpg',

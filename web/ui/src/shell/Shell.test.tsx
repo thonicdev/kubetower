@@ -1,5 +1,5 @@
 import { focusManager, onlineManager } from '@tanstack/react-query';
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetLeaving, watchLeaving } from '../auth/leave';
@@ -86,6 +86,20 @@ async function headerSignOut(name = 'admin'): Promise<HTMLElement> {
     fireEvent.click(account);
   });
   return screen.getByRole('menuitem', { name: 'Log out' });
+}
+
+/** The header's Arrange. The rail is drawn, with an Arrange of its own, until
+ *  the list of clusters says there is only one: the first found may be that. */
+async function headerArrange(): Promise<HTMLElement> {
+  return waitFor(() => within(document.getElementById('topbar') as HTMLElement).getByRole('button', { name: 'Arrange' }));
+}
+
+/** The rail's Arrange, once it has its two clusters. */
+async function railArrange(): Promise<HTMLElement> {
+  return waitFor(() => {
+    expect(rail()?.querySelectorAll('[data-cluster]')).toHaveLength(2);
+    return within(rail() as HTMLElement).getByRole('button', { name: 'Arrange' });
+  });
 }
 
 function kinds(): HTMLElement[] {
@@ -196,18 +210,61 @@ describe('the rail, by how many clusters there are', () => {
       return stubbed(input, init);
     });
     mountApp('/c/in-cluster');
-    await waitFor(() => {
-      expect(rail()).toBeNull();
-    });
-
-    const arrange = await screen.findByRole('button', { name: 'Arrange' });
-    expect(document.getElementById('topbar')?.contains(arrange)).toBe(true);
-    fireEvent.click(arrange);
+    fireEvent.click(await headerArrange());
+    expect(rail()).toBeNull();
     fireEvent.click(await screen.findByRole('button', { name: 'Reveal' }));
 
     await waitFor(() => {
       expect(calls).toContain('POST /api/preferences/rail/reveal');
     });
+  });
+
+  it.each([
+    ['the header', one, headerArrange],
+    ['the rail', two, railArrange],
+  ])('keeps the Arrange of %s open while the capabilities, which failed, are asked again', async (_, clusters, arrange) => {
+    const calls = logged({ ...routes(clusters), '/api/preferences': { body: { state: 'ok', data: {} } } });
+    mountApp('/c/in-cluster');
+    fireEvent.click(await arrange());
+    await screen.findByRole('dialog');
+
+    const asked = (): number => calls.filter((call) => call === 'GET /api/capabilities').length;
+    const before = asked();
+    const answered = globalThis.fetch;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+      const reply = answered(input, init);
+      return path.startsWith('/api/capabilities') ? new Promise<Response>(() => {}) : reply;
+    });
+    act(() => {
+      focusManager.setFocused(false);
+      focusManager.setFocused(true);
+    });
+    await waitFor(() => {
+      expect(asked()).toBeGreaterThan(before);
+    });
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+  });
+
+  it('draws no Arrange on the rail before the capabilities have answered once', async () => {
+    const calls = logged(routes(two));
+    const answered = globalThis.fetch;
+    let settle = (): void => undefined;
+    vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url;
+      const reply = answered(input, init);
+      return path.startsWith('/api/capabilities') ? new Promise<Response>((resolve) => { settle = () => { resolve(reply); }; }) : reply;
+    });
+    mountApp('/c/in-cluster');
+    await waitFor(() => {
+      expect(rail()?.querySelectorAll('[data-cluster]')).toHaveLength(2);
+      expect(calls).toContain('GET /api/capabilities');
+    });
+    expect(screen.queryByRole('button', { name: 'Arrange' })).toBeNull();
+    act(() => {
+      settle();
+    });
+    await railArrange();
   });
 
   it('connects a disconnected cluster again when it is revealed', async () => {
@@ -220,7 +277,7 @@ describe('the rail, by how many clusters there are', () => {
       '/api/c/in-cluster/connect': { body: { state: 'ok', data: { name: 'in-cluster', label: 'in-cluster', state: 'ok' } } },
     });
     mountApp('/c/in-cluster');
-    fireEvent.click(await screen.findByRole('button', { name: 'Arrange' }));
+    fireEvent.click(await headerArrange());
     fireEvent.click(await screen.findByRole('button', { name: 'Reveal' }));
     await waitFor(() => {
       expect(calls.filter((c) => c.startsWith('POST '))).toEqual(['POST /api/preferences/rail/reveal', 'POST /api/c/in-cluster/connect']);

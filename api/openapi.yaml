@@ -2006,6 +2006,40 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/c/{cluster}/groups/{group}:
+    get:
+      operationId: getGroupPage
+      tags: [panels]
+      summary: The page of one of the menu's headings.
+      description: >-
+        One figure per kind the menu lists under the heading, and every object of
+        those kinds that is not in the state it should be in, graded as the
+        cluster's page grades them. Read only while the page is open.
+
+        **Each kind is enveloped on its own**: one the person may not list is
+        `forbidden` and one that failed says why, and neither is ever zero. The
+        kinds nothing is graded in are counted from one page of metadata, with
+        no object's content.
+
+        A heading with no page of its own is `absent`.
+      parameters:
+        - $ref: '#/components/parameters/Cluster'
+        - name: group
+          in: path
+          required: true
+          description: The heading's `key` in the menu.
+          schema: { type: string, minLength: 1, maxLength: 253 }
+        - $ref: '#/components/parameters/Namespace'
+      responses:
+        '200':
+          description: The heading's page.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GroupPageEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthenticated' }
+        '403': { $ref: '#/components/responses/Refused' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/c/{cluster}/metrics:
     get:
       operationId: getMetricsPanel
@@ -4921,6 +4955,72 @@ components:
         - type: object
           properties:
             data: { $ref: '#/components/schemas/NavOccupancy' }
+
+    WrongCount:
+      type: object
+      required: [count, word, tone]
+      additionalProperties: false
+      properties:
+        count: { type: integer, minimum: 1 }
+        word:
+          type: string
+          description: What these objects are, in the console's words.
+        tone: { type: string, enum: [normal, muted, ok, warn, bad] }
+
+    GroupKind:
+      type: object
+      required: [total, more, wrong]
+      additionalProperties: false
+      properties:
+        total: { type: integer, minimum: 0 }
+        more:
+          type: boolean
+          description: The count stopped at its bound, so there are at least `total`.
+        wrong:
+          type: array
+          description: What is wrong, counted by word, the worst first. Empty when nothing is.
+          items: { $ref: '#/components/schemas/WrongCount' }
+        note:
+          type: string
+          description: What is worth a word when nothing is wrong.
+
+    GroupKindEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ValueArms'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/GroupKind' }
+
+    GroupPage:
+      type: object
+      required: [kinds, trouble, partial]
+      properties:
+        collectedAt: { type: string, format: date-time }
+        partial:
+          type: boolean
+          description: >-
+            A kind `trouble` comes from was not read, or only in some namespaces:
+            there may be more in trouble than it holds. A kind that is only counted
+            does not make a page partial.
+        kinds:
+          type: object
+          description: >-
+            Keyed by the kind's slug, the last path segment of its menu entry's
+            `href`. A kind the menu draws and this does not name was not read.
+          additionalProperties: { $ref: '#/components/schemas/GroupKindEnvelope' }
+        trouble: { $ref: '#/components/schemas/TroublePanelEnvelope' }
+        accessNote:
+          type: string
+          description: The page holds only what the person may list.
+
+    GroupPageEnvelope:
+      allOf:
+        - $ref: '#/components/schemas/Envelope'
+        - $ref: '#/components/schemas/ValueArms'
+        - type: object
+          properties:
+            data: { $ref: '#/components/schemas/GroupPage' }
 
     Found:
       type: object

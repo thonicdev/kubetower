@@ -243,13 +243,13 @@ const MORE = {
   ],
   cnpg: [
     { scene: 'extra-cnpg-cluster', file: 'cluster.png', ready: ['[data-members]', '[data-backup-days]', '[data-commands]'], height: 1400 },
-    // The topology once Read lag is pressed: each edge carries the replay lag, and the table the three lags.
+    // The instances once Read lag is pressed: each standby's three lags on its line.
     {
       scene: 'extra-cnpg-cluster',
       file: 'lag.png',
       ready: ['[data-lag-read]'],
       viewport: { width: 1280, height: 1400 },
-      element: '[aria-label="Topology"]',
+      element: '[aria-label="Instances"]',
       async act(page) {
         await page.click('[data-lag-read]');
         await page.waitForSelector('[data-lag="read"] [data-lag-replica]', { timeout: 15_000 });
