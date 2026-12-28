@@ -30,7 +30,9 @@ import { ResourceWhy } from './ArgoTab';
 import { unknownClusterOf } from './data';
 import { PAGE_PATH } from './extension';
 import { GrantRead } from './NextSteps';
+import { ExternalLink } from './ExternalLink';
 import { NoSuchCluster } from './NoSuchCluster';
+import { argoLink, settingsQuery } from './settings';
 import { ago, sourceLine } from './summary';
 import { trackedQuery, type Tracked } from './tracked';
 import { HEALTH, SYNC, Word } from './words';
@@ -64,6 +66,7 @@ import { HEALTH, SYNC, Word } from './words';
 export function ApplicationPage(): ReactNode {
   const { cluster = '', namespace = '', name = '' } = useParams<{ cluster: string; namespace: string; name: string }>();
   const query = useQuery(applicationQuery(cluster, namespace, name));
+  const argoUrl = useQuery(settingsQuery(cluster)).data?.argoUrl;
   // A cluster the console does not know is an answer about the address, drawn
   // as the Delivery Center draws it: one notice, the sentence once, no retry.
   const unknown = query.isError ? unknownClusterOf(query.error, cluster) : undefined;
@@ -84,6 +87,11 @@ export function ApplicationPage(): ReactNode {
         <h1 className="text-xl font-medium">{name}</h1>
         <span className="text-xs text-muted">{namespace}</span>
         <span className="flex-1" />
+        {argoUrl === undefined || query.data === undefined ? null : (
+          <ExternalLink href={argoLink(argoUrl, namespace, name)} label={`Open ${name} in Argo CD`}>
+            Open in Argo CD
+          </ExternalLink>
+        )}
         <RefreshApplication cluster={cluster} namespace={namespace} name={name} label="Refresh Application" />
         <button
           type="button"

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Application } from './data';
-import { needsAttention, whyOf } from './DeliveryCenter';
+import { troublesOf } from './DeliveryCenter';
 import { ago, shortRevision, sourceLine } from './summary';
 
 const app = (over: Partial<Application>): Application => ({
@@ -46,26 +46,25 @@ describe("an Application tile's facts", () => {
   });
 });
 
-describe('needs attention, and why', () => {
-  it('takes the warn and bad tiles only', () => {
-    expect(needsAttention(app({ sync: 'OutOfSync' }))).toBe(true);
-    expect(needsAttention(app({ health: 'Degraded' }))).toBe(true);
-    expect(needsAttention(app({ deleting: true }))).toBe(true);
-    expect(needsAttention(app({ health: 'Progressing' }))).toBe(false);
-    expect(needsAttention(app({ sync: 'Unknown' }))).toBe(false);
-    expect(needsAttention(app({}))).toBe(false);
+describe('what is off about an Application', () => {
+  const said = (over: Partial<Application>) => troublesOf(app(over)).map((t) => `${t.level}: ${t.word}${t.more === undefined ? '' : ` · ${t.more}`}`);
+  const failed = { phase: 'Failed', message: 'one or more objects failed to apply' };
+
+  it('is nothing while it is synced and healthy, whatever its last sync did', () => {
+    expect(said({})).toEqual([]);
+    expect(said({ lastSync: failed })).toEqual([]);
   });
 
-  it("says why in Argo CD's words: the error, then a failed sync, then the health's reason, then the count", () => {
-    const failed = { phase: 'Failed', message: 'one or more objects failed to apply' };
-    expect(
-      whyOf(app({ condition: { type: 'ComparisonError', message: 'app path does not exist', error: true }, lastSync: failed })),
-    ).toBe('ComparisonError: app path does not exist');
-    expect(whyOf(app({ lastSync: failed, healthMessage: 'x' }))).toBe('Sync failed: one or more objects failed to apply');
-    expect(whyOf(app({ health: 'Degraded', healthMessage: 'Deployment has 0 of 2 pods available' }))).toBe(
-      'Deployment has 0 of 2 pods available',
-    );
-    expect(whyOf(app({ sync: 'OutOfSync', outOfSyncCount: 3 }))).toBe('3 resources differ from git.');
-    expect(whyOf(app({}))).toBeUndefined();
+  it("says why in Argo CD's words: a failed sync, then the health's reason, then the count", () => {
+    expect(said({ health: 'Degraded', healthMessage: 'x', lastSync: failed })).toEqual(['bad: Degraded · sync failed: one or more objects failed to apply']);
+    expect(said({ health: 'Degraded', healthMessage: 'Deployment has 0 of 2 pods available' })).toEqual(['bad: Degraded · Deployment has 0 of 2 pods available']);
+    expect(said({ sync: 'OutOfSync', outOfSyncCount: 3 })).toEqual(['warn: Out of sync · 3 resources differ from git']);
+    expect(said({ sync: 'OutOfSync', outOfSyncCount: 1 })).toEqual(['warn: Out of sync · 1 resource differs from git']);
+    expect(said({ condition: { type: 'ComparisonError', message: 'app path does not exist', error: true } })).toEqual(['bad: Comparison error · app path does not exist']);
+  });
+
+  it('grades each health, and takes no unknown word for a good one', () => {
+    const level = (health: string) => troublesOf(app({ health }))[0]?.level;
+    expect(['Degraded', 'Missing', 'Suspended', 'Progressing', 'Unknown', '', 'Hibernating'].map(level)).toEqual(['bad', 'bad', 'warn', 'busy', 'unknown', 'unknown', 'unknown']);
   });
 });

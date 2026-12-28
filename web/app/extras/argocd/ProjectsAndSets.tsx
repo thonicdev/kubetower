@@ -1,19 +1,20 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { Pill, Tile, TileGrid, focusRing } from '@kubetower/ui';
+import { Mark, focusRing } from '@kubetower/ui';
 
 import type { View } from './report';
+import { spoken } from './words';
+
+const ROWS = 'overflow-hidden rounded-lg border border-line bg-panel';
+const LINE = 'grid min-h-9 items-center gap-x-3 gap-y-0.5 border-b border-line/50 px-3 py-1.5 text-xs last:border-b-0';
 
 /**
- * The AppProjects and the failing ApplicationSets, as tiles under the
- * Applications, part of the page and split by project. Drawn from the report
- * route, whose
- * every sentence is decided in Go (`report/`).
+ * The AppProjects and the failing ApplicationSets, in rows under the
+ * Applications. Drawn from the report route, whose every sentence is decided in
+ * Go (`report/`).
  *
- * A project tile filters the page to that project; the AppProject object
- * itself is one link away, on its own line. An ApplicationSet tile opens the
- * object. There are no tables of the worst offenders, the conditions by cause
- * or what was read: Needs attention and the Application tiles say that.
+ * A project's name filters the page to it; the AppProject object itself is one
+ * link away. An ApplicationSet's name opens the object.
  *
  * Nothing here writes, syncs or offers to.
  */
@@ -44,39 +45,41 @@ export function ProjectsAndSets({
         ) : view.projects.length === 0 ? (
           <p className="text-xs text-muted">No AppProject on this cluster.</p>
         ) : (
-          <TileGrid label="Argo CD projects">
+          <ul aria-label="Argo CD projects" className={ROWS}>
             {view.projects.map((p) => (
-              <Tile
-                key={`${p.namespace}/${p.name}`}
-                data-project={p.name}
-                title={p.name}
-                tone={p.offending > 0 ? 'warn' : p.applications === 0 ? 'off' : 'ok'}
-                onOpen={() => onProject(p.name)}
-                openLabel={active === p.name ? `Show every project` : `Show project ${p.name} only`}
-                badges={
-                  <>
-                    <Pill tone="normal">
-                      {p.applications} {p.applications === 1 ? 'application' : 'applications'}
-                    </Pill>
-                    {p.offending > 0 ? (
-                      <Pill tone="warn">
-                        {p.offending} {p.offending === 1 ? 'needs' : 'need'} attention
-                      </Pill>
-                    ) : null}
-                    {active === p.name ? <Pill tone="normal">shown</Pill> : null}
-                  </>
-                }
-                detail={p.description === undefined || p.description === '' ? undefined : <span title={p.description}>{p.description}</span>}
-              >
+              <li key={`${p.namespace}/${p.name}`} data-project={p.name} className={`${LINE} grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,2fr)_7rem_7rem_minmax(0,4fr)_auto]`}>
+                <button
+                  type="button"
+                  aria-pressed={active === p.name}
+                  aria-label={active === p.name ? 'Show every project' : `Show project ${p.name} only`}
+                  onClick={() => onProject(p.name)}
+                  className={`justify-self-start text-left text-sm font-medium wrap-anywhere hover:underline ${active === p.name ? 'text-accent' : ''} ${focusRing}`}
+                >
+                  {p.name}
+                </button>
+                <span className="text-muted tabular-nums max-md:order-1">
+                  {p.applications} {p.applications === 1 ? 'application' : 'applications'}
+                </span>
+                <span className={`flex items-center gap-1.5 tabular-nums max-md:order-2 max-md:justify-self-end ${p.offending === 0 ? 'max-md:hidden' : ''}`}>
+                  {p.offending === 0 ? null : (
+                    <>
+                      <Mark level="warn" size={11} />
+                      {p.offending} to look at
+                    </>
+                  )}
+                </span>
+                <span className={`text-muted wrap-anywhere max-md:order-3 max-md:col-span-2 ${p.description === undefined || p.description === '' ? 'max-md:hidden' : ''}`}>{p.description}</span>
                 <Link
                   to={objectPath(cluster, 'appprojects.argoproj.io', p.namespace, p.name)}
-                  className={`self-start text-xs text-accent hover:underline ${focusRing}`}
+                  aria-label={`AppProject ${p.namespace}/${p.name}`}
+                  title={`AppProject ${p.namespace}/${p.name}`}
+                  className={`text-accent hover:underline ${focusRing}`}
                 >
-                  AppProject {p.namespace}/{p.name}
+                  AppProject
                 </Link>
-              </Tile>
+              </li>
             ))}
-          </TileGrid>
+          </ul>
         )}
         {view.projectsNote === undefined ? null : <p className="text-xs text-muted">{view.projectsNote}</p>}
       </section>
@@ -94,20 +97,23 @@ export function ProjectsAndSets({
         ) : view.sets.length === 0 ? (
           <p className="text-xs text-muted">{view.setTotal === 0 ? 'No ApplicationSet on this cluster.' : 'None failing.'}</p>
         ) : (
-          <TileGrid label="Failing ApplicationSets">
+          <ul aria-label="Failing ApplicationSets" className={ROWS}>
             {view.sets.map((s) => (
-              <Tile
-                key={`${s.namespace}/${s.name}`}
-                data-set={`${s.namespace}/${s.name}`}
-                title={s.name}
-                tone="bad"
-                to={objectPath(cluster, 'applicationsets.argoproj.io', s.namespace, s.name)}
-                openLabel={`Open ApplicationSet ${s.name}`}
-                badges={<Pill tone="bad">{s.type}</Pill>}
-                detail={<span title={s.message}>{s.message}</span>}
-              />
+              <li key={`${s.namespace}/${s.name}`} data-set={`${s.namespace}/${s.name}`} className={`${LINE} md:grid-cols-[minmax(0,2fr)_14rem_minmax(0,4fr)]`}>
+                <Link
+                  to={objectPath(cluster, 'applicationsets.argoproj.io', s.namespace, s.name)}
+                  className={`justify-self-start text-sm font-medium wrap-anywhere hover:underline ${focusRing}`}
+                >
+                  {s.name}
+                </Link>
+                <span className="flex items-center gap-1.5">
+                  <Mark level="bad" size={11} />
+                  {spoken(s.type)}
+                </span>
+                <span className="text-muted wrap-anywhere">{s.message}</span>
+              </li>
             ))}
-          </TileGrid>
+          </ul>
         )}
         {view.setsNote === undefined ? null : <p className="text-xs text-muted">{view.setsNote}</p>}
       </section>

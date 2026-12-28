@@ -63,8 +63,8 @@ export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { 
       <span className="flex items-center gap-2.5">
         {drawing}
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-sm leading-5 font-semibold">{name}</span>
-          <span className="block truncate text-2xs leading-3.5 text-muted">{sub}</span>
+          <span className="block text-sm leading-5 max-sm:wrap-anywhere sm:truncate font-semibold">{name}</span>
+          <span className="block text-2xs leading-3.5 max-sm:wrap-anywhere sm:truncate text-muted">{sub}</span>
         </span>
       </span>
       {first === undefined ? null : (
@@ -83,7 +83,7 @@ export function TowerTile({ to, name, sub, drawing, troubles, facts, title }: { 
       )}
       <span className="mt-auto flex flex-wrap gap-x-3 text-xs text-muted tabular-nums" data-facts="">
         {facts.map((f) => (
-          <span key={f.key} title={f.title} className={f.strong === true ? 'text-fg' : undefined}>
+          <span key={f.key} title={f.title} className={`min-w-0 wrap-anywhere ${f.strong === true ? 'text-fg' : ''}`}>
             {f.text}
           </span>
         ))}

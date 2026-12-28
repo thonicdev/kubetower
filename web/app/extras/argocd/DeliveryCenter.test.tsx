@@ -110,24 +110,27 @@ const AMBIGUOUS = refused(
   'Two API groups on this cluster define the same plural, so applications.argoproj.io does not name one kind.',
 );
 
-/** The Applications' tiles under their projects, in the order drawn, by
- *  `namespace/name`. Needs attention repeats some of them above: `attention`. */
+/** The Applications' tiles, in the order drawn, by `namespace/name`. */
 function tiles(): string[] {
-  const all = [...document.querySelectorAll('[data-argo-attention] [data-app], [data-argo-project] [data-app]')];
-  return [...new Set(all.map((t) => t.getAttribute('data-app') ?? ''))];
-}
-
-/** The tiles under Needs attention, in the order drawn. */
-function attention(): string[] {
-  return [...document.querySelectorAll('[data-argo-attention] [data-app]')].map((t) => t.getAttribute('data-app') ?? '');
+  return [...document.querySelectorAll('[data-app]')].map((t) => t.getAttribute('data-app') ?? '');
 }
 
 function tile(app: string): HTMLElement {
-  const found =
-    document.querySelector<HTMLElement>(`[data-argo-project] [data-app="${app}"]`) ??
-    document.querySelector<HTMLElement>(`[data-argo-attention] [data-app="${app}"]`);
+  const found = document.querySelector<HTMLElement>(`[data-app="${app}"]`);
   if (found === null) throw new Error(`no tile for ${app}`);
   return found;
+}
+
+/** What a tile says is wrong, with its mark; nothing where all is well. */
+function troubles(app: string): string | null {
+  const said = tile(app).querySelector('[data-troubles]');
+  return said === null ? null : `${said.querySelector('[data-mark]')?.getAttribute('data-mark') ?? ''}: ${said.textContent}`;
+}
+
+/** The line between Git and the cluster, and the cube's color. */
+function drawing(app: string): string {
+  const svg = tile(app).querySelector<SVGElement>('[data-joined]');
+  return `${svg?.dataset['joined'] ?? ''} ${svg?.dataset['cube'] ?? ''}`;
 }
 
 /** Waits for the Applications to be drawn. */
@@ -135,19 +138,15 @@ async function applications(): Promise<void> {
   await waitFor(() => expect(tiles().length).toBeGreaterThan(0));
 }
 
-/** One filter tile's button, by its `data-filter`. */
+/** One of the head's filters. `all` is the total, which lets go of them. */
 function filter(value: string): HTMLElement {
-  const found = document.querySelector<HTMLElement>(`[data-filter="${value}"] button`);
+  const found = document.querySelector<HTMLElement>(value === 'all' ? '[data-total]' : `[data-part="${value}"]`);
   if (found === null) throw new Error(`no filter ${value}`);
   return found;
 }
 
-/** A row of filter tiles, by its name, as each one reads. */
-function filters(row: string): string[] {
-  return within(screen.getByRole('list', { name: row }))
-    .getAllByRole('button')
-    .map((b) => b.textContent ?? '');
-}
+/** The head's filters, as each one reads. */
+const filters = (): string[] => [...document.querySelectorAll('[data-total], [data-part]')].map((b) => b.textContent ?? '');
 
 /** The page's own region: everything under the heading, as one string. */
 async function drawn(): Promise<string> {
@@ -168,7 +167,7 @@ describe('the Delivery Center', () => {
     expect(fetch.mock.calls.map(([input]) => String(input))).toContain(PATH);
   });
 
-  it('draws one tile per Application, worst first, health and sync as two chips', async () => {
+  it('draws one tile per Application, worst first, with what is wrong in words', async () => {
     stub({
       body: {
         applications: [
@@ -186,50 +185,34 @@ describe('the Delivery Center', () => {
     mount();
 
     await applications();
-    // One tile per Application, by project, worst project first, and worst
-    // first inside one: Degraded, then out of sync, then what cannot be told
-    // (by sync word), then in progress, then fine.
+    // Degraded, then out of sync, then what cannot be told (by sync word),
+    // then in progress, then fine.
     expect(tiles()).toEqual(['apps/cilium', 'apps/billing', 'apps/broken', 'apps/fresh', 'apps/odd', 'apps/rolling', 'argocd/guestbook']);
-    expect([...document.querySelectorAll('[data-argo-project]')].map((p) => p.getAttribute('data-argo-project'))).toEqual([
-      'infra',
-      '(no project)',
-      'default',
-    ]);
-    // Needs attention: the bad and the warn ones, again, worst first.
-    expect(attention()).toEqual(['apps/cilium', 'apps/billing']);
-    expect(tile('apps/cilium').dataset['tone']).toBe('bad');
-    expect(tile('apps/billing').dataset['tone']).toBe('warn');
-    expect(tile('apps/broken').dataset['tone']).toBe('off');
-    expect(tile('apps/rolling').dataset['tone']).toBe('info');
-    expect(tile('argocd/guestbook').dataset['tone']).toBe('ok');
 
     // The whole tile is one link to the Application's page.
-    const open = within(tile('apps/cilium')).getByRole('link', { name: 'Open Application cilium' });
-    expect(open.getAttribute('href')).toBe('/c/docker-desktop/x/argocd/applications/apps/cilium');
-    expect(within(tile('apps/cilium')).getAllByRole('link')).toHaveLength(1);
+    const links = within(tile('apps/cilium')).getAllByRole('link');
+    expect(links.map((l) => l.getAttribute('href'))).toEqual(['/c/docker-desktop/x/argocd/applications/apps/cilium']);
 
-    // Health then sync, in Argo's words, graded; an absent word is ours.
-    const chips = (app: string) => [...tile(app).querySelectorAll('[data-pill]')].map((p) => `${p.textContent}:${p.getAttribute('data-tone')}`);
-    expect(chips('apps/cilium')).toEqual(['Degraded:bad', 'Out of sync:warn']);
-    expect(chips('argocd/guestbook')).toEqual(['Healthy:ok', 'Synced:ok']);
-    expect(chips('apps/broken')).toEqual(['Healthy:ok', 'Unknown:muted']);
-    expect(chips('apps/fresh')).toEqual(['not reported:unreported', 'not reported:unreported']);
+    // The gravest first, in Argo's words; an absent word is ours, and what is well says nothing.
+    expect(troubles('apps/cilium')).toBe('bad: Degraded · Out of sync');
+    expect(troubles('apps/billing')).toBe('warn: Out of sync');
+    expect(troubles('apps/broken')).toBe('unknown: Sync unknown');
+    expect(troubles('apps/fresh')).toBe('unknown: Health not reported · Sync not reported');
+    expect(troubles('apps/odd')).toBe('unknown: Something new');
+    expect(troubles('apps/rolling')).toBe('busy: Progressing');
+    expect(troubles('argocd/guestbook')).toBeNull();
 
-    // One line: the destination, its cluster named only when it is not the
-    // one Argo CD runs in; the project too, where no heading says it.
-    const detail = (app: string) => tile(app).querySelector('[data-tile-detail]')?.textContent ?? null;
-    expect(detail('argocd/guestbook')).toBe('guestbook');
-    expect(detail('apps/cilium')).toBe('prod-eu/kube-system');
-    expect(
-      document.querySelector('[data-argo-attention] [data-app="apps/cilium"] [data-tile-detail]')?.textContent,
-    ).toBe('infra · prod-eu/kube-system');
-    expect(detail('apps/billing')).toBe('10.0.0.9:6443/shop');
-    expect(detail('apps/fresh')).toBeNull();
+    // Only Synced joins, and only Healthy is green.
+    expect(tiles().map(drawing)).toEqual(['apart bad', 'apart ok', 'unknown ok', 'unknown unknown', 'unknown ok', 'same busy', 'same ok']);
 
-    // The summary above it, as filters: all, then sync with out of sync and
-    // synced always, then the health words present, worst first.
-    expect(filters('Applications by sync')).toEqual(['All 7', 'Out of sync 2', 'Sync unknown 1', 'Sync not reported 1', 'Something new 1', 'Synced 2']);
-    expect(filters('Applications by health')).toEqual(['Degraded 1', 'Health not reported 1', 'Progressing 1', 'Healthy 4']);
+    // The project and the destination, its cluster named only when it is not
+    // the one Argo CD runs in.
+    expect(tile('argocd/guestbook').textContent).toContain('default · guestbook');
+    expect(tile('apps/cilium').textContent).toContain('infra · prod-eu/kube-system');
+    expect(tile('apps/billing').textContent).toContain('10.0.0.9:6443/shop');
+
+    // The head: all of them, then what is not fine, the gravest first.
+    expect(filters()).toEqual(['7applications', '1Degraded', '2Out of sync', '1Progressing', '1Health not reported', '1Sync unknown', '1Sync not reported', '1Something new']);
 
     expect(screen.queryByText('Incomplete list')).toBeNull();
     expect(document.querySelector('[data-refusal]')).toBeNull();
@@ -258,28 +241,11 @@ describe('the Delivery Center', () => {
     mount();
 
     await applications();
-    expect(within(tile('argocd/guestbook')).getByText('Out of sync').getAttribute('title')).toBe('12 resources out of sync');
-
-    // The error condition: one short chip, its sentence on hover, and the
-    // tile graded by it rather than by the Healthy beside it.
-    const broken = tile('argocd/demo-broken-path');
-    const condition = broken.querySelector('[data-condition]');
-    expect(condition?.getAttribute('data-condition')).toBe('ComparisonError');
-    expect(condition?.textContent).toBe('Error');
-    expect(condition?.getAttribute('title')).toBe('ComparisonError: app path does not exist');
-    expect(broken.dataset['tone']).toBe('bad');
-
-    // Being deleted is said beside the health it contradicts, and keeps it.
-    const wedged = tile('argocd/wedged');
-    expect(wedged.querySelectorAll('[data-deleting="true"]')).toHaveLength(1);
-    expect(wedged.querySelector('[data-tile-detail]')).toBeNull();
-    expect([...wedged.querySelectorAll('[data-pill]')].map((p) => p.textContent)).toEqual(['Healthy', 'Synced', 'Deleting']);
-    expect(wedged.dataset['tone']).toBe('warn');
-    expect(document.querySelectorAll('[data-deleting="true"]')).toHaveLength(1);
-    // One project, so no heading, and nothing drawn twice.
-    expect(document.querySelector('[data-argo-project]')).toBeNull();
-    expect(attention()).toEqual(['argocd/demo-broken-path', 'argocd/guestbook', 'argocd/wedged']);
-    expect(filters('Applications by health')).toEqual(['Healthy 3', 'Deleting 1']);
+    expect(troubles('argocd/guestbook')).toBe('warn: Out of sync · 12 resources differ from git');
+    // The error is said before the Healthy it contradicts, and its sentence with it.
+    expect(troubles('argocd/demo-broken-path')).toBe('bad: Comparison error · app path does not exist · Sync unknown');
+    expect(troubles('argocd/wedged')).toBe('warn: Deleting');
+    expect(filters()).toEqual(['3applications', '1Out of sync', '1Deleting', '1Sync unknown']);
     // Worst first.
     expect(tiles()).toEqual(['argocd/demo-broken-path', 'argocd/guestbook', 'argocd/wedged']);
   });
@@ -308,7 +274,7 @@ describe('the Delivery Center', () => {
     expect(filter('argo.sync.OutOfSync').getAttribute('aria-pressed')).toBe('true');
     expect(filter('all').getAttribute('aria-pressed')).toBe('false');
     // The counts still count everything: they are the page's answer, not the filter's.
-    expect(filter('argo.sync.Synced').textContent).toBe('Synced 1');
+    expect(filters()).toEqual(['3applications', '1Degraded', '2Out of sync']);
 
     // Pressed again, it lets go.
     filter('argo.sync.OutOfSync').click();
@@ -337,14 +303,21 @@ describe('the Delivery Center', () => {
 
     await screen.findByText(/None here matches the filters picked/);
     const unknown = filter('argo.sync.Unknown');
-    expect(unknown.textContent).toBe('Sync unknown 0');
+    expect(unknown.textContent).toBe('0Sync unknown');
     expect(unknown.getAttribute('aria-pressed')).toBe('true');
     expect(tiles()).toEqual([]);
-    expect(document.querySelector('[data-argo-project]')).toBeNull();
 
     filter('all').click();
     await waitFor(() => expect(tiles()).toHaveLength(2));
-    expect(document.querySelector('[data-filter="argo.sync.Unknown"]')).toBeNull();
+    expect(document.querySelector('[data-part="argo.sync.Unknown"]')).toBeNull();
+  });
+
+  it('answers an address that asks for what is well', async () => {
+    const one = { namespace: 'argocd', name: 'guestbook', sync: 'Synced', health: 'Healthy', deleting: false };
+    stub({ body: { applications: [one, { ...one, name: 'billing', sync: 'OutOfSync' }], complete: true } });
+    mount('?status=argo.sync.Synced');
+    await waitFor(() => expect(tiles()).toEqual(['argocd/guestbook']));
+    expect(filter('argo.sync.Synced').textContent).toBe('1Synced');
   });
 
   it('lets go of the status and the project at once from Show all', async () => {
@@ -369,34 +342,31 @@ describe('the Delivery Center', () => {
 
   it('says all synced and healthy only when every one is, over the whole list', async () => {
     const synced = { namespace: 'argocd', name: 'guestbook', sync: 'Synced', health: 'Healthy', deleting: false };
-    const summary = () => document.querySelector('[data-argo-summary]')?.textContent ?? '';
-
     stub({ body: { applications: [synced], complete: true } });
     mount();
     await applications();
-    expect(document.querySelector('[data-all-well]')).not.toBeNull();
+    expect(filters()).toEqual(['1application, synced and healthy']);
     cleanup();
 
     // Progressing needs no attention and is not healthy yet.
     stub({ body: { applications: [synced, { ...synced, name: 'rolling', health: 'Progressing' }], complete: true } });
     mount();
     await applications();
-    expect(document.querySelector('[data-all-well]')).toBeNull();
-    expect(summary()).toContain('none needs attention');
+    expect(filters()).toEqual(['2applications', '1Progressing']);
     cleanup();
 
     // Nor an Unknown sync, which needs no attention either.
     stub({ body: { applications: [synced, { ...synced, name: 'odd', sync: 'Unknown' }], complete: true } });
     mount();
     await applications();
-    expect(document.querySelector('[data-all-well]')).toBeNull();
+    expect(filters()).toEqual(['2applications', '1Sync unknown']);
     cleanup();
 
     // Not all of them: no claim about all.
     stub({ body: { applications: [synced], complete: false, note: 'one namespace was not read' } });
     mount();
     await applications();
-    expect(document.querySelector('[data-all-well]')).toBeNull();
+    expect(filters()).toEqual(['≥ 1applications']);
   });
 
   it('draws an empty answer as empty, naming Argo CD as the one that answered', async () => {
@@ -405,8 +375,8 @@ describe('the Delivery Center', () => {
 
     const notice = await screen.findByText(/lists no Application this console may read/);
     expect(notice.closest('[data-state]')?.getAttribute('data-state')).toBe('empty');
-    expect(document.querySelector('[data-argo-filters]')).toBeNull();
-    expect(document.querySelector('[data-tile]')).toBeNull();
+    expect(document.querySelector('[data-part]')).toBeNull();
+    expect(tiles()).toEqual([]);
     expect(screen.queryByText('Incomplete list')).toBeNull();
   });
 
@@ -424,7 +394,8 @@ describe('the Delivery Center', () => {
 
     const notice = await screen.findByText('Incomplete list');
     expect(notice.closest('[data-complete]')?.textContent).toContain('The list stopped after 500 objects.');
-    expect(await screen.findByRole('link', { name: 'Open Application guestbook' })).toBeTruthy();
+    await applications();
+    expect(filters()).toEqual(['≥ 1applications']);
   });
 
   it('says so even when the server gives no reason', async () => {
@@ -491,8 +462,8 @@ describe('the Delivery Center', () => {
     expect(screen.queryByText(/The request failed/)).toBeNull();
     expect(screen.queryByText('Not installed')).toBeNull();
     // Said, never drawn as zero tiles: no filters, no grid, no "0 Out of sync".
-    expect(document.querySelector('[data-argo-filters]')).toBeNull();
-    expect(document.querySelector('[data-tile]')).toBeNull();
+    expect(document.querySelector('[data-part]')).toBeNull();
+    expect(tiles()).toEqual([]);
     expect(screen.queryByText(/None here matches the filters picked/)).toBeNull();
 
     const next = document.querySelector('[data-refusal="list_forbidden"]') as HTMLElement;
