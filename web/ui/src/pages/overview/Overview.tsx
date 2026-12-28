@@ -484,8 +484,8 @@ function KindCell({ entry }: { entry: CountEntry }): ReactNode {
   const href = entry.ref?.href;
   const label = <span className="truncate">{entry.label}</span>;
   return (
-    <div data-kind={entry.kind} className="relative min-h-12 px-3 py-1.5 @max-2xs:px-1.5">
-      <p className="flex items-baseline justify-between gap-1.5 text-sm">
+    <div data-kind={entry.kind} className="relative min-h-12 px-3 py-1.5 @max-2xs:px-1">
+      <p className="flex items-baseline justify-between gap-1.5 text-sm @max-2xs:gap-1 @max-2xs:text-xs">
         {href === undefined || !href.startsWith('/') ? (
           label
         ) : (
@@ -849,7 +849,7 @@ function WarningRow({ event }: { event: EventEntry }): ReactNode {
   const inside = placed(event.scope);
   const whole = event.object?.href?.startsWith('/') !== true;
   return (
-    <tr className={`${LINE_ROW} max-md:grid-cols-[minmax(0,max-content)_minmax(0,max-content)_minmax(0,1fr)_auto]`}>
+    <tr className={`${LINE_ROW} max-md:grid-cols-[minmax(0,max-content)_minmax(0,max-content)_1fr_auto]`}>
       <td className={`${LINE_CELL} ${bodyCell(false, PAD)} text-right whitespace-nowrap text-muted tabular-nums max-md:col-start-4 max-md:row-start-1`} title={event.at === undefined ? undefined : formatInstant(event.at, { year: true, seconds: true })}>
         {event.age ?? '—'}
       </td>
@@ -881,7 +881,8 @@ function WarningRow({ event }: { event: EventEntry }): ReactNode {
           {message}
         </span>
       </td>
-      <td className={`${LINE_CELL} max-md:col-start-3 max-md:row-start-2 max-md:text-xs ${bodyCell(false, PAD)} text-right tabular-nums max-md:text-left`}>
+      {/* The count is never what gives way. */}
+      <td className={`${LINE_CELL} max-md:col-start-3 max-md:row-start-2 max-md:min-w-max! max-md:text-xs ${bodyCell(false, PAD)} text-right tabular-nums max-md:text-left`}>
         {event.count === undefined ? '—' : <span className={STACK_TIMES}>{event.count}</span>}
       </td>
     </tr>
