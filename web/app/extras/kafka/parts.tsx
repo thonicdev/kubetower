@@ -50,7 +50,7 @@ export function ViaPill({ via, named = false }: { via: Via; named?: boolean }): 
     <>
       {named && via.user !== undefined ? (
         <Pill neutral="muted" title={`Read as this KafkaUser, on the listener ${via.listener}`}>
-          <span className="break-all" data-as={via.user}>
+          <span className="wrap-anywhere" data-as={via.user}>
             {via.user}
           </span>
         </Pill>

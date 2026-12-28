@@ -22,7 +22,7 @@ export function GroupPage(): ReactNode {
       <header className="flex items-start gap-3">
         <Back to={up} label={`Back to ${name}`} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <h1 className="text-xl font-medium break-all">{id}</h1>
+          <h1 className="text-xl font-medium wrap-anywhere">{id}</h1>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
             {d === undefined ? null : (
               <>

@@ -278,10 +278,10 @@ function TopicRow({ t, to, largest, marked }: { t: Topic; to: string; largest: n
         to={to}
         className={`grid grid-cols-[minmax(0,1fr)_fit-content(60%)] items-center gap-x-4 gap-y-1 px-3 py-1.5 text-sm hover:bg-panel-2 @2xl:grid-cols-[minmax(0,1fr)_6rem_12rem] @4xl:grid-cols-[minmax(0,1fr)_14rem_6rem_12rem] ${focusRingInside}`} // style-allow: columns that line up from one row to the next
       >
-        <span className={`truncate font-medium ${plain ? 'col-span-2 @2xl:col-span-1' : ''}`} title={t.name} data-name="">
+        <span className={`truncate font-medium @max-xs:col-span-2 @max-xs:wrap-anywhere @max-xs:whitespace-normal ${plain ? 'col-span-2 @2xl:col-span-1' : ''}`} title={t.name} data-name="">
           {t.name}
         </span>
-        <span className={`min-w-0 items-start justify-end gap-1.5 text-xs @2xl:col-start-1 @2xl:row-start-2 @2xl:justify-start @4xl:col-start-auto @4xl:row-start-auto @4xl:flex ${plain ? 'hidden' : 'flex'}`}>
+        <span className={`min-w-0 items-start justify-end gap-1.5 text-xs @max-xs:col-span-2 @max-xs:justify-start @2xl:col-start-1 @2xl:row-start-2 @2xl:justify-start @4xl:col-start-auto @4xl:row-start-auto @4xl:flex ${plain ? 'hidden' : 'flex'}`}>
           {level === 'ok' ? null : (
             <span className="flex h-4 shrink-0 items-center">
               <Mark level={level} size={11} />

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
+import { brokenWords } from './words';
 
 /* The consumer groups and the ACLs of Kafka Explorer stay in the narrowest phones. */
 for (const width of [320, 390]) {
@@ -99,4 +100,21 @@ for (const [width, columns, high] of [
     expect(new Set(boxes.map((b) => `${b.width.toFixed(1)}x${b.height.toFixed(1)}`)).size).toBe(1);
     expect((boxes.at(-1)?.bottom ?? 0) - (boxes[0]?.top ?? 0)).toBeLessThan(high);
   });
+}
+
+/** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and nothing scrolls sideways. */
+for (const width of [320, 350, 360, 375, 390]) {
+  for (const scene of ['kafka', 'kafka-cluster', 'kafka-warned-many', 'kafka-large-brokers', 'kafka-groups', 'kafka-group-members', 'kafka-acls', 'kafka-topic']) {
+    test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-extra-${scene}&welcome=off`);
+      await page.locator('main :is(h1, h2, h3, table, li, dl):visible').first().waitFor();
+      await page.waitForLoadState('networkidle');
+      expect(await brokenWords(page)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+      // Nor is a name cut to its first letters.
+      const cut = await page.locator('main [data-name]').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth < 100).map((e) => e.textContent));
+      expect(cut).toEqual([]);
+    });
+  }
 }
