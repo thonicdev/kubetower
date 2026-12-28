@@ -612,7 +612,9 @@ type Host interface {
 	// guarded write path: the read-only guardrail, a dry run, the audit record
 	// and the `write:` line. A refusal is classifiable with errors.Is:
 	// ErrReadOnly, ErrDenied, ErrUnreviewable, ErrChanged, ErrRefused when
-	// the cluster would not take the change, ErrUnanswered when it was sent
-	// and whether it happened is not known, and ErrUnknownCluster.
+	// the cluster would not take the change, ErrUnmade when the console does
+	// not ask for it, ErrNoChange when it is already in place, ErrUnanswered
+	// when it was sent and whether it happened is not known, and
+	// ErrUnknownCluster.
 	SetResources(r *http.Request, cluster string, change ResourceChange) (ResourceOutcome, error)
 }

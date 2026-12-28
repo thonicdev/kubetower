@@ -110,7 +110,9 @@ and how, and whether Argo CD, Helm or another object may put the old value
 back; then the button applies it. The value is the server's, worked out again
 as you apply it, and never one the browser sends. A workload that changed since
 the dry run is refused, and so is one a LimitRange, a quota or an admission
-webhook would not take, in the cluster's own words. It needs `get` and `patch`
+webhook would not take, in the cluster's own words. A ReplicaSet its Deployment
+runs is not changed: the Deployment would put it back. When no answer comes back,
+the page says that the result is not known and offers to check. It needs `get` and `patch`
 on that workload, it is recorded like every other write, and a read-only
 cluster offers no Apply. It reads through the same doors the
 console's own lists use, so it shows what the person signed in may list. It

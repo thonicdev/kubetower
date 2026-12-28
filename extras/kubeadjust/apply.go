@@ -43,6 +43,10 @@ const (
 	CodeApplyChanged = "apply_changed"
 	// CodeApplyRefused is a change the cluster would not take, in its words.
 	CodeApplyRefused = "apply_refused"
+	// CodeApplyUnmade is one the console did not ask for, in its words, and
+	// CodeApplyNoChange one that is already in place.
+	CodeApplyUnmade   = "apply_unmade"
+	CodeApplyNoChange = "apply_no_change"
 	// CodeApplyUnanswered is a change sent with no answer back.
 	CodeApplyUnanswered = "apply_unanswered"
 	// CodeApplyFailed is anything else.
@@ -200,6 +204,10 @@ func writeApplyFailure(w http.ResponseWriter, cluster string, err error) {
 		writeProblem(w, http.StatusConflict, CodeApplyChanged, "The workload changed in the meantime.", err)
 	case errors.Is(err, extension.ErrRefused):
 		writeProblem(w, http.StatusUnprocessableEntity, CodeApplyRefused, err.Error(), nil)
+	case errors.Is(err, extension.ErrUnmade):
+		writeProblem(w, http.StatusUnprocessableEntity, CodeApplyUnmade, err.Error(), nil)
+	case errors.Is(err, extension.ErrNoChange):
+		writeProblem(w, http.StatusConflict, CodeApplyNoChange, "The container already asks for this.", err)
 	case errors.Is(err, extension.ErrUnanswered):
 		writeProblem(w, http.StatusBadGateway, CodeApplyUnanswered, "No answer came back: the change may have been made.", err)
 	default:

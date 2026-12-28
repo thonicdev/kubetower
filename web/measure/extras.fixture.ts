@@ -684,6 +684,8 @@ const KUBEADJUST_APPLY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [applyAt('deployments', 'checkout-api', '/preview')]: applied('2.00 GiB', '768 MiB'),
   [applyAt('deployments', 'checkout-api', '?confirm=confirm')]: applied('2.00 GiB', '768 MiB', { applied: true }),
   [applyAt('deployments', 'storefront', '/preview')]: applied('1.00 cores', '300m', { managedBy: 'Argo CD application', managerName: 'storefront' }),
+  // Sent, and a proxy answered in the route's place.
+  [applyAt('deployments', 'storefront', '?confirm=confirm')]: new ExtraProblem(504, {}),
   [applyAt('statefulsets', 'search-indexer', '/preview')]: new ExtraProblem(422, {
     code: 'apply_refused',
     message: 'the cluster refused the change: statefulsets.apps "search-indexer" is forbidden: maximum cpu usage per Container is 500m, but request is 600m',
@@ -692,6 +694,17 @@ const KUBEADJUST_APPLY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [applyAt('deployments', 'image-resize', '?confirm=confirm')]: new ExtraProblem(409, { code: 'apply_changed', message: 'The workload changed in the meantime.' }),
   [applyAt('cronjobs', 'price-import', '/preview')]: applied('1.00 GiB', '384 MiB', { restart: 'next-run', pods: 0 }),
 };
+
+/** The same, where one is already in place and one is a ReplicaSet its Deployment runs. */
+const KUBEADJUST_UNMADE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = (() => {
+  const rows = ADJUST_APPLY_ROWS.map((row) => (row.workload === 'image-resize' ? { ...row, workload: 'image-resize-7d9f6c', workloadKind: 'ReplicaSet', kubectl: row.kubectl.replace('deployment/image-resize', 'replicaset/image-resize-7d9f6c') } : row));
+  return {
+    ...KUBEADJUST_APPLY_ANSWERS,
+    [`${base('kubeadjust')}?ns=shop`]: { ...ADJUST_NAMESPACE, groups: ADJUST_NAMESPACE.groups.map((g) => ({ ...g, rows: rows.filter((row) => row.kind === g.kind) })), commands: rows.map((row) => row.kubectl).filter((command) => command !== '') },
+    [applyAt('deployments', 'storefront', '/preview')]: new ExtraProblem(409, { code: 'apply_no_change', message: 'The container already asks for this.' }),
+    [applyAt('replicasets', 'image-resize-7d9f6c', '/preview')]: new ExtraProblem(422, { code: 'apply_unmade', message: 'Deployment image-resize runs this ReplicaSet: change that one instead' }),
+  };
+})();
 
 /* -------------------------------------------------------------------------- */
 /* Redis viewer - the inventory                                                */
@@ -1836,6 +1849,7 @@ export const EXTRA_SCENES = {
   'extra-kubeadjust': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS },
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-kubeadjust-apply': { key: 'kubeadjust', answers: KUBEADJUST_APPLY_ANSWERS, at: 'x/kubeadjust?ns=shop' },
+  'extra-kubeadjust-unmade': { key: 'kubeadjust', answers: KUBEADJUST_UNMADE_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-events': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER) },
   'extra-events-namespace': { key: 'events', answers: EVENTS_ANSWERS(EXTRA_CLUSTER), at: 'x/events?namespace=shop' },
   'extra-events-namespace-refused': {

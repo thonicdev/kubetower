@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 
+import { installKeyboardStack } from '../../../ui/src/keyboard/stack';
 import { ApplySuggestion } from './ApplySuggestion';
 import type { Applied, Row } from './data';
 
@@ -142,6 +143,78 @@ describe('Apply a suggestion', () => {
     expect(document.querySelector('[data-apply-denied]')?.textContent).toBe('Not allowed to edit');
     expect(screen.queryByRole('button', { name: /^Apply/ })).toBeNull();
     expect(screen.getByRole('button', { name: 'Copy command' })).toBeTruthy();
+  });
+
+  const closeAll = (): HTMLElement[] => within(dialog()).queryAllByRole('button', { name: 'Close' });
+
+  it.each([
+    ['a connection cut', () => Promise.reject<Response>(new TypeError('Failed to fetch'))],
+    ["a proxy's page", () => new Response('<h1>504</h1>', { status: 504, headers: { 'Content-Type': 'text/html' } })],
+    ["the console's own", () => json(502, { code: 'apply_unanswered', message: 'No answer came back: the change may have been made.' })],
+  ])('says neither applied nor not applied once the answer to the write is lost: %s', async (_, lost) => {
+    const asked = stub(() => json(200, seen), lost, () => json(409, { code: 'apply_no_change', message: 'The container already asks for this.' }));
+    const { invalidated } = mount();
+    open();
+    fireEvent.click(await screen.findByRole('button', { name: 'Apply, restart 3 pods' }));
+    await screen.findByRole('heading', { name: 'Result not known' });
+    expect(screen.getByRole('alert').textContent).toBe('No answer came back: the change may have been made.');
+    expect(screen.getByRole('alert').querySelector('[data-mark="warn"]')).not.toBeNull();
+    expect(dialog().textContent).not.toMatch(/applied/i);
+    // Looked at again, never sent again.
+    fireEvent.click(within(dialog()).getByRole('button', { name: 'Check again' }));
+    await screen.findByRole('heading', { name: 'Already in place' });
+    expect(asked[2]?.url).toBe(`${BASE}/preview`);
+    // The page's older value is not drawn as the one before.
+    expect(dialog().textContent).not.toContain('→');
+    expect(screen.getByRole('alert').querySelector('[data-mark="ok"]')).not.toBeNull();
+    expect(within(dialog()).queryByRole('button', { name: /^Apply|Check again/ })).toBeNull();
+    fireEvent.click(closeAll()[0] as HTMLElement);
+    expect(invalidated).toHaveBeenCalledTimes(1);
+  });
+
+  it('says a dry run that got no answer changed nothing', async () => {
+    stub(() => Promise.reject<Response>(new TypeError('Failed to fetch')));
+    mount();
+    open();
+    await screen.findByRole('heading', { name: 'Not applied' });
+    expect(within(dialog()).getByRole('button', { name: 'Check again' })).toBeTruthy();
+  });
+
+  it("says in the console's words what it does not ask for, and offers nothing to press again", async () => {
+    stub(() => json(422, { code: 'apply_unmade', message: 'Deployment api runs this ReplicaSet: change that one instead' }));
+    const { invalidated } = mount();
+    open();
+    await screen.findByRole('heading', { name: 'Not applied' });
+    expect(screen.getByRole('alert').textContent).toContain('Deployment api runs this ReplicaSet');
+    expect(within(dialog()).queryByRole('button', { name: /^Apply|Check again/ })).toBeNull();
+    fireEvent.click(closeAll()[0] as HTMLElement);
+    expect(invalidated).toHaveBeenCalledTimes(1);
+  });
+
+  it('stays open while the change is being sent, with the keyboard in it, and says how it ended', async () => {
+    let answer: (r: Response) => void = () => {};
+    const asked = stub(
+      () => json(200, seen),
+      () => new Promise<Response>((done) => (answer = done)),
+    );
+    onTestFinished(installKeyboardStack());
+    mount();
+    open();
+    const apply = await screen.findByRole<HTMLButtonElement>('button', { name: 'Apply, restart 3 pods' });
+    apply.focus();
+    fireEvent.click(apply);
+    await waitFor(() => expect(document.querySelector('[data-apply-step="sending"]')).not.toBeNull());
+    expect(apply.disabled).toBe(true);
+    expect(within(dialog()).getByRole<HTMLButtonElement>('button', { name: 'Cancel' }).disabled).toBe(true);
+    expect(closeAll()).toHaveLength(0);
+    expect(document.activeElement).toBe(document.querySelector('[data-apply-step]'));
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).not.toBeNull();
+    answer(json(200, { ...seen, applied: true }));
+    await screen.findByRole('heading', { name: 'Applied' });
+    expect(asked).toHaveLength(2);
+    fireEvent.keyDown(document.activeElement as Element, { key: 'Escape' });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 
   it('draws no answer that arrives after its dialog was closed', async () => {

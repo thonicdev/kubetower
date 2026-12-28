@@ -5,9 +5,9 @@ import { expect, test } from '@playwright/test';
 
 test.use({ colorScheme: 'dark', launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-for (const [scene, ready] of [
+for (const [scene, ready, open] of [
   ['console-extra-pending-pod', '[data-matrix]'],
-  ['console-extra-kubeadjust-namespace', 'code'],
+  ['console-extra-kubeadjust-namespace', '[data-apply]', '[data-commands]'],
   ['console-extra-netinspect-service', '[data-policy-copy]'],
   ['settings-kubeconfig-12', '[data-kubeconfig-list] tbody tr'],
   ['console-extra-security-workload', '[data-cves]'],
@@ -18,6 +18,10 @@ for (const [scene, ready] of [
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/?scene=${scene}&welcome=off`);
       await page.locator(ready).first().waitFor();
+      if (open !== undefined) {
+        await page.locator(`${open} > summary`).click();
+        await page.locator(`${open} pre`).first().waitFor();
+      }
       const wide = () =>
         page.evaluate(() =>
           [...document.querySelectorAll('*')]

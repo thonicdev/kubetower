@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -156,6 +157,26 @@ func TestACommandThePageDoesNotDrawIsNotApplied(t *testing.T) {
 	}
 }
 
+// Two namespaces may hold a workload of one name: the address says which.
+func TestASuggestionIsLookedForInItsOwnNamespace(t *testing.T) {
+	h := applyShop(t)
+	read, err := testExtra().read(httptest.NewRequest(http.MethodGet, "/", nil), h, "docker-desktop", "shop", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, found := suggested(read.report, "Deployment", "billing", "api", commandOf(t, h)); found {
+		t.Error("another namespace's suggestion was taken")
+	}
+}
+
+func TestAnAnswerSaysTheValueBeforeThenTheValueAfter(t *testing.T) {
+	got := changes(rightsizing.Change{Resource: "cpu", Request: "250m", Limit: "1"}, extension.ResourceOutcome{Request: "500m"})
+	want := []moved{{"request", rightsizing.FormatCPU(500), rightsizing.FormatCPU(250)}, {"limit", "none", rightsizing.FormatCPU(1000)}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+}
+
 // While the week is still being read the page withholds the command, so there
 // is nothing to apply.
 func TestASuggestionWithheldOnThePageIsNotApplied(t *testing.T) {
@@ -193,6 +214,8 @@ func TestEachRefusalOfAChangeHasItsOwnAnswer(t *testing.T) {
 		{extension.ErrUnreviewable, http.StatusServiceUnavailable, CodeApplyUnreviewed},
 		{extension.ErrChanged, http.StatusConflict, CodeApplyChanged},
 		{extension.ErrRefused, http.StatusUnprocessableEntity, CodeApplyRefused},
+		{extension.ErrUnmade, http.StatusUnprocessableEntity, CodeApplyUnmade},
+		{extension.ErrNoChange, http.StatusConflict, CodeApplyNoChange},
 		{extension.ErrUnanswered, http.StatusBadGateway, CodeApplyUnanswered},
 		{errors.New("no route to host"), http.StatusBadGateway, CodeApplyFailed},
 	} {

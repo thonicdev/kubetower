@@ -7,6 +7,15 @@ import "errors"
 // cluster's own sentence. Nothing changed.
 var ErrRefused = errors.New("the cluster refused the change")
 
+// ErrUnmade: the console did not ask for a change it cannot make - a
+// ReplicaSet its Deployment runs, a container the template does not have, a
+// workload that is gone. The error's text says which. Nothing changed.
+var ErrUnmade = errors.New("the change was not made")
+
+// ErrNoChange: the container already asks for these values. Also what a change
+// sent and not answered turns out to be, once it was made.
+var ErrNoChange = errors.New("nothing to change")
+
 // ErrUnanswered: a change was sent and no answer came back, so whether it
 // happened is not known. Never to be sent again without reading the object.
 var ErrUnanswered = errors.New("the change was sent and not answered")

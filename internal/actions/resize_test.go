@@ -8,11 +8,13 @@ import (
 	"testing"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
+	"github.com/thonicdev/kubetower/internal/audit"
 	"github.com/thonicdev/kubetower/internal/edit"
 )
 
@@ -180,6 +182,13 @@ func TestAResizeThePersonMayNotMakeReadsAndWritesNothing(t *testing.T) {
 		if actions := h.dyn.Actions(); len(actions) != 0 {
 			t.Errorf("%s refused, and the cluster was still asked: %v", verb, actions)
 		}
+		var recorded bool
+		for _, r := range h.records.all(t) {
+			recorded = recorded || (r.Verb == verb && r.Name == "api" && r.Outcome == audit.Refused && r.DryRun)
+		}
+		if !recorded {
+			t.Errorf("%s refused, and no record says so: %+v", verb, h.records.all(t))
+		}
 	}
 }
 
@@ -263,7 +272,7 @@ func TestAResizeToTheSameValueOrOfAMissingContainerWritesNothing(t *testing.T) {
 	}{
 		// 2048Mi is 2Gi written another way.
 		"the same value":    {func(r *Resize) { r.Request = "2048Mi" }, edit.RefusedNoChange},
-		"another container": {func(r *Resize) { r.Container = "gone" }, edit.RefusedConflict},
+		"another container": {func(r *Resize) { r.Container = "gone" }, edit.RefusedInput},
 	} {
 		h := newHarness(t, nil, shopDeployment(nil))
 		req := lowerMemory("deployments", "api")
@@ -292,5 +301,57 @@ func TestAContainerWithNoResourcesGetsThem(t *testing.T) {
 	}
 	if body := h.writes()[0].Body; !strings.Contains(body, `{"name":"app","resources":{"requests":{"memory":"1536Mi"}}}`) {
 		t.Errorf("the patch is %s", body)
+	}
+}
+
+// The Deployment would put the old value back, and restart every pod for it.
+func TestAReplicaSetThatSomethingRunsIsNotResized(t *testing.T) {
+	spec := map[string]any{"replicas": int64(3), "template": map[string]any{"spec": podSpec()}}
+	object := resizeObject("ReplicaSet", "apps/v1", "api-7d9f", spec)
+	req := lowerMemory("replicasets", "api-7d9f")
+	req.Preview = true
+	h := newHarness(t, nil, object)
+	if seen, err := h.runner.Resize(context.Background(), req); err != nil || seen.Restart != RestartNone {
+		t.Fatalf("a ReplicaSet of its own: %+v, %v", seen, err)
+	}
+	yes := true
+	object.SetOwnerReferences([]metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "Deployment", Name: "api", UID: "uid-api", Controller: &yes}})
+	h = newHarness(t, nil, object)
+	_, err := h.runner.Resize(context.Background(), req)
+	if out := refusal(t, err); out.Kind != edit.RefusedInput || !strings.Contains(out.Reason, "Deployment api") {
+		t.Errorf("got %v: %s", out.Kind, out.Reason)
+	}
+	h.noWrites()
+}
+
+// A sidecar is an init container that keeps running. One that ends before the
+// others start is not sized by its use.
+func TestASidecarIsResizedWhereItIsDeclared(t *testing.T) {
+	for policy, sized := range map[string]bool{"Always": true, "": false} {
+		spec := podSpec()
+		mesh := map[string]any{"name": "mesh", "image": "mesh:1"}
+		if policy != "" {
+			mesh["restartPolicy"] = policy
+		}
+		spec["initContainers"] = []any{map[string]any{"name": "setup", "image": "setup:1"}, mesh}
+		h := newHarness(t, nil, shopDeployment(map[string]any{"template": map[string]any{"spec": spec}}))
+		req := lowerMemory("deployments", "api")
+		req.Container, req.Preview = "mesh", true
+		_, err := h.runner.Resize(context.Background(), req)
+		if !sized {
+			if out := refusal(t, err); out.Kind != edit.RefusedInput {
+				t.Errorf("an init container that ends: got %v: %s", out.Kind, out.Reason)
+			}
+			h.noWrites()
+			continue
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := h.writes()[0].Body
+		if !strings.Contains(body, `{"initContainers":[{"image":"setup:1","name":"setup"},{"image":"mesh:1","name":"mesh","resources":{"requests":{"memory":"1536Mi"}},"restartPolicy":"Always"}]}`) ||
+			strings.Contains(body, `"containers"`) {
+			t.Errorf("the patch is %s", body)
+		}
 	}
 }

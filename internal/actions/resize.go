@@ -2,7 +2,6 @@ package actions
 
 import (
 	"context"
-	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -45,7 +44,7 @@ const (
 	RestartNextRun = "next-run"
 	// RestartPaused is a paused Deployment, which rolls out once resumed.
 	RestartPaused = "paused"
-	// RestartNone is a ReplicaSet: its template is for the pods it makes next.
+	// RestartNone is a ReplicaSet of its own: its template is for the pods it makes next.
 	RestartNone = "none"
 )
 
@@ -87,7 +86,7 @@ var resizable = map[string][]string{
 //
 // The object's uid and resourceVersion ride in the patch, so a change made
 // after the read is refused as a conflict. The patch carries the pod template's
-// whole list of containers, because a JSON merge patch replaces a list; it is
+// whole list the container is in, because a JSON merge patch replaces a list; it is
 // the one just read, with these fields changed.
 func (r *Runner) Resize(ctx context.Context, req Resize) (Resized, error) {
 	if err := req.check(); err != nil {
@@ -121,16 +120,22 @@ func (r *Runner) Resize(ctx context.Context, req Resize) (Resized, error) {
 		}
 	}
 
-	containers, was, err := resizeContainers(object, path, req)
+	subject := SubjectOf(object)
+	// Whoever made a ReplicaSet makes it again from its own template, and
+	// replaces every pod on the way back to the old value.
+	if where.Kind == "ReplicaSet" && subject.Controller.Known() {
+		return Resized{}, edit.Refuse(edit.RefusedInput, "%s %s runs this ReplicaSet: change that one instead",
+			subject.Controller.Kind, subject.Controller.Name)
+	}
+	list, containers, was, err := resizeContainers(object, path, req)
 	if err != nil {
 		return Resized{}, err
 	}
-	subject := SubjectOf(object)
 	was.Kind, was.Pin = where.Kind, PinOf(where.Kind, object)
 	was.Manager, was.Controller = subject.Manager, subject.Controller
 	was.Restart, was.Pods = restartOf(where.Kind, object)
 
-	body := map[string]any{"containers": containers}
+	body := map[string]any{list: containers}
 	for i := len(path) - 1; i >= 0; i-- {
 		body = map[string]any{path[i]: body}
 	}
@@ -192,42 +197,51 @@ func (req Resize) check() error {
 	return nil
 }
 
-// resizeContainers is the template's containers with the change made, and what
-// the container asked for before it.
-func resizeContainers(object *unstructured.Unstructured, path []string, req Resize) ([]any, Resized, error) {
-	at := append(append([]string{}, path...), "containers")
-	// NestedSlice copies, so the object read is left as it was.
-	containers, _, err := unstructured.NestedSlice(object.Object, at...)
-	if err != nil {
-		return nil, Resized{}, edit.Refuse(edit.RefusedInput, "the containers of this template could not be read")
-	}
-	for _, item := range containers {
-		container, ok := item.(map[string]any)
-		if !ok || container["name"] != req.Container {
-			continue
+// resizeContainers is the template's list the container is in, that list with
+// the change made, and what the container asked for before it. An init
+// container is one of the few only as a sidecar, `restartPolicy: Always`: it
+// runs as long as the pod does.
+func resizeContainers(object *unstructured.Unstructured, path []string, req Resize) (string, []any, Resized, error) {
+	for _, list := range []string{"containers", "initContainers"} {
+		// NestedSlice copies, so the object read is left as it was.
+		containers, _, err := unstructured.NestedSlice(object.Object, append(append([]string{}, path...), list)...)
+		if err != nil {
+			return "", nil, Resized{}, edit.Refuse(edit.RefusedInput, "the containers of this template could not be read")
 		}
-		var was Resized
-		changed := false
-		for _, side := range []struct {
-			field, to string
-			was       *string
-		}{{"requests", req.Request, &was.Request}, {"limits", req.Limit, &was.Limit}} {
-			*side.was = quantityText(container, side.field, req.Resource)
-			if side.to == "" || sameQuantity(*side.was, side.to) {
+		for _, item := range containers {
+			container, ok := item.(map[string]any)
+			if !ok || container["name"] != req.Container || (list == "initContainers" && container["restartPolicy"] != "Always") {
 				continue
 			}
-			if err := unstructured.SetNestedField(container, side.to, "resources", side.field, req.Resource); err != nil {
-				return nil, Resized{}, edit.Refuse(edit.RefusedInput, "the resources of container %q could not be read", req.Container)
-			}
-			changed = true
+			was, err := resizeContainer(container, req)
+			return list, containers, was, err
 		}
-		if !changed {
-			return nil, Resized{}, edit.Refuse(edit.RefusedNoChange, "container %q already asks for this", req.Container)
-		}
-		return containers, was, nil
 	}
-	return nil, Resized{}, edit.Refuse(edit.RefusedConflict,
-		"this %s has no container %q any more", strings.ToLower(object.GetKind()), req.Container)
+	return "", nil, Resized{}, edit.Refuse(edit.RefusedInput,
+		"the template of this %s has no container %q", object.GetKind(), req.Container)
+}
+
+// resizeContainer makes the change in container, and says what it asked for.
+func resizeContainer(container map[string]any, req Resize) (Resized, error) {
+	var was Resized
+	changed := false
+	for _, side := range []struct {
+		field, to string
+		was       *string
+	}{{"requests", req.Request, &was.Request}, {"limits", req.Limit, &was.Limit}} {
+		*side.was = quantityText(container, side.field, req.Resource)
+		if side.to == "" || sameQuantity(*side.was, side.to) {
+			continue
+		}
+		if err := unstructured.SetNestedField(container, side.to, "resources", side.field, req.Resource); err != nil {
+			return Resized{}, edit.Refuse(edit.RefusedInput, "the resources of container %q could not be read", req.Container)
+		}
+		changed = true
+	}
+	if !changed {
+		return Resized{}, edit.Refuse(edit.RefusedNoChange, "container %q already asks for this", req.Container)
+	}
+	return was, nil
 }
 
 // quantityText is a request or a limit as the manifest writes it, "" where it

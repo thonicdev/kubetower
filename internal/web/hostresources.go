@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"net/http"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
 	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/internal/actions"
 	"github.com/thonicdev/kubetower/internal/edit"
@@ -77,13 +79,17 @@ func resourceRefusal(err error) error {
 		edit.RefusedUnreviewable: extension.ErrUnreviewable,
 		edit.RefusedConflict:     extension.ErrChanged,
 		edit.RefusedByAPI:        extension.ErrRefused,
-		edit.RefusedInput:        extension.ErrRefused,
-		edit.RefusedImmutable:    extension.ErrRefused,
-		edit.RefusedNoChange:     extension.ErrRefused,
+		edit.RefusedInput:        extension.ErrUnmade,
+		edit.RefusedImmutable:    extension.ErrUnmade,
+		edit.RefusedNoChange:     extension.ErrNoChange,
 		edit.RefusedUnanswered:   extension.ErrUnanswered,
 	}[refusal.Kind]
 	if as == nil {
 		return err
+	}
+	// The API server's 400 is the cluster's word, not the console's.
+	if apierrors.IsBadRequest(err) {
+		as = extension.ErrRefused
 	}
 	return &resourceError{as: as, text: refusal.Reason}
 }

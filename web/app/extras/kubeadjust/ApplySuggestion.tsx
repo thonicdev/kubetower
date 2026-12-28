@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
 import { CopyButton, Dialog, KeyLayer, Mark, btnPrimary, btnSecondary, dialogFoot, objectPath, type Level } from '@kubetower/ui';
 
@@ -28,8 +28,14 @@ const TITLE: Readonly<Record<string, string>> = {
   apply_read_only: 'Read-only cluster',
   apply_changed: 'Changed since',
   suggestion_gone: 'No longer suggested',
-  apply_unanswered: 'No answer',
+  apply_no_change: 'Already in place',
+  apply_unanswered: 'Result not known',
 };
+
+/** After these, the same dry run would answer the same. */
+const FINAL: ReadonlySet<string> = new Set(['apply_denied', 'apply_read_only', 'apply_refused', 'apply_unmade', 'apply_no_change', 'suggestion_gone']);
+
+const SAYS: Readonly<Record<string, Level>> = { apply_no_change: 'ok', apply_changed: 'warn', suggestion_gone: 'warn', apply_unanswered: 'warn' };
 
 /**
  * One suggestion's two ways out: applied from here, or its command copied.
@@ -54,9 +60,12 @@ export function ApplySuggestion({ cluster, row, readOnly }: { cluster: string; r
   }
 
   const failed = (error: unknown, seen?: Applied): void => {
-    const code = problemCode(error);
-    if (code === 'apply_denied') setDenied(true);
-    const message = error instanceof Error && error.message !== '' ? error.message : 'The change could not be made.';
+    const said = problemCode(error);
+    if (said === 'apply_denied') setDenied(true);
+    // Sent, and what came back is not the route's: a connection cut, a proxy's own page. It may have been made.
+    const lost = seen !== undefined && said === '';
+    const code = lost ? 'apply_unanswered' : said;
+    const message = lost ? 'No answer came back: the change may have been made.' : error instanceof Error && error.message !== '' ? error.message : 'The change could not be made.';
     setStep(seen === undefined ? { at: 'failed', code, message } : { at: 'failed', code, message, seen });
   };
   const check = async (): Promise<void> => {
@@ -80,6 +89,8 @@ export function ApplySuggestion({ cluster, row, readOnly }: { cluster: string; r
     }
   };
   const close = (): void => {
+    // Sent: what became of it is said before the dialog goes.
+    if (step.at === 'sending') return;
     turn.current++;
     // What was asked for may have changed: the page reads itself again.
     const stale = step.at === 'done' || (step.at === 'failed' && step.code !== 'apply_denied' && step.code !== 'apply_read_only');
@@ -176,11 +187,17 @@ function Confirm({
   const seen = step.at === 'checking' ? undefined : step.seen;
   const title = step.at === 'done' ? 'Applied' : step.at === 'failed' ? (TITLE[step.code] ?? 'Not applied') : 'Apply this suggestion';
   const resource = row.resource.split(' ')[0] ?? row.resource;
-  const again = step.at === 'failed' && step.code !== 'apply_denied' && step.code !== 'apply_read_only' && step.code !== 'apply_refused' && step.code !== 'suggestion_gone';
+  const again = step.at === 'failed' && !FINAL.has(step.code);
   const restarts = seen !== undefined && (seen.restart === 'rolling' || seen.restart === 'recreate') && seen.pods > 0;
+  const body = useRef<HTMLDivElement>(null);
+  // The button pressed may be gone or off with the step: the keyboard stays in the dialog.
+  useEffect(() => {
+    const at = document.activeElement;
+    if (at === null || at === document.body || at.matches(':disabled')) body.current?.focus();
+  }, [step.at]);
   return (
-    <Dialog title={title} layer={KeyLayer.Confirm} onClose={onClose}>
-      <div data-apply-step={step.at} aria-busy={step.at === 'checking' || step.at === 'sending'}>
+    <Dialog title={title} layer={KeyLayer.Confirm} onClose={onClose} showClose={step.at !== 'sending'}>
+      <div ref={body} tabIndex={-1} className="outline-none" data-apply-step={step.at} aria-busy={step.at === 'checking' || step.at === 'sending'}>
         <dl>
           <Line label={row.workloadKind}>
             <strong>{row.workload}</strong> <span className="text-muted">{row.namespace}</span>
@@ -188,7 +205,12 @@ function Confirm({
           <Line label="Container">{row.container}</Line>
           {seen === undefined ? (
             <Line label={resource}>
-              <span className="text-muted">{row.current}</span> → <strong>{row.suggested}</strong>
+              {step.at === 'failed' && step.code === 'apply_no_change' ? null : (
+                <>
+                  <span className="text-muted">{row.current}</span> →{' '}
+                </>
+              )}
+              <strong>{row.suggested}</strong>
             </Line>
           ) : (
             seen.changes.map((c) => (
@@ -217,7 +239,7 @@ function Confirm({
                 </span>
               ) : step.at === 'failed' ? (
                 <span role="alert">
-                  <Said level={step.code === 'apply_changed' || step.code === 'suggestion_gone' || step.code === 'apply_unanswered' ? 'warn' : 'bad'}>{step.message}</Said>
+                  <Said level={SAYS[step.code] ?? 'bad'}>{step.message}</Said>
                 </span>
               ) : (
                 <Said level="ok">Accepted</Said>
@@ -232,7 +254,7 @@ function Confirm({
           </div>
         )}
         <div className={`flex flex-wrap justify-end gap-2 ${dialogFoot}`}>
-          <button type="button" className={btnSecondary} onClick={onClose}>
+          <button type="button" className={btnSecondary} disabled={step.at === 'sending'} onClick={onClose}>
             {step.at === 'done' || step.at === 'failed' ? 'Close' : 'Cancel'}
           </button>
           {step.at === 'ready' || step.at === 'sending' ? (
