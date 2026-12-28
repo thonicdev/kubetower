@@ -190,6 +190,55 @@ describe("the page of one of the menu's headings", () => {
     expect(page.querySelector('[data-why]')?.textContent).toBe('ClusterRole metrics-v1 not found');
   });
 
+  const apiGroups = (page: string, data: unknown) => {
+    const base = cluster({ kinds: {} });
+    const custom = { key: 'custom-resources', label: 'Custom Resources', deferred: true, items: [] };
+    return {
+      ...base,
+      '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [custom] } } },
+      '/api/c/prod/nav/custom-resources': {
+        body: {
+          state: 'ok',
+          data: {
+            ...custom,
+            deferred: false,
+            groups: [
+              { key: 'cert-manager.io', label: 'cert-manager.io', deferred: false, items: [entry('Certificates', 'certificates.cert-manager.io')] },
+              { key: 'keda.sh', label: 'keda.sh', deferred: false, items: [entry('ScaledObjects', 'scaledobjects.keda.sh'), entry('ScaledJobs', 'scaledjobs.keda.sh')] },
+            ],
+          },
+        },
+      },
+      [`/api/c/prod/groups/${page}`]: { body: { state: 'ok', data } },
+    } as unknown as ReturnType<typeof cluster>;
+  };
+  const fineTrouble = { collectedAt: '2026-12-28T00:00:00Z', trouble: { state: 'empty', items: [] }, partial: false };
+
+  it('draws a tile per API group on Custom Resources, each opening its own page', async () => {
+    const page = await open(apiGroups('custom-resources', { ...fineTrouble, kinds: { 'cert-manager.io': kind(1), 'keda.sh': kind(2) } }), '/c/prod/group/custom-resources');
+    expect(tile(page, 'cert-manager.io')?.textContent).toBe('cert-manager.io1 kind');
+    expect(tile(page, 'keda.sh')?.textContent).toBe('keda.sh2 kinds');
+    expect(tile(page, 'keda.sh')?.querySelector('a')?.getAttribute('href')).toBe('/c/prod/group/keda.sh');
+    // Definitions are in no namespace: there is none to choose.
+    expect(page.textContent).not.toContain('All namespaces');
+    expect(fine(page)).not.toBeNull();
+  });
+
+  it('draws the kinds of one API group, under Custom Resources in the menu', async () => {
+    const asked: string[] = [];
+    const page = await open(
+      apiGroups('keda.sh', { ...fineTrouble, kinds: { 'scaledobjects.keda.sh': kind(7), 'scaledjobs.keda.sh': kind(1) } }),
+      '/c/prod/group/keda.sh?namespace=shop',
+      asked,
+    );
+    expect(page.querySelector('h1')?.textContent).toBe('keda.sh');
+    expect(tile(page, 'scaledobjects.keda.sh')?.textContent).toBe('ScaledObjects7');
+    expect(tile(page, 'certificates.cert-manager.io')).toBeNull();
+    expect(asked.filter((one) => one.includes('/groups/'))).toEqual(['/api/c/prod/groups/keda.sh']);
+    const link = document.querySelector('#menu [data-group="custom-resources"] [data-group-link]');
+    expect(link?.parentElement?.parentElement?.className).toContain('border-accent');
+  });
+
   it('leaves out the kinds the menu leaves out', async () => {
     const page = await open(
       cluster({ kinds: { deployments: kind(2), jobs: kind(0), pods: kind(4) } }, { jobs: { state: 'none' }, pods: { state: 'some' } }),

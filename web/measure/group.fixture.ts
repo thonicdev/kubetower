@@ -1,5 +1,5 @@
 import type { components } from '../ui/src/api/schema';
-import { underTheWholeMenu } from './menu.fixture';
+import { API_GROUPS, underTheWholeMenu } from './menu.fixture';
 import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER as CLUSTER } from './overview.fixture';
 
 type Schemas = components['schemas'];
@@ -256,6 +256,88 @@ export const ACCESS_FINE_ANSWERS = wholeMenu('access-control', {
     clusterrolebindings: kind(67, { note: '2 to cluster-admin' }),
     roles: kind(19),
     rolebindings: kind(21),
+  },
+  trouble: { state: 'empty', items: [] },
+});
+
+/* The page of the Storage heading, invented: a claim lost, others that something
+   waits for, and volumes nothing can claim. */
+export const STORAGE_AT = at('group/storage');
+
+export const STORAGE_BUSY_ANSWERS = wholeMenu('storage', {
+  collectedAt: '2026-12-28T08:00:00Z',
+  partial: false,
+  kinds: {
+    persistentvolumeclaims: kind(214, {
+      wrong: [
+        { count: 1, word: 'lost', tone: 'bad' },
+        { count: 3, word: 'pending', tone: 'warn' },
+      ],
+    }),
+    persistentvolumes: kind(221, {
+      wrong: [
+        { count: 1, word: 'failed', tone: 'bad' },
+        { count: 2, word: 'released', tone: 'warn' },
+      ],
+    }),
+    storageclasses: kind(4, { note: 'standard-ssd by default' }),
+  },
+  trouble: {
+    state: 'ok',
+    items: [
+      row('PersistentVolume', 'persistentvolumes', '', 'pv-0b61', 'Failed · VolumeFailedDelete', 'bad', '3d'),
+      row('PersistentVolumeClaim', 'persistentvolumeclaims', 'billing', 'data-legacy-reports-0', 'Lost · its volume is gone', 'bad'),
+      row('PersistentVolume', 'persistentvolumes', '', 'pv-9e02', 'Released · 20 GiB kept', 'warn', '40d'),
+      row('PersistentVolume', 'persistentvolumes', '', 'pv-4c17', 'Released · 100 GiB kept', 'warn', '12d'),
+      row('PersistentVolumeClaim', 'persistentvolumeclaims', 'media', 'thumbnails-scratch', 'Pending · class fast-nvme not found', 'warn', '5h'),
+      row('PersistentVolumeClaim', 'persistentvolumeclaims', 'catalog', 'search-index-3', 'Pending · WaitForFirstConsumer', 'warn', '1h'),
+      row('PersistentVolumeClaim', 'persistentvolumeclaims', 'shop', 'data-orders-db-2', 'Pending · ProvisioningFailed', 'warn', '9m'),
+    ],
+  },
+});
+
+export const STORAGE_FINE_ANSWERS = wholeMenu('storage', {
+  collectedAt: '2026-12-28T08:00:00Z',
+  partial: false,
+  kinds: { persistentvolumeclaims: kind(17), persistentvolumes: kind(17), storageclasses: kind(2, { note: 'local-path by default' }) },
+  trouble: { state: 'empty', items: [] },
+});
+
+/* The page of Custom Resources, a tile per API group, and the page of one. */
+export const CUSTOM_AT = at('group/custom-resources');
+export const API_GROUP_AT = at('group/cert-manager.io');
+
+const DEFINITIONS = 'customresourcedefinitions.apiextensions.k8s.io';
+const wrongIn: Readonly<Record<string, Schemas['WrongCount']>> = {
+  'kafka.strimzi.io': { count: 1, word: 'not established', tone: 'bad' },
+  'example.com': { count: 1, word: 'being deleted', tone: 'warn' },
+};
+export const CUSTOM_BUSY_ANSWERS = wholeMenu('custom-resources', {
+  collectedAt: '2026-12-28T08:00:00Z',
+  partial: false,
+  kinds: Object.fromEntries(
+    API_GROUPS.map((one) => {
+      const wrong = wrongIn[one.key];
+      return [one.key, kind(one.items.length, wrong === undefined ? {} : { wrong: [wrong] })];
+    }),
+  ),
+  trouble: {
+    state: 'ok',
+    items: [
+      row('CustomResourceDefinition', DEFINITIONS, '', 'kafkarebalances.kafka.strimzi.io', 'NamesAccepted: KindConflict', 'bad', '2d'),
+      row('CustomResourceDefinition', DEFINITIONS, '', 'widgets.example.com', 'Deleting', 'warn', '6h'),
+    ],
+  },
+});
+
+export const API_GROUP_ANSWERS = wholeMenu('cert-manager.io', {
+  collectedAt: '2026-12-28T08:00:00Z',
+  partial: false,
+  kinds: {
+    'certificates.cert-manager.io': kind(58),
+    'certificaterequests.cert-manager.io': kind(212),
+    'clusterissuers.cert-manager.io': kind(2),
+    'issuers.cert-manager.io': kind(6),
   },
   trouble: { state: 'empty', items: [] },
 });

@@ -7,6 +7,8 @@ for (const [scene, refused] of [
   ['group-network', undefined],
   ['group-configuration', 'Secrets'],
   ['group-access-control', undefined],
+  ['group-storage', undefined],
+  ['group-custom', undefined],
 ] as const)
 for (const width of [1280, 820, 390, 320]) {
   test(`${scene} holds in its column at ${String(width)}px`, async ({ page }) => {

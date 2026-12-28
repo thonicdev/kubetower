@@ -53,11 +53,33 @@ const HEADINGS = [
     kind('PersistentVolumes', 'persistentvolumes', false),
     kind('StorageClasses', 'storageclasses', false),
   ]),
-  heading('Custom Resources', [kind('Certificates', 'certificates.cert-manager.io')]),
+  { ...heading('Custom Resources', []), deferred: true },
   heading('Extra', [
     { text: 'Kafka Explorer', href: `/c/${CLUSTER}/x/kafka` },
     { text: 'Delivery Center', href: `/c/${CLUSTER}/x/delivery` },
   ]),
+];
+/** What the menu fetches apart, when Custom Resources is opened: how many kinds
+ *  each API group holds, and the kinds of one written out. */
+const api = (group: string, kinds: readonly string[]) => ({
+  key: group,
+  label: group,
+  deferred: false,
+  items: kinds.map((one) => kind(one, `${one.toLowerCase()}.${group}`)),
+});
+const some = (count: number) => Array.from({ length: count }, (_, i) => `Kind${String(i + 1)}s`);
+export const API_GROUPS = [
+  api('acme.cert-manager.io', ['Challenges', 'Orders']),
+  api('aquasecurity.github.io', some(11)),
+  api('argoproj.io', ['Applications', 'ApplicationSets', 'AppProjects']),
+  api('cert-manager.io', ['Certificates', 'CertificateRequests', 'ClusterIssuers', 'Issuers']),
+  api('example.com', some(3)),
+  api('kafka.strimzi.io', some(10)),
+  api('keda.sh', some(4)),
+  api('monitoring.coreos.com', some(10)),
+  api('networking.istio.io', some(9)),
+  api('postgresql.cnpg.io', some(8)),
+  api('velero.io', some(12)),
 ];
 const FAVOURITES = ['pods', 'deployments', 'ingresses', 'secrets', 'extra:kafka', 'extra:delivery'];
 
@@ -68,5 +90,6 @@ export function underTheWholeMenu(answers: Readonly<Record<string, unknown>>): R
     '/api/capabilities': { ...(answers['/api/capabilities'] as object), kindPreferences: true },
     '/api/me/kinds': { showUnused: true, favourites: { [CLUSTER]: FAVOURITES } },
     [`/api/c/${CLUSTER}/nav`]: { state: 'ok', data: { groups: HEADINGS } },
+    [`/api/c/${CLUSTER}/nav/custom-resources`]: { state: 'ok', data: { ...heading('Custom Resources', []), groups: API_GROUPS } },
   };
 }
