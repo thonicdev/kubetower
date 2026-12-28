@@ -48,8 +48,9 @@ for (const width of [320, 350, 360, 375, 390]) {
           cut: [...document.querySelectorAll('[data-filter] span')].filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.textContent),
         };
       });
-      expect(drawn).toEqual({ under: true, wide: true, listeners: [true, true, true], lines: expect.any(Number) as number, cut: [] });
-      expect(drawn.lines).toBeLessThanOrEqual(lines);
+      const { lines: taken, ...rest } = drawn;
+      expect(rest).toEqual({ under: true, wide: true, listeners: [true, true, true], cut: [] });
+      expect(taken).toBeLessThanOrEqual(lines);
     });
   }
 }
