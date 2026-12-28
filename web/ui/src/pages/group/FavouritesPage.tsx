@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { useNamespaces, useNav, useNavGroupsInHand, type Ref } from '../../api';
@@ -40,7 +40,17 @@ export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
   const slugs = rows.flatMap((row) => kindSlugOf(row.href) ?? []);
   const figures = useKindFigures(cluster, slugs, namespaces);
   const note = figures.data?.state === 'ok' ? figures.data.data.accessNote : undefined;
+  // The tiles are there without them: an extra has no figure to wait for.
+  const reading = figures.data === undefined && !figures.isError;
   useDeclarePageFacts({ title: 'Favorites' });
+  const title = useRef<HTMLHeadingElement>(null);
+  // The tile goes with its star: the keyboard goes to the next one, or the one before.
+  const unmark = (favourite: string, star: HTMLElement): void => {
+    const stars = [...(star.closest('ul')?.querySelectorAll<HTMLElement>('[data-star]') ?? [])];
+    const at = stars.indexOf(star);
+    (stars[at + 1] ?? stars[at - 1] ?? title.current)?.focus();
+    choice.toggleFavourite(favourite);
+  };
 
   const chosen = namespaces.join(',');
   useEffect(() => {
@@ -51,7 +61,7 @@ export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
     <ul aria-label="Favorites" className={TILES}>
       {rows.map((row) => {
         const slug = kindSlugOf(row.href);
-        const star = <Star item={row} onPress={choice.toggleFavourite} />;
+        const star = <Star item={row} onPress={unmark} />;
         return slug === undefined ? (
           <ExtraTile key={row.href} item={row} end={star} />
         ) : (
@@ -61,6 +71,7 @@ export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
             item={row}
             glyph={glyphForEntry(row.href, groups.find((group) => group.items.includes(row))?.key ?? '')}
             kind={kinds[slug]}
+            reading={reading}
             namespaces={row.namespaced === true ? namespaces : []}
             end={star}
           />
@@ -74,7 +85,9 @@ export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
         <span className="text-muted [--icon:calc(var(--spacing)*5)]">
           <Icon name="starred" />
         </span>
-        <h1 className="text-xl font-medium">Favorites</h1>
+        <h1 ref={title} tabIndex={-1} className="text-xl font-medium outline-none">
+          Favorites
+        </h1>
         {note === undefined ? null : (
           <Pill neutral="muted" title={note}>
             Your namespaces
@@ -96,12 +109,15 @@ export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
         {() =>
           !choice.ready ? null : rows.length === 0 ? (
             <p className="text-sm text-muted">No favorites</p>
-          ) : slugs.length === 0 ? (
-            tiles({})
           ) : (
-            <ValueView query={figures} what="the figures">
-              {(read) => tiles(read.kinds)}
-            </ValueView>
+            <>
+              {slugs.length === 0 || reading ? null : (
+                <ValueView query={figures} what="the figures">
+                  {() => null}
+                </ValueView>
+              )}
+              {tiles(figures.data?.state === 'ok' ? figures.data.data.kinds : {})}
+            </>
           )
         }
       </ValueView>
@@ -109,15 +125,20 @@ export function FavouritesPage({ cluster }: { cluster: string }): ReactNode {
   );
 }
 
-function Star({ item, onPress }: { item: Ref; onPress: (favourite: string) => void }): ReactNode {
+function Star({ item, onPress }: { item: Ref; onPress: (favourite: string, star: HTMLElement) => void }): ReactNode {
   return (
     <button
       type="button"
+      data-star=""
       aria-pressed
       aria-label={`Favorite: ${item.text}`}
       title="A favorite. Press to unmark it."
-      onClick={() => {
-        onPress(favouriteOf(item) ?? '');
+      onKeyDown={(event) => {
+        // Held down, Enter would press the star that takes the keyboard next.
+        if (event.key === 'Enter' && event.repeat) event.preventDefault();
+      }}
+      onClick={(event) => {
+        onPress(favouriteOf(item) ?? '', event.currentTarget);
       }}
       className={`relative z-10 -mr-1 grid size-8 shrink-0 place-items-center rounded-md text-accent hover:text-fg pointer-coarse:size-11 ${focusRing}`}
     >

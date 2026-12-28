@@ -2,10 +2,12 @@ package web
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/api"
 )
@@ -124,5 +126,72 @@ func TestAListAVerdictNeedsIsReadForItOnly(t *testing.T) {
 				t.Errorf("%s refused: figures of %v; want %s only", need, kinds, slug)
 			}
 		}
+	}
+}
+
+// The namespaces chosen hold for every kind, whichever heading reads it.
+func TestTheFiguresAreThoseOfTheNamespaceChosen(t *testing.T) {
+	objects := &fakeObjects{count: map[string]int{"/api/v1/namespaces/shop/secrets": 1}}
+	s, _, _ := occupancyServer(t, false, objects, []string{"default", "shop"}, nil)
+	figures, fail := apiReads{s: s}.KindFigures(context.Background(), "prod", []string{"secrets", "ingresses"}, []string{"shop"})
+	if fail != nil {
+		t.Fatalf("KindFigures: %+v", fail)
+	}
+	if got := groupJSON(t, api.GroupPage{Kinds: figures.Kinds}, "secrets"); !strings.Contains(got, `"total":1`) {
+		t.Errorf("secrets: %s; want the one in shop", got)
+	}
+	asked := objects.pathsAsked()
+	for _, kind := range []string{"secrets", "ingresses", "services"} {
+		found := false
+		for _, path := range asked {
+			if !strings.HasSuffix(path, "/"+kind) {
+				continue
+			}
+			found = true
+			if !strings.Contains(path, "/namespaces/shop/") {
+				t.Errorf("%s was asked for, and only shop was chosen", path)
+			}
+		}
+		if !found {
+			t.Errorf("no %s were asked for: %v", kind, asked)
+		}
+	}
+}
+
+func TestTheFiguresSayWhenTheyHoldOnlyWhatThePersonMayList(t *testing.T) {
+	for _, tc := range []struct {
+		may  func(accesstest.Question) (bool, error)
+		want string
+	}{
+		{func(accesstest.Question) (bool, error) { return true, nil }, ""},
+		{func(q accesstest.Question) (bool, error) { return q.Attributes.Namespace == "shop", nil }, groupAccessNote(access.Visible{Narrowed: true})},
+	} {
+		s, _, _ := occupancyServer(t, true, &fakeObjects{}, []string{"default", "shop"}, consoleAllowed(tc.may))
+		figures, fail := apiReads{s: s}.KindFigures(asAlice(), "prod", []string{"secrets", "replicasets"}, nil)
+		if fail != nil {
+			t.Fatalf("KindFigures: %+v", fail)
+		}
+		if figures.AccessNote != tc.want {
+			t.Errorf("access note %q; want %q", figures.AccessNote, tc.want)
+		}
+	}
+}
+
+// Definitions that may not be listed leave a custom resource refused, and the
+// other kinds as they are.
+func TestACustomResourceWhoseDefinitionIsRefusedIsRefused(t *testing.T) {
+	const slug = "kafkarebalances.kafka.strimzi.io"
+	objects := &fakeObjects{status: map[string]int{"/apis/apiextensions.k8s.io/v1/customresourcedefinitions": http.StatusForbidden}}
+	s, _, _ := occupancyServer(t, false, objects, []string{"default"}, nil)
+	figures, fail := apiReads{s: s}.KindFigures(context.Background(), "prod", []string{"secrets", slug}, nil)
+	if fail != nil {
+		t.Fatalf("KindFigures: %+v", fail)
+	}
+	page := api.GroupPage{Kinds: figures.Kinds}
+	if got := groupJSON(t, page, slug); !strings.Contains(got, `"state":"forbidden"`) {
+		t.Errorf("%s: %s; want it refused", slug, got)
+	}
+	if got := groupJSON(t, page, "secrets"); !strings.Contains(got, `"total":0`) {
+		t.Errorf("secrets: %s; want their figure", got)
 	}
 }

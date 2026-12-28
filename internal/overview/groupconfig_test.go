@@ -344,6 +344,8 @@ func TestAnUnreadRoleOrAccountIsNotAMissingOne(t *testing.T) {
 		}
 		if tile := tileOf(t, got, "clusterrolebindings"); tile.Unread != everywhere {
 			t.Errorf("%s refused: the ClusterRoleBindings say %q; want %q", tc.refused, tile.Unread, everywhere)
+		} else if tile.Note != "1 to cluster-admin" {
+			t.Errorf("%s refused: the note is %q; who has cluster-admin is known all the same", tc.refused, tile.Note)
 		}
 	}
 	// Accounts seen in one namespace say nothing of the others.

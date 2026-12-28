@@ -23,6 +23,7 @@ export function KindTile({
   glyph,
   kind,
   namespaces,
+  reading = false,
   ofKinds = false,
   end,
 }: {
@@ -31,6 +32,8 @@ export function KindTile({
   glyph: IconName;
   kind: ValueResult<GroupKind> | undefined;
   namespaces: readonly string[];
+  /** The figure was asked for and has not come yet. */
+  reading?: boolean;
   /** The figure counts kinds, and not objects. */
   ofKinds?: boolean;
   /** What stands at the end of the tile, above its link. */
@@ -64,7 +67,11 @@ export function KindTile({
             </span>
           )}
         </span>
-        {read === undefined ? (
+        {read === undefined && kind === undefined && reading ? (
+          <span aria-label="Reading" className="text-xs text-muted">
+            …
+          </span>
+        ) : read === undefined ? (
           <span className="relative z-10 flex">
             <Pill
               neutral="muted"

@@ -43,8 +43,7 @@ func (r apiReads) KindFigures(ctx context.Context, name string, slugs, namespace
 		for slug, kind := range groupPageOf(name, read).Kinds {
 			out.Kinds[slug] = kind
 		}
-		seen.Narrowed = seen.Narrowed || read.Access.Narrowed
-		seen.Unreviewed = seen.Unreviewed || read.Access.Unreviewed
+		seen = seen.Merge(read.Access)
 	}
 	// One heading after another, so a person with many favorites asks the cluster
 	// for no more at once than one page does.
