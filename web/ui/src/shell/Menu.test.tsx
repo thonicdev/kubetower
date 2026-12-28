@@ -5,6 +5,7 @@ import type { Extension } from '../extension';
 import { resetKeyboardStack } from '../keyboard/stack';
 import { mountApp, stubFetch, type StubReply } from '../testing/harness';
 import { resetMenuMode, resetOpenGroups } from './menuMemory';
+import { rememberNamespaces } from './namespaceMemory';
 import { resetNavMemory } from './navMemory';
 
 // The snapshot store is wiped on both sides of every test, and the tree is
@@ -2043,6 +2044,7 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
     ['cluster', '/c/prod', 'cluster'],
     ['Workloads', '/c/prod/group/workloads?namespace=shop', 'workloads'],
   ])('finds the page of a heading by %s, and Enter opens it', async (value, address, key) => {
+    rememberNamespaces('prod', 'pods', ['shop']);
     await typed(value);
     expect(menu().querySelector('[data-note="no-match"]')).toBeNull();
     const heading = menu().querySelector(`[data-group="${key}"] [data-group-link]`);
@@ -2079,6 +2081,10 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
     mountApp('/c/prod');
     await waitFor(() => {
       expect(menu().textContent).toContain('Services');
+    });
+    // Opened by arriving on its page: a click before that would open it.
+    await waitFor(() => {
+      expect(group('cluster').hasAttribute('data-open')).toBe(true);
     });
     fireEvent.click(group('cluster').querySelector('[data-group-toggle]') as Element);
     await waitFor(() => {
