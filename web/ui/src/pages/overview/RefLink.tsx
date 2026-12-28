@@ -57,7 +57,7 @@ export function RefLink({
 
   if (href === undefined || !href.startsWith('/')) {
     return (
-      <span title={title} className={shape}>
+      <span title={title} className={quiet ? `${shape} text-muted` : shape}>
         {reference.text}
       </span>
     );
