@@ -64,7 +64,7 @@ for (const width of [768, 800, 1000, 1024, 1280]) {
 const TABLES = [
   { scene: 'kubeadjust', kept: ['Requests vs use', 'CPU idle', 'Memory idle', 'Findings'], wide: ['CPU requested', 'Memory requested'], under: true },
   { scene: 'runtime', kept: ['Memory: heap, room outside it, limit', 'Risk'], wide: ['Why Java'], under: true },
-  { scene: 'certmanager', kept: ['Expires', 'Ready', 'Issuer'], wide: ['Names'], under: false },
+  { scene: 'certmanager', kept: ['Expires', 'State', 'Issuer'], wide: ['Names'], under: false },
   { scene: 'storage', kept: ['Used', 'Size', 'State', 'Last snapshot'], wide: ['Mounted by', 'Class', 'Age'], under: true },
   { scene: 'storage-orphans', kept: ['State', 'Size'], wide: [], under: true },
   { scene: 'security', kept: ['Severity', 'C · H · M · L', 'Config', 'Secrets', 'Exposed'], wide: ['Signature', 'Components'], under: true },
@@ -145,4 +145,20 @@ for (const [scene, columns] of [
       expect((await read()).map((t) => t.past)).toEqual(drawn.map(() => 0));
     });
   }
+}
+
+/* A phone has the name and the days left; the issuer and the state are under the name. */
+for (const width of [320, 344, 390]) {
+  test(`at ${String(width)}, the certificates have no table to scroll, and no word is cut into pieces`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-certmanager&welcome=off');
+    await expect(page.locator('[data-cert]').first()).toBeVisible();
+    const past = () => page.locator('table').evaluateAll((all) => all.map((t) => (t.parentElement as Element).scrollWidth - (t.parentElement as Element).clientWidth));
+    expect(await past()).toEqual([0]);
+    const columns = await page.locator('thead th').evaluateAll((all) => all.filter((h) => h.getBoundingClientRect().width > 0).map((h) => h.textContent));
+    expect(columns).toEqual(['Certificate', 'Expires']);
+    expect(await brokenWords(page)).toEqual([]);
+    await page.locator('[data-name]').evaluateAll((all, long) => all.forEach((e) => (e.textContent = long)), LONG);
+    expect(await past()).toEqual([0]);
+  });
 }

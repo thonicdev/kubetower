@@ -88,7 +88,7 @@ export function Rail(): ReactNode {
   // writes the same way, with `decided`. Settled means answered or failed; a
   // failed read is an older server, which keeps them.
   const capabilities = useCapabilities();
-  const decided = !capabilities.isPending;
+  const decided = capabilities.isFetched;
   const keeps = useKeepsPreferences() && decided;
   // The connection acts are the local profile's: under the server profile a
   // disconnect would be every person's, and the routes do not exist there.

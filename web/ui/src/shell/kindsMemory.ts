@@ -182,7 +182,10 @@ export function useKindsChoice(cluster: string | undefined): KindsChoiceHandle {
   const local = useSyncExternalStore(subscribeToKindsMemory, kindsMemory, kindsMemory);
 
   const onServer = keeps && server.data !== undefined;
-  const ready = keeps ? server.data !== undefined || server.isError : !capabilities.isPending;
+  // Answered or failed once, and not `!isPending`: a read that failed is pending
+  // again each time it is asked again, and the stars would be off for that
+  // moment, losing a click.
+  const ready = keeps ? server.isFetched : capabilities.isFetched;
   const choice: KindsChoice = onServer && server.data !== undefined ? readChoice(server.data) : local;
 
   /** `failed`, where given, is said in the live region when the server refuses
