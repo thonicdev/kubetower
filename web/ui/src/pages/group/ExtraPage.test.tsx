@@ -31,12 +31,13 @@ const ofCluster = (name: string, extensions: Extension[], off: unknown[]): Param
   [`/api/c/${name}/namespaces`]: { body: { state: 'ok', items: [] } },
 });
 
-async function open(extensions: Extension[], off: unknown[] = [], at = '/c/prod/group/extra'): Promise<HTMLElement> {
+async function open(extensions: Extension[], off: unknown[] = [], at = '/c/prod/group/extra', listing: Parameters<typeof stubFetch>[0] = {}): Promise<HTMLElement> {
   stubFetch({
     '/api/session': { body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' } },
     '/api/clusters': { body: { state: 'ok', items: ['prod', 'lab'].map((name) => ({ name, label: name, state: 'ok' })) } },
     ...ofCluster('prod', extensions, off),
     ...ofCluster('lab', extensions, off),
+    ...listing,
   });
   app = mountApp(at, extensions);
   return waitFor(() => {
@@ -140,6 +141,34 @@ describe('the page of the extras', () => {
     const page = await open([extra('calm', says({ level: 'ok', text: '9 healthy' }))], [{ key: 'spare', label: 'Spare', enabled: true, unavailable: { code, reason: 'no' } }]);
     await waitFor(() => {
       expect([tiles(page), fine(page)]).toEqual([['calm9 healthy', 'SpareUnavailable'], said]);
+    });
+  });
+
+  const calm = extra('calm', says({ level: 'ok', text: '9 healthy' }));
+  it.each([
+    ['failed', { status: 502, body: { status: 502, title: 'Bad Gateway', code: 'unreachable', detail: 'no' } }],
+    ['is unreadable', { status: 200, body: { state: 'unreadable', reason: { code: 'unreachable', message: 'no' } } }],
+  ])('is not fine where the read of the list of the extras %s', async (_, reply) => {
+    const page = await open([calm], [], undefined, { '/api/c/prod/extensions': reply });
+    await waitFor(() => {
+      expect(tiles(page)).toEqual(['calm9 healthy']);
+    });
+    expect(fine(page)).toBe(false);
+  });
+
+  it('is fine only once the list of the extras was read', async () => {
+    let release = (): void => undefined;
+    const after = new Promise<void>((done) => {
+      release = done;
+    });
+    const page = await open([calm], [], undefined, { '/api/c/prod/extensions': { body: { state: 'ok', items: [] }, after } });
+    await waitFor(() => {
+      expect(tiles(page)).toEqual(['calm9 healthy']);
+    });
+    expect(fine(page)).toBe(false);
+    release();
+    await waitFor(() => {
+      expect(fine(page)).toBe(true);
     });
   });
 

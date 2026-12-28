@@ -32,6 +32,8 @@ export interface StubReply {
   /** An object is serialized; a string is sent verbatim, which is how an HTML
    *  login page or a proxy interstitial is expressed. */
   body?: unknown;
+  /** What the answer waits for: a read still on its way. */
+  after?: Promise<void>;
 }
 
 export type StubRoutes = Readonly<Record<string, StubReply>>;
@@ -69,7 +71,7 @@ export function stubFetch(routes: StubRoutes): void {
         }),
       );
     }
-    return Promise.resolve(toResponse(reply));
+    return reply.after === undefined ? Promise.resolve(toResponse(reply)) : reply.after.then(() => toResponse(reply));
   });
 }
 

@@ -22,7 +22,7 @@ import { NAME, TILE, TILES } from './KindTile';
 export function ExtraPage({ cluster }: { cluster: string }): ReactNode {
   const { extensions } = useShell();
   const nav = useNav(cluster);
-  const listing = useExtensions(cluster).data;
+  const { data: listing, isSuccess: answered } = useExtensions(cluster);
   const groups = nav.data?.state === 'ok' ? nav.data.data.groups : [];
   const heading = withoutContextual(groups, extensions).find((group) => group.key === 'extra');
   const items = (heading?.items ?? []).map((item) => ({ item, key: extraKeyOfHref(item.href) ?? '' }));
@@ -47,7 +47,9 @@ export function ExtraPage({ cluster }: { cluster: string }): ReactNode {
     .filter((one) => !known.has(one.key) && (!one.enabled || one.unavailable !== undefined))
     .sort((a, b) => a.label.localeCompare(b.label));
   // Whether the person may use it could not be told, so nothing of it was: a refusal is an answer, and this is none.
-  const untold = off.some((one) => one.enabled && one.unavailable?.code === 'unreviewable');
+  // Before the list of the extras was read, whether there is one is not known either.
+  const listed = answered && (listing.state === 'ok' || listing.state === 'empty');
+  const untold = !listed || off.some((one) => one.enabled && one.unavailable?.code === 'unreviewable');
   // Gone with the first answer that is not fine, and back only once a whole round is.
   const fine = ready && !untold && nothingWrong(states) && (before === undefined || nothingWrong(before));
   return (
