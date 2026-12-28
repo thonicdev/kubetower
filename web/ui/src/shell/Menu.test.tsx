@@ -2020,6 +2020,74 @@ describe('the jump box answers to kubectl’s names, and clears after a jump', (
     expect(menu().querySelectorAll('[data-kind]')).toHaveLength(7);
   });
 
+  function group(key: string): HTMLElement {
+    const section = menu().querySelector<HTMLElement>(`[data-group="${key}"]`);
+    if (section === null) throw new Error(`no ${key} heading`);
+    return section;
+  }
+
+  /** What the arrows walk: the kinds found, and the headings found. */
+  const found = () => [...menu().querySelectorAll('[data-kind], [data-heading-found]')].map((one) => one.textContent);
+
+  async function typed(value: string): Promise<void> {
+    stubFetch(kinds);
+    mountApp('/c/prod/pods?namespace=shop');
+    await waitFor(() => {
+      expect(menu().textContent).toContain('Services');
+    });
+    fireEvent.change(box(), { target: { value } });
+  }
+
+  it.each([
+    ['overview', '/c/prod', 'cluster'],
+    ['cluster', '/c/prod', 'cluster'],
+    ['Workloads', '/c/prod/group/workloads?namespace=shop', 'workloads'],
+  ])('finds the page of a heading by %s, and Enter opens it', async (value, address, key) => {
+    await typed(value);
+    expect(menu().querySelector('[data-note="no-match"]')).toBeNull();
+    const heading = menu().querySelector(`[data-group="${key}"] [data-group-link]`);
+    expect(heading?.getAttribute('href')).toBe(address);
+    expect(found()).toEqual([heading?.textContent]);
+
+    fireEvent.keyDown(box(), { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(heading);
+    fireEvent.keyDown(box(), { key: 'Enter' });
+    await waitFor(() => {
+      expect(heading?.getAttribute('aria-current')).toBe('page');
+    });
+    expect(box().value).toBe('');
+  });
+
+  it('does not find a heading that has no page', async () => {
+    await typed('config');
+    expect(found()).toEqual(['Config maps']);
+  });
+
+  it('holds the headings open while it searches, and folds none', async () => {
+    localStorage.setItem('kubetower.menu.open', '["workloads"]');
+    await typed('po');
+    const arrow = group('workloads').querySelector<HTMLButtonElement>('[data-group-toggle]');
+    expect(arrow?.disabled).toBe(true);
+    fireEvent.change(box(), { target: { value: '' } });
+    expect(group('workloads').querySelector<HTMLButtonElement>('[data-group-toggle]')?.disabled).toBe(false);
+    expect(localStorage.getItem('kubetower.menu.open')).toBe('["workloads"]');
+  });
+
+  it('skips the rows of a folded heading with the arrows', async () => {
+    localStorage.setItem('kubetower.menu.open', '["network"]');
+    stubFetch(kinds);
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(menu().textContent).toContain('Services');
+    });
+    fireEvent.click(group('cluster').querySelector('[data-group-toggle]') as Element);
+    await waitFor(() => {
+      expect(group('cluster').hasAttribute('data-open')).toBe(false);
+    });
+    fireEvent.keyDown(box(), { key: 'ArrowDown' });
+    expect(document.activeElement?.getAttribute('data-kind')).toBe('services');
+  });
+
   it('clears after a jump made with the pointer too', async () => {
     stubFetch(kinds);
     mountApp('/c/prod');
@@ -2167,6 +2235,21 @@ describe('a search never opens the heading whose opening is a cluster read', () 
     await waitFor(() => {
       expect(menu().textContent).toContain('Open Custom Resources to search them too.');
     });
+  });
+
+  it('opens it when asked to, in the middle of the search', async () => {
+    stubFetch(withDeferred);
+    mountApp('/c/prod');
+    await waitFor(() => {
+      expect(menu().textContent).toContain('Pods');
+    });
+    fireEvent.change(box(), { target: { value: 'cert' } });
+    const heading = () => menu().querySelector('[data-group="custom-resources"]');
+    fireEvent.click(heading()?.querySelector('[data-group-toggle]') as Element);
+    await waitFor(() => {
+      expect(heading()?.hasAttribute('data-open')).toBe(true);
+    });
+    expect(menu().querySelector('[data-note="unsearched"]')).toBeNull();
   });
 
   function box(): HTMLInputElement {

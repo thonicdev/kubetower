@@ -733,7 +733,7 @@ function JumpBox({
           // to - and otherwise the first match, as the column drew them. Not
           // recomputed here: `data-named` was decided where the rows were.
           const rows = column.current;
-          const named = [...(rows?.querySelectorAll<HTMLElement>('[data-kind][data-named]') ?? [])];
+          const named = [...(rows?.querySelectorAll<HTMLElement>('[data-named]') ?? [])];
           if (named.length > 1) {
             // Several kinds answer to it - `service` is core Services and
             // Knative's Service. No jump on a guess: the focus goes to the
@@ -743,7 +743,7 @@ function JumpBox({
             setSeveral({ term, count: named.length });
             return;
           }
-          (named[0] ?? rows?.querySelector<HTMLElement>('[data-kind]'))?.click();
+          (named[0] ?? rows?.querySelector<HTMLElement>(MATCH))?.click();
         }}
         // The list's own box, `.filter` at app.css:293: the ring is drawn one
         // pixel inside and the border goes transparent under it, so the field
@@ -764,6 +764,10 @@ function JumpBox({
     </div>
   );
 }
+
+/** What the arrows walk and Enter follows: the kinds' rows, and the name of a
+ *  heading the search found. */
+const MATCH = '[data-kind], [data-heading-found]';
 
 /** Focus a field and select what is in it, or do neither. A browser may refuse
  *  both - focus during an unrelated gesture, `select` on a type it does not
@@ -803,7 +807,7 @@ function arrows(
 ): void {
   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
   // A row under a folded heading cannot take the focus.
-  const list = [...(column.current?.querySelectorAll<HTMLElement>('[data-kind]') ?? [])].filter(
+  const list = [...(column.current?.querySelectorAll<HTMLElement>(MATCH) ?? [])].filter(
     (row) => row.closest('[hidden]') === null,
   );
   if (list.length === 0) return;
@@ -924,7 +928,7 @@ function Groups({
   // or not yet answered, is NOT in this - "it does not match" and "we have not
   // looked" would be the same answer, and those must stay different.
   const loadedMatches =
-    groups.reduce((total, group) => total + matchCount(group, needle), 0) +
+    groups.reduce((total, group) => total + matchCount(group, needle) + (headingFound(cluster, group, needle, inert) ? 1 : 0), 0) +
     deferred.reduce((total, group, index) => {
       const answer = inHand[index];
       return answer !== undefined && groupIsOpen(group, open, visit) ? total + matchCount(answer, needle) : total;
@@ -945,7 +949,7 @@ function Groups({
       {groups.map((group) => {
         // While narrowing, a group with nothing in it is not drawn at all -
         // except a deferred one, which is drawn precisely because it cannot say.
-        if (narrowing && !group.deferred && matchCount(group, needle) === 0) return null;
+        if (narrowing && !group.deferred && matchCount(group, needle) === 0 && !headingFound(cluster, group, needle, inert)) return null;
         // A group the sieve emptied is not drawn either. One that arrived empty
         // is: its note is what says why. The deferred heading cannot know before
         // it is opened, and `Body` says so inside it once it is.
@@ -961,13 +965,10 @@ function Groups({
             // that one, being open is the 23.7 MB read the deferral exists to
             // avoid, and a keystroke must not trigger it.
             open={narrowing && !group.deferred ? true : groupIsOpen(group, open, visit)}
+            // A search holds the others open, so there is nothing to fold until
+            // the box is cleared.
+            held={narrowing && !group.deferred}
             onOpenChange={(isOpen) => {
-              // Nothing is written while narrowing. The disclosures are being
-              // driven by the search rather than by the operator, and React
-              // setting `open` fires `toggle` exactly as a click does - so
-              // without this, typing three letters would rewrite the remembered
-              // arrangement and leave every group open after the box is cleared.
-              if (narrowing) return;
               setGroupOpen(group.key, isOpen, arrangedOpen);
             }}
           />
@@ -1229,6 +1230,7 @@ function Group({
   term,
   inert,
   open,
+  held,
   onOpenChange,
 }: {
   cluster: string;
@@ -1238,6 +1240,8 @@ function Group({
   term: string;
   inert: boolean;
   open: boolean;
+  /** Open for the search, and not to be folded meanwhile. */
+  held: boolean;
   onOpenChange: (open: boolean) => void;
 }): ReactNode {
   const body = useId();
@@ -1249,6 +1253,9 @@ function Group({
         to={pageOfGroup(cluster, group.key, inert)}
         body={body}
         open={open}
+        held={held}
+        found={headingFound(cluster, group, term, inert)}
+        named={group.label.toLowerCase() === term}
         onToggle={() => {
           onOpenChange(!open);
         }}
@@ -1272,6 +1279,13 @@ function pageOfGroup(cluster: string, key: string, inert: boolean): string | und
   return !inert && GROUPS_WITH_A_PAGE.includes(key) ? `${clusterPath(cluster)}/${GROUP}/${key}` : undefined;
 }
 
+/** Whether what is typed finds the heading's page. The cluster's page is also
+ *  the overview, the name it had as a row. */
+function headingFound(cluster: string, group: NavGroup, needle: string, inert: boolean): boolean {
+  if (needle === '' || pageOfGroup(cluster, group.key, inert) === undefined) return false;
+  return group.label.toLowerCase().includes(needle) || (group.key === 'cluster' && 'overview'.startsWith(needle));
+}
+
 /**
  * A heading. With a page it is two controls side by side, the chevron that folds
  * and the name that opens the page: a link inside a disclosure's own button is
@@ -1283,6 +1297,9 @@ function GroupHead({
   to,
   body,
   open,
+  held = false,
+  found = false,
+  named = false,
   onToggle,
 }: {
   label: string;
@@ -1291,6 +1308,11 @@ function GroupHead({
   /** The id of what it folds. */
   body: string;
   open: boolean;
+  /** Whether it cannot be folded now. */
+  held?: boolean;
+  /** Whether the search found the heading itself, and by its whole name. */
+  found?: boolean;
+  named?: boolean;
   onToggle: () => void;
 }): ReactNode {
   const { cluster } = useParams<{ cluster: string }>();
@@ -1306,8 +1328,9 @@ function GroupHead({
           data-group-toggle=""
           aria-expanded={open}
           aria-controls={body}
+          disabled={held}
           onClick={onToggle}
-          className={`flex h-7 w-full items-center rounded-md text-sm font-semibold text-muted hover:text-fg pointer-coarse:h-10 ${focusRingInside}`}
+          className={`flex h-7 w-full items-center rounded-md text-sm font-semibold text-muted enabled:hover:text-fg pointer-coarse:h-10 ${focusRingInside}`}
         >
           <span className="grid w-6 shrink-0 place-items-center pointer-coarse:w-9">{chevron}</span>
           <span className="flex min-w-0 items-center gap-1.5 px-1">
@@ -1329,8 +1352,9 @@ function GroupHead({
         aria-expanded={open}
         aria-controls={body}
         aria-label={`${label}: kinds`}
+        disabled={held}
         onClick={onToggle}
-        className={`grid h-full w-6 shrink-0 place-items-center rounded-md text-muted hover:text-fg pointer-coarse:w-9 ${focusRingInside}`}
+        className={`grid h-full w-6 shrink-0 place-items-center rounded-md text-muted enabled:hover:text-fg disabled:opacity-40 pointer-coarse:w-9 ${focusRingInside}`}
       >
         {chevron}
       </button>
@@ -1339,6 +1363,8 @@ function GroupHead({
           to={to === clusterPath(cluster ?? '') ? to : withNamespaces(to, carried)}
           end
           data-group-link=""
+          data-heading-found={found ? '' : undefined}
+          data-named={found && named ? '' : undefined}
           {...intent}
           className={`flex h-7 items-center gap-1.5 rounded-md px-1 text-sm font-semibold hover:text-fg pointer-coarse:h-10 ${active ? 'text-fg' : 'text-muted'} ${focusRingInside}`}
         >
