@@ -5,13 +5,17 @@
 //
 // # What is here
 //
-// Four read-only routes under the extension's prefix: `GET /`, answering the
+// Four reads and two writes under the extension's prefix: `GET /`, answering the
 // whole page as JSON for `?ns=`, `GET /node/{name}`, the tab in a Node's panel
 // (nodetab.go), `GET /workload/{kind}/{namespace}/{name}`, the tab in a
 // workload's panel (workload.go), and `GET /window?ns=`, only the state of the
 // scope's usage window, which a page drawn before its week was read polls
 // instead of reading itself again. A React page has one load and its refetch,
 // so there is no separate "check again" route: the page route serves both.
+//
+// The writes are one suggestion applied to one workload, `POST
+// /workload/{kind}/{namespace}/{name}/resources/preview` and `…/resources`
+// (apply.go): a dry run, then the change once it is confirmed.
 //
 // One answer per scope. `ns` is the scope, and changes what is read; the
 // page's other two address parameters, `view` (the overview or the Nodes view)
@@ -31,10 +35,10 @@
 // Host.ContainerUsage, the usage window through Host.UsageWindow, and the
 // kubelets' disk figures through Host.Usage.
 // **Host.Client is never called**: nothing here needs the console's own
-// credentials, and nothing here writes. A recommendation is a
-// `kubectl set resources` the operator reads, copies and runs; there is no
-// Apply, because applying one restarts every pod of the workload and that is
-// the operator's deployment to run, not this page's button.
+// credentials. A recommendation is a `kubectl set resources` the operator
+// reads, and copies or applies. Applying one restarts the workload's pods, so
+// it takes a preview and a confirmation, and it goes through Host.SetResources,
+// reviewed for the person as `patch` on that workload.
 //
 // # An empty page is a claim, and it has to be earned
 //
@@ -109,7 +113,7 @@ func (KubeAdjust) Key() string   { return Key }
 func (KubeAdjust) Label() string { return Label }
 
 func (KubeAdjust) Summary() string {
-	return "Whether each workload's requests and limits are the right size, and the kubectl commands that would fix them, to review and run by hand."
+	return "Whether each workload's requests and limits are the right size, and the kubectl commands that would fix them, to review, then apply or run by hand."
 }
 
 // Needs is drawn beside the switch: what the page measures with, and what each
@@ -121,7 +125,7 @@ func (KubeAdjust) Needs() string {
 
 func (KubeAdjust) Legacy() []string { return []string{legacyKey} }
 
-// Routes are four reads, all GETs: nothing here changes a cluster. The page,
+// Routes are four reads and the two steps of applying a suggestion. The page,
 // one node for the tab in a Node's panel, one workload for the tab in a
 // Deployment's, StatefulSet's or DaemonSet's, and the state of a scope's window.
 func (k KubeAdjust) Routes(h extension.Host) []extension.Route {
@@ -130,6 +134,8 @@ func (k KubeAdjust) Routes(h extension.Host) []extension.Route {
 		{Method: http.MethodGet, Pattern: "/node/{name}", Handler: k.node(h)},
 		{Method: http.MethodGet, Pattern: "/workload/{kind}/{namespace}/{name}", Handler: k.workload(h)},
 		{Method: http.MethodGet, Pattern: "/window", Handler: k.windowState(h)},
+		{Method: http.MethodPost, Pattern: "/workload/{kind}/{namespace}/{name}/resources/preview", Handler: k.apply(h, true)},
+		{Method: http.MethodPost, Pattern: "/workload/{kind}/{namespace}/{name}/resources", Handler: k.apply(h, false)},
 	}
 }
 

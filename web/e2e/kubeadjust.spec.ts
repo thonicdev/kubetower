@@ -5,11 +5,9 @@ import { MUTATION_HEADER, PASSWORD, sessionFile } from './session';
 
 /**
  * KubeAdjust in a browser, against a real cluster: the
- * page loads, its views switch through the address, a filter narrows, and the
- * page offers nothing that writes.
- *
- * "Offers nothing that writes" is what a person can reach on the page: no
- * form and no write verb, asserted on every view.
+ * page loads, its views switch through the address, a filter narrows, and
+ * nothing on the page writes but Apply…, which a namespace's suggestions
+ * offer and this never presses.
  *
  * **It turns the extra on for the cluster and puts it back as it found it.**
  * The switch is the console's own state, not the cluster's, and every extra
@@ -28,16 +26,18 @@ const test = base.extend({
 
 test.skip(PASSWORD === '', 'KT_E2E_PASSWORD is not set: this path needs a console to sign in to');
 
-/** Nothing on the page writes: no form, and no control named for a write. */
-async function offersNothingThatWrites(page: Page): Promise<void> {
+/** Nothing on the page writes: no form, and no control named for a write, but
+ *  for the suggestions' Apply… where they are drawn. */
+async function offersNothingThatWrites(page: Page, applies = false): Promise<void> {
   const root = page.locator('#kubeadjust');
   await expect(root.locator('form')).toHaveCount(0);
   for (const name of await root.getByRole('button').allTextContents()) {
+    if (applies && name === 'Apply…') continue;
     expect(name).not.toMatch(/apply|delete|patch|scale|restart|set resources/i);
   }
 }
 
-test('KubeAdjust loads, switches views, filters, and has no write control', async ({ page }) => {
+test('KubeAdjust loads, switches views, filters, and writes nothing', async ({ page }) => {
   test.skip(CLUSTER === '', 'KT_E2E_CLUSTER is not set');
 
   const switchPath = `/api/c/${encodeURIComponent(CLUSTER)}/extensions/kubeadjust`;
@@ -98,7 +98,7 @@ test('KubeAdjust loads, switches views, filters, and has no write control', asyn
       await expect(page).toHaveURL(/[?&]cat=/);
       await chip.click();
       await expect(page).not.toHaveURL(/[?&]cat=/);
-      await offersNothingThatWrites(page);
+      await offersNothingThatWrites(page, true);
     }
   } finally {
     if (turnedOn) {

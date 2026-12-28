@@ -617,6 +617,10 @@ func (h *multiHost) RefreshApplication(*http.Request, string, string, string) er
 	return errors.New("RefreshApplication is not used here")
 }
 
+func (h *multiHost) SetResources(*http.Request, string, extension.ResourceChange) (extension.ResourceOutcome, error) {
+	return extension.ResourceOutcome{}, errors.New("SetResources is not used here")
+}
+
 func (h *multiHost) ConfirmToken(*http.Request) string { return "" }
 
 func (h *multiHost) Setting(*http.Request, string, string) string { return "" }

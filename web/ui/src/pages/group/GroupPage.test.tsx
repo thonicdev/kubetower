@@ -120,6 +120,38 @@ describe("the page of one of the menu's headings", () => {
     expect(fine(page)).not.toBeNull();
   });
 
+  it('draws the Network page with the kinds a cluster adds to its heading, and dates only what has a date', async () => {
+    const routes = 'httproutes.gateway.networking.k8s.io';
+    const base = cluster({ kinds: {} });
+    const page = await open(
+      {
+        ...base,
+        '/api/c/prod/nav': {
+          body: { state: 'ok', data: { groups: [{ key: 'network', label: 'Network', deferred: false, items: [entry('Services', 'services'), entry('HTTPRoutes', routes)] }] } },
+        },
+        '/api/c/prod/groups/network': {
+          body: {
+            state: 'ok',
+            data: {
+              collectedAt: '2026-12-28T00:00:00Z',
+              kinds: { services: kind(3, { wrong: [{ count: 1, word: 'no endpoint', tone: 'bad' }] }), [routes]: kind(2) },
+              trouble: {
+                state: 'ok',
+                items: [{ kind: { text: 'Service' }, scope: { text: 'shop' }, object: { text: 'checkout', href: '/c/prod/services/shop/checkout' }, detail: 'No pod selected', tone: 'bad' }],
+              },
+            },
+          },
+        },
+      } as unknown as ReturnType<typeof cluster>,
+      '/c/prod/group/network',
+    );
+    expect(tile(page, routes)?.textContent).toBe('HTTPRoutes2');
+    expect(tile(page, 'services')?.textContent).toBe('Services3Failing1 no endpoint');
+    const cells = [...page.querySelectorAll('tbody td')];
+    expect(cells.at(-1)?.textContent).toBe('—');
+    expect(page.querySelector('table')?.getAttribute('aria-label')).toBe('What is not in the state it should be in');
+  });
+
   it('leaves out the kinds the menu leaves out', async () => {
     const page = await open(
       cluster({ kinds: { deployments: kind(2), jobs: kind(0), pods: kind(4) } }, { jobs: { state: 'none' }, pods: { state: 'some' } }),
@@ -146,6 +178,22 @@ describe("the page of one of the menu's headings", () => {
     expect(tile(page, 'jobs')?.textContent).toBe('JobsNot read');
     expect(tile(page, 'jobs')?.querySelector('[title="no answer in 5s"]')).not.toBeNull();
     expect(fine(page)).toBeNull();
+  });
+
+  it('says in gray what was stopped on purpose, and does not count it', async () => {
+    const stopped = { ...down, detail: 'Stopped', tone: 'muted' };
+    const kinds = { deployments: kind(2), jobs: kind(0), pods: kind(4) };
+    const both = await open(cluster({ kinds, trouble: { state: 'ok', items: [down, stopped] } }));
+    expect(both.textContent).toMatch(/Not in the state it should be in\s*1(?!\d)/);
+    expect(fine(both)).toBeNull();
+    expect([...both.querySelectorAll('tbody [data-tone]')].map((one) => one.getAttribute('data-tone'))).toEqual(['bad', 'muted']);
+    expect([...both.querySelectorAll('[data-why]')].map((one) => one.classList.contains('text-muted'))).toEqual([false, true]);
+    document.body.replaceChildren();
+
+    const alone = await open(cluster({ kinds, trouble: { state: 'ok', items: [stopped, stopped] } }));
+    expect(alone.textContent).toMatch(/Stopped\s*2(?!\d)/);
+    expect(alone.textContent).not.toContain('Not in the state it should be in');
+    expect(fine(alone)).not.toBeNull();
   });
 
   it('counts at least what is in trouble only where a kind it comes from is missing', async () => {
