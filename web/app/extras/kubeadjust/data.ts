@@ -406,10 +406,10 @@ function said(error: unknown): unknown {
  * One read. `signal` is React Query's: a newer question for this page aborts
  * the one in flight, so an older answer never paints over a newer one.
  */
-export async function getPage(cluster: string, ns: string, signal?: AbortSignal): Promise<Page> {
+export async function getPage(cluster: string, ns: string, signal?: AbortSignal, round = false): Promise<Page> {
   let body: Page;
   try {
-    body = await request<Page>(pagePath(cluster, ns), signal === undefined ? {} : { signal });
+    body = await request<Page>(pagePath(cluster, ns), { ...(signal === undefined ? {} : { signal }), round });
   } catch (error) {
     throw said(error);
   }
@@ -588,6 +588,15 @@ export interface Applied {
   managerName: string;
   pin: ApplyPin;
   applied: boolean;
+  limits: LimitCheck;
+}
+
+/** What the namespace's LimitRanges say of the pods the change makes (`limitrange.go`). */
+export interface LimitCheck {
+  /** Each limit they break, in the cluster's words; the container is '' for a limit on the whole pod. */
+  broken: { limitRange: string; container: string; says: string }[];
+  /** Why they could not all be checked; '' when they were. */
+  unread: string;
 }
 
 /** The word the route asks for once the person confirmed: `Host.ConfirmToken`. */
@@ -600,7 +609,7 @@ async function change(path: string, body: unknown): Promise<Applied> {
   } catch (error) {
     throw said(error);
   }
-  if (!Array.isArray(answer.changes) || typeof answer.pin?.uid !== 'string') {
+  if (!Array.isArray(answer.changes) || typeof answer.pin?.uid !== 'string' || !Array.isArray(answer.limits?.broken)) {
     throw new EnvelopeError('KubeAdjust answered a change without what it changes', answer);
   }
   return answer;

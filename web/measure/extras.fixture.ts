@@ -697,8 +697,11 @@ const applied = (from: string, to: string, over: Partial<Applied> = {}): Applied
   managerName: '',
   pin: { uid: 'u', value: '4' },
   applied: false,
+  limits: { broken: [], unread: '' },
   ...over,
 });
+/** The namespace's LimitRange refuses the pods of the smaller value. */
+const UNDER_MINIMUM: Applied['limits'] = { broken: [{ limitRange: 'team-bounds', container: 'import', says: 'minimum memory usage per Container is 512Mi, but request is 384Mi' }], unread: '' };
 const applyAt = (kind: string, name: string, step: '/preview' | '?confirm=confirm'): string => `${base('kubeadjust')}workload/${kind}/shop/${name}/resources${step}`;
 
 const KUBEADJUST_APPLY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
@@ -717,9 +720,10 @@ const KUBEADJUST_APPLY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
     code: 'apply_refused',
     message: 'the cluster refused the change: statefulsets.apps "search-indexer" is forbidden: maximum cpu usage per Container is 500m, but request is 600m',
   }),
-  [applyAt('deployments', 'image-resize', '/preview')]: applied('800m', '250m', { pods: 2 }),
+  [applyAt('deployments', 'image-resize', '/preview')]: applied('800m', '250m', { pods: 2, limits: { broken: [], unread: 'you may not list limitranges in shop' } }),
   [applyAt('deployments', 'image-resize', '?confirm=confirm')]: new ExtraProblem(409, { code: 'apply_changed', message: 'The workload changed in the meantime.' }),
-  [applyAt('cronjobs', 'price-import', '/preview')]: applied('1.00 GiB', '384 MiB', { restart: 'next-run', pods: 0 }),
+  [applyAt('cronjobs', 'price-import', '/preview')]: applied('1.00 GiB', '384 MiB', { restart: 'next-run', pods: 0, limits: UNDER_MINIMUM }),
+  [applyAt('cronjobs', 'price-import', '?confirm=confirm')]: applied('1.00 GiB', '384 MiB', { restart: 'next-run', pods: 0, limits: UNDER_MINIMUM, applied: true }),
 };
 
 /** The same, where one is already in place and one is a ReplicaSet its Deployment runs. */
@@ -1916,6 +1920,7 @@ export const EXTRA_SCENES = {
     },
   },
   'extra-kubeadjust': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS },
+  'extra-kubeadjust-no-prometheus': { key: 'kubeadjust', answers: { ...KUBEADJUST_ANSWERS, [base('kubeadjust')]: { ...ADJUST_PAGE, window: 'no-prometheus' } } },
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-kubeadjust-apply': { key: 'kubeadjust', answers: KUBEADJUST_APPLY_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-kubeadjust-unmade': { key: 'kubeadjust', answers: KUBEADJUST_UNMADE_ANSWERS, at: 'x/kubeadjust?ns=shop' },
@@ -2002,6 +2007,12 @@ export const EXTRA_SCENES = {
       ];
     }),
   ),
+  // Both flow UIs set by an address, so each is a link.
+  'extra-netinspect-uis': {
+    key: 'netinspect',
+    answers: { ...NETINSPECT_ANSWERS, [`${base('netinspect')}uis`]: { hubble: { url: 'https://hubble.example.com' }, whisker: { url: 'https://whisker.example.com' } } },
+    at: NETINSPECT_AT.cluster,
+  },
   'extra-netinspect-pod': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.pod },
   'extra-pending': { key: 'pending', answers: PENDING_ANSWERS(EXTRA_CLUSTER) },
   'extra-pending-pod': { key: 'pending', answers: PENDING_ANSWERS(EXTRA_CLUSTER), at: PENDING_POD_AT },

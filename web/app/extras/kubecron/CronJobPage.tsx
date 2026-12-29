@@ -9,6 +9,7 @@ import {
   focusRing,
   keepArrival,
   useDeclarePageFacts,
+  RefreshButton,
   btnSecondary,
   TABLE,
   HEAD_ROW,
@@ -97,14 +98,7 @@ export function CronJobPage(): ReactNode {
           onActed={() => void detail.refetch()}
           onGone={() => void navigate(leaveFor(location.state, cluster, namespace, name), { replace: true })}
         />
-        <button
-          type="button"
-          onClick={() => void detail.refetch()}
-          disabled={detail.isFetching}
-          className={btnSecondary}
-        >
-          {detail.isFetching ? 'Reading…' : 'Refresh'}
-        </button>
+        <RefreshButton reading={detail.isFetching} onRefresh={() => void detail.refetch()} />
           </span>
         }
       />

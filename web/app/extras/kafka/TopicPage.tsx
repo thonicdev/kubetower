@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { Breakable, FilterBox, Pending, Pill, WayBack, Windowed, btnSecondary, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
+import { Breakable, FilterBox, Pending, Pill, WayBack, Windowed, RefreshButton, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
 import { as, clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
 import { GroupsView } from './GroupsView';
@@ -33,9 +33,7 @@ export function TopicPage(): ReactNode {
             </span>
           </div>
         </div>
-        <button type="button" className={btnSecondary} onClick={() => void query.refetch()} disabled={query.isFetching} data-refresh="">
-          Refresh
-        </button>
+        <RefreshButton reading={query.isFetching} onRefresh={() => void query.refetch()} />
       </header>
       <Stale query={query} />
       {d !== undefined ? <View d={d} cluster={cluster} namespace={namespace} name={name} user={user} /> : query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this topic" />}

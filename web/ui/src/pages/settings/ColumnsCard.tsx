@@ -15,7 +15,8 @@ import {
 import { clusterPath } from '../../clusters/clusterPath';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
 import { smallTouch } from '../../components/smallTouch';
-import { Dialog, dialogFoot } from '../../components/Dialog';
+import { Dialog } from '../../components/Dialog';
+import { DialogFoot } from '../../components/DialogFoot';
 import { KeyLayer } from '../../keyboard/layers';
 import { CARD, SettingLine } from './SettingLine';
 
@@ -275,10 +276,7 @@ function ImportPreview({
           {failed}
         </p>
       )}
-      <div className={`flex justify-end gap-2 ${dialogFoot}`}>
-        <button type="button" className={btnSecondary} onClick={onClose}>
-          Cancel
-        </button>
+      <DialogFoot cancel={{ onClick: onClose }}>
         <button
           type="button"
           className={btnPrimary}
@@ -289,7 +287,7 @@ function ImportPreview({
         >
           Import {changing}
         </button>
-      </div>
+      </DialogFoot>
     </Dialog>
   );
 }

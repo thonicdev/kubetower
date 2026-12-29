@@ -549,6 +549,20 @@ describe('one Kafka cluster', () => {
     expect((document.querySelector('[data-refresh]') as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it.each([
+    ['groups', '[data-group]', 'Read the groups again', `${EVENTS}/groups`],
+    ['acls', '[data-principal]', 'Read the ACLs again', `${EVENTS}/acls`],
+  ])('tells the Refresh of the %s from the page\'s, and it reads them alone', async (tab, row, title, path) => {
+    const asked = draw(`/clusters/shop/events?tab=${tab}`);
+    await drawn(row);
+    const own = () => screen.getByTitle<HTMLButtonElement>(title);
+    await waitFor(() => expect(own().disabled).toBe(false));
+    expect(screen.getAllByRole('button', { name: 'Refresh' }).map((b) => b.title)).toEqual(['', title]);
+    asked.length = 0;
+    fireEvent.click(own());
+    await waitFor(() => expect(asked.map((a) => a.path)).toEqual([path]));
+  });
+
   it('says when TLS could not be checked, and only then', async () => {
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
     draw('/clusters/shop/events?as=list', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, via: { listener: 'tls', tls: true, verified: false } } });

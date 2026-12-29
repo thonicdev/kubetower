@@ -145,7 +145,13 @@ describe('Settings › General › Columns', () => {
     expect(sent).toEqual([{ url: '/api/preferences/columns/import', body: { file: '{"format":"kubetower.columns/v1"}', apply: false } }]);
     const changes = within(dialog).getAllByRole('listitem').map((item) => item.dataset['change']);
     expect(changes).toEqual(['replace', 'same', 'add']);
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Import 2' }));
+    // Cancelled, nothing is imported; the file can be given again.
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(sent).toHaveLength(1);
+    fireEvent.change(picker as HTMLInputElement, { target: { files: [file] } });
+    const again = await screen.findByRole('dialog', { name: 'Import columns' });
+    fireEvent.click(within(again).getByRole('button', { name: 'Import 2' }));
     await waitFor(() => {
       expect(sent.at(-1)).toEqual({ url: '/api/preferences/columns/import', body: { file: '{"format":"kubetower.columns/v1"}', apply: true } });
     });

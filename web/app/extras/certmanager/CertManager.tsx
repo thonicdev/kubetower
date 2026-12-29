@@ -14,6 +14,7 @@ import {
   Pill,
   Tile,
   TileGrid,
+  RefreshButton,
   btnSecondary,
   focusRing,
   useDeclarePageFacts,
@@ -93,9 +94,7 @@ export function CertManager(): ReactNode {
             <h1 className="text-xl font-medium">Cert Manager</h1>
           )}
         </div>
-        <button type="button" onClick={() => void overview.refetch()} disabled={overview.isFetching} className={btnSecondary}>
-          {overview.isFetching ? 'Reading…' : 'Refresh'}
-        </button>
+        <RefreshButton reading={overview.isFetching} onRefresh={() => void overview.refetch()} />
       </div>
       {scope === '' && focus === '' ? null : (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted">

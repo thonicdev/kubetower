@@ -2,7 +2,7 @@ import type { ExtensionState } from '@kubetower/ui';
 
 import { getPage, type Page } from './data';
 
-export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getPage(cluster, '', signal));
+export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getPage(cluster, '', signal, true));
 
 /** What is over-provisioned costs, and puts nothing at risk. */
 export function stateOf(page: Pick<Page, 'ready' | 'headline' | 'window' | 'partial' | 'workloads'>): ExtensionState {

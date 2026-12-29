@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Dialog, dialogFoot, Failure, KeyLayer, Pending, Pill, btnPrimary, btnSecondary } from '@kubetower/ui';
+import { Dialog, DialogFoot, Failure, KeyLayer, Pending, Pill, btnPrimary, btnSecondary } from '@kubetower/ui';
 
 import { InspectProblem, NO_JDK_TITLE, blocksJcmd, RECORDING_SECONDS, flightRecording, type HeapDumpAnswer, type RecordingSeconds, asksSignal, type Reach } from './data';
 import { SignalConfirm } from './Signal';
@@ -177,20 +177,11 @@ export function FlightRecordingSection({
                 {durationLabel(seconds)} · default profile
               </Pill>
             </div>
-            <div className={`flex justify-end gap-2 ${dialogFoot}`}>
-              <button
-                type="button"
-                className={btnSecondary}
-                onClick={() => {
-                  setRun({ status: 'idle' });
-                }}
-              >
-                Cancel
-              </button>
+            <DialogFoot cancel={{ onClick: () => setRun({ status: 'idle' }) }}>
               <button type="button" data-jvm-jfr-go="" className={btnPrimary} onClick={() => void go(run.pid)}>
                 Record and download
               </button>
-            </div>
+            </DialogFoot>
           </div>
         </Dialog>
       ) : null}

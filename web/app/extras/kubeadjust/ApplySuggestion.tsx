@@ -1,9 +1,9 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { CopyButton, Dialog, KeyLayer, Mark, btnPrimary, btnSecondary, dialogFoot, objectPath, type Level } from '@kubetower/ui';
+import { CopyButton, Dialog, DialogFoot, KeyLayer, Mark, btnPrimary, btnSecondary, objectPath, type Level } from '@kubetower/ui';
 
-import { KEY, applyChange, previewChange, problemCode, type Applied, type ApplyPin, type Row } from './data';
+import { KEY, applyChange, previewChange, problemCode, type Applied, type ApplyPin, type LimitCheck, type Row } from './data';
 
 /** Where a kind's objects are, as the console's address spells them. */
 const PLURAL: Readonly<Record<string, string>> = {
@@ -179,6 +179,30 @@ function Restarts({ seen }: { seen: Applied }): ReactNode {
   }
 }
 
+/** The limits the new pods break: the cluster takes the change and refuses them. */
+function Limits({ limits }: { limits: LimitCheck }): ReactNode {
+  if (limits.broken.length === 0 && limits.unread === '') return null;
+  return (
+    <Line label="LimitRange">
+      <ul data-limits="" className="flex flex-col gap-1.5">
+        {limits.broken.map((b) => (
+          <li key={`${b.limitRange} ${b.container} ${b.says}`}>
+            <Said level="bad">
+              <strong>{b.limitRange}</strong> <span className="text-muted">{b.container === '' ? 'whole pod' : b.container}</span>
+              <span className="block">{b.says}</span>
+            </Said>
+          </li>
+        ))}
+        {limits.unread === '' ? null : (
+          <li>
+            <Said level="warn">Not checked: {limits.unread}</Said>
+          </li>
+        )}
+      </ul>
+    </Line>
+  );
+}
+
 function Confirm({
   cluster,
   kind,
@@ -197,7 +221,7 @@ function Confirm({
   onClose: () => void;
 }): ReactNode {
   const seen = step.at === 'checking' ? undefined : step.seen;
-  const title = step.at === 'done' ? 'Applied' : step.at === 'failed' ? (TITLE[step.code] ?? 'Not applied') : 'Apply this suggestion';
+  const title = step.at === 'done' ? (step.seen.limits.broken.length > 0 ? 'Applied, new pods refused' : 'Applied') : step.at === 'failed' ? (TITLE[step.code] ?? 'Not applied') : 'Apply this suggestion';
   const resource = row.resource.split(' ')[0] ?? row.resource;
   const again = step.at === 'failed' && !FINAL.has(step.code);
   const restarts = seen !== undefined && (seen.restart === 'rolling' || seen.restart === 'recreate') && seen.pods > 0;
@@ -236,6 +260,7 @@ function Confirm({
               <Restarts seen={seen} />
             </Line>
           )}
+          {seen === undefined || step.at === 'failed' ? null : <Limits limits={seen.limits} />}
           {seen === undefined || seen.managedBy === '' || step.at === 'failed' ? null : (
             <Line label="Managed by">
               <Said level="warn">
@@ -265,10 +290,7 @@ function Confirm({
             <CopyButton value={row.kubectl} label="Copy" />
           </div>
         )}
-        <div className={`flex flex-wrap justify-end gap-2 ${dialogFoot}`}>
-          <button type="button" className={btnSecondary} disabled={step.at === 'sending'} onClick={onClose}>
-            {step.at === 'done' || step.at === 'failed' ? 'Close' : 'Cancel'}
-          </button>
+        <DialogFoot cancel={{ label: step.at === 'done' || step.at === 'failed' ? 'Close' : 'Cancel', disabled: step.at === 'sending', onClick: onClose }}>
           {step.at === 'ready' || step.at === 'sending' ? (
             <button type="button" className={btnPrimary} disabled={step.at === 'sending'} onClick={() => onApply(step.seen)}>
               {restarts ? `Apply, restart ${pods(step.seen.pods)}` : 'Apply'}
@@ -284,7 +306,7 @@ function Confirm({
               Open {row.workloadKind}
             </Link>
           ) : null}
-        </div>
+        </DialogFoot>
       </div>
     </Dialog>
   );

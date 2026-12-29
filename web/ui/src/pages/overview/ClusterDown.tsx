@@ -13,6 +13,7 @@ import {
 } from '../../api';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
 import { CopyButton } from '../../components/CopyButton';
+import { RefreshButton } from '../../components/RefreshButton';
 import { formatClock } from '../../components/instant';
 import { useDockIfPresent } from '../../dock/DockContext';
 import { DISCONNECTED, isDisconnected, stateWord } from '../../shell/clusterState';
@@ -31,7 +32,7 @@ import { overviewKey } from './data';
  * ## Refresh asks the probe, about this cluster only
  *
  * `POST /api/c/{cluster}/probe` runs the probe against this one cluster, now,
- * and the button says *Checking…* while it does. Then the clusters list, this
+ * and the button turns its arrow while it does. Then the clusters list, this
  * overview and this menu are invalidated together, and the mutation stays
  * pending until they are re-read - so the button does not come back before the
  * page and the rail agree on the new verdict. A cluster that answers takes the
@@ -42,7 +43,7 @@ import { overviewKey } from './data';
  *
  * A verdict older than thirty seconds is a reason to look again
  * (`shell/downCluster.ts`). With `check`, the warning is drawn at once and the
- * same probe runs on its own, once per mount, showing *Checking…* - never a
+ * same probe runs on its own, once per mount, the button's arrow turning - never a
  * loading dashboard, and never a loop: after that the background round's own
  * backoff (once a minute, up to once every ten) is what keeps the verdict
  * current, and Refresh is there for whoever will not wait.
@@ -89,7 +90,7 @@ export function ClusterDown({
 
   // When Retry's probe settled: the time the screen says it looked, while the
   // session is still lapsed. Cleared as another Retry starts, so the line never
-  // stands beside *Checking…* describing the previous check.
+  // stands beside a turning arrow describing the previous check.
   const [retriedAt, setRetriedAt] = useState<Date | null>(null);
   const retry = (): void => {
     setRetriedAt(null);
@@ -131,15 +132,7 @@ export function ClusterDown({
       )}
       <CheckFailed error={probe.error} />
       <div>
-        <button
-          type="button"
-          onClick={() => probe.mutate()}
-          disabled={checking}
-          aria-busy={checking}
-          className={btnSecondary}
-        >
-          {checking ? 'Checking…' : 'Refresh'}
-        </button>
+        <RefreshButton reading={checking} onRefresh={() => probe.mutate()} />
       </div>
     </section>
   );

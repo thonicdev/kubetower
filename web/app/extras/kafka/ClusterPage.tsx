@@ -9,6 +9,7 @@ import {
   Tower,
   Treemap,
   Windowed,
+  RefreshButton,
   btnSecondary,
   focusRing,
   focusRingInside,
@@ -66,7 +67,7 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
         <WayBack fallback={listHref(cluster)} />
         <Tower plates={plates(s, state.data?.brokers)} old={state.isError} />
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 self-center text-xs text-muted max-sm:contents">
-          <div className="contents max-sm:block max-sm:min-w-0 max-sm:flex-1 max-sm:self-center">
+          <div className="contents max-sm:block max-sm:min-w-0 max-sm:grow max-sm:basis-16 max-sm:self-center">
             <h1 className="min-w-0 text-xl font-medium wrap-anywhere text-fg">{s.name}</h1>
             <span className="wrap-anywhere">{s.namespace}</span>
           </div>
@@ -89,9 +90,7 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
             <UserPick users={d.users} value={user ?? ''} open={d.listener} onPick={setPicked} />
           </div>
         </div>
-        <button type="button" className={btnSecondary} onClick={() => void state.refetch()} disabled={user === null || state.isFetching} data-refresh="">
-          Refresh
-        </button>
+        <RefreshButton reading={state.isFetching} onRefresh={() => void state.refetch()} disabled={user === null} className="ml-auto" />
       </header>
       {stale}
       <Stale query={state} />

@@ -68,6 +68,7 @@ export * from './api';
 // one guard every link that leaves the console goes through.
 export { forwardLink, type Scheme } from './pages/forwards/address';
 export { externalHref } from './externalHref';
+export { ExternalLink, NEW_TAB } from './components/ExternalLink';
 
 // The five states, drawn. Exported for the same reason the envelope is: an
 // extra's list has to be able to tell `unreachable` from `empty`, or the defect
@@ -176,7 +177,8 @@ export {
 // it: a console reached over plain http on a LAN address is not a secure
 // context, so the Clipboard API is simply absent there and a one-step button is
 // one that does nothing on half the installations.
-export { Dialog, dialogFoot, type DialogProps } from './components/Dialog';
+export { Dialog, type DialogProps } from './components/Dialog';
+export { DialogFoot, type DialogFootProps } from './components/DialogFoot';
 export { CopyButton, copyText, type CopyButtonProps } from './components/CopyButton';
 export { ImageRef, imageParts, shortDigest, type ImageParts } from './components/ImageRef';
 
@@ -221,6 +223,7 @@ export { destructive } from './destructive';
 // console's buttons rather than a second set (`components/buttons.ts`).
 export { btn, btnSecondary, btnPrimary, btnDanger, btnGhost, btnToggle } from './components/buttons';
 export { CloseButton, type CloseButtonProps } from './components/CloseButton';
+export { RefreshButton, type RefreshButtonProps } from './components/RefreshButton';
 export { useMedia } from './components/useWindowFacts';
 
 // The one look of a table, on the argument of the list primitives: an extra's

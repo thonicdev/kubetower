@@ -10,6 +10,7 @@ import {
   ROW,
   TABLE,
   bodyCell,
+  RefreshButton,
   btnSecondary,
   focusRing,
   formatClock,
@@ -99,14 +100,7 @@ export function KubeCron(): ReactNode {
             />
           )}
         </div>
-        <button
-          type="button"
-          onClick={() => void answer.refetch()}
-          disabled={answer.isFetching}
-          className={`${btnSecondary} max-sm:absolute max-sm:top-0 max-sm:right-0`}
-        >
-          {answer.isFetching ? 'Reading…' : 'Refresh'}
-        </button>
+        <RefreshButton reading={answer.isFetching} onRefresh={() => void answer.refetch()} className="max-sm:absolute max-sm:top-0 max-sm:right-0" />
       </div>
 
       {board === undefined ? null : <Summary cluster={cluster} board={board} />}

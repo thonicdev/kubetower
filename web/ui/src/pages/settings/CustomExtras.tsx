@@ -2,7 +2,9 @@ import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { copyText } from '../../components/CopyButton';
-import { Dialog, dialogFoot } from '../../components/Dialog';
+import { btnDanger, btnPrimary } from '../../components/buttons';
+import { Dialog } from '../../components/Dialog';
+import { DialogFoot } from '../../components/DialogFoot';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import { focusRingTight } from '../../focus';
@@ -220,9 +222,6 @@ export function CustomExtras({ cluster }: { cluster: string }): ReactNode {
 }
 
 const BUTTON = `flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-xs text-fg hover:bg-panel-2 disabled:opacity-50 ${focusRingTight}`;
-const PRIMARY = `rounded-md border border-accent/50 bg-accent/10 px-3 py-1 text-xs text-accent disabled:opacity-50 ${focusRingTight}`;
-const DANGER = `rounded-md border border-bad/50 bg-bad/10 px-3 py-1 text-xs text-bad disabled:opacity-50 ${focusRingTight}`;
-const CANCEL = `rounded-md border border-line px-3 py-1 text-xs text-muted ${focusRingTight}`;
 
 /** Active is neutral like a build's extra that is on: beside an emblem a green
  *  badge would read as a health. */
@@ -389,19 +388,20 @@ function AboutDialog({
           </ul>
         )}
         {extra.manifest === undefined ? null : <ManifestTables manifest={extra.manifest} />}
-        <div className={`flex items-center justify-end gap-2 ${dialogFoot}`}>
-          <button type="button" onClick={onRemove} disabled={pending} data-custom-about-remove="" className={`mr-auto ${DANGER}`}>
-            Remove
-          </button>
-          <button type="button" onClick={onClose} className={CANCEL}>
-            Close
-          </button>
+        <DialogFoot
+          cancel={{ label: 'Close', onClick: onClose }}
+          start={
+            <button type="button" onClick={onRemove} disabled={pending} data-custom-about-remove="" className={btnDanger}>
+              Remove
+            </button>
+          }
+        >
           {shownState(extra) === 'active' ? (
-            <Link to={`/c/${encodeURIComponent(cluster)}/x/custom/${encodeURIComponent(extra.id)}`} data-custom-about-open="" className={PRIMARY}>
+            <Link to={`/c/${encodeURIComponent(cluster)}/x/custom/${encodeURIComponent(extra.id)}`} data-custom-about-open="" className={btnPrimary}>
               Open
             </Link>
           ) : null}
-        </div>
+        </DialogFoot>
       </div>
     </Dialog>
   );
@@ -577,14 +577,11 @@ function ReviewDialog({
         <Identity extra={extra} version={extra.version} sha256={extra.sha256} />
         {extra.diff === undefined ? null : <DiffList diff={extra.diff} />}
         {extra.manifest === undefined ? null : <ManifestTables manifest={extra.manifest} before={installed} />}
-        <div className={`flex items-center justify-end gap-2 ${dialogFoot}`}>
-          <button type="button" onClick={onClose} className={CANCEL}>
-            Cancel
-          </button>
-          <button type="button" onClick={onInstall} disabled={pending} data-custom-install="" className={PRIMARY}>
+        <DialogFoot cancel={{ onClick: onClose }}>
+          <button type="button" onClick={onInstall} disabled={pending} data-custom-install="" className={btnPrimary}>
             {extra.updates === undefined ? 'Install' : 'Update'}
           </button>
-        </div>
+        </DialogFoot>
       </div>
     </Dialog>
   );
@@ -609,20 +606,17 @@ function UpdateDialog({
         <Identity extra={extra} version={`${extra.version} → ${update.version}`} sha256={update.sha256} />
         <DiffList diff={update.diff} />
         {update.manifest === undefined ? null : <ManifestTables manifest={update.manifest} before={extra.manifest} />}
-        <div className={`flex items-center justify-end gap-2 ${dialogFoot}`}>
-          <button type="button" onClick={onClose} className={CANCEL}>
-            Cancel
-          </button>
+        <DialogFoot cancel={{ onClick: onClose }}>
           <button
             type="button"
             onClick={onUpdate}
             disabled={pending || update.state !== 'held'}
             data-custom-confirm-update=""
-            className={PRIMARY}
+            className={btnPrimary}
           >
             Update
           </button>
-        </div>
+        </DialogFoot>
       </div>
     </Dialog>
   );
@@ -643,14 +637,11 @@ function RemoveDialog({
     <Dialog title={`Remove ${extra.name}`} onClose={onClose} layer={KeyLayer.Confirm} tone="danger">
       <div className="flex min-w-0 flex-col gap-3" data-custom-remove-dialog="">
         <Identity extra={extra} version={extra.version} sha256={extra.sha256} />
-        <div className={`flex items-center justify-end gap-2 ${dialogFoot}`}>
-          <button type="button" onClick={onClose} className={CANCEL}>
-            Cancel
-          </button>
-          <button type="button" onClick={onRemove} disabled={pending} data-custom-confirm-remove="" className={DANGER}>
+        <DialogFoot cancel={{ onClick: onClose }}>
+          <button type="button" onClick={onRemove} disabled={pending} data-custom-confirm-remove="" className={btnDanger}>
             Remove
           </button>
-        </div>
+        </DialogFoot>
       </div>
     </Dialog>
   );

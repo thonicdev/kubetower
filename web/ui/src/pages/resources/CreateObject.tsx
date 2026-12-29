@@ -1,8 +1,9 @@
 import { useId, useState, type ReactNode } from 'react';
 
 import { useCreateTemplate, type CreateAffordance } from '../../api';
-import { btnPrimary, btnSecondary } from '../../components/buttons';
-import { Dialog, dialogFoot } from '../../components/Dialog';
+import { btnPrimary } from '../../components/buttons';
+import { Dialog } from '../../components/Dialog';
+import { DialogFoot } from '../../components/DialogFoot';
 import { focusRing, focusRingTight } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
 import { ManifestEditor } from '../object/ManifestEditor';
@@ -277,14 +278,11 @@ function NamespaceStep({
             />
           )}
         </label>
-        <div className={`flex justify-end gap-2 ${dialogFoot}`}>
-          <button type="button" className={btnSecondary} onClick={onClose}>
-            Cancel
-          </button>
+        <DialogFoot cancel={{ onClick: onClose }}>
           <button type="submit" className={btnPrimary} disabled={typed === ''}>
             Continue
           </button>
-        </div>
+        </DialogFoot>
       </form>
     </Dialog>
   );

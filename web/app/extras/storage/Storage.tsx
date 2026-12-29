@@ -10,6 +10,7 @@ import {
   ROW,
   TABLE,
   bodyCell,
+  RefreshButton,
   btnSecondary,
   focusRing,
   headCell,
@@ -82,9 +83,7 @@ export function Storage(): ReactNode {
             />
           )}
         </div>
-        <button type="button" onClick={() => void overview.refetch()} disabled={overview.isFetching} className={btnSecondary}>
-          {overview.isFetching ? 'Reading…' : 'Refresh'}
-        </button>
+        <RefreshButton reading={overview.isFetching} onRefresh={() => void overview.refetch()} />
       </div>
       {scope === '' ? null : (
         <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
