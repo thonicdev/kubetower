@@ -49,6 +49,9 @@ const (
 	planDebug     planKind = "debug"
 	planClear     planKind = "clear"
 	planPrereq    planKind = "prereq"
+	// planSettings carries no request: the write is sent again with the token,
+	// and what it would delete is derived from it afresh.
+	planSettings planKind = "settings"
 )
 
 // plan is what was agreed to, and everything needed to re-derive it.
@@ -58,7 +61,7 @@ type plan struct {
 	expiresAt time.Time
 	facts     PlanFacts
 
-	// Exactly one of these is set, matching kind. The request is kept, not only
+	// Exactly one of these is set, matching kind (none for planSettings). The request is kept, not only
 	// its facts, because the act re-runs the preview from it. manifest serves
 	// both planManifest and planCreate.
 	action   *ActionRequest

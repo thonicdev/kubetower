@@ -120,3 +120,72 @@ for (const width of [320, 390, 820, 1280]) {
     expect(context.pages()).toHaveLength(1);
   });
 }
+
+/** One application: its resources and the address of its server are read whole, and the page scrolls one way,
+ *  on both sides of the width where the list becomes a table and of the one where the events go beside it. */
+for (const width of [320, 390, 640, 664, 680, 696, 712, 728, 760, 820, 1279, 1280, 1288]) {
+  for (const scene of ['extra-argocd-app', 'extra-argocd-app-long']) {
+    test(`at ${String(width)} in the console, ${scene} says its resources and its server whole`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-${scene}&welcome=off`);
+      const list = page.locator('#argocd-panel-resources [data-resource-list]:visible');
+      const table = page.locator('#argocd-panel-resources table:visible');
+      const rows = page.locator('#argocd-panel-resources :is([data-resource-list] li, tbody tr):visible');
+      await expect(rows).toHaveCount(scene === 'extra-argocd-app' ? 2 : 4);
+      // One of the two forms, and as a table from a desktop's width.
+      expect((await list.count()) + (await table.count())).toBe(1);
+      if (width <= 640) await expect(list).toHaveCount(1);
+      if (width >= 820) await expect(table).toHaveCount(1);
+      const listed = (await list.count()) === 1;
+      for (const row of await rows.allInnerTexts()) {
+        expect(row).toMatch(/Synced|Out ?Of ?Sync/i);
+        expect(row).toMatch(/Healthy|Progressing|not reported/i);
+        if (listed) expect(row).toMatch(/Sync\s[^]*Health\s/);
+      }
+      // Every resource the console can open has its manifest one press away.
+      await expect(rows.getByRole('link', { name: 'Manifest' })).toHaveCount(2);
+      // A name is read in words, not letter by letter.
+      if (!listed) {
+        const name = await table.locator('tbody tr:first-child td:nth-child(2)').boundingBox();
+        expect(name?.width).toBeGreaterThanOrEqual(120);
+      }
+      expect(await cutText(page)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+      const past = await page.evaluate(() => {
+        const beyond = (box: Element) => {
+          const edge = box.getBoundingClientRect().right;
+          return [...box.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > edge).map((e) => e.textContent);
+        };
+        const out = [...document.querySelectorAll('[data-app-head], [data-outofsync] li, [data-resource-list] li')].flatMap(beyond);
+        const boxes = [...document.querySelectorAll('main *')].filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth && /auto|scroll|hidden/.test(getComputedStyle(e).overflowX) && !e.matches('.sr-only')).map((e) => (e.textContent ?? '').slice(0, 60));
+        return { out, boxes };
+      });
+      expect(past).toEqual({ out: [], boxes: [] });
+    });
+  }
+}
+
+/** Under a finger, the name and the manifest of a row each take 44px, and neither takes the other's press. */
+for (const width of [320, 390]) {
+  for (const scene of ['extra-argocd-app', 'extra-argocd-app-long']) {
+    test(`under a finger at ${String(width)}, ${scene} gives each link of a row 44px`, async ({ browser, baseURL }) => {
+      const context = await browser.newContext({ viewport: { width, height: 900 }, hasTouch: true, ...(baseURL === undefined ? {} : { baseURL }) });
+      const page = await context.newPage();
+      await page.goto(`/?scene=console-${scene}&welcome=off`);
+      const links = page.locator('[data-resource-list] a');
+      await expect(links).toHaveCount(4);
+      for (const link of await links.all()) {
+        await link.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        const taken = await link.evaluate((e) => {
+          const box = e.getBoundingClientRect();
+          const x = box.left + box.width / 2;
+          let rows = 0;
+          for (let y = Math.floor(box.top) - 60; y < box.bottom + 60; y++) if (document.elementFromPoint(x, y + 0.5) === e) rows++;
+          return rows;
+        });
+        expect(taken).toBeGreaterThanOrEqual(44);
+      }
+      await context.close();
+    });
+  }
+}

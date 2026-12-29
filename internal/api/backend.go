@@ -342,6 +342,9 @@ type Clusters interface {
 // here is enveloped.
 type SettingsStore interface {
 	Settings() Settings
+	// PreviewGeneral is what a write would have the archive's next cleanup
+	// delete, or nil where it deletes nothing.
+	PreviewGeneral(SettingsWrite) (*PlanFacts, error)
 	SaveGeneral(SettingsWrite) (Settings, error)
 	SaveNodeShell(NodeShellSettings) (NodeShellSettings, error)
 	// KubeconfigContexts is every context of every kubeconfig file read at
