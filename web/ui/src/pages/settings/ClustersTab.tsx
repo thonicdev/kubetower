@@ -36,13 +36,6 @@ export const SEARCH_FROM = 6;
  *  fit beside the rail without cutting a server's address. */
 const NARROW = '(max-width: 1023.98px)';
 
-/** The field takes the whole line on a phone: what is typed filters at once, so
- *  the room of its "filtering…" is not kept there. Under a finger it is drawn
- *  32 px tall, and a label takes the press 6 px above and below it. */
-const FILTER =
-  'relative max-sm:w-full max-sm:[&_[data-settling]]:hidden max-sm:[&_div]:flex-1 max-sm:[&_input]:w-full ' +
-  'pointer-coarse:my-1.5 pointer-coarse:[&_input]:relative pointer-coarse:[&_input]:h-8!';
-
 /** A file name up to this long stays whole on its line; a longer one wraps. */
 const FILE_WHOLE = 24;
 
@@ -116,10 +109,17 @@ export function ClustersTab(): ReactNode {
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-1">
         <h2 className="text-base font-medium">{read === undefined ? 'Clusters' : 'Kubeconfig'}</h2>
         {searchable ? (
-          <div className={FILTER}>
-            <label htmlFor="filter-kubeconfig" className="absolute inset-x-0 -inset-y-1.5 hidden pointer-coarse:block" />
-            <FilterBox name="kubeconfig" value={needle} onChange={setNeedle} label={read === undefined ? 'Filter clusters' : 'Filter contexts'} placeholder="Filter" title={read === undefined ? 'Cluster' : 'Context, cluster or file'} />
-          </div>
+          // The whole line on a phone.
+          <FilterBox
+            name="kubeconfig"
+            value={needle}
+            onChange={setNeedle}
+            label={read === undefined ? 'Filter clusters' : 'Filter contexts'}
+            placeholder="Filter"
+            title={read === undefined ? 'Cluster' : 'Context, cluster or file'}
+            fill
+            className="sm:w-64 pointer-coarse:my-1.5"
+          />
         ) : null}
       </div>
       {failed ? (

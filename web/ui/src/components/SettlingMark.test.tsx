@@ -31,7 +31,7 @@ describe('the settling marker', () => {
 
   it('is the marker the list’s filter box draws', () => {
     const { container, rerender } = render(
-      <FilterBox name="filter" label="Filter" value="" onChange={() => undefined} />,
+      <FilterBox name="filter" label="Filter" value="" onChange={() => undefined} settling={false} />,
     );
     expect(parts(container)).toEqual({ room: 'filtering…', said: '' });
     rerender(<FilterBox name="filter" label="Filter" value="ngin" onChange={() => undefined} settling />);
@@ -40,7 +40,7 @@ describe('the settling marker', () => {
 
   it('is drawn before the field, so no room sits between the field and the control joined to it', () => {
     const { container } = render(
-      <FilterBox name="filter" label="Filter" value="" onChange={() => undefined}>
+      <FilterBox name="filter" label="Filter" value="" onChange={() => undefined} settling={false}>
         <button type="button">funnel</button>
       </FilterBox>,
     );
@@ -51,6 +51,7 @@ describe('the settling marker', () => {
     expect(mark.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The field and the funnel are siblings with nothing between them.
     expect(input.nextElementSibling).toBe(funnel);
-    expect(container.querySelector('[data-settling]')?.nextElementSibling?.tagName).toBe('LABEL');
+    // Nor anything between the mark and the box that holds the field.
+    expect(mark.parentElement?.nextElementSibling?.contains(input)).toBe(true);
   });
 });

@@ -247,7 +247,7 @@ describe('the Network Inspector page', () => {
         { from: 'wl:shop/web', to: 'wl:shop/api', forwarded: 9, dropped: 0, ports: ['80/TCP'], deniedBy: [] },
       ],
     };
-    stub({ [`${BASE}?ns=shop`]: overview({ namespace: 'shop', view }), [`${BASE}flows?ns=shop`]: flows });
+    stub({ [`${BASE}?ns=shop`]: overview({ namespace: 'shop', view }), [`${BASE}?ns=shop&q=api`]: overview({ namespace: 'shop', view }), [`${BASE}flows?ns=shop`]: flows });
     const router = mount('?ns=shop');
     await waitFor(() => expect(document.querySelector('[data-namespace-view="shop"]')).not.toBeNull());
     expect(document.querySelector('[data-graph]')).toBeNull();
@@ -267,6 +267,12 @@ describe('the Network Inspector page', () => {
     expect(document.querySelector('[data-workload="web"]')?.textContent).toBe('web2isolatednothingopenanyone');
     fireEvent.click(screen.getByRole('button', { name: 'api' }));
     await waitFor(() => expect(router.state.location.search).toBe('?ns=shop&q=api'));
+    // The box says what the list is filtered by, and follows Back.
+    const box = () => screen.getByRole<HTMLInputElement>('searchbox', { name: 'Find' }).value;
+    await waitFor(() => expect(box()).toBe('api'));
+    await act(() => router.navigate(-1));
+    await waitFor(() => expect(router.state.location.search).toBe('?ns=shop'));
+    await waitFor(() => expect(box()).toBe(''));
   });
 
   it('tells a cluster without rules from rules it may not read, and from a read that failed', async () => {

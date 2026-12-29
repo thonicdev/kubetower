@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
-import { Failure, HEAD_ROW, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced } from '@kubetower/ui';
+import { Failure, HEAD_ROW, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, FilterBox } from '@kubetower/ui';
 
 import { n, pageOf, type WorkloadRef } from './data';
 import { Pager, sourceState } from './parts';
@@ -71,16 +71,15 @@ function Body({ sbom, signature }: { sbom: Sbom; signature: Signature | null | u
                 {n(sbom.components.length)} / {n(sbom.total)}
               </span>
             ) : null}
-            <input
-              type="search"
-              aria-label="Filter components"
-              placeholder="Filter"
+            <FilterBox
+              name="components"
               value={typed}
-              onChange={(e) => {
-                setTyped(e.target.value);
+              label="Filter components"
+              placeholder="Filter"
+              onChange={(next) => {
+                setTyped(next);
                 setAt(0);
               }}
-              className={`w-56 rounded-md border border-line bg-bg px-2 py-1 text-xs ${focusRing}`}
             />
             <span className="ml-auto">
               <Pager page={page} pages={pages} count={filtered.length} onPage={setAt} />

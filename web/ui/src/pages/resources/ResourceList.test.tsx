@@ -3039,7 +3039,7 @@ describe('the filter control', () => {
     expect(field.parentElement?.parentElement?.nextElementSibling).toBe(columns.parentElement);
     expect(columns.parentElement?.classList.contains('-ml-px')).toBe(true);
     expect(columns.className).toContain('rounded-l-none');
-    expect(field.parentElement?.previousElementSibling?.tagName).toBe('LABEL');
+    expect(field.parentElement?.previousElementSibling?.querySelector('[data-settling]')).not.toBeNull();
     // The icon-only ones are squares, with no side padding to fight the width.
     const square = screen.getByRole('button', { name: 'Compact rows' });
     expect(square.className).toContain('w-8');

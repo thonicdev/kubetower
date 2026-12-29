@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { WayBack, Failure, HEAD_ROW, PageHeader, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, useUrlParameter } from '@kubetower/ui';
+import { WayBack, Failure, HEAD_ROW, PageHeader, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, useUrlParameter, FilterBox } from '@kubetower/ui';
 
 import { n, pageOf, workloadHref } from './data';
 import { Pager, SEV, SevChip, SourcePills } from './parts';
@@ -133,14 +133,7 @@ function Board({ overview, cluster }: { overview: PolicyOverview; cluster: strin
             ns {ns} ×
           </button>
         )}
-        <input
-          type="search"
-          aria-label="Filter policies and resources"
-          placeholder="Filter"
-          value={typed}
-          onChange={(e) => setTyped(e.target.value)}
-          className={`ml-auto w-56 rounded-md border border-line bg-bg px-2 py-1 text-xs ${focusRing}`}
-        />
+        <FilterBox name="policies" value={typed} label="Filter policies and resources" placeholder="Filter" onChange={setTyped} className="sm:ml-auto" />
       </div>
       {tile === 'resources' ? null : <Policies key={`p|${tile}|${q}|${ns}`} rows={policies} total={overview.policiesTotal} />}
       {tile === 'policies' ? null : <Resources key={`r|${tile}|${q}|${ns}`} rows={resources} total={overview.resourcesTotal} cluster={cluster} />}

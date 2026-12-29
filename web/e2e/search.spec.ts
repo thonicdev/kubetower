@@ -62,7 +62,8 @@ async function coreDNS(request: APIRequestContext): Promise<Found | undefined> {
 async function search(page: Page, kind: string, query: string): Promise<void> {
   await page.goto(`${clusterPath(CLUSTER)}/${kind}`);
   await expect(page.locator('tbody tr').first()).toBeVisible({ timeout: 30_000 });
-  const box = page.getByPlaceholder('search all columns, or app=api');
+  // By its name: its hint is shorter on a phone.
+  const box = page.getByRole('searchbox', { name: /^Filter / });
   await box.fill(query);
   await expect(page).toHaveURL((url) => url.searchParams.get('search') === query, { timeout: 10_000 });
 }
