@@ -26,9 +26,8 @@ const PAGES = [
 ].map((page) => `console-extra-${page}`);
 
 /** Wider than this phone with or without the button: the Security Center by its
- *  last view, `Compliance`, an application by its `Last sync` tab in a wider
- *  font, and a workload by its table. */
-const WIDE = ['console-extra-argocd-app', 'console-extra-security', 'console-extra-security-workload'];
+ *  views, and a workload by its severities. */
+const WIDE = ['console-extra-security', 'console-extra-security-workload'];
 
 // Touch without `isMobile`, as phone.spec does.
 test.use({ hasTouch: true });

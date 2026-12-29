@@ -1495,6 +1495,13 @@ const CONSOLES: Readonly<
     extensions: extras.filter((one) => one.key === 'kubecron'),
     extra: KUBECRON_JOB.answer(OVERVIEW_CLUSTER),
   },
+  // One run's log, full-page.
+  'console-kubecron-log': {
+    at: `/c/${OVERVIEW_CLUSTER}/x/kubecron/runs/run-0/log`,
+    answers: withExtraOn(OVERVIEW_ANSWERS, 'kubecron', 'KubeCron'),
+    extensions: extras.filter((one) => one.key === 'kubecron'),
+    extra: KUBECRON_JOB.answer(OVERVIEW_CLUSTER),
+  },
   'settings-monitoring-server': { at: '/settings/general', answers: monitoringAnswers('server') },
   // Four extras suggested at once: the one grouped line above the page.
   'suggestions-group': {

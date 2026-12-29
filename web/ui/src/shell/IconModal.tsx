@@ -1,7 +1,8 @@
 import { useId, useState, type ReactNode } from 'react';
 
 import { btnPrimary, btnSecondary } from '../components/buttons';
-import { Dialog, dialogFoot } from '../components/Dialog';
+import { Dialog } from '../components/Dialog';
+import { DialogFoot } from '../components/DialogFoot';
 import { FilterBox } from '../components/FilterBox';
 import { focusRing, focusRingTight } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
@@ -175,8 +176,7 @@ export function IconModal({
               {error}
             </p>
           )}
-          {/* The act first and the way back after it, as in every dialog's foot. */}
-          <div className={`mt-auto flex items-center gap-2 ${dialogFoot}`}>
+          <DialogFoot cancel={{ onClick: onClose }} className="mt-auto">
             <button
               type="button"
               // Not `disabled`: that would drop the keyboard out of the dialog.
@@ -189,14 +189,7 @@ export function IconModal({
             >
               Save
             </button>
-            <button
-              type="button"
-              onClick={onClose}
-              className={btnSecondary}
-            >
-              Cancel
-            </button>
-          </div>
+          </DialogFoot>
         </section>
       </div>
     </Dialog>

@@ -8,7 +8,9 @@ import {
   setExtensionText,
   type ExtensionInfo,
 } from '../../api';
-import { Dialog, dialogFoot } from '../../components/Dialog';
+import { btnPrimary } from '../../components/buttons';
+import { Dialog } from '../../components/Dialog';
+import { DialogFoot } from '../../components/DialogFoot';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import type { Extension } from '../../extension';
@@ -277,36 +279,32 @@ export function ExtraSettingsModal({
           </p>
         )}
 
-        <div className={`flex items-center gap-2 ${dialogFoot}`}>
-          {item.enabled && own !== undefined && own.nav.menu !== false ? (
-            <Link
-              to={`/c/${encodeURIComponent(cluster)}/${own.nav.path}`}
-              onClick={onClose}
-              data-extra-page=""
-              className={`rounded-md text-xs text-accent underline-offset-2 hover:underline ${focusRingTight}`}
-            >
-              Open {own.nav.label}
-            </Link>
-          ) : null}
-          <span className="flex-1" />
-          <button
-            type="button"
-            onClick={onClose}
-            className={`rounded-md border border-line px-3 py-1 text-xs text-muted ${focusRingTight}`}
-          >
-            Cancel
-          </button>
+        <DialogFoot
+          cancel={{ onClick: onClose }}
+          start={
+            item.enabled && own !== undefined && own.nav.menu !== false ? (
+              <Link
+                to={`/c/${encodeURIComponent(cluster)}/${own.nav.path}`}
+                onClick={onClose}
+                data-extra-page=""
+                className={`rounded-md text-xs text-accent underline-offset-2 hover:underline ${focusRingTight}`}
+              >
+                Open {own.nav.label}
+              </Link>
+            ) : null
+          }
+        >
           <button
             type="submit"
             // Pending, not disabled, while it saves: the press keeps its focus,
             // and the form's own guard refuses a second save.
             disabled={!writable && columns.length === 0}
             aria-disabled={saving || undefined}
-            className={`rounded-md border border-accent/50 bg-accent/10 px-3 py-1 text-xs text-accent disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50 ${focusRingTight}`}
+            className={`${btnPrimary} aria-disabled:cursor-wait aria-disabled:opacity-50`}
           >
             {saving ? 'Saving…' : 'Save'}
           </button>
-        </div>
+        </DialogFoot>
       </form>
     </Dialog>
   );

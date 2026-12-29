@@ -11,7 +11,7 @@ const FIGURES = [
   ['warnings', 'warn'],
 ] as const satisfies readonly (readonly [TileKey, Level])[];
 
-export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getPage(cluster, DEFAULT_WINDOW, signal));
+export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getPage(cluster, DEFAULT_WINDOW, signal, '', true));
 
 /** Fine only where every event and every pod was read. */
 export function stateOf({ tiles, sources }: Pick<Answer, 'tiles' | 'sources'>): ExtensionState {

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CopyButton, ExtraSettingsLink, focusRing } from '@kubetower/ui';
+import { CopyButton, ExternalLink, ExtraSettingsLink } from '@kubetower/ui';
 
 import { KEY, type CollectorCheck, type CollectorState } from './data';
 
@@ -272,9 +272,9 @@ export function InstallCommands({ cluster }: { cluster: string }): ReactNode {
       <Command label="Check" name="check" value={checkCommand(cluster)} />
       <p className="flex gap-2">
         <span className="text-muted">Project</span>
-        <a href={COLLECTOR_REPO} target="_blank" rel="noreferrer" className={`min-w-0 break-words text-accent hover:underline ${focusRing}`}>
+        <ExternalLink href={COLLECTOR_REPO} className="min-w-0">
           {COLLECTOR_REPO.replace('https://', '')}
-        </a>
+        </ExternalLink>
       </p>
     </div>
   );

@@ -850,6 +850,9 @@ describe('the clipboard in a terminal', () => {
       expect(document.activeElement).toBe(cancel);
     });
 
+    // The way back, then the act, as in a dialog's foot.
+    expect([...prompt.querySelectorAll('button')].map((b) => b.textContent)).toEqual(['Cancel', 'Paste 3 lines']);
+
     // Tab moves within the prompt and never reaches the shell.
     act(() => {
       fireEvent.keyDown(cancel, { key: 'Tab' });

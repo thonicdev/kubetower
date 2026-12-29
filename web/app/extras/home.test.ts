@@ -65,6 +65,17 @@ function leaving(): { signal: AbortSignal; left: () => Promise<Response> } {
   return { signal: reading.signal, left };
 }
 
+it('shares one read of the pods between the four extras that list them all', async () => {
+  const marked = new Map<string, string | null>();
+  vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
+    marked.set(input.split('/')[3] ?? '', new Headers(init.headers).get('X-KubeTower-Round'));
+    return Promise.reject(new TypeError('Not read'));
+  });
+  const four = ['events', 'kubeadjust', 'netinspect', 'storage'];
+  for (const one of extras.filter((e) => four.includes(e.key))) await one.home?.('prod', new AbortController().signal).catch(() => undefined);
+  expect(Object.fromEntries(marked)).toEqual({ events: '1', kubeadjust: '1', netinspect: '1', storage: '1' });
+});
+
 it('is given by every extra of the menu', () => {
   expect(extras.filter((one) => one.nav.menu !== false && one.home === undefined).map((one) => one.key)).toEqual([]);
   expect(extras.filter((one) => one.nav.menu === false && one.home !== undefined).map((one) => one.key)).toEqual([]);

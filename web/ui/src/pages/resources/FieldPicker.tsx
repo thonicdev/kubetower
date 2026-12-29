@@ -2,7 +2,8 @@ import { useId, useMemo, useState, type ReactNode } from 'react';
 
 import type { FieldNode, PrinterColumn } from '../../api';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
-import { Dialog, dialogFoot } from '../../components/Dialog';
+import { Dialog } from '../../components/Dialog';
+import { DialogFoot } from '../../components/DialogFoot';
 import { FilterBox } from '../../components/FilterBox';
 import { focusRing } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
@@ -239,10 +240,7 @@ export function FieldPicker({
           </aside>
         </div>
 
-        <div className={`flex justify-end gap-2 ${dialogFoot}`}>
-          <button type="button" className={btnSecondary} onClick={onClose}>
-            Done
-          </button>
+        <DialogFoot cancel={{ label: 'Done', onClick: onClose }}>
           <button
             type="button"
             data-add-field=""
@@ -257,7 +255,7 @@ export function FieldPicker({
           >
             Add column
           </button>
-        </div>
+        </DialogFoot>
       </div>
     </Dialog>
   );

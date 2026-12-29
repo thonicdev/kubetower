@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from 'react-router';
 import {
   Breakable,
   DataGrid,
+  ExternalLink,
   Failure,
   ListHead,
   ListView,
@@ -30,7 +31,7 @@ import {
 
 import type { Destination } from './application';
 import { APPLICATION_KIND, deliveryQuery, type Application, type Delivery, type Refusal } from './data';
-import { ExternalArrow, ExternalLink } from './ExternalLink';
+import { ExternalArrow } from './ExternalArrow';
 import { GitToCluster, healthLevel, joinedOf } from './figures';
 import { ProjectsAndSets } from './ProjectsAndSets';
 import { fluxQuery, type Flux, type FluxObject } from './flux';
@@ -801,7 +802,7 @@ const fluxSingle = (uiUrl: string | undefined): readonly GridColumn<FluxObject>[
 function FluxLink({ uiUrl, row }: { uiUrl: string; row: FluxObject }): ReactNode {
   const href = fluxLink(uiUrl, row.kind, row.namespace, row.name);
   return href === undefined ? null : (
-    <ExternalLink href={href} label={`Open ${row.name} in Flux`}>
+    <ExternalLink className="text-xs" href={href} label={`Open ${row.name} in Flux`}>
       Open in Flux
     </ExternalLink>
   );

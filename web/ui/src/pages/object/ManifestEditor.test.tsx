@@ -1285,7 +1285,7 @@ describe('creating', () => {
 });
 
 describe('the confirmation\'s foot', () => {
-  it('puts the act first and the way back after it, as every other dialog does', async () => {
+  it('puts the way back first and the act after it, as every other dialog does', async () => {
     recorder({ '/api/c/prod/manifest/preview': plan });
     await mount();
     type(DOCUMENT.replace('replicas: 3', 'replicas: 5'));
@@ -1294,13 +1294,16 @@ describe('the confirmation\'s foot', () => {
     const names = within(await confirmation())
       .getAllByRole('button')
       .map((button) => button.textContent);
-    expect(names.indexOf('Apply')).toBeGreaterThanOrEqual(0);
-    expect(names.indexOf('Apply')).toBeLessThan(names.indexOf('Back'));
+    expect(names.indexOf('Back')).toBeGreaterThanOrEqual(0);
+    expect(names.indexOf('Back')).toBeLessThan(names.indexOf('Apply'));
+    // The order moved; the keyboard did not.
+    expect(document.activeElement?.textContent).toBe('Apply');
     // The editor's own foot, the same way round.
     const foot = within(editorDialog())
       .getAllByRole('button')
       .map((button) => button.textContent);
-    expect(foot.indexOf('Review changes')).toBeLessThan(foot.indexOf('Cancel'));
+    expect(foot.indexOf('Cancel')).toBeGreaterThanOrEqual(0);
+    expect(foot.indexOf('Cancel')).toBeLessThan(foot.indexOf('Review changes'));
   });
 });
 

@@ -17,6 +17,11 @@ import { ApiError, NOT_JSON_EXCERPT, NotJsonError } from './errors';
  *  mutation, so the value is fixed there rather than chosen here. */
 const MUTATION_HEADER = 'X-KubeTower-Request';
 
+/** Marks a read made for the `Extra` page, which asks one extra after another
+ *  for its state: such reads share one read of the cluster's pods
+ *  (`internal/web/sharedpods.go`). */
+const ROUND_HEADER = 'X-KubeTower-Round';
+
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /**
@@ -46,6 +51,8 @@ export interface RequestOptions {
   /** Sent as JSON. Omit for a request with no body. */
   body?: unknown;
   signal?: AbortSignal;
+  /** The read is one of the `Extra` page's round, never one of a page or its Refresh. */
+  round?: boolean;
 }
 
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
@@ -54,6 +61,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const headers = new Headers({ Accept: 'application/json' });
   if (options.body !== undefined) headers.set('Content-Type', 'application/json');
   if (!SAFE_METHODS.has(method)) headers.set(MUTATION_HEADER, '1');
+  if (options.round === true) headers.set(ROUND_HEADER, '1');
 
   const init: RequestInit = {
     method,

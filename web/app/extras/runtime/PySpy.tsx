@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Dialog, Failure, KeyLayer, Pending, Pill, btnPrimary, btnSecondary, dialogFoot, FilterBox } from '@kubetower/ui';
+import { Dialog, DialogFoot, Failure, FilterBox, KeyLayer, Pending, Pill, btnPrimary, btnSecondary } from '@kubetower/ui';
 
 import {
   InspectProblem,
@@ -263,14 +263,11 @@ export function PythonFlame({ cluster, namespace, name, container, readOnly }: T
                 not paused
               </Pill>
             </div>
-            <div className={`flex justify-end gap-2 ${dialogFoot}`}>
-              <button type="button" className={btnSecondary} onClick={() => setStep({ status: 'idle' })}>
-                Cancel
-              </button>
+            <DialogFoot cancel={{ onClick: () => setStep({ status: 'idle' }) }}>
               <button type="button" data-python-flame-go="" className={btnPrimary} onClick={() => void record()}>
                 {`Record ${durationLabel(seconds)}`}
               </button>
-            </div>
+            </DialogFoot>
           </div>
         </Dialog>
       ) : null}

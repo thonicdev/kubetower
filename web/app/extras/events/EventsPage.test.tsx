@@ -726,8 +726,11 @@ describe('Event Intelligence', () => {
     const fetch = stub(answer([backoff]));
     mount();
     await findCause(/BackOff/);
+    const on = () => screen.getByRole('group', { name: 'Window' }).querySelector('[aria-pressed="true"]')?.textContent;
+    expect(on()).toBe('1 h');
     fireEvent.click(screen.getByRole('button', { name: '3 h' }));
     await waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u).endsWith('?window=3h'))).toBe(true));
+    expect(on()).toBe('3 h');
   });
 
   it('polls every 30 s and only while it is visible', () => {
