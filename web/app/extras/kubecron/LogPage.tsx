@@ -54,7 +54,7 @@ function Log({ cluster, answer }: { cluster: string; answer: RunAnswer }): React
         <div className="flex max-w-full min-w-0 items-center gap-2">
           <WayBack fallback={cronJobRunsOfDay} />
           <h1 className={pageTitle}>
-            <Link to={cronJobRunsOfDay} className={`hover:underline ${focusRing}`} title="This CronJob's runs that day">
+            <Link to={cronJobRunsOfDay} className={`underline decoration-muted underline-offset-4 hover:decoration-fg ${focusRing}`} title="This CronJob's runs that day">
               {answer.namespace}/{answer.cronJob}
             </Link>
           </h1>

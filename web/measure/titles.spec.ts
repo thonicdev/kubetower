@@ -34,8 +34,9 @@ const PAGES = [
 const SCENES = [...PAGES, 'console-kubecron-job', 'console-kubecron-log', 'extra-cnpg-table-page', 'custom-extras-narrowed'];
 
 /** Wider than the narrowest phone whatever their title is: Security Center by
- *  its views, a workload by its tabs and severities. */
-const WIDE = /^console-extra-security/;
+ *  its views, a workload by its tabs and severities, and an application by its
+ *  `Last sync` tab, 2 px past the screen in the wider font of the checks. */
+const WIDE = /^console-extra-(argocd-app|security)/;
 
 const SHARED = { size: '18px', weight: '500', muted: false, cut: false };
 
