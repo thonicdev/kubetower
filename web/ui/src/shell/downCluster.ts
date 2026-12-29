@@ -21,7 +21,7 @@ import { isDisconnected } from './clusterState';
  * **The age decides only whether the verdict is checked first.** A verdict
  * younger than thirty seconds (`fresh`) is the answer. An older one is a reason
  * to look again, so the page asks the probe once, on arrival, while it already
- * shows the warning with *Checking…* - see `ClusterDown`'s `check`. The probe
+ * shows the warning, its *Refresh* turning - see `ClusterDown`'s `check`. The probe
  * restamps the verdict on the server, so the rail, the menu and the page then
  * read the same new answer; a read of the overview would not, and the menu
  * would stay hidden beside a dashboard until the background round came round.

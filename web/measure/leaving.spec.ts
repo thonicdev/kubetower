@@ -31,7 +31,7 @@ for (const width of [320, 390, 1280]) {
       expect(seen.length).toBeGreaterThan(0);
       expect(seen.filter((one) => one.lines !== 1 || one.size !== 12)).toEqual([]);
       // At 320 these two are wider than the page whatever their links are: an
-      // application by its last tab, a workload by its table.
+      // application by its last tab, a workload by its tabs and severities.
       if (width !== 320 || !/^(argocd-app|security-workload)/.test(scene)) expect(await sideways(page)).toBe(0);
     });
   }

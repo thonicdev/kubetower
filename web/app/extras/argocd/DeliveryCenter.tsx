@@ -22,6 +22,7 @@ import {
   type ListPart,
   type TileFact,
   type TileTone,
+  RefreshButton,
   btnSecondary,
   btnToggle,
 } from '@kubetower/ui';
@@ -213,21 +214,15 @@ export function DeliveryCenter(): ReactNode {
           )}
           <Summary apps={argoApps} at={delivery.dataUpdatedAt} />
         </div>
-        <button
-          type="button"
-          onClick={() => {
+        <RefreshButton
+          reading={fetching}
+          onRefresh={() => {
             void delivery.refetch();
             void flux.refetch();
             if (delivery.data !== undefined && refusal === undefined) void report.refetch();
           }}
-          disabled={fetching}
-          className={`${btnSecondary} max-sm:absolute max-sm:top-0 max-sm:right-0`}
-        >
-          <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-3.5 w-3.5 ${fetching ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.5">
-            <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          {fetching ? 'Reading…' : 'Refresh'}
-        </button>
+          className="max-sm:absolute max-sm:top-0 max-sm:right-0"
+        />
       </div>
 
       {unknown !== undefined && unknown.state !== 'ok' && unknown.state !== 'empty' ? (

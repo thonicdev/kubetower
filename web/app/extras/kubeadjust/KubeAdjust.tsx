@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useRef, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { CloseButton, CopyButton, ExternalLink, Failure, NoMetrics, Pending, focusRing, useDeclarePageFacts, btnSecondary } from '@kubetower/ui';
+import { CloseButton, CopyButton, ExternalLink, Failure, NoMetrics, Pending, focusRing, useDeclarePageFacts, RefreshButton } from '@kubetower/ui';
 
 import { categoryIn, pageQuery, viewOf, type Ask, type Headline as HeadlineData, type Page, type View } from './data';
 import { NodeWorkloadsView } from './NodeFilter';
@@ -132,7 +132,7 @@ function PrometheusBanner(): ReactNode {
 }
 
 /**
- * The tabs, the counts, the namespace menu and "Check again" - outside every
+ * The tabs, the counts, the namespace menu and "Refresh" - outside every
  * panel, which is a fix and not a layout: a menu inside a box that clips
  * opens behind the page.
  */
@@ -219,15 +219,7 @@ function Toolbar({
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={fetching}
-            title="Read this cluster's requests, limits and usage again"
-            className={btnSecondary}
-          >
-            {fetching ? 'Reading…' : 'Check again'}
-          </button>
+          <RefreshButton reading={fetching} onRefresh={onRefresh} title="Read this cluster's requests, limits and usage again" />
         </div>
       </div>
     </header>

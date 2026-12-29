@@ -235,7 +235,7 @@ function SqlView({ cluster, namespace, name, database, schema, table }: At): Rea
       ) : a === undefined ? null : (
         <>
           <Grid columns={a.columns} rows={a.rows} cell={cell} onCell={setCell} />
-          {cell === undefined ? null : <CellDetail column={a.columns[cell.column]} value={a.rows[cell.row]?.[cell.column]} onClose={() => setCell(undefined)} />}
+          {cell === undefined ? null : <CellDetail key={`${String(cell.row)}:${String(cell.column)}`} column={a.columns[cell.column]} value={a.rows[cell.row]?.[cell.column]} onClose={() => setCell(undefined)} />}
           <div className="flex flex-wrap items-center gap-2" data-sql-result="">
             <Pill neutral="muted">{a.more ? `${a.rows.length.toLocaleString('en-US')}+ rows` : `${String(a.rows.length)} rows`}</Pill>
             {a.clipped === true ? <Pill tone="warn" title="Cut short to stay under 4 MiB">4 MiB</Pill> : null}
@@ -345,7 +345,7 @@ function RowsView({ cluster, namespace, name, database, schema, table }: At): Re
               restart();
             }}
           />
-          {cell === undefined ? null : <CellDetail column={r.columns[cell.column]} value={r.rows[cell.row]?.[cell.column]} onClose={() => setCell(undefined)} />}
+          {cell === undefined ? null : <CellDetail key={`${String(cell.row)}:${String(cell.column)}`} column={r.columns[cell.column]} value={r.rows[cell.row]?.[cell.column]} onClose={() => setCell(undefined)} />}
           <div className="flex flex-wrap items-center gap-2" data-window-pager="">
             <span className="text-muted tabular-nums">{range(r)}</span>
             <Pill neutral="muted">{`${String(r.rows.length)} rows`}</Pill>

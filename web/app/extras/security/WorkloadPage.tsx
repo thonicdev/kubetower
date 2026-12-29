@@ -11,7 +11,7 @@ import {
   TABLE,
   WayBack,
   bodyCell,
-  btnSecondary,
+  RefreshButton,
   focusRing,
   headCell,
   useDeclarePageFacts,
@@ -74,9 +74,7 @@ export function WorkloadPage(): ReactNode {
               Open
             </Link>
           )}
-          <button type="button" className={btnSecondary} onClick={() => void query.refetch()} disabled={query.isFetching}>
-            {query.isFetching ? 'Reading…' : 'Read again'}
-          </button>
+          <RefreshButton reading={query.isFetching} onRefresh={() => void query.refetch()} />
         </span>
         }
         className=""
