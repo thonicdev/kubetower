@@ -119,7 +119,7 @@ type Deps struct {
 	Dock     Dock
 	Channels Channels
 	Probe    Probe
-	// Updates is Settings › Infos' Check now. Nil where
+	// Updates is Settings › About's Check now. Nil where
 	// nothing checks, and the route is then not registered.
 	Updates UpdateCheck
 	// Installer downloads and installs an update on the desktop (#47). Nil

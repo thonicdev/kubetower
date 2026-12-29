@@ -1578,11 +1578,11 @@ const CONSOLES: Readonly<
     },
   },
   // A newer release and the desktop's installer at each step (#48): Settings ›
-  // Infos with its banner, and the overview with the badge on Settings.
+  // About with its update line, and the overview with the badge on Settings.
   ...Object.fromEntries(
     Object.entries(UPDATE_STEPS).map(([phase, install]) => [
       `console-update-${phase}`,
-      { at: '/settings/infos', answers: { ...OVERVIEW_ANSWERS, ...updateSettings(install) } },
+      { at: '/settings/about', answers: { ...OVERVIEW_ANSWERS, ...updateSettings(install) } },
     ]),
   ),
   // Settings › Clusters on the desktop: the kubeconfig's contexts, one hidden
@@ -1606,6 +1606,28 @@ const CONSOLES: Readonly<
   'settings-kubeconfig-3': { at: '/settings/clusters', answers: kubeconfigAnswers(3) },
   'settings-kubeconfig-12': { at: '/settings/clusters', answers: kubeconfigAnswers(12) },
   // The same page with the MCP server's switch, off and on (#422).
+  // Settings › General with four kinds whose columns were changed, on the
+  // desktop: the three cards.
+  'settings-columns': {
+    at: '/settings/general',
+    answers: {
+      ...KUBECONFIG_ANSWERS,
+      '/api/capabilities': { ...(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>), mode: 'desktop', preferences: true },
+      '/api/settings/mcp': { available: true, enabled: true },
+      '/api/preferences': {
+        state: 'ok',
+        columns: {
+          kinds: {
+            deployments: { cells: [{ column: 'up-to-date', order: 1, visible: false }, { column: 'available', order: 2, visible: false }] },
+            nodes: { cells: [{ column: 'version', order: 1, visible: true, label: 'Kubelet' }], fields: [{ path: '.metadata.labels.zone', label: 'Zone' }, { path: '.spec.podCIDR', label: 'CIDR' }] },
+            persistentvolumeclaims: { cells: [{ column: 'capacity', order: 1, visible: false }] },
+            'verticalpodautoscalercheckpoints.autoscaling.k8s.io': { cells: [{ column: 'mode', order: 1, visible: false }] },
+          },
+        },
+        data: {},
+      },
+    },
+  },
   'settings-mcp-off': {
     at: '/settings/general',
     answers: { ...KUBECONFIG_ANSWERS, '/api/settings/mcp': { available: true, enabled: false } },
@@ -1646,15 +1668,15 @@ const CONSOLES: Readonly<
       { at: `/c/${OVERVIEW_CLUSTER}`, extensions: extras, answers: { ...OVERVIEW_ANSWERS, ...whatsNewRealAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>, release, seen, enabled, OVERVIEW_CLUSTER) } },
     ]),
   ),
-  // The real changelog, the release seen already: opened from Settings › Infos.
+  // The real changelog, the release seen already: opened from Settings › About.
   'console-whats-new-real-infos': {
-    at: '/settings/infos',
+    at: '/settings/about',
     extensions: extras,
     answers: { ...OVERVIEW_ANSWERS, ...whatsNewRealAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>, '0.11.0', '0.11.0') },
   },
-  // The same, its preferences unread, opened again from Settings › Infos (#183).
+  // The same, its preferences unread, opened again from Settings › About (#183).
   'console-whats-new-failed': {
-    at: '/settings/infos',
+    at: '/settings/about',
     answers: { ...OVERVIEW_ANSWERS, ...whatsNewFailedAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>) },
   },
   'console-update-badge': {

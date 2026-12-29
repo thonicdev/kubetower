@@ -1,16 +1,17 @@
 import type { ReactNode } from 'react';
-import { useLocation } from 'react-router';
 
 import { btnPrimary, btnSecondary } from '../../components/buttons';
+import { smallTouch } from '../../components/smallTouch';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import { ExtraSwitch } from './extraParts';
-import { needsPerson, PHASES, useForgetRefusals, useUpdateInstall, type UpdateInstall } from './updateInstall';
+import { SettingLine } from './SettingLine';
+import { needsPerson, PHASES, useUpdateInstall, type UpdateInstall } from './updateInstall';
 
 /**
  * The update's control, in the place it is drawn: the banner atop Settings and
- * Settings › Infos' version line (#48). One component, so the two always show
- * the same step:
+ * Settings › About's update line (#48), never both on one screen. One
+ * component, so the two always show the same step:
  *
  *   idle        by hand, Download and restart; automatic, nothing (the
  *               server downloads on its own)
@@ -30,7 +31,7 @@ import { needsPerson, PHASES, useForgetRefusals, useUpdateInstall, type UpdateIn
  * terminals and port-forwards the restart ends in its tooltip. Nothing is
  * drawn where installing is not supported here.
  */
-export function UpdateControl({ prominent = false }: { prominent?: boolean }): ReactNode {
+export function UpdateControl(): ReactNode {
   const { latest, install, offered, busy, timedOut, waitAgain, refused, download, downloadAndRestart, restart, openFolder } =
     useUpdateInstall();
   if (install === undefined || !install.supported) return null;
@@ -43,7 +44,6 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
     if (install.enabled) download.mutate();
     else downloadAndRestart.mutate();
   };
-  const primary = prominent ? btnPrimary : btnSecondary;
   const ends = endsText(install);
   const closes = ends === undefined ? undefined : `Closes ${ends}`;
   // By hand, Retry restarts too, so it says what it closes before the click.
@@ -82,13 +82,13 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
             </span>
           ) : null}
           {install.reason === undefined || install.reason === '' ? null : (
-            <span className="min-w-0 max-w-full truncate text-bad" data-update-reason="" title={install.reason}>
+            <span className="min-w-0 wrap-anywhere text-bad" data-update-reason="">
               {install.reason}
             </span>
           )}
           <button
             type="button"
-            className={btnPrimary}
+            className={`${btnPrimary} ${smallTouch}`}
             disabled={busy}
             title={closes}
             onClick={() => {
@@ -107,7 +107,7 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
           <span className="text-bad" data-update-step="timed-out" title="No answer from the restarted console">
             Failed
           </span>
-          <button type="button" className={btnSecondary} onClick={waitAgain} data-update-wait="">
+          <button type="button" className={`${btnSecondary} ${smallTouch}`} onClick={waitAgain} data-update-wait="">
             Retry
           </button>
         </>
@@ -122,7 +122,7 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
     case 'failed':
       step = (
         <>
-          <span className="min-w-0 truncate text-bad" data-update-step="failed" title={install.reason}>
+          <span className="min-w-0 wrap-anywhere text-bad" data-update-step="failed">
             {install.reason === undefined || install.reason === '' ? 'Failed' : install.reason}
           </span>
           {/* An earlier helper still alive: Download is refused until
@@ -130,7 +130,7 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
           {install.helperAlive === true ? null : (
             <button
               type="button"
-              className={btnSecondary}
+              className={`${btnSecondary} ${smallTouch}`}
               disabled={busy}
               onClick={start}
               title={retryCloses}
@@ -152,7 +152,7 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
           </span>
           <button
             type="button"
-            className={primary}
+            className={`${btnPrimary} ${smallTouch}`}
             disabled={busy}
             onClick={() => {
               if (!busy) openFolder.mutate();
@@ -166,7 +166,7 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
               in place by hand: download and check the folder again (#178). */}
           <button
             type="button"
-            className={btnSecondary}
+            className={`${btnSecondary} ${smallTouch}`}
             disabled={busy}
             onClick={start}
             title={['Download again and check the folder', retryCloses].filter((line) => line !== undefined).join('\n')}
@@ -181,7 +181,7 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
       step = (
         <button
           type="button"
-          className={primary}
+          className={`${btnPrimary} ${smallTouch}`}
           disabled={busy}
           onClick={start}
           title={[latest === undefined ? undefined : `KubeTower ${latest}`, closes].filter((line) => line !== undefined).join('\n') || undefined}
@@ -192,7 +192,7 @@ export function UpdateControl({ prominent = false }: { prominent?: boolean }): R
       );
   }
   return (
-    <span className="flex min-w-0 flex-wrap items-center gap-2 text-xs" data-update-control={install.phase}>
+    <span className="flex min-w-0 flex-wrap items-center justify-end gap-2 text-xs pointer-coarse:gap-y-3" data-update-control={install.phase}>
       {step}
       {refused === null ? null : (
         <span className="text-bad" role="alert" data-update-refused="">
@@ -216,14 +216,14 @@ function Progress({ install }: { install: UpdateInstall }): ReactNode {
   // An unknown size has no share: the bar is indeterminate and only what came is counted.
   const share = total > 0 ? Math.min(100, Math.round((done / total) * 100)) : undefined;
   return (
-    <span className="flex items-center gap-2" data-update-step="downloading">
+    <span className="flex min-w-0 items-center gap-2" data-update-step="downloading">
       <span
         role="progressbar"
         aria-label="Download"
         aria-valuemin={0}
         aria-valuemax={100}
         {...(share === undefined ? {} : { 'aria-valuenow': share })}
-        className="relative inline-block h-1.5 w-40 overflow-hidden rounded-full bg-panel-2"
+        className="relative inline-block h-1.5 w-40 min-w-0 overflow-hidden rounded-full bg-panel-2"
       >
         {share === undefined ? (
           <span className="absolute inset-0 animate-pulse rounded-full bg-accent/50" />
@@ -232,7 +232,7 @@ function Progress({ install }: { install: UpdateInstall }): ReactNode {
         )}
       </span>
       {share === undefined && done === 0 ? null : (
-        <span className="tabular-nums text-muted" title={install.asset} data-update-size="">
+        <span className="whitespace-nowrap tabular-nums text-muted" title={install.asset} data-update-size="">
           {share === undefined ? `${mebibytes(done)} MiB` : `${mebibytes(done)} / ${mebibytes(total)} MiB`}
         </span>
       )}
@@ -254,8 +254,6 @@ function endsText(install: UpdateInstall): string | undefined {
  *  Ready, the control says it all: Ready and the version, and Restart now. */
 export function UpdateBanner(): ReactNode {
   const { latest, install, offered } = useUpdateInstall();
-  // The banner is on every Settings tab: it forgets a refusal for all of them.
-  useForgetRefusals(useLocation().pathname);
   if (install === undefined || !install.supported) return null;
   if (!needsPerson(install, offered)) return null;
   if (!PHASES.has(install.phase)) return null;
@@ -273,7 +271,7 @@ export function UpdateBanner(): ReactNode {
         </>
       )}
       <span className="ml-auto min-w-0 max-w-full">
-        <UpdateControl prominent />
+        <UpdateControl />
       </span>
     </section>
   );
@@ -289,21 +287,26 @@ export function InstallUpdatesSetting(): ReactNode {
   if (install?.supported !== true) return null;
   const on = install.enabled;
   return (
-    <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-fg" data-install-updates={on ? 'on' : 'off'}>
+    <SettingLine
+      name="Install updates automatically"
+      below={
+        allow.error === null ? null : (
+          <p className="text-xs wrap-anywhere text-bad" role="alert">
+            {allow.error.message}
+          </p>
+        )
+      }
+      data-install-updates={on ? 'on' : 'off'}
+    >
       <ExtraSwitch
+        finger
         on={on}
         label="Install updates automatically"
         disabled={false}
         pending={allow.isPending}
         onToggle={() => allow.mutate({ enabled: !on })}
       />
-      <span>Install updates automatically</span>
-      {allow.error === null ? null : (
-        <span className="text-bad" role="alert">
-          {allow.error.message}
-        </span>
-      )}
-    </div>
+    </SettingLine>
   );
 }
 

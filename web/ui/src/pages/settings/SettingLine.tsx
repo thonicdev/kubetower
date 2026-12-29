@@ -6,8 +6,35 @@ import { DetailTip } from '../../components/DetailTip';
 export const CARD = 'min-w-0 rounded-lg border border-line bg-panel px-3 pt-2.5 pb-1.5';
 export const CARD_TITLE = 'flex min-w-0 flex-wrap items-center gap-2 text-base font-medium';
 
-/** A box a value is typed or picked in: as tall as a finger needs under one. */
-export const FIELD = 'h-8 min-w-0 rounded-md border border-line bg-panel-2 px-2 pointer-coarse:h-11';
+/** A box a value is typed or picked in, 32 px tall. Always in a `FieldRoom`. */
+export const FIELD = 'relative h-8 min-w-0 rounded-md border border-line bg-panel-2 px-2';
+
+/**
+ * The room of a field, and its name. Under a finger the field stays 32 px tall
+ * and its label takes the press 6 px above and below it: 44 px, in room of its
+ * own, so no neighbour's press is taken.
+ */
+export function FieldRoom({
+  label,
+  field,
+  className = '',
+  children,
+}: {
+  label: string;
+  /** The field's `id`. */
+  field: string;
+  className?: string;
+  children: ReactNode;
+}): ReactNode {
+  return (
+    <span className={`relative flex min-w-0 pointer-coarse:my-1.5 ${className}`}>
+      <label htmlFor={field} className="absolute inset-0 pointer-coarse:-inset-y-1.5">
+        <span className="sr-only">{label}</span>
+      </label>
+      {children}
+    </span>
+  );
+}
 
 /**
  * One setting on one line: its name, then what it holds at the right. Where
@@ -38,7 +65,7 @@ export function SettingLine({
     <div className="border-t border-line/50 py-1.5 text-sm first-of-type:border-t-0" {...data}>
       <div className={`flex min-h-7 items-center justify-between gap-x-3 gap-y-1 pointer-coarse:min-h-11 ${wide ? 'max-sm:flex-wrap' : ''}`}>
         <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-          {tip === undefined ? <span>{name}</span> : <DetailTip text={tip}>{name}</DetailTip>}
+          {tip === undefined ? <span className="min-w-0 wrap-break-word">{name}</span> : <DetailTip text={tip}>{name}</DetailTip>}
           {badge}
         </span>
         <span className={`flex items-center gap-2 ${wide ? 'min-w-0 max-sm:w-full' : 'shrink-0'}`}>{children}</span>

@@ -131,7 +131,12 @@ async function pastTheTimeout(): Promise<void> {
 const banner = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-update-banner]');
 /** "Install updates automatically" (#122). */
 const switchOf = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-install-updates] [role="switch"]');
-const control = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-update-banner] [data-update-control]');
+/** The one control of the screen: the banner's, or on About its update line's. */
+const control = (): HTMLElement | null => {
+  const all = document.querySelectorAll<HTMLElement>('[data-update-control]');
+  expect(all.length).toBeLessThan(2);
+  return all[0] ?? null;
+};
 
 describe('the badge on Settings', () => {
   it('is drawn while a newer release can be installed, with the version in its tooltip', async () => {
@@ -170,7 +175,7 @@ describe('the banner and its one click', () => {
   it('by hand, asks for download and restart in one request, saying first what it closes', async () => {
     const downloading: UpdateInstall = { ...idle, phase: 'downloading', version: '0.1.3', done: 0, total: 4 };
     const c = console({ ...idle, ends: { terminals: 2, forwards: 1 } }, () => ({ status: 200, body: downloading }));
-    mountApp('/settings/infos');
+    mountApp('/settings/general');
     await waitFor(() => {
       expect(banner()?.textContent).toContain('Update available');
     });
@@ -305,17 +310,18 @@ describe('the banner and its one click', () => {
   });
 });
 
-describe('Settings › Infos', () => {
+describe('Settings › About', () => {
   it('draws Download and restart beside View release and Check now, and the automatic switch alone, off', async () => {
     console(idle);
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(document.querySelector('[data-update-action] [data-update-download]')).not.toBeNull();
     });
     const line = document.querySelector('[data-update="newer"]');
     expect(line?.textContent).toContain('View release');
-    // The action is on its own line, never run into the link (#96).
-    expect(line?.querySelector('[data-update-control]')).toBeNull();
+    // The link stays out of the control, and no banner repeats the button.
+    expect(control()?.querySelector('a')).toBeNull();
+    expect(banner()).toBeNull();
     expect(document.querySelector('[data-update-check] button')?.textContent).toBe('Check now');
     const setting = document.querySelector<HTMLElement>('[data-install-updates]');
     expect(setting?.dataset['installUpdates']).toBe('off');
@@ -325,7 +331,7 @@ describe('Settings › Infos', () => {
     expect(setting?.textContent).toBe('Install updates automatically');
   });
 
-  it('turns automatic on: the banner and Download and restart go, the check stays', async () => {
+  it('turns automatic on: Download and restart goes, the check stays', async () => {
     let hold = false;
     let release: () => void = () => undefined;
     const c = console(idle, (_m, _p, body) => {
@@ -334,10 +340,10 @@ describe('Settings › Infos', () => {
       hold = false;
       return new Promise((resolve) => (release = () => resolve(answer)));
     });
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     const toggle = await screen.findByRole('switch', { name: 'Install updates automatically' });
     await waitFor(() => {
-      expect(banner()).not.toBeNull();
+      expect(control()?.querySelector('[data-update-download]') ?? null).not.toBeNull();
     });
     // While the write is in flight the switch is pending, never disabled: a
     // disabled control drops the focus a keyboard press left on it.
@@ -351,7 +357,7 @@ describe('Settings › Infos', () => {
     expect(document.activeElement).toBe(toggle);
     release();
     await waitFor(() => {
-      expect(banner()).toBeNull();
+      expect(document.querySelector('[data-update-download]')).toBeNull();
     });
     expect(toggle.hasAttribute('aria-disabled')).toBe(false);
     expect(document.activeElement).toBe(toggle);
@@ -362,7 +368,7 @@ describe('Settings › Infos', () => {
 
   it('draws no setting where nothing installs', async () => {
     console(undefined);
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(document.querySelector('[data-update="newer"]')).not.toBeNull();
     });
@@ -443,21 +449,19 @@ describe('the poll', () => {
 });
 
 describe('one request at a time', () => {
-  it('disables every Download while one is asked, and sends one POST for two clicks', async () => {
+  it('disables Download while it is asked, and sends one POST for two clicks', async () => {
     let release: (value: { status: number; body: unknown }) => void = () => undefined;
     const c = console(idle, () => new Promise((resolve) => (release = resolve)));
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
+    const download = (): HTMLButtonElement | null => document.querySelector<HTMLButtonElement>('[data-update-download]');
     await waitFor(() => {
-      expect(document.querySelectorAll('[data-update-download]').length).toBe(2);
+      expect(download()).not.toBeNull();
     });
-    const [inBanner, inLine] = Array.from(document.querySelectorAll<HTMLButtonElement>('[data-update-download]'));
-    fireEvent.click(inBanner as Element);
+    fireEvent.click(download() as Element);
     await waitFor(() => {
-      for (const button of document.querySelectorAll<HTMLButtonElement>('[data-update-download]')) {
-        expect(button.disabled).toBe(true);
-      }
+      expect(download()?.disabled).toBe(true);
     });
-    fireEvent.click(inLine as Element);
+    fireEvent.click(download() as Element);
     expect(c.sent.length).toBe(1);
     release({ status: 200, body: { ...idle, phase: 'downloading', done: 0, total: 0 } });
     await waitFor(() => {
@@ -504,7 +508,7 @@ describe('what is drawn for odd states', () => {
   it('draws nothing for a phase it does not know', async () => {
     // A newer server's phase, which this page's contract does not name yet.
     console({ ...idle, phase: 'paused' as UpdateInstall['phase'] });
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(document.querySelector('[data-update="newer"]')).not.toBeNull();
     });
@@ -514,7 +518,7 @@ describe('what is drawn for odd states', () => {
 
   it('draws no Install updates setting where this installation cannot be updated', async () => {
     console({ ...idle, supported: false });
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(document.querySelector('[data-update="newer"]')).not.toBeNull();
     });
@@ -528,7 +532,7 @@ describe('what is drawn for odd states', () => {
       body: { type: 'about:blank', title: 'Internal Server Error', status: 500, code: 'not_saved', detail: 'not_saved: read-only state' },
       now: on,
     }));
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(switchOf()?.getAttribute('aria-checked')).toBe('false');
     });
@@ -571,7 +575,7 @@ describe('the install timeout', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       console(installing);
-      const { router } = mountApp('/settings/infos');
+      const { router } = mountApp('/settings/about');
       const line = (): Element | null => document.querySelector('[data-update-action] [data-update-control]');
       await waitFor(() => {
         expect(line()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
@@ -583,9 +587,10 @@ describe('the install timeout', () => {
       });
       await router.navigate('/settings/general');
       await waitFor(() => {
-        expect(document.querySelector('[data-infos]')).toBeNull();
+        expect(document.querySelector('[data-about]')).toBeNull();
       });
-      await router.navigate('/settings/infos');
+      expect(banner()?.querySelector('[data-update-step="timed-out"]') ?? null).not.toBeNull();
+      await router.navigate('/settings/about');
       // A fresh line, on the same clock: no new Installing…, no new poll.
       await waitFor(() => {
         expect(line()).not.toBeNull();
@@ -644,7 +649,7 @@ describe('the install timeout, once the console answers', () => {
           ? { status: 200, body: { ...ready, enabled: (body as { enabled: boolean }).enabled } }
           : { status: 200, body: installing },
       );
-      mountApp('/settings/infos');
+      mountApp('/settings/about');
       await waitFor(() => {
         expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
       });
@@ -652,7 +657,7 @@ describe('the install timeout, once the console answers', () => {
       await waitFor(() => {
         expect(control()?.querySelector('[data-update-step="timed-out"]')).not.toBeNull();
       });
-      // On, then off again: by hand, Restart now is in the banner.
+      // On, then off again: by hand, Restart now is offered.
       const box = switchOf;
       await clickWhenDrawn(box);
       await waitFor(() => {
@@ -664,7 +669,7 @@ describe('the install timeout, once the console answers', () => {
       await waitFor(() => {
         expect(box()?.getAttribute('aria-checked')).toBe('false');
       });
-      await clickWhenDrawn(() => banner()?.querySelector('[data-update-restart]'));
+      await clickWhenDrawn(() => control()?.querySelector('[data-update-restart]'));
       await waitFor(() => {
         expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
       });
@@ -682,37 +687,40 @@ describe('the install timeout, once the console answers', () => {
 });
 
 describe('a refusal', () => {
-  it('is drawn on every surface that offers the control', async () => {
+  it.each(['general', 'about'])('is drawn beside the control: %s', async (tab) => {
     console(idle, () => ({
       status: 409,
       body: { type: 'about:blank', title: 'Conflict', status: 409, code: 'conflict', detail: 'conflict: an update is already in progress' },
     }));
-    mountApp('/settings/infos');
+    mountApp(`/settings/${tab}`);
     await waitFor(() => {
-      expect(document.querySelectorAll('[data-update-download]').length).toBe(2);
+      expect(control()?.querySelector('[data-update-download]') ?? null).not.toBeNull();
     });
-    fireEvent.click(banner()?.querySelector('[data-update-download]') as Element);
+    fireEvent.click(control()?.querySelector('[data-update-download]') as Element);
     await waitFor(() => {
-      expect(document.querySelectorAll('[data-update-refused]').length).toBe(2);
+      expect(document.querySelectorAll('[data-update-refused]').length).toBe(1);
     });
   });
 
-  it('is forgotten on another Settings tab', async () => {
+  it.each([
+    ['about', 'general'],
+    ['general', 'about'],
+  ])('is forgotten on another Settings tab: from %s to %s', async (from, to) => {
     console(idle, () => ({
       status: 409,
       body: { type: 'about:blank', title: 'Conflict', status: 409, code: 'conflict', detail: 'conflict: an update is already in progress' },
     }));
-    const { router } = mountApp('/settings/infos');
+    const { router } = mountApp(`/settings/${from}`);
     await waitFor(() => {
-      expect(banner()?.querySelector<HTMLButtonElement>('[data-update-download]')?.disabled).toBe(false);
+      expect(control()?.querySelector<HTMLButtonElement>('[data-update-download]')?.disabled).toBe(false);
     });
-    fireEvent.click(banner()?.querySelector('[data-update-download]') as Element);
+    fireEvent.click(control()?.querySelector('[data-update-download]') as Element);
     await waitFor(() => {
       expect(document.querySelector('[data-update-refused]')).not.toBeNull();
     });
-    await router.navigate('/settings/general');
+    await router.navigate(`/settings/${to}`);
     await waitFor(() => {
-      expect(document.querySelector('[data-infos]')).toBeNull();
+      expect(document.querySelector('[data-about]') === null).toBe(to !== 'about');
     });
     // Cleared by the effect's cleanup, one render after the page change, and
     // well before REFUSED_MS, whose timer would clear it too.
@@ -771,7 +779,7 @@ describe('the account menu trigger', () => {
 });
 
 describe('the update through Check now (#96)', () => {
-  /** Infos' action line, where the buttons are. */
+  /** About's action line, where the buttons are. */
   const action = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-update-action]');
   const checkNow = (): void => {
     const button = [...document.querySelectorAll<HTMLButtonElement>('[data-update-check] button')].find((b) => b.textContent === 'Check now');
@@ -800,7 +808,7 @@ describe('the update through Check now (#96)', () => {
       }
       return { status: 404, body: {} };
     });
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     // idle: Download and restart, on its own line, the setting beside the check.
     await waitFor(() => {
@@ -823,15 +831,14 @@ describe('the update through Check now (#96)', () => {
       expect(document.querySelector('[data-update-check] [data-update-checking]')).toBeNull();
     });
     expect(action()?.querySelector('[data-update-restart]') ?? null).not.toBeNull();
-    expect(banner()?.querySelector('[data-update-restart]') ?? null).not.toBeNull();
+    expect(banner()).toBeNull();
     expect(switchOf()).not.toBeNull();
 
-    // install: Installing…, on the banner and on Infos' line.
+    // install: Installing….
     fireEvent.click(action()?.querySelector('[data-update-restart]') as Element);
     await waitFor(() => {
       expect(action()?.querySelector('[data-update-step="installing"]') ?? null).not.toBeNull();
     });
-    expect(banner()?.querySelector('[data-update-step="installing"]') ?? null).not.toBeNull();
 
     // Check now while installing, answered with the install: still installing.
     checkNow();
@@ -860,11 +867,11 @@ describe('the update through Check now (#96)', () => {
 
 describe('automatic updates (#122, #290)', () => {
   const ready: UpdateInstall = { ...idle, phase: 'ready', enabled: true, version: '0.1.3', asset: 'kubetower-0.1.3-x86_64.AppImage' };
-  const infosControl = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-update-action] [data-update-control]');
+  const aboutControl = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-update-action] [data-update-control]');
 
   it('ready: the banner says Ready and the version, with one Restart now that names what it closes', async () => {
     const c = console({ ...ready, ends: { terminals: 2, forwards: 1 } });
-    mountApp('/settings/infos');
+    mountApp('/settings/general');
     await waitFor(() => {
       expect(control()?.querySelector('[data-update-step="ready"]')?.textContent).toBe('Ready 0.1.3');
     });
@@ -873,7 +880,6 @@ describe('automatic updates (#122, #290)', () => {
     expect(buttons.map((one) => one.textContent)).toEqual(['Restart now']);
     expect(buttons[0]?.title).toBe('Closes 2 terminals · 1 forward');
     expect(banner()?.querySelector('[data-update-ends], [data-update-on-quit]')).toBeNull();
-    expect(infosControl()?.querySelector('[data-update-restart]')?.textContent).toBe('Restart now');
     expect(document.querySelector('a[href^="/settings"] [data-count-badge]')).not.toBeNull();
     fireEvent.click(buttons[0] as Element);
     await waitFor(() => {
@@ -892,7 +898,7 @@ describe('automatic updates (#122, #290)', () => {
 
   it('a password: Restart now in the banner, the password as a badge', async () => {
     console({ ...ready, installation: 'linux-deb', password: true });
-    mountApp('/settings/infos');
+    mountApp('/settings/general');
     await waitFor(() => {
       expect(control()?.querySelector('[data-update-password]')?.textContent).toBe('Password');
     });
@@ -919,17 +925,17 @@ describe('automatic updates (#122, #290)', () => {
 
   it('on quit, ready again with a reason: said in the banner', async () => {
     console({ ...ready, reason: 'KubeTower did not stop to install the update; nothing was installed' });
-    mountApp('/settings/infos');
+    mountApp('/settings/general');
     await waitFor(() => {
       expect(control()?.querySelector('[data-update-reason]')?.textContent).toContain('did not stop');
     });
   });
 
-  it('a running automatic download is drawn in Infos and not in a banner', async () => {
+  it('a running automatic download is drawn in About and not in a banner', async () => {
     console({ ...ready, phase: 'downloading', done: 1024 * 1024, total: 4 * 1024 * 1024 });
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
-      expect(infosControl()?.querySelector('[role="progressbar"]')).not.toBeNull();
+      expect(aboutControl()?.querySelector('[role="progressbar"]')).not.toBeNull();
     });
     expect(banner()).toBeNull();
   });

@@ -331,7 +331,7 @@ describe("What's new", () => {
     expect(older?.querySelector('[data-kubetower-mark]')).not.toBeNull();
   });
 
-  it('says which releases are not seen yet, in words too, and opens on every release from Infos, none of them new', async () => {
+  it('says which releases are not seen yet, in words too, and opens on every release from About, none of them new', async () => {
     localStorage.setItem('kubetower.seenVersion', '0.1.2');
     console('0.3.0', { desktop: false });
     const first = mountApp('/');
@@ -339,7 +339,7 @@ describe("What's new", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     first.view.unmount();
     resetWhatsNew();
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     fireEvent.click(await openButton());
     const again = picks(await shown('news'));
     expect(again.map((one) => one.textContent)).toEqual(['0.2.0', '0.3.0']);
@@ -493,10 +493,10 @@ describe("What's new", () => {
     expect(content()).toBeNull();
   });
 
-  it('opens again from Settings › Infos, takes the focus, and gives it back on close', async () => {
+  it('opens again from Settings › About, takes the focus, and gives it back on close', async () => {
     localStorage.setItem('kubetower.seenVersion', '0.3.0');
     console('0.3.0', { desktop: false });
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     const open = await openButton();
     expect(content()).toBeNull();
     open.focus();
@@ -515,10 +515,10 @@ describe("What's new", () => {
     });
   });
 
-  it('records nothing when an older build, opened from Infos, is closed', async () => {
+  it('records nothing when an older build, opened from About, is closed', async () => {
     localStorage.setItem('kubetower.seenVersion', '0.3.0');
     console('0.2.0', { desktop: false });
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     fireEvent.click(await openButton());
     await shown('news');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
@@ -539,9 +539,9 @@ describe("What's new", () => {
     expect(box.querySelector('[data-whats-new-failed]')?.closest('[role="status"]')).not.toBeNull();
   });
 
-  it('comes back saying so when the desktop could not keep it, its preferences never read, opened from Infos (#183)', async () => {
+  it('comes back saying so when the desktop could not keep it, its preferences never read, opened from About (#183)', async () => {
     const c = console('0.3.0', { desktop: true, refuse: true, unread: true });
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     fireEvent.click(await openButton());
     await shown('news');
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));

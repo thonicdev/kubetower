@@ -1,22 +1,26 @@
 import type { ReactNode } from 'react';
 
-import { useCapabilities, useSettingsNotKept } from '../../api';
+import { useCapabilities, useKeepsPreferences, useSettingsNotKept } from '../../api';
 import { DetailTip } from '../../components/DetailTip';
 import { Pill } from '../../components/Pill';
 import { ArchiveCard } from './ArchiveCard';
+import { ColumnsCard } from './ColumnsCard';
 import type { Settings } from './data';
 import { ToolsCard } from './ToolsCard';
 
 /**
- * General: the archive and the tools.
+ * General: the archive, the tools and the columns.
  *
  * **A switch acts at once; what is typed or picked has a Save, drawn only once
  * it has changed.** Each card holds that rule for its own settings.
  */
-export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
+export function GeneralTab({ settings, cluster }: { settings: Settings; cluster?: string | undefined }): ReactNode {
   const notKept = useSettingsNotKept();
   const mode = useCapabilities().data?.mode;
   const keeps = notKept === null;
+  // Only where the console keeps preferences: in a browser's own column memory
+  // there is no shared layout to review, reset or move (#283).
+  const columns = useKeepsPreferences() ? <ColumnsCard cluster={cluster} /> : null;
   // **No archive at all where the state directory does not survive a restart**,
   // as the deployment says - not the "this build has no archive" notice, which
   // is a different fact, and not a form: seven days of retention on a disk
@@ -29,7 +33,10 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
     return (
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
         <NothingKept />
-        {keeps ? <ToolsCard settings={settings} mcp={false} /> : null}
+        <Stack>
+          {keeps ? <ToolsCard settings={settings} mcp={false} /> : null}
+          {columns}
+        </Stack>
       </div>
     );
   }
@@ -62,15 +69,24 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
           </div>
         </section>
         <ArchiveCard settings={settings} keeps={false} />
+        {columns}
       </div>
     );
   }
   return (
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
       <ArchiveCard settings={settings} keeps />
-      <ToolsCard settings={settings} mcp={mode !== 'shared'} />
+      <Stack>
+        <ToolsCard settings={settings} mcp={mode !== 'shared'} />
+        {columns}
+      </Stack>
     </div>
   );
+}
+
+/** The cards of the second column, one under the other. */
+function Stack({ children }: { children: ReactNode }): ReactNode {
+  return <div className="flex min-w-0 flex-col gap-4">{children}</div>;
 }
 
 /**

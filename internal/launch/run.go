@@ -1359,7 +1359,7 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers, mcpAud
 				checking := updates.Checking()
 				return webUpdateReport(updates.Report(), checking)
 			},
-			// Settings › Infos' Check now, past the cache.
+			// Settings › About's Check now, past the cache.
 			CheckUpdates: func(ctx context.Context) web.UpdateReport {
 				return webUpdateReport(updates.CheckNow(ctx), updates.Checking())
 			},

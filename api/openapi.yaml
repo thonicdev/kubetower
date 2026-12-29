@@ -1338,7 +1338,7 @@ paths:
       tags: [session]
       summary: Ask GitHub now whether a newer release exists.
       description: >-
-        Settings › Infos' **Check now**: the update check of
+        Settings › About's **Check now**: the update check of
         `info.update`, run past its cache - an answer kept for a day is not the
         answer to "ask now". It answers once the check has settled, with the same
         object `GET /api/settings` carries in `info.update`, `install` included

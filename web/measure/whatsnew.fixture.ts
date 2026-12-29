@@ -56,7 +56,7 @@ export function whatsNewAnswers(capabilities: Readonly<Record<string, unknown>>)
 }
 
 /**
- * The desktop whose preferences never answer, on Settings › Infos: What's new
+ * The desktop whose preferences never answer, on Settings › About: What's new
  * opened from there and closed is not kept, and comes back saying so (#183).
  */
 export function whatsNewFailedAnswers(capabilities: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {

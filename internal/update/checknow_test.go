@@ -78,7 +78,7 @@ func TestCheckNowMakesNoRequestWhereTheCheckDoesNot(t *testing.T) {
 	}
 }
 
-// While the request is out, Checking says so; the Infos tab draws it as a
+// While the request is out, Checking says so; the About tab draws it as a
 // running check rather than the previous answer alone.
 func TestCheckingIsTrueOnlyWhileTheRequestIsOut(t *testing.T) {
 	hold := make(chan struct{})
@@ -196,7 +196,7 @@ func TestWatchOfATurnedOffCheckMakesNoRequest(t *testing.T) {
 	}
 }
 
-// A Check now whose caller went away - the Infos page reloaded mid-check -
+// A Check now whose caller went away - the About page reloaded mid-check -
 // found nothing out. It must leave the last answer where it was, in memory and
 // in update.json, rather than record "could not reach GitHub" over a good
 // `newer` for the hour a failure is kept.

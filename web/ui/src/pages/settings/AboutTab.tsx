@@ -3,16 +3,18 @@ import type { ReactNode } from 'react';
 
 import { useCapabilities } from '../../api/queries';
 import { btnSecondary } from '../../components/buttons';
+import { smallTouch } from '../../components/smallTouch';
 import { Pill } from '../../components/Pill';
 import { externalHref } from '../../externalHref';
 import { focusRing } from '../../focus';
 
 import { checkUpdates, settingsKey, useUpdateWatch, type Settings } from './data';
 import { openWhatsNew } from '../../whatsnew/WhatsNew';
+import { CARD, CARD_TITLE, SettingLine } from './SettingLine';
 import { InstallUpdatesSetting, UpdateControl } from './UpdateControl';
 
 /**
- * Infos: which version this is, whether a newer one exists, and where
+ * About: which version this is, whether a newer one exists, and where
  * KubeTower lives - its repository, its issues and its documentation.
  *
  * It is deliberately not a page of explanations: nothing about the listening
@@ -22,35 +24,37 @@ import { InstallUpdatesSetting, UpdateControl } from './UpdateControl';
  * contract is not narrowed for a page that does not draw them. The three links
  * are links, not a section of explanations.
  */
-export function InfosTab({ info }: { info: Settings['info'] }): ReactNode {
+export function AboutTab({ info }: { info: Settings['info'] }): ReactNode {
   // The scheduled check's answer reaches an open page without a remount.
   useUpdateWatch();
   const version = info.version === undefined || info.version === '' ? undefined : info.version;
   return (
-    // Wide enough for the whole `--version` line on one row:
-    // `kubetower 0.7.2 (2026-09-11, windows/amd64)` and a development build's
-    // commit and toolchain wrapped at 448px.
-    <section className="max-w-4xl rounded-lg border border-line bg-panel p-3" data-infos="">
-      <div className="flex items-center gap-3">
-        <h2 className="text-base font-medium">Version</h2>
-        <WhatsNewButton />
-      </div>
-      <p className="mt-1 flex flex-wrap items-center gap-2">
+    // Wide enough for the whole `--version` line on one row, its commit and its
+    // toolchain included.
+    <section className={`max-w-3xl ${CARD}`} data-about="">
+      <h2 className={CARD_TITLE}>KubeTower</h2>
+      <SettingLine
+        name="Version"
+        wide
+        // A separate flag rather than something read back out of the string: a
+        // page parsing a value it was handed is a second opinion about it.
+        badge={
+          info.development === true ? (
+            <Pill tone="warn" title="Not stamped by the release script">
+              development build
+            </Pill>
+          ) : null
+        }
+      >
         {version === undefined ? (
-          <span className="text-sm text-muted">Not stamped</span>
+          <span className="text-muted max-sm:mr-auto">Not stamped</span>
         ) : (
-          <span className="font-mono text-sm break-words" data-version="">
+          <span className="min-w-0 font-mono text-xs wrap-anywhere max-sm:mr-auto" data-version="">
             {version}
           </span>
         )}
-        {/* A separate flag rather than something read back out of the string:
-            a page parsing a value it was handed is a second opinion about it. */}
-        {info.development === true ? (
-          <Pill tone="warn" title="Not stamped by the release script">
-            development build
-          </Pill>
-        ) : null}
-      </p>
+        <WhatsNewButton />
+      </SettingLine>
       <Update update={info.update} />
       <Links repositoryUrl={info.repositoryUrl} documentationUrl={info.documentationUrl} />
     </section>
@@ -62,7 +66,7 @@ function WhatsNewButton(): ReactNode {
   const release = useCapabilities().data?.release;
   if (release === undefined || release === '') return null;
   return (
-    <button type="button" className={btnSecondary} onClick={openWhatsNew} data-whats-new-open="">
+    <button type="button" className={`${btnSecondary} ${smallTouch} shrink-0 whitespace-nowrap`} onClick={openWhatsNew} data-whats-new-open="">
       What&apos;s new
     </button>
   );
@@ -100,7 +104,7 @@ function Links({
     return null;
   }
   return (
-    <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs" data-infos-links="">
+    <ul className="flex flex-wrap items-center gap-x-5 gap-y-1 border-t border-line/50 py-2 text-sm pointer-coarse:gap-y-3" data-about-links="">
       {links.map((one) => (
         <li key={one.label}>
           {one.href === undefined ? (
@@ -132,14 +136,15 @@ function Links({
  * own words, `failed` is warn-colored, and the server's full sentence - the
  * one the start-up log writes - is on hover rather than on the page.
  *
- * Where this console can install, the update's control sits beside the link
- * (`UpdateControl.tsx`): Download and restart, or Restart now (#290).
+ * Where this console can install, the update's control sits under the line
+ * (`UpdateControl.tsx`): Download and restart, or Restart now (#290). It is the
+ * one update button of this tab, where the banner is not drawn.
  */
-const WORDS: Readonly<Record<string, { text: string; tone: string }>> = {
-  current: { text: 'Up to date', tone: 'text-ok' },
-  failed: { text: 'Could not check for updates', tone: 'text-warn' },
-  off: { text: 'Update check off', tone: 'text-muted' },
-  notApplicable: { text: 'No update check for this build', tone: 'text-muted' },
+const WORDS: Readonly<Record<string, { text: string; tone?: string }>> = {
+  current: { text: 'Up to date', tone: 'ok' },
+  failed: { text: 'Could not check', tone: 'warn' },
+  off: { text: 'Check off' },
+  notApplicable: { text: 'No check for this build' },
 };
 
 function Update({ update }: { update: Settings['info']['update'] }): ReactNode {
@@ -151,12 +156,6 @@ function Update({ update }: { update: Settings['info']['update'] }): ReactNode {
   return (
     <>
       <UpdateLine update={update} />
-      {/* The action on a line of its own, never run into the version line's
-          link (#96). */}
-      <div className="mt-1" data-update-action="">
-        <UpdateControl />
-      </div>
-      {ASKABLE.has(update.state) ? <CheckNow checking={update.checking} /> : null}
       <InstallUpdatesSetting />
     </>
   );
@@ -170,13 +169,16 @@ function Update({ update }: { update: Settings['info']['update'] }): ReactNode {
 const ASKABLE: ReadonlySet<string> = new Set(['current', 'newer', 'failed']);
 
 /**
- * Check now: ask GitHub past the day the answer is kept for, and draw the
+ * The update's line: its state and Check now; under it, where there is a newer
+ * release, its page and the button that installs it.
+ *
+ * Check now asks GitHub past the day the answer is kept for, and draws the
  * running check while it is out - this press, or the one the server runs at
  * startup and on its schedule (`checking`, which the settings read polls on;
  * `useUpdateWatch` reads again while the page is open).
- * The answer replaces the update line in place; nothing else on the page moves.
+ * The answer replaces the badge in place; nothing else on the page moves.
  */
-function CheckNow({ checking }: { checking: boolean }): ReactNode {
+function UpdateLine({ update }: { update: NonNullable<Settings['info']['update']> }): ReactNode {
   const cache = useQueryClient();
   const check = useMutation({
     mutationFn: checkUpdates,
@@ -191,82 +193,87 @@ function CheckNow({ checking }: { checking: boolean }): ReactNode {
       });
     },
   });
-  const running = check.isPending || checking;
+  const running = check.isPending || update.checking;
   const failure = check.isError ? (check.error instanceof Error ? check.error.message : String(check.error)) : undefined;
+  const newer = update.state === 'newer';
+  // A state this page has no words for is named rather than guessed at.
+  const words: { text: string; tone?: string } = newer
+    ? { text: `${update.latest === undefined || update.latest === '' ? 'A newer version' : update.latest} available`, tone: 'info' }
+    : (WORDS[update.state] ?? { text: update.state });
+  // Why it could not check is the one thing a user can act on, so a
+  // failure carries the server's sentence on the page, not only on hover.
+  const note = update.note === undefined || update.note === '' ? undefined : update.note;
+  const why = update.state === 'failed' ? note : undefined;
   return (
-    <p className="mt-1 flex flex-wrap items-center gap-x-2 text-xs" data-update-check="">
-      <button
-        type="button"
-        disabled={running}
-        onClick={() => check.mutate()}
-        className={btnSecondary}
-      >
-        Check now
-      </button>
-      {running ? (
-        <span className="text-muted" role="status" data-update-checking="">
-          Checking for updates…
+    <SettingLine
+      name="Updates"
+      badge={
+        <Pill tone={words.tone} neutral="muted" title={why === undefined ? note : undefined}>
+          {words.text}
+        </Pill>
+      }
+      below={
+        <>
+          {why === undefined ? null : (
+            <p className="pb-1 text-xs wrap-anywhere text-muted" data-update-why="">
+              {why}
+            </p>
+          )}
+          {failure === undefined ? null : (
+            <p className="pb-1 text-xs wrap-anywhere text-warn" data-update-check-failed="">
+              The check could not be asked: {failure}
+            </p>
+          )}
+          <div
+            className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 empty:hidden pointer-coarse:py-1.5"
+            data-update-action=""
+          >
+            {newer ? <Release url={update.releaseUrl} /> : null}
+            <UpdateControl />
+          </div>
+        </>
+      }
+      data-update={update.state}
+    >
+      {ASKABLE.has(update.state) ? (
+        <span className="flex items-center gap-2" data-update-check="">
+          {running ? (
+            <span className="sr-only" role="status" data-update-checking="">
+              Checking for updates…
+            </span>
+          ) : null}
+          <button type="button" disabled={running} onClick={() => check.mutate()} className={`${btnSecondary} ${smallTouch}`}>
+            {running ? 'Checking…' : 'Check now'}
+          </button>
         </span>
       ) : null}
-      {failure === undefined ? null : (
-        <span className="text-warn" data-update-check-failed="">
-          The check could not be asked: {failure}
-        </span>
-      )}
-    </p>
+    </SettingLine>
   );
 }
 
-function UpdateLine({ update }: { update: NonNullable<Settings['info']['update']> }): ReactNode {
-  const hover = update.note === undefined || update.note === '' ? {} : { title: update.note };
-
-  if (update.state === 'newer') {
-    // `releaseUrl` is GitHub's `html_url` - the release page, with its notes
-    // and its downloads, not a file - so the link says "View release". It is
-    // copied unvalidated
-    // (`internal/update/update.go`): only an http or https one is a link
-    // (`externalHref`), any other is drawn as the text it is.
-    const release = externalHref(update.releaseUrl);
+/**
+ * The release's page. `releaseUrl` is GitHub's `html_url` - the release page,
+ * with its notes and its downloads, not a file - so the link says "View
+ * release". It is copied unvalidated (`internal/update/update.go`): only an http
+ * or https one is a link (`externalHref`), any other is drawn as the text it is.
+ */
+function Release({ url }: { url: string | undefined }): ReactNode {
+  const release = externalHref(url);
+  if (release !== undefined) {
     return (
-      <p className="mt-2 flex flex-wrap items-baseline gap-x-2 text-xs" data-update="newer" {...hover}>
-        <span className="text-accent">
-          {update.latest === undefined || update.latest === '' ? 'A newer version' : update.latest} available
-        </span>
-        {release !== undefined ? (
-          <a
-            href={release}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`text-accent underline underline-offset-2 ${focusRing}`}
-          >
-            View release
-          </a>
-        ) : update.releaseUrl === undefined || update.releaseUrl === '' ? null : (
-          <span className="break-all text-muted" data-refused-href="">
-            {update.releaseUrl}
-          </span>
-        )}
-      </p>
+      <a
+        href={release}
+        target="_blank"
+        rel="noopener noreferrer"
+        className={`text-xs text-accent hover:underline ${focusRing}`}
+      >
+        View release
+      </a>
     );
   }
-
-  // A state this page has no words for is named rather than guessed at.
-  const words = WORDS[update.state] ?? { text: `Update check: ${update.state}`, tone: 'text-muted' };
-  // Why it could not check is the one thing a user can act on, so a
-  // failure carries the server's sentence on the page, not only on hover.
-  const why = update.state === 'failed' && update.note !== undefined && update.note !== '' ? update.note : undefined;
-  return (
-    <p
-      className="mt-2 flex flex-wrap items-baseline gap-x-2 text-xs"
-      data-update={update.state}
-      {...(why === undefined ? hover : {})}
-    >
-      <span className={words.tone}>{words.text}</span>
-      {why === undefined ? null : (
-        <span className="text-muted" data-update-why="">
-          {why}
-        </span>
-      )}
-    </p>
+  return url === undefined || url === '' ? null : (
+    <span className="text-xs break-all text-muted" data-refused-href="">
+      {url}
+    </span>
   );
 }

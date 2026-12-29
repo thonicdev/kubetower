@@ -15,7 +15,7 @@ import (
 //
 // writeReadOnlyShims puts an override named `kubectl` in a directory (a
 // `#!/bin/sh` script, or a `.cmd` on Windows), sessionEnv and withShims prepend
-// it to a session's PATH, and the logs, the drawer and the Settings Infos tab
+// it to a session's PATH, and the logs, the drawer and the Settings About tab
 // then say every Claude session is fenced. Nothing else asks the session which
 // `kubectl` it actually resolves.
 //
@@ -63,7 +63,7 @@ type Fence struct {
 	Detail string
 }
 
-// State is the word the Settings Infos tab renders, kept here so the three
+// State is the word the Settings About tab renders, kept here so the three
 // states have one spelling.
 func (f Fence) State() string {
 	switch {

@@ -935,7 +935,7 @@ func applyWindowFacts() {
 		state.badge = facts.Badge
 		if facts.Badge != "" {
 			log.Printf("[kubetower] a newer release exists, so the Dock icon carries a badge; " +
-				"Settings ▸ Infos says which and where to get it")
+				"Settings ▸ About says which and where to get it")
 		}
 	}
 	switch {
