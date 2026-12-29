@@ -13,6 +13,7 @@ import {
   WayBack,
   copyText,
   focusRing,
+  pageTitle,
   useDeclarePageFacts,
   RefreshButton,
   btnSecondary,
@@ -100,7 +101,7 @@ export function InstancePage(): ReactNode {
     <div className="flex flex-col gap-4 p-4">
       <header className="flex flex-wrap items-center gap-2">
         <WayBack fallback={inventoryHref(cluster, scope)} />
-        <h1 className="text-xl font-medium" title={data === undefined ? label : `${label} - offered because ${data.instance.why}`}>
+        <h1 className={pageTitle} title={data === undefined ? label : `${label} - offered because ${data.instance.why}`}>
           {label}
         </h1>
         {data !== undefined ? (

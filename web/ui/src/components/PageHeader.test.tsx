@@ -14,7 +14,9 @@ describe('PageHeader', () => {
   it('draws the kind, the name and the namespace as three levels', () => {
     draw(<PageHeader kind="Pod" name="api-0" namespace="shop" heading="h1" />);
     const heading = screen.getByRole('heading', { level: 1, name: 'api-0' });
-    expect(heading.className).toContain('font-semibold');
+    // A page's own name: the look of every page's title, and it breaks rather than be cut.
+    expect(heading.className).toContain('text-xl font-medium wrap-anywhere');
+    expect(heading.className).not.toContain('truncate');
     expect(document.querySelector('[data-header-kind]')?.textContent).toBe('Pod');
     expect(document.querySelector('[data-header-context]')?.textContent).toBe('shop');
   });

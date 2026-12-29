@@ -1,7 +1,7 @@
 import { useRef, useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { CopyButton, Mark, OldAnswer, Pending, Pill, Tower, WayBack, ink, trail, useDeclarePageFacts } from '@kubetower/ui';
+import { CopyButton, Mark, OldAnswer, Pending, Pill, Tower, WayBack, ink, pageTitle, trail, useDeclarePageFacts } from '@kubetower/ui';
 
 import { PAGE_PATH, backupsRead, clusterQuery, lagQuery, type Command, type Detail, type Disk, type Lag, type Member, type Summary } from './data';
 import {
@@ -41,7 +41,7 @@ export function ClusterPage(): ReactNode {
           <header className="flex items-start gap-2.5">
             {back}
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
-              <h1 className="min-w-0 text-xl font-medium wrap-anywhere text-fg">{name}</h1>
+              <h1 className={pageTitle}>{name}</h1>
               <span className="wrap-anywhere">{namespace}</span>
             </div>
           </header>

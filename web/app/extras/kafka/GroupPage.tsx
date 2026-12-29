@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { Pending, Pill, WayBack, Windowed, RefreshButton, focusRing, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
+import { Pending, Pill, WayBack, Windowed, RefreshButton, focusRing, pageTitle, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
 import { as, clusterHref, groupQuery, listHref, topicHref, type GroupDetail, type GroupPartition, type Member } from './data';
 import { Lag, StatePill } from './GroupsView';
@@ -22,7 +22,7 @@ export function GroupPage(): ReactNode {
       <header className="flex items-start gap-3">
         <WayBack key={id} fallback={up} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <h1 className="text-xl font-medium wrap-anywhere">{id}</h1>
+          <h1 className={pageTitle}>{id}</h1>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
             {d === undefined ? null : (
               <>

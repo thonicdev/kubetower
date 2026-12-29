@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useRef, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { CloseButton, CopyButton, Failure, NoMetrics, Pending, focusRing, useDeclarePageFacts, RefreshButton } from '@kubetower/ui';
+import { CloseButton, CopyButton, Failure, NoMetrics, Pending, focusRing, pageTitle, useDeclarePageFacts, RefreshButton } from '@kubetower/ui';
 
 import { categoryIn, pageQuery, viewOf, type Ask, type Headline as HeadlineData, type Page, type View } from './data';
 import { NodeWorkloadsView } from './NodeFilter';
@@ -168,7 +168,7 @@ function Toolbar({
   const namespaces = page?.namespaces ?? (ask.ns === '' ? [] : [ask.ns]);
   return (
     <header className="flex flex-col gap-2">
-      <h1 className="text-xl font-medium">KubeAdjust</h1>
+      <h1 className={pageTitle}>KubeAdjust</h1>
       <div className="flex flex-wrap items-end gap-2 border-b border-line" data-toolbar="">
         <nav aria-label="KubeAdjust views" className="flex items-end gap-1">
           {tab('Namespaces', 'overview')}

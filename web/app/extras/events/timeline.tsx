@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { Icon, Mark, TimeBrush, RefreshButton, focusRing, useAsked, type IconName, type Level, type Span } from '@kubetower/ui';
+import { Icon, Mark, TimeBrush, RefreshButton, focusRing, pageTitle, useAsked, type IconName, type Level, type Span } from '@kubetower/ui';
 
 import { ago, type Answer, type Cause, type Change, type ChangeKind, type Tiles as TilesData, type Window } from './data';
 import {
@@ -141,7 +141,7 @@ export function EventsHead({
   return (
     <header className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
-        <h1 className="text-sm font-medium text-muted">Event Intelligence</h1>
+        <h1 className={pageTitle}>Event Intelligence</h1>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <WindowPicker window={window} onWindow={onWindow} />
           <RefreshButton reading={reading} onRefresh={onRead} />

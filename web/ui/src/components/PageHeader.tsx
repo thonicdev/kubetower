@@ -3,6 +3,7 @@ import { Link, type LinkProps } from 'react-router';
 
 import { focusRing } from '../focus';
 import { Icon } from './Icon';
+import { pageTitle } from './pageTitle';
 
 // 44 px to a finger: the margin takes back what the size adds, so the title
 // stays where it is.
@@ -83,8 +84,8 @@ export function PageHeader({
         </p>
         <div className="flex min-w-0 flex-wrap items-center gap-x-2">
           {/* `title` as well: a name is one unbreakable token and a narrow
-              column truncates plenty of them. */}
-          <Heading title={name} className="max-w-full shrink-0 truncate text-lg font-semibold">
+              column truncates plenty of them. A page's own name breaks. */}
+          <Heading title={name} className={Heading === 'h1' ? `max-w-full ${pageTitle}` : 'max-w-full shrink-0 truncate text-lg font-semibold'}>
             {name}
           </Heading>
           {badges}

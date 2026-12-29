@@ -147,6 +147,7 @@ export { formatInstant, formatClock, shortDuration } from './components/instant'
 // kind, the name and the namespace. One header, so an extra's sub-view and the
 // console's object page line up the same.
 export { PageHeader, BackArrow } from './components/PageHeader';
+export { pageTitle } from './components/pageTitle';
 export { WayBack, keepArrival } from './components/WayBack';
 
 // The tile, on the same argument once more: Settings → Extra draws one, and the

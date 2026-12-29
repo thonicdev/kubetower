@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { Breakable, Failure, ListHead, Mark, PageHeader, Pending as Waiting, WayBack, RefreshButton, focusRing, useDeclarePageFacts } from '@kubetower/ui';
+import { Breakable, Failure, ListHead, Mark, PageHeader, Pending as Waiting, WayBack, RefreshButton, focusRing, pageTitle, useDeclarePageFacts } from '@kubetower/ui';
 
 import {
   CATEGORIES,
@@ -62,7 +62,7 @@ export function PendingPage(): ReactNode {
     <div id="pending" className="flex flex-col gap-4 p-4" aria-busy={query.isFetching}>
       <div className="flex flex-wrap items-center gap-3">
         <div className="min-w-0 flex-1 max-sm:basis-full">
-          {page === undefined ? <h1 className="text-xl font-medium">Pod Debugging</h1> : <Head page={page} ns={ns} filter={filter} onFilter={(v) => set('cat', v)} />}
+          {page === undefined ? <h1 className={pageTitle}>Pod Debugging</h1> : <Head page={page} ns={ns} filter={filter} onFilter={(v) => set('cat', v)} />}
         </div>
         <span className="ml-auto flex items-center gap-2">
           {page === undefined ? null : <NamespacePicker page={page} ns={ns} onPick={(v) => set('namespace', v)} />}

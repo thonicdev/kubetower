@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { ListHead, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type TileFact, type Trouble } from '@kubetower/ui';
+import { ListHead, Pending, TILES, Tower, TowerTile, Windowed, pageTitle, rank, useDeclarePageFacts, useUrlParameter, type TileFact, type Trouble } from '@kubetower/ui';
 
 import { KafkaProblem, clusterHref, overviewQuery, type Overview, type Summary } from './data';
 import { clusterLevel, plates } from './figures';
@@ -14,7 +14,7 @@ import { Notes, Problem, Stale, cutNote, noteOf } from './states';
 
 const keyOf = (s: Summary) => `${s.namespace}/${s.name}`;
 
-const TITLE = <h1 className="text-xl font-medium">Kafka Explorer</h1>;
+const TITLE = <h1 className={pageTitle}>Kafka Explorer</h1>;
 
 /** Not installed: there was nothing to read, which is not a read that failed. */
 const isAbsent = (error: unknown): boolean => error instanceof KafkaProblem && error.kind === 'absent';
