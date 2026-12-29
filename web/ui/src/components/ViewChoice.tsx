@@ -14,6 +14,9 @@ export interface ViewChoiceItem<T extends string> {
  *
  * For a set where several can be on or none, or a long list, use another
  * control.
+ *
+ * A finger's 44 px are past the drawing, 10 px above and below each button and
+ * half the gap beside it: the drawing stays small, and no two areas meet.
  */
 export function ViewChoice<T extends string>({
   label,
@@ -28,7 +31,7 @@ export function ViewChoice<T extends string>({
   onPick: (key: T) => void;
 }): ReactNode {
   return (
-    <span role="group" aria-label={label} className="flex shrink-0 gap-1 rounded-lg border border-line p-0.5" data-view-choice="">
+    <span role="group" aria-label={label} className="flex shrink-0 gap-1 rounded-lg border border-line p-0.5 max-sm:gap-0.5" data-view-choice="">
       {items.map((one) => (
         <button
           key={one.key}
@@ -37,7 +40,7 @@ export function ViewChoice<T extends string>({
           aria-pressed={value === one.key}
           disabled={one.disabled}
           onClick={() => onPick(one.key)}
-          className={`rounded-md px-2.5 py-1 text-xs whitespace-nowrap tabular-nums aria-pressed:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-50 pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${focusRing}`}
+          className={`relative rounded-md px-2.5 py-1 text-xs whitespace-nowrap tabular-nums aria-pressed:bg-panel-2 disabled:cursor-not-allowed disabled:opacity-50 max-sm:px-1.5 max-sm:text-2xs pointer-coarse:min-w-10.5 pointer-coarse:after:absolute pointer-coarse:after:-inset-x-px pointer-coarse:after:-inset-y-2.5 pointer-coarse:after:content-[''] ${focusRing}`}
         >
           {one.label}
         </button>

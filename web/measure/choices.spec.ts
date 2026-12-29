@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
+import { touchFaults } from './touch';
 
-/* The one small choice, on its four places: one height and one frame, and a
- * finger's size on the narrowest phone. */
+/* The one small choice, on its four places: one height and one frame, small
+ * on a phone too, where a finger's 44 px are past the drawing. */
 const PLACES = [
   ['console-extra-kafka-cluster', 'Topics as'],
   ['console-extra-redis-instance', 'Key list layout'],
@@ -10,10 +11,10 @@ const PLACES = [
   ['console-extra-events', 'Window'],
 ] as const;
 
-for (const width of [320, 1280]) {
+for (const width of [320, 390, 1280]) {
   test.describe(`at ${String(width)}`, () => {
     // Touch without `isMobile`, as phone.spec does.
-    test.use({ viewport: { width, height: 844 }, hasTouch: width === 320 });
+    test.use({ viewport: { width, height: 844 }, hasTouch: width < 640 });
     for (const [scene, name] of PLACES) {
       test(`${name} has the shared look`, async ({ page }) => {
         await page.goto(`/?scene=${scene}`);
@@ -23,11 +24,21 @@ for (const width of [320, 1280]) {
         const look = await group.evaluate((e) => ({
           radius: getComputedStyle(e).borderRadius,
           heights: [...new Set([...e.children].map((b) => Math.round(b.getBoundingClientRect().height)))],
-          narrow: Math.round(Math.min(...[...e.children].map((b) => b.getBoundingClientRect().width))),
+          tall: Math.round(e.getBoundingClientRect().height),
           out: e.getBoundingClientRect().right - window.innerWidth,
         }));
-        expect(look.heights).toEqual([width === 320 ? 44 : 26]);
-        if (width === 320) expect(look.narrow).toBeGreaterThanOrEqual(44);
+        expect(look.heights).toHaveLength(1);
+        expect(look.tall).toBeGreaterThanOrEqual(28);
+        expect(look.tall).toBeLessThanOrEqual(32);
+        if (width < 640) {
+          await group.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+          expect(await touchFaults(group.getByRole('button'))).toEqual([]);
+        }
+        if (name === 'String layout' && width === 390) {
+          // What was decoded stays beside the choice.
+          const [choice, mark] = [await group.boundingBox(), await page.locator('[data-decoded]').first().boundingBox()];
+          expect(mark?.y ?? 0).toBeLessThan((choice?.y ?? 0) + (choice?.height ?? 0));
+        }
         expect(look.radius).toBe('7px');
         expect(look.out).toBeLessThanOrEqual(0);
         expect(await sideways(page)).toBe(0);
