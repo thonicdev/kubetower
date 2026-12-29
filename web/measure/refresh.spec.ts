@@ -25,10 +25,6 @@ const PAGES = [
   'storage',
 ].map((page) => `console-extra-${page}`);
 
-/** Wider than this phone with or without the button: the Security Center by its
- *  views, and a workload by its severities. */
-const WIDE = ['console-extra-security', 'console-extra-security-workload'];
-
 // Touch without `isMobile`, as phone.spec does.
 test.use({ hasTouch: true });
 
@@ -41,8 +37,7 @@ for (const scene of [...PAGES, 'console-kubecron-job']) {
     // A Kafka cluster reads itself and the view under it.
     const own = scene.endsWith('kafka-acls') || scene.endsWith('kafka-groups') ? 2 : 1;
     await expect(buttons).toHaveCount(own);
-    const past = await sideways(page);
-    if (!WIDE.includes(scene)) expect(past).toBe(0);
+    expect(await sideways(page)).toBe(0);
     const button = buttons.last();
     await expect(button).toHaveText('Refresh');
     await expect(button.locator('svg')).toBeVisible();
@@ -59,6 +54,6 @@ for (const scene of [...PAGES, 'console-kubecron-job']) {
     await expect(button).toBeDisabled();
     await expect(button).toHaveText('Refresh');
     expect((await button.boundingBox())?.width).toBe(rest?.width);
-    expect(await sideways(page)).toBe(past);
+    expect(await sideways(page)).toBe(0);
   });
 }
