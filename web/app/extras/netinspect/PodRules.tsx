@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { focusRing } from '@kubetower/ui';
+import { focusRing, FilterBox } from '@kubetower/ui';
 
 import type { Direction, RuleKind } from './data';
 import { MAX_ROWS, SCROLL_ROWS, filterFlows, peerName, portsLabel, type Flow, type Side } from './flows';
@@ -90,14 +90,14 @@ export function DirectionBox({
           </span>
         ) : null}
         {shared === undefined && flows.length > MAX_ROWS ? (
-          <input
-            type="search"
+          <FilterBox
+            name={`rules-${side}`}
             value={query}
             placeholder="Filter"
-            aria-label={`Filter ${title.toLowerCase()} rules`}
-            data-filter=""
-            onChange={(e) => setQuery(e.target.value)}
-            className={`ml-auto w-32 rounded-md border border-line bg-panel-2 px-2 py-0.5 text-xs text-fg placeholder:text-muted ${focusRing}`}
+            label={`Filter ${title.toLowerCase()} rules`}
+            field={{ 'data-filter': '' }}
+            onChange={setQuery}
+            className="ml-auto"
           />
         ) : null}
       </div>

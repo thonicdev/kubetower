@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Failure, Pending, Pill, btnPrimary, btnSecondary, type Downloaded } from '@kubetower/ui';
+import { Failure, Pending, Pill, btnPrimary, btnSecondary, type Downloaded, FilterBox } from '@kubetower/ui';
 
 import { GoProcessSection } from './GoProcess';
 import { PPROF_SECONDS, READ_ONLY_TITLE, goroutines, pprofDownload, pprofQuery, type GoroutineGroup, type Goroutines, type PprofDownload } from './data';
@@ -185,14 +185,7 @@ function GoroutineView({ dump, filename }: { dump: Goroutines; filename: string 
             cut
           </Pill>
         ) : null}
-        <input
-          type="search"
-          aria-label="Filter goroutines"
-          placeholder="Filter"
-          className="rounded border border-line bg-panel px-2 py-0.5 text-xs"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
+        <FilterBox name="goroutines" value={filter} label="Filter goroutines" placeholder="Filter" onChange={setFilter} />
         <button
           type="button"
           className={btnSecondary}

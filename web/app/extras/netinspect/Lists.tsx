@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { HEAD_ROW, Pill, ROW, TABLE, bodyCell, btnSecondary, focusRing, headCell } from '@kubetower/ui';
+import { HEAD_ROW, Pill, ROW, TABLE, bodyCell, btnSecondary, focusRing, headCell, FilterBox } from '@kubetower/ui';
 
 import type { Ask, Flows, Overview, PolicyRow } from './data';
 import { IsolationChips } from './parts';
@@ -27,6 +27,14 @@ export const POD_ROWS = 300;
 type Go = (next: Record<string, string>) => void;
 
 export function Lists({ overview, flows, ask, list, go }: { overview: Overview; flows?: Flows | undefined; ask: Ask; list: ListKey; go: Go }): ReactNode {
+  // Sent on Enter: the server answers it.
+  const [typed, setTyped] = useState(ask.q);
+  // The address changes it too: a workload of the drawing, or Back.
+  const [asked, setAsked] = useState(ask.q);
+  if (asked !== ask.q) {
+    setAsked(ask.q);
+    setTyped(ask.q);
+  }
   const tab = (key: ListKey, label: string, count: number) => {
     const on = list === key || (key === 'policies' && list === 'idle') || (key === 'namespaces' && list === 'deny');
     return (
@@ -49,18 +57,7 @@ export function Lists({ overview, flows, ask, list, go }: { overview: Overview; 
         {tab('namespaces', 'Namespaces', overview.namespacesTotal)}
         {flows !== undefined && flows.state === 'read' ? tab('flows', 'Flows', flows.rows.length) : null}
         {list === 'pods' ? (
-          <label className="ml-auto flex items-center gap-1.5 text-xs text-muted">
-            <span>Find</span>
-            <input
-              type="search"
-              defaultValue={ask.q}
-              placeholder="namespace/pod or workload"
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') go({ q: event.currentTarget.value, offset: '' });
-              }}
-              className={`rounded-md border border-line bg-panel-2 px-2 py-1 text-xs text-fg ${focusRing}`}
-            />
-          </label>
+          <FilterBox name="q" value={typed} label="Find" placeholder="namespace/pod or workload" onChange={setTyped} onEnter={() => go({ q: typed, offset: '' })} className="sm:ml-auto" />
         ) : null}
       </div>
       {list === 'flows' && flows !== undefined ? (
