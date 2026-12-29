@@ -9,6 +9,7 @@ import { clusterPath } from '../clusters/clusterPath';
 import { btnPrimary } from '../components/buttons';
 import { Dialog, dialogFoot } from '../components/Dialog';
 import { Icon, type IconName } from '../components/Icon';
+import { smallTouch } from '../components/smallTouch';
 import { useMoreBelow } from '../components/useMoreBelow';
 import { externalHref } from '../externalHref';
 import { Emblem } from '../figures/Emblem';
@@ -217,7 +218,7 @@ export function WhatsNewDialog(): ReactNode {
               </span>
             ) : null}
           </span>
-          <button type="button" className={`ml-auto ${btnPrimary}`} onClick={close} data-whats-new-done="" data-dialog-focus="">
+          <button type="button" className={`ml-auto ${btnPrimary} ${smallTouch}`} onClick={close} data-whats-new-done="" data-dialog-focus="">
             {news ? 'Close' : 'Get started'}
           </button>
         </div>

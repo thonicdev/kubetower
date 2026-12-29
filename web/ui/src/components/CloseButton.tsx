@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import { focusRing, focusRingTight } from '../focus';
 import { Icon } from './Icon';
+import { smallTouch } from './smallTouch';
 import { toolbarBase } from './toolbar';
 
 export interface CloseButtonProps {
@@ -15,9 +16,10 @@ export interface CloseButtonProps {
    *  closes; otherwise say what, "Close the search". */
   label?: string;
   /** `toolbar`: the 32px square of a panel's or a dialog's header, top right.
+   *  `dialog`: that square under a finger too, its 44px being past it.
    *  `inline`: 24px (44px under a coarse pointer), for a tab, a chip or a
    *  banner. */
-  size?: 'toolbar' | 'inline';
+  size?: 'toolbar' | 'dialog' | 'inline';
   /** `bad` when closing ends something that cannot be resumed (a session). */
   tone?: 'neutral' | 'bad';
   /** Whether Escape closes too; it is named in the tooltip. The key itself is
@@ -48,8 +50,8 @@ export function CloseButton({
   // colors on one element would be settled by stylesheet order, not by intent.
   const edge = armed ? 'border-bad bg-bad/15' : 'border-line';
   const box =
-    size === 'toolbar'
-      ? `${toolbarBase} w-8 ${edge} pointer-coarse:size-11 ${focusRing}`
+    size !== 'inline'
+      ? `${toolbarBase} w-8 ${edge} ${size === 'dialog' ? `shrink-0 ${smallTouch} pointer-coarse:size-8! pointer-coarse:after:-inset-x-1.75!` : 'pointer-coarse:size-11'} ${focusRing}`
       : `inline-flex size-6 shrink-0 items-center justify-center rounded-sm pointer-coarse:size-11 ${focusRingTight}${
           armed ? ` border ${edge}` : ''
         }`;

@@ -142,7 +142,8 @@ export function EventsHead({
     <header className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-3">
         <h1 className={pageTitle}>Event Intelligence</h1>
-        <div className="ml-auto flex flex-wrap items-center gap-2">
+        {/* On two lines the areas where a finger presses the choice and the button stay apart. */}
+        <div className="ml-auto flex flex-wrap items-center gap-2 pointer-coarse:gap-y-3.5">
           <WindowPicker window={window} onWindow={onWindow} />
           <RefreshButton reading={reading} onRefresh={onRead} />
         </div>
