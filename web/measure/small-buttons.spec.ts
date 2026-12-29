@@ -38,6 +38,47 @@ for (const width of [320, 390]) {
     });
   }
 
+  test(`at ${String(width)}, a long title leaves the cross whole, and a foot on two lines keeps them apart`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/?scene=dialog-long');
+    const dialog = page.getByRole('dialog');
+    const cross = dialog.getByRole('button', { name: /^close/i });
+    const box = await cross.boundingBox();
+    expect([Math.round(box?.width ?? 0), Math.round(box?.height ?? 0)]).toEqual([32, 32]);
+    expect(await touchFaults(cross)).toEqual([]);
+    // The title is whole, on as many lines as it takes, and stops before the cross.
+    const title = await dialog.getByRole('heading').evaluate((e) => ({ cut: e.scrollWidth - e.clientWidth, lines: e.getClientRects().length > 0 ? e.getBoundingClientRect().height / parseFloat(getComputedStyle(e).lineHeight) : 0, right: e.getBoundingClientRect().right }));
+    expect(title.cut).toBe(0);
+    expect(title.lines).toBeGreaterThanOrEqual(2);
+    expect(title.right).toBeLessThanOrEqual((box?.x ?? 0) - 6);
+    const foot = dialog.locator('[data-dialog-foot] > :last-child > button, [data-alternative]');
+    await expect(foot).toHaveCount(3);
+    // Words that fill a line at 320 leave room for Cancel at 390.
+    if (width === 390) await foot.nth(1).evaluate((e) => { e.textContent += ' for good'; });
+    await foot.last().scrollIntoViewIfNeeded();
+    const rows = await foot.evaluateAll((all) => all.map((e) => ({ top: e.getBoundingClientRect().top, bottom: e.getBoundingClientRect().bottom })));
+    expect(rows.map((r) => Math.round(r.bottom - r.top))).toEqual([32, 32, 32]);
+    expect(Math.round((rows[1]?.top ?? 0) - (rows[0]?.bottom ?? 0))).toBe(12);
+    expect(await touchFaults(foot)).toEqual([]);
+    expect(await sideways(page)).toBe(0);
+  });
+
+  for (const [scene, open, button] of [
+    ['console-whats-new-real-next', null, '[data-whats-new-done]'],
+    ['settings-extra-open', 'Kafka Explorer', '[data-extra-preview-close]'],
+  ] as const) {
+    test(`at ${String(width)}, ${button} is small and takes a finger`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      // Under automation the console opens no What's new.
+      await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }));
+      await page.goto(`/?scene=${scene}`);
+      if (open !== null) await page.getByRole('button', { name: open, exact: true }).click();
+      const one = page.locator(button);
+      expect(Math.round((await one.boundingBox())?.height ?? 0)).toBe(32);
+      expect(await touchFaults(one)).toEqual([]);
+    });
+  }
+
   test(`at ${String(width)}, the two buttons of an application's page are small and take a finger`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.goto('/?scene=console-extra-argocd-app');

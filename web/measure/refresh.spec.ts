@@ -4,7 +4,7 @@ import { touchFaults } from './touch';
 
 /* The button that reads a page again, under a finger, on every extra's page
  * that has one: small, with a finger's 44px past the drawing, whole on the narrowest
- * phone, and the same width while it reads. */
+ * phone and a common one, and the same width while it reads. */
 const PAGES = [
   'argocd',
   'argocd-app',
@@ -26,7 +26,7 @@ const PAGES = [
   'storage',
 ].map((page) => `console-extra-${page}`);
 
-/** Wider than this phone with or without the button: the Security Center by its
+/** Wider than the narrow phone with or without the button: the Security Center by its
  *  last view, `Compliance`, an application by its `Last sync` tab in a wider
  *  font, and a workload by its tabs and its row of severities. */
 const WIDE = ['console-extra-argocd-app', 'console-extra-security', 'console-extra-security-workload'];
@@ -34,9 +34,9 @@ const WIDE = ['console-extra-argocd-app', 'console-extra-security', 'console-ext
 // Touch without `isMobile`, as phone.spec does.
 test.use({ hasTouch: true });
 
-for (const scene of [...PAGES, 'console-kubecron-job']) {
-  test(`at 320, Refresh on ${scene} takes a finger and keeps its width while it reads`, async ({ page }) => {
-    await page.setViewportSize({ width: 320, height: 844 });
+for (const width of [320, 390]) for (const scene of [...PAGES, 'console-kubecron-job']) {
+  test(`at ${String(width)}, Refresh on ${scene} takes a finger and keeps its width while it reads`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
     await page.goto(`/?scene=${scene}`);
     const buttons = page.locator('main [data-refresh]');
     await expect(buttons.last()).toBeEnabled();
@@ -53,7 +53,7 @@ for (const scene of [...PAGES, 'console-kubecron-job']) {
     expect(Math.round(rest?.height ?? 0)).toBe(32);
     await button.evaluate((e) => e.scrollIntoView({ block: 'center' }));
     expect(await touchFaults(button)).toEqual([]);
-    expect((rest?.x ?? 0) + (rest?.width ?? 0)).toBeLessThanOrEqual(320);
+    expect((rest?.x ?? 0) + (rest?.width ?? 0)).toBeLessThanOrEqual(width);
     // No answer comes any more, so the read stays under way.
     await page.evaluate(() => {
       window.fetch = () => new Promise(() => undefined);
