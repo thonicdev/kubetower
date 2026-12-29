@@ -21,7 +21,7 @@ import type {
 import type { Application } from '../app/extras/argocd/data';
 import type { Detail as CnpgDetail, Overview as CnpgOverview, PodAnswer as CnpgPod, Summary as CnpgSummary } from '../app/extras/cnpg/data';
 import type { View as ArgoReport } from '../app/extras/argocd/report';
-import type { Board, CronJob, HeatmapAnswer } from '../app/extras/kubecron/data';
+import type { Board, CronJob, HeatmapAnswer, RunAnswer } from '../app/extras/kubecron/data';
 import type { Applied, Bar as AdjustBar, Page as AdjustPage, Row as AdjustRow, WorkloadCard as AdjustWorkload } from '../app/extras/kubeadjust/data';
 import {
   CERTMANAGER_ISSUERS_AFTER,
@@ -399,6 +399,24 @@ export const KUBECRON_JOB = {
           })),
         },
       },
+      [`/x/${cluster}/kubecron/runs/run-0`]: {
+        run: { id: 'run-0', pod: `${name}-29460`, trigger: 'schedule', startedAt: at(4 * HOUR), status: 'succeeded', exitCode: 0, retryCount: 0, logSizeBytes: 212, durationMs: 95_000 },
+        namespace,
+        cronJob: name,
+        collector: COLLECTOR,
+        podExists: false,
+        log: {
+          lines: [
+            { at: at(4 * HOUR), text: 'level=info msg="export started" invoices=128' },
+            { at: at(4 * HOUR - 40_000), text: 'level=warn msg="slow answer from the archive" ms=1840' },
+            { at: at(4 * HOUR - 95_000), text: 'level=info msg="export done" written=128 skipped=0' },
+          ],
+          sizeBytes: 212,
+          expired: false,
+          truncated: false,
+          running: false,
+        },
+      } satisfies RunAnswer,
     };
   },
 };

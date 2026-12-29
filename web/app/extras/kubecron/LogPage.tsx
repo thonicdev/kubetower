@@ -1,9 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useMemo, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { CloseButton, CopyButton, LogsButton, Pill, WayBack, btnSecondary, focusRing, useDeclarePageFacts } from '@kubetower/ui';
+import { CloseButton, CopyButton, LogsButton, Pill, WayBack, btnSecondary, focusRing, pageTitle, useDeclarePageFacts } from '@kubetower/ui';
 
-import { cronJobPagePath, logPagePath, runQuery, type RunAnswer, type RunLog } from './data';
+import { cronJobPagePath, kubeCronPagePath, logPagePath, runQuery, type RunAnswer, type RunLog } from './data';
 import { dayOfInstant } from './calendar';
 import { bytes, duration, moment } from './format';
 import { tokenize, type Level, type TokenKind } from './logTokens';
@@ -30,6 +30,13 @@ export function LogPage(): ReactNode {
   const run = useQuery(runQuery(cluster, id));
   return (
     <div className="flex h-full min-h-0 flex-col" data-kubecron-log={id}>
+      {/* The run's CronJob is in the answer: until then the page has its own name. */}
+      {run.data?.state === 'ok' ? null : (
+        <header className="flex items-center gap-2 border-b border-line px-4 py-2">
+          <WayBack fallback={kubeCronPagePath(cluster)} />
+          <h1 className={pageTitle}>Log</h1>
+        </header>
+      )}
       <View query={run} what="this run's log">
         {(r) => <Log cluster={cluster} answer={r} />}
       </View>
@@ -44,14 +51,14 @@ function Log({ cluster, answer }: { cluster: string; answer: RunAnswer }): React
   return (
     <>
       <header className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-sm">
-        <WayBack fallback={cronJobRunsOfDay} />
-        <Link
-          to={cronJobRunsOfDay}
-          className={`font-mono text-accent hover:underline ${focusRing}`}
-          title="This CronJob's runs that day"
-        >
-          {answer.namespace}/{answer.cronJob}
-        </Link>
+        <div className="flex max-w-full min-w-0 items-center gap-2">
+          <WayBack fallback={cronJobRunsOfDay} />
+          <h1 className={pageTitle}>
+            <Link to={cronJobRunsOfDay} className={`hover:underline ${focusRing}`} title="This CronJob's runs that day">
+              {answer.namespace}/{answer.cronJob}
+            </Link>
+          </h1>
+        </div>
         <Pill tone={STATUS_TONE[run.status] ?? ''}>{run.status}</Pill>
         <span className="text-xs text-muted tabular-nums">
           {moment(run.startedAt)}
