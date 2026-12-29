@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { ListHead, OldAnswer, Pending, TILES, Tower, TowerTile, Windowed, rank, useDeclarePageFacts, useUrlParameter, type TileFact, type Trouble } from '@kubetower/ui';
+import { ListHead, OldAnswer, Pending, TILES, Tower, TowerTile, Windowed, pageTitle, rank, useDeclarePageFacts, useUrlParameter, type TileFact, type Trouble } from '@kubetower/ui';
 
 import { CnpgProblem, clusterHref, overviewQuery, type Overview, type Summary } from './data';
 import { backupSays, clusterLevel, clusterSays, healthLevel, instances, plates } from './figures';
@@ -33,7 +33,7 @@ export function CnpgPage(): ReactNode {
         <Board overview={query.data} cluster={cluster} old={query.isError} stale={<OldAnswer query={query} />} />
       ) : (
         <>
-          {query.isError && !absent ? <ListHead title={TITLE} noun="clusters" one="cluster" total={null} /> : <h1 className="text-xl font-medium">{TITLE}</h1>}
+          {query.isError && !absent ? <ListHead title={TITLE} noun="clusters" one="cluster" total={null} /> : <h1 className={pageTitle}>{TITLE}</h1>}
           {query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="CloudNativePG's clusters" />}
         </>
       )}
