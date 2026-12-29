@@ -83,19 +83,19 @@ describe('the links to the tools\' own UIs', () => {
       [SETTINGS]: { body: { tool: 'auto', argoUrl: 'https://argo.test' } },
     });
     mount(APP_AT);
-    const link = await screen.findByRole('link', { name: 'Open guestbook in Argo CD' });
+    const link = await screen.findByRole('link', { name: 'Open guestbook in Argo CD (opens a new tab)' });
     expect(link.getAttribute('href')).toBe('https://argo.test/applications/argocd/guestbook');
     expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
   it('puts it on each tile too, beside the link that opens the page and not in it', async () => {
     stub({ [ARGO]: { body: argoRows }, [FLUX]: fluxAbsent, [SETTINGS]: { body: { tool: 'auto', argoUrl: 'https://argo.test' } } });
     mount();
-    const link = await screen.findByRole('link', { name: 'Open guestbook in Argo CD' });
+    const link = await screen.findByRole('link', { name: 'Open guestbook in Argo CD (opens a new tab)' });
     expect(link.getAttribute('href')).toBe('https://argo.test/applications/argocd/guestbook');
     expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link.parentElement?.closest('a')).toBeNull();
     expect([...document.querySelectorAll('[data-app="argocd/guestbook"] a')].map((a) => a === link)).toEqual([false, true]);
   });
@@ -125,10 +125,12 @@ describe('the links to the tools\' own UIs', () => {
       [SETTINGS]: { body: { tool: 'auto', fluxUrl: 'https://gitops.test' } },
     });
     mount();
-    const link = await screen.findByRole('link', { name: 'Open apps in Flux' });
+    const link = await screen.findByRole('link', { name: 'Open apps in Flux (opens a new tab)' });
     expect(link.getAttribute('href')).toBe('https://gitops.test/kustomization/details?clusterName=Default&name=apps&namespace=flux-system');
+    // The size of the row it stands in.
+    expect(link.classList.contains('text-xs')).toBe(true);
     expect(link.getAttribute('target')).toBe('_blank');
-    expect(screen.getByRole('link', { name: 'Open podinfo in Flux' }).getAttribute('href')).toContain('/helm_release/details?');
+    expect(screen.getByRole('link', { name: 'Open podinfo in Flux (opens a new tab)' }).getAttribute('href')).toContain('/helm_release/details?');
   });
 
   it('refuses to link an address that is not http or https', async () => {

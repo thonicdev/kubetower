@@ -4,6 +4,7 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import {
   ApiError,
   DataGrid,
+  ExternalLink,
   Failure,
   PageHeader,
   WayBack,
@@ -32,7 +33,6 @@ import { ResourceWhy } from './ArgoTab';
 import { unknownClusterOf } from './data';
 import { PAGE_PATH } from './extension';
 import { GrantRead } from './NextSteps';
-import { ExternalLink } from './ExternalLink';
 import { NoSuchCluster } from './NoSuchCluster';
 import { argoLink, settingsQuery } from './settings';
 import { ago, sourceLine } from './summary';
@@ -87,7 +87,7 @@ export function ApplicationPage(): ReactNode {
         actions={
           <span className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:pl-10">
             {argoUrl === undefined || query.data === undefined ? null : (
-              <ExternalLink href={argoLink(argoUrl, namespace, name)} label={`Open ${name} in Argo CD`}>
+              <ExternalLink className="text-xs" href={argoLink(argoUrl, namespace, name)} label={`Open ${name} in Argo CD`}>
                 Open in Argo CD
               </ExternalLink>
             )}
@@ -291,21 +291,11 @@ function Head({ cluster, app }: { cluster: string; app: ApplicationDetail }): Re
         )}
         {source === undefined ? null : (
           <>
-            {/* The repository opens where it lives, when it is an https address:
+            {/* The repository opens where it lives, when it is a web address:
                 an ssh or oci source has no page to open. */}
-            {app.source.repoURL?.startsWith('https://') === true ? (
-              <a
-                href={app.source.repoURL.replace(/\.git$/, '')}
-                target="_blank"
-                rel="noopener noreferrer"
-                title={source.title}
-                className={`text-accent hover:underline ${focusRing}`}
-              >
-                {source.text}
-              </a>
-            ) : (
-              <span title={source.title}>{source.text}</span>
-            )}
+            <ExternalLink href={app.source.repoURL?.replace(/\.git$/, '')} title={source.title}>
+              {source.text}
+            </ExternalLink>
             {sep}
           </>
         )}

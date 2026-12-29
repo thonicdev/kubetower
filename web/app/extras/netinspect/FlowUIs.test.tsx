@@ -195,7 +195,7 @@ describe('FlowUIButtons', () => {
   it('has no tunnel button where the console cannot forward, unless an address is configured', async () => {
     stub({ hubble: { tunnel: TUNNEL_HUBBLE }, whisker: { url: 'https://whisker.example.com' } }, false);
     mount();
-    const link = await screen.findByRole('link', { name: 'Whisker' });
+    const link = await screen.findByRole('link', { name: 'Whisker (opens a new tab)' });
     expect(link.getAttribute('href')).toBe('https://whisker.example.com');
     expect(screen.queryByRole('button', { name: 'Hubble UI' })).toBeNull();
   });
@@ -203,7 +203,7 @@ describe('FlowUIButtons', () => {
   it('uses the configured address, with the namespace, in a new tab, even with a tunnel to offer', async () => {
     stub({ hubble: { url: 'https://hubble.example.com/ui' } });
     mount('shop');
-    const link = await screen.findByRole('link', { name: 'Hubble UI' });
+    const link = await screen.findByRole('link', { name: 'Hubble UI (opens a new tab)' });
     expect(link.getAttribute('href')).toBe('https://hubble.example.com/ui?namespace=shop');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toContain('noopener');
@@ -224,13 +224,13 @@ describe('FlowUIButtons in the desktop window', () => {
     const fetch = stub({ hubble: { tunnel: TUNNEL_HUBBLE }, whisker: { tunnel: TUNNEL_WHISKER } }, true, true);
     mount('shop');
     fireEvent.click(await screen.findByRole('button', { name: 'Hubble UI' }));
-    const hubble = await screen.findByRole('link', { name: 'Hubble UI ↗' });
+    const hubble = await screen.findByRole('link', { name: 'Hubble UI (opens a new tab)' });
     expect(hubble.getAttribute('href')).toMatch(/:41000\/\?namespace=shop$/);
     expect(hubble.getAttribute('target')).toBe('_blank');
     await waitFor(() => expect(document.activeElement).toBe(hubble));
 
     fireEvent.click(screen.getByRole('button', { name: 'Whisker' }));
-    const whisker = await screen.findByRole('link', { name: 'Whisker ↗' });
+    const whisker = await screen.findByRole('link', { name: 'Whisker (opens a new tab)' });
     expect(whisker.getAttribute('href')).toMatch(/:41000\/$/);
     expect(whisker.getAttribute('target')).toBe('_blank');
 
