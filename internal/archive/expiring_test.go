@@ -11,6 +11,12 @@ import (
 // tenDays is an archive holding one event a day for ten days, today included.
 func tenDays(t *testing.T, s Settings) *Archive {
 	t.Helper()
+	a, _ := tenDaysAt(t, s)
+	return a
+}
+
+func tenDaysAt(t *testing.T, s Settings) (*Archive, *clock) {
+	t.Helper()
 	a, c := newArchive(t, Settings{Enabled: true, RetentionDays: 30})
 	c.add(-9 * 24 * time.Hour)
 	for i := range 10 {
@@ -24,7 +30,34 @@ func tenDays(t *testing.T, s Settings) *Archive {
 	if _, err := a.SetSettings(s); err != nil {
 		t.Fatal(err)
 	}
-	return a
+	return a, c
+}
+
+// A change saved shortly before midnight is pruned the day after: the days said
+// are the ones that prune deletes, one more than the asking's own day has.
+func TestTheDaysCountedAreThoseOfTheNextPrune(t *testing.T) {
+	a, c := tenDaysAt(t, Settings{Enabled: true, RetentionDays: 30})
+	now := c.now().UTC()
+	c.add(time.Date(now.Year(), now.Month(), now.Day(), 23, 30, 0, 0, time.UTC).Sub(now))
+	a.noteNextPrune()
+	c.add(20 * time.Minute)
+	for _, one := range []struct{ days, want int }{{9, 1}, {3, 7}} {
+		to := Settings{Enabled: true, RetentionDays: one.days}
+		if said, _, err := a.Expiring(to); err != nil || len(said) != one.want {
+			t.Errorf("a retention of %d days said %v (%v), want %d", one.days, said, err, one.want)
+		}
+	}
+	said, _, err := a.Expiring(Settings{Enabled: true, RetentionDays: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.SetSettings(Settings{Enabled: true, RetentionDays: 3}); err != nil {
+		t.Fatal(err)
+	}
+	c.add(40 * time.Minute)
+	if pruned, err := a.Prune(); err != nil || !slices.Equal(pruned.Days, said) {
+		t.Errorf("the prune deleted %v (%v), and %v had been said", pruned.Days, err, said)
+	}
 }
 
 // What a person agrees to is what goes: the days Expiring counts, before the
@@ -83,6 +116,14 @@ func TestDaysAlreadyExpiredAskNothing(t *testing.T) {
 	}
 	if said, _, err := a.Expiring(Settings{Enabled: true, RetentionDays: 3}); err != nil || len(said) != 6 {
 		t.Errorf("a shorter retention said %v (%v), want the 6 the prune deletes", said, err)
+	}
+
+	// Shorter by a day nothing was written on: no further day would go.
+	if err := os.RemoveAll(a.dayDir(a.day(a.now().Add(-7 * 24 * time.Hour)))); err != nil {
+		t.Fatal(err)
+	}
+	if said, _, err := a.Expiring(Settings{Enabled: true, RetentionDays: 6}); err != nil || len(said) != 0 {
+		t.Errorf("a shorter retention that lets no further day go said %v (%v)", said, err)
 	}
 }
 

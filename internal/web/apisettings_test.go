@@ -318,6 +318,11 @@ func TestAChangeThatDeletesDaysSaysWhich(t *testing.T) {
 		!facts.Destructive || facts.Confirmation == nil {
 		t.Errorf("three days said %+v", facts)
 	}
+	// A value the save refuses is refused, never asked about first.
+	none := 0
+	if facts, err := settings.PreviewGeneral(api.SettingsWrite{RetentionDays: &none}); err != nil || facts != nil {
+		t.Errorf("a retention of 0 days said %+v (%v)", facts, err)
+	}
 	store.expiring, store.expiringErr = nil, errors.New("input/output error")
 	if facts, err := settings.PreviewGeneral(write); err == nil || facts != nil {
 		t.Errorf("an archive that could not be read said %+v and no error", facts)

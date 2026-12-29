@@ -130,13 +130,16 @@ func expiredDays(existing []string, cutoff, today string) []string {
 // Expiring is the days the next prune would delete under next, oldest first,
 // with the bytes they hold: what a person agrees to before next is saved.
 //
+// The days are those of the hour the prune runs at, not of the asking: one
+// saved shortly before midnight UTC is pruned the day after.
+//
 // It is empty where next deletes nothing the settings in force would not have
 // deleted anyway, and while next has the archive off, which stops the prune.
 // It removes nothing.
 func (a *Archive) Expiring(next Settings) (days []string, bytes int64, err error) {
 	next = next.normalised()
 	a.mu.RLock()
-	current, root, forceOff := a.settings.normalised(), a.root, a.forceOff
+	current, root, forceOff, at := a.settings.normalised(), a.root, a.forceOff, a.nextPrune
 	a.mu.RUnlock()
 	if root == "" || forceOff || !next.Enabled {
 		return nil, 0, nil
@@ -148,10 +151,12 @@ func (a *Archive) Expiring(next Settings) (days []string, bytes int64, err error
 	if err != nil {
 		return nil, 0, err
 	}
-	now := a.now()
-	today := a.day(now)
-	doomed := expiredDays(existing, cutoffDay(now, next.RetentionDays), today)
-	if current.Enabled && len(doomed) == len(expiredDays(existing, cutoffDay(now, current.RetentionDays), today)) {
+	if now := a.now(); at.Before(now) {
+		at = now // not scheduled yet, or due
+	}
+	today := a.day(at)
+	doomed := expiredDays(existing, cutoffDay(at, next.RetentionDays), today)
+	if current.Enabled && len(doomed) == len(expiredDays(existing, cutoffDay(at, current.RetentionDays), today)) {
 		return nil, 0, nil
 	}
 	for _, day := range doomed {

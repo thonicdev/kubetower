@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import { ApiError, previewClear, runClear, type ActOutcome, type ConfirmationPlan } from '../../api';
 import { btnDanger, btnPrimary } from '../../components/buttons';
@@ -107,6 +107,8 @@ function useSave(onSaved?: () => void): {
   send: (write: SettingsWrite) => void;
   pending: boolean;
   saved: boolean;
+  /** Takes a refusal off the screen, once what it refused is no longer asked. */
+  forget: () => void;
   below: ReactNode;
 } {
   const cache = useQueryClient();
@@ -128,16 +130,19 @@ function useSave(onSaved?: () => void): {
   const applied = save.data?.applied;
   // The first answer that carries a plan is the question, not a failure; a
   // second one is, and its line is the dialog's.
-  const refused = save.isError && asked === undefined && planOf(save.error) === undefined;
+  const failed = save.isError && planOf(save.error) === undefined;
   return {
     send: (write) => {
       if (!save.isPending) save.mutate({ write });
     },
     pending: save.isPending,
-    saved: save.isSuccess,
+    saved: save.isSuccess && applied?.persisted !== false,
+    forget: () => {
+      if (save.isError) save.reset();
+    },
     below: (
       <>
-        {refused ? <Refused error={save.error} /> : null}
+        {failed && asked === undefined ? <Refused error={save.error} /> : null}
         {applied?.persisted === false ? (
           <p role="status" data-persisted="false" className="pb-1 text-xs wrap-anywhere text-warn">
             {applied.note ?? 'In effect, and not written down.'}
@@ -148,7 +153,8 @@ function useSave(onSaved?: () => void): {
             title="Delete older days?"
             plan={asked.plan}
             pending={save.isPending}
-            error={save.isError && save.variables.token !== undefined ? reason(save.error) : null}
+            binding
+            error={failed || (save.isError && save.variables.token !== undefined) ? reason(save.error) : null}
             onCancel={() => {
               setAsked(undefined);
               save.reset();
@@ -182,16 +188,23 @@ function ArchiveControls({
   const [picked, setPicked] = useState<number | undefined>(undefined);
   const events = useSave();
   const capture = useSave();
+  const [kept, setKept] = useState(0);
+  const field = useRef<HTMLSelectElement>(null);
   const retention = useSave(() => {
     setPicked(undefined);
+    setKept((times) => times + 1);
   });
+  // Save goes once its value is kept, and the keyboard was on it.
+  useEffect(() => {
+    if (kept > 0 && document.activeElement === document.body) field.current?.focus({ preventScroll: true });
+  }, [kept]);
   const on = general.archiveEnabled === true;
   const logs = general.captureLogs === true;
   return (
     <>
       <SettingLine
         name="Keep cluster events"
-        tip="Turning it off stops writing and discards nothing"
+        tip="Turning it off also turns off Capture pod output, and deletes nothing"
         below={events.below}
         data-setting="archiveEnabled"
       >
@@ -244,11 +257,13 @@ function ArchiveControls({
         {/* The list always holds the value in force (the server inserts it): a
             select that cannot show what is set would send another one. */}
         <select
+          ref={field}
           name="retentionDays"
           aria-label="Keep them for"
           value={picked ?? days}
           onChange={(event) => {
             setPicked(Number(event.target.value));
+            retention.forget();
           }}
           className={`${FIELD} ${focusRing}`}
         >

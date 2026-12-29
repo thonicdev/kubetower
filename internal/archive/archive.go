@@ -283,6 +283,8 @@ type Archive struct {
 	complainedAt  time.Time
 	lastPrune     time.Time
 	lastPruneNote string
+	// nextPrune is when the schedule prunes next, zero before it has started.
+	nextPrune time.Time
 	// logsSuspended is the whole-archive ceiling, separate from writable: it is
 	// not a disk failure, and gating on writable would let a chatty sink keep
 	// re-arming the cooldown and starve event recording.
@@ -603,6 +605,7 @@ func (a *Archive) loop(ctx context.Context) {
 
 	ticker := time.NewTicker(pruneInterval)
 	defer ticker.Stop()
+	a.noteNextPrune()
 	for {
 		select {
 		case <-ctx.Done():
@@ -610,12 +613,22 @@ func (a *Archive) loop(ctx context.Context) {
 		case <-a.stopped:
 			return
 		case <-ticker.C:
+			// Before the prune reads the settings: a change saved meanwhile
+			// was counted for a later one, which deletes no less.
+			a.noteNextPrune()
 			if _, err := a.Prune(); err != nil {
 				a.logf("archive: prune: %v", err)
 			}
 			a.RefreshUsage()
 		}
 	}
+}
+
+// noteNextPrune writes down that the schedule prunes again in one interval.
+func (a *Archive) noteNextPrune() {
+	a.mu.Lock()
+	a.nextPrune = a.now().Add(pruneInterval)
+	a.mu.Unlock()
 }
 
 // Close stops the pruner and closes every open log sink. Safe to call more than

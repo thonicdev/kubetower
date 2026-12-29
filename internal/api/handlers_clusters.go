@@ -377,6 +377,8 @@ func (a *API) saveSettings(w http.ResponseWriter, r *http.Request) {
 		missing(w, "a settings store")
 		return
 	}
+	a.settingsWrite.Lock()
+	defer a.settingsWrite.Unlock()
 	loses, err := a.deps.Settings.PreviewGeneral(body.SettingsWrite)
 	if err != nil {
 		fail(w, err)
