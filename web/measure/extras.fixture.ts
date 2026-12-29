@@ -238,7 +238,7 @@ const ARGOCD_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
 const ARGOCD_APP = { namespace: 'argocd', name: 'storefront-checkout-europe-west' };
 /** As long as a name made by a generator gets. */
 const ARGOCD_LONG = 'storefront-checkout-europe-west-payments-reconciliation-preview';
-const argocdApp = (name: string): Readonly<Record<string, ExtraAnswer>> => ({
+const argocdApp = (name: string, over: Partial<ApplicationDetail> = {}): Readonly<Record<string, ExtraAnswer>> => ({
   ...ARGOCD_ANSWERS,
   [`${base('argocd')}applications/${ARGOCD_APP.namespace}/${name}`]: {
     ...ARGOCD_APP,
@@ -257,8 +257,20 @@ const argocdApp = (name: string): Readonly<Record<string, ExtraAnswer>> => ({
       { group: 'apps', kind: 'Deployment', namespace: 'shop', name: 'checkout-api', status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'deployments' },
       { kind: 'Service', namespace: 'shop', name: 'checkout-api', status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'services' },
     ],
+    ...over,
   } satisfies ApplicationDetail,
 });
+/** Its resources and its server named as long as they get, and a health message holding a digest. */
+const ARGOCD_LONG_PARTS: Partial<ApplicationDetail> = {
+  healthMessage: `Back-off pulling image "registry.example.com/shop/checkout-api@sha256:${'0a1b2c3d'.repeat(8)}"`,
+  destination: { server: 'https://a1b2c3d4e5f60718293a4b5c6d7e8f90.gr7.eu-west-3.clusters.example.com:6443', namespace: 'shop-checkout-preview' },
+  resources: [
+    { group: 'apps', kind: 'Deployment', namespace: 'shop-checkout-preview', name: ARGOCD_LONG, status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'deployments' },
+    { group: 'gateway.example.com', kind: 'BackendTrafficPolicyAttachment', namespace: 'shop-checkout-preview', name: `${ARGOCD_LONG}-retries`, status: 'OutOfSync', health: 'Progressing', requiresPruning: true },
+    { group: 'admissionregistration.k8s.io', kind: 'ValidatingAdmissionPolicyBinding', name: 'storefrontcheckouteuropewestpaymentsreconciliationpreview', status: 'OutOfSync', requiresPruning: true },
+    { kind: 'Service', namespace: 'shop-checkout-preview', name: ARGOCD_LONG, status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'services' },
+  ],
+};
 
 /* -------------------------------------------------------------------------- */
 /* KubeCron                                                                    */
@@ -1922,7 +1934,7 @@ const ARGOCD_FLUX_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
 export const EXTRA_SCENES = {
   'extra-argocd': { key: 'argocd', answers: ARGOCD_ANSWERS },
   'extra-argocd-app': { key: 'argocd', answers: argocdApp(ARGOCD_APP.name), at: `x/argocd/applications/${ARGOCD_APP.namespace}/${ARGOCD_APP.name}` },
-  'extra-argocd-app-long': { key: 'argocd', answers: argocdApp(ARGOCD_LONG), at: `x/argocd/applications/${ARGOCD_APP.namespace}/${ARGOCD_LONG}` },
+  'extra-argocd-app-long': { key: 'argocd', answers: argocdApp(ARGOCD_LONG, ARGOCD_LONG_PARTS), at: `x/argocd/applications/${ARGOCD_APP.namespace}/${ARGOCD_LONG}` },
   'extra-argocd-neither': { key: 'argocd', answers: ARGOCD_NEITHER_ANSWERS },
   'extra-argocd-flux': { key: 'argocd', answers: ARGOCD_FLUX_ANSWERS },
   'extra-kubecron': { key: 'kubecron', answers: KUBECRON_ANSWERS },

@@ -40,8 +40,7 @@ for (const [what, hasTouch, side, width] of [['a mouse', false, 32, 1280], ['a f
         expect(drawn).toMatchObject({ before: true, left: true, over: [] });
         expect(Math.round(drawn.width)).toBeGreaterThanOrEqual(side);
         expect(Math.round(drawn.height)).toBeGreaterThanOrEqual(side);
-        // The table of an application's resources is wider than the smallest phone, whatever is above it.
-        expect(await (scene === 'extra-argocd-app' ? pastHeader(page) : sideways(page))).toBe(0);
+        expect(await sideways(page)).toBe(0);
       });
     }
   });
