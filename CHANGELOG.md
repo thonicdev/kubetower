@@ -47,9 +47,9 @@ its short title there.
   - One title for the pages of the extras, never cut (#1007).
   - One icon on each link of an extra that leaves the console. An address that is
     not http or https is written as text (#1008).
-- **On a phone, the buttons are drawn smaller, and a finger still has 44 px.** So
-  are `Refresh`, the tabs, the filter box, and the buttons of a dialog and of an
-  object (#1038, #1046, #1004, #1005). <!-- highlight -->
+- **On a phone, the buttons are drawn smaller, and a finger still has 44 px of
+  height.** So are `Refresh`, the tabs, the filter box, and the buttons of a dialog
+  and of an object (#1038, #1046, #1004, #1005). <!-- highlight -->
 - **The archive asks before it deletes days.** A shorter retention, or the archive
   turned back on over older days, first says how many days go and which. A script
   that sends such a change to `PUT /api/settings` is answered 409 with that plan,
