@@ -3,10 +3,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { mountApp } from '../../testing/harness';
-import { releaseOf } from './McpTile';
+import { releaseOf } from './McpLine';
 
 /**
- * Settings › General's MCP tile: drawn where the console has the switch, off
+ * Settings › General's MCP server line: drawn where the console has the switch, off
  * until turned on, and absent where it has none.
  */
 
@@ -73,7 +73,7 @@ async function drawn(): Promise<HTMLElement> {
   return tile() as HTMLElement;
 }
 
-describe('the MCP tile', () => {
+describe('the MCP server line', () => {
   it('is drawn off on the desktop, with no sentence under it', async () => {
     serve({ status: 200, body: { available: true, enabled: false } });
     mountApp('/settings/general?cluster=prod');
@@ -81,7 +81,6 @@ describe('the MCP tile', () => {
     const card = await drawn();
     expect(card.getAttribute('data-on')).toBe('false');
     expect(theSwitch().getAttribute('aria-checked')).toBe('false');
-    expect(card.querySelector('[data-mcp-state]')?.textContent).toBe('Off');
     expect(card.querySelector('p')).toBeNull();
     // Read-only, with the one write it makes named: proposals, kept for review.
     const pills = [...card.querySelectorAll('[data-pill]')].map((pill) => pill.textContent);
@@ -145,7 +144,7 @@ describe('the MCP tile', () => {
       expect(theSwitch().getAttribute('aria-checked')).toBe('true');
     });
     expect(sent).toEqual([{ enabled: true }]);
-    expect(tile()?.querySelector('[data-mcp-state]')?.textContent).toBe('On');
+    expect(tile()?.getAttribute('data-on')).toBe('true');
   });
 
   it('says a refused write in the console words, and stays off', async () => {

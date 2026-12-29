@@ -330,6 +330,8 @@ func (fakeSettings) Settings() Settings {
 	}
 }
 
+func (fakeSettings) PreviewGeneral(SettingsWrite) (*PlanFacts, error) { return nil, nil }
+
 func (f fakeSettings) SaveGeneral(SettingsWrite) (Settings, error) {
 	out := f.Settings()
 	// **`persisted: false` is not a failure**, and the fixture carries that arm
