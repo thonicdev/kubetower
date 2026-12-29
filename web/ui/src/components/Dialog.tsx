@@ -181,7 +181,7 @@ export function Dialog({
             <h2 id={titleId} className="text-lg font-medium">
               {title}
             </h2>
-            {showClose && <CloseButton onClick={onClose} label={closeLabel} escape={takesEscape} />}
+            {showClose && <CloseButton size="dialog" onClick={onClose} label={closeLabel} escape={takesEscape} />}
           </div>
 
           <div

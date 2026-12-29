@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { btnSecondary } from './buttons';
+import { smallTouch } from './smallTouch';
 
 export interface RefreshButtonProps {
   /** A read is under way: the arrow turns and the button waits. */
@@ -32,7 +33,7 @@ export function RefreshButton({ reading, onRefresh, disabled = false, title, cla
       disabled={disabled || reading}
       aria-busy={reading}
       title={title}
-      className={`${btnSecondary} shrink-0 whitespace-nowrap ${className}`}
+      className={`${btnSecondary} ${smallTouch} shrink-0 whitespace-nowrap ${className}`}
     >
       <svg
         aria-hidden="true"

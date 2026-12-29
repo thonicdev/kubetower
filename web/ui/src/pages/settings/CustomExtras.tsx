@@ -7,6 +7,7 @@ import { Dialog } from '../../components/Dialog';
 import { DialogFoot } from '../../components/DialogFoot';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
+import { smallTouch } from '../../components/smallTouch';
 import { focusRingTight } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
 import {
@@ -391,7 +392,7 @@ function AboutDialog({
         <DialogFoot
           cancel={{ label: 'Close', onClick: onClose }}
           start={
-            <button type="button" onClick={onRemove} disabled={pending} data-custom-about-remove="" className={btnDanger}>
+            <button type="button" onClick={onRemove} disabled={pending} data-custom-about-remove="" className={`${btnDanger} ${smallTouch}`}>
               Remove
             </button>
           }

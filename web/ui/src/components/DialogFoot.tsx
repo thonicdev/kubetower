@@ -2,6 +2,7 @@ import type { ReactNode, Ref } from 'react';
 
 import { btnSecondary } from './buttons';
 import { dialogFoot } from './Dialog';
+import { smallTouchRow } from './smallTouch';
 
 export interface DialogFootProps {
   /** The way back: `Cancel`, or the word that stands for it. */
@@ -34,11 +35,11 @@ export interface DialogFootProps {
  * another question, and the dialog's own (`focus`, `data-dialog-focus`).
  *
  * The row wraps, for a long act on a narrow phone: each button keeps its words
- * and its height.
+ * and its height, small under a finger too.
  */
 export function DialogFoot({ cancel, cancelRef, children, start, still = false, className = '' }: DialogFootProps): ReactNode {
   return (
-    <div data-dialog-foot="" className={`flex flex-wrap items-center justify-end gap-2 ${still ? '' : dialogFoot} ${className}`}>
+    <div data-dialog-foot="" className={`flex flex-wrap items-center justify-end gap-2 ${smallTouchRow} ${still ? '' : dialogFoot} ${className}`}>
       {start === undefined || start === null ? null : <div className="mr-auto flex min-w-0 items-center gap-2">{start}</div>}
       <button
         ref={cancelRef}

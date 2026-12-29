@@ -1,8 +1,9 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
+import { touchFaults } from './touch';
 
 /* The button that reads a page again, under a finger, on every extra's page
- * that has one: as high and as wide as a finger needs, whole on the narrowest
+ * that has one: small, with a finger's 44px past the drawing, whole on the narrowest
  * phone, and the same width while it reads. */
 const PAGES = [
   'argocd',
@@ -47,7 +48,9 @@ for (const scene of [...PAGES, 'console-kubecron-job']) {
     await expect(button.locator('svg')).toBeVisible();
     const rest = await button.boundingBox();
     expect(Math.round(rest?.width ?? 0)).toBeGreaterThanOrEqual(44);
-    expect(Math.round(rest?.height ?? 0)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(rest?.height ?? 0)).toBe(32);
+    await button.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    expect(await touchFaults(button)).toEqual([]);
     expect((rest?.x ?? 0) + (rest?.width ?? 0)).toBeLessThanOrEqual(320);
     // No answer comes any more, so the read stays under way.
     await page.evaluate(() => {
