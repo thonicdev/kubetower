@@ -88,14 +88,18 @@ const TABS = [
 ] as const;
 
 /** One tab: the look of `Tabs`, on a link. A finger's 44 px are past the
- *  drawing. On the narrowest phone the five are smaller, to stay on one line,
- *  and the room above them makes up for it. */
+ *  drawing. On the narrowest phone the five are smaller and share the line, to
+ *  stay on one whatever the font, and the room above them makes up for it. */
 const TAB =
   'relative shrink-0 border-b-2 px-2 py-1.5 text-sm whitespace-nowrap md:px-3 pointer-coarse:min-w-11 ' +
   'max-[389px]:px-1.5 ' + // style-allow: the phones between, whose five tabs need 20 px less for one line
-  'max-[359px]:min-w-0! max-[359px]:px-1 max-[359px]:text-xs max-[359px]:after:-top-2.25! ' + // style-allow: the narrowest phones, under the theme's first step
+  'max-[359px]:min-w-0! max-[359px]:px-0.5 max-[359px]:text-xs max-[359px]:after:-top-2.25! ' + // style-allow: the narrowest phones, under the theme's first step
   'pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-top-1.25 ' +
   `pointer-coarse:after:-bottom-1.75 pointer-coarse:after:content-[''] ${focusRing}`;
+
+const TABS_ROW =
+  'relative z-1 flex flex-wrap border-b border-line md:gap-x-1 pointer-coarse:gap-y-3 ' +
+  'max-[359px]:justify-between'; // style-allow: the narrowest phones, as for TAB
 
 type TabKey = (typeof TABS)[number]['key'];
 
@@ -164,7 +168,7 @@ export function SettingsPage(): ReactNode {
 
       {tab === 'about' ? null : <UpdateBanner />}
 
-      <nav aria-label="Settings sections" className="relative z-1 flex flex-wrap border-b border-line md:gap-x-1 pointer-coarse:gap-y-3">
+      <nav aria-label="Settings sections" className={TABS_ROW}>
         {drawn.map((each) => (
           <NavLink
             key={each.key}

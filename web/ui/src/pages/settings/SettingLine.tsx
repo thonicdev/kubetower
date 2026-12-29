@@ -64,7 +64,8 @@ export function SettingLine({
   return (
     <div className="border-t border-line/50 py-1.5 text-sm first-of-type:border-t-0" {...data}>
       <div className={`flex min-h-7 items-center justify-between gap-x-3 gap-y-1 pointer-coarse:min-h-11 ${wide ? 'max-sm:flex-wrap' : ''}`}>
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+        {/* A badge wider than its room wraps: it is never cut. */}
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 [&_[data-pill]]:whitespace-normal">
           {tip === undefined ? <span className="min-w-0 wrap-break-word">{name}</span> : <DetailTip text={tip}>{name}</DetailTip>}
           {badge}
         </span>

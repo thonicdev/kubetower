@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { mountApp, stubFetch } from '../../testing/harness';
@@ -10,7 +10,16 @@ import { mountApp, stubFetch } from '../../testing/harness';
  * lead somewhere, with the chosen cluster and the way back, and a screen has one
  * update button.
  */
+const shown = vi.fn();
+beforeEach(() => {
+  shown.mockClear();
+  // jsdom lays nothing out and has no scrollIntoView.
+  Element.prototype.scrollIntoView = function scrolled(this: Element): void {
+    shown(this.getAttribute('data-settings'));
+  };
+});
 afterEach(() => {
+  Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
   vi.unstubAllGlobals();
   resetKeyboardStack();
 });
@@ -63,6 +72,9 @@ describe('an old address of Settings', () => {
       });
       expect(router.state.location.search).toBe('?cluster=prod');
       expect(router.state.location.hash).toBe(hash);
+      await waitFor(() => {
+        expect(document.querySelector(now === 'about' ? '[data-about]' : '[data-columns-kind="pods"]')).not.toBeNull();
+      });
     });
 
     it(`/settings/${old} keeps the way back`, async () => {
@@ -80,25 +92,16 @@ describe('an old address of Settings', () => {
   }
 
   it('brings the columns on the screen, and General does not without it', async () => {
-    const shown = vi.fn();
-    const was = Element.prototype.scrollIntoView;
-    Element.prototype.scrollIntoView = function scrolled(this: Element): void {
-      shown(this.getAttribute('data-settings'));
-    };
-    try {
-      serve();
-      const { router } = mountApp('/settings/general');
-      await waitFor(() => {
-        expect(document.querySelector('[data-columns-kind="pods"]')).not.toBeNull();
-      });
-      expect(shown).not.toHaveBeenCalledWith('columns');
-      await router.navigate('/settings/columns');
-      await waitFor(() => {
-        expect(shown).toHaveBeenCalledWith('columns');
-      });
-    } finally {
-      Element.prototype.scrollIntoView = was;
-    }
+    serve();
+    const { router } = mountApp('/settings/general');
+    await waitFor(() => {
+      expect(document.querySelector('[data-columns-kind="pods"]')).not.toBeNull();
+    });
+    expect(shown).not.toHaveBeenCalledWith('columns');
+    await router.navigate('/settings/columns');
+    await waitFor(() => {
+      expect(shown).toHaveBeenCalledWith('columns');
+    });
   });
 });
 

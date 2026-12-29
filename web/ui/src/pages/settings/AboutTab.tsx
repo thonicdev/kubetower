@@ -225,7 +225,7 @@ function UpdateLine({ update }: { update: NonNullable<Settings['info']['update']
             </p>
           )}
           <div
-            className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 empty:hidden pointer-coarse:py-1.5"
+            className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 empty:hidden pointer-coarse:gap-y-2 pointer-coarse:py-1.5"
             data-update-action=""
           >
             {newer ? <Release url={update.releaseUrl} /> : null}
