@@ -36,12 +36,12 @@ for (const width of [320, 390, 820, 1280]) {
 }
 
 for (const width of [320, 390]) {
-  test(`at ${String(width)}, the buttons of About take a finger`, async ({ page }) => {
+  test(`at ${String(width)}, the buttons of About and the release's link take a finger`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     for (const step of ['idle', 'ready', 'failed']) {
       await page.goto(`/?scene=console-update-${step}`);
       await page.locator(`${CARD} [data-update]`).waitFor();
-      const buttons = page.locator(`${CARD} button`);
+      const buttons = page.locator(`${CARD} :is(button, [data-release])`);
       expect(await buttons.count(), step).toBeGreaterThan(2);
       expect(await touchFaults(buttons), step).toEqual([]);
     }

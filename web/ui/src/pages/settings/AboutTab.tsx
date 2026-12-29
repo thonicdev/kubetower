@@ -251,6 +251,14 @@ function UpdateLine({ update }: { update: NonNullable<Settings['info']['update']
   );
 }
 
+/** A finger's 44 px are past the drawing. On the narrowest phones the link has
+ *  a line of its own over the button: at its left, clear of Check now, it
+ *  reaches further up than down. */
+const RELEASE =
+  'relative text-xs text-accent hover:underline pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-3.25 ' +
+  "pointer-coarse:after:content-[''] " +
+  'max-[359px]:mr-auto max-[359px]:after:-top-4.5! max-[359px]:after:-bottom-2!'; // style-allow: the narrowest phones, under the theme's first step
+
 /**
  * The release's page. `releaseUrl` is GitHub's `html_url` - the release page,
  * with its notes and its downloads, not a file - so the link says "View
@@ -265,7 +273,8 @@ function Release({ url }: { url: string | undefined }): ReactNode {
         href={release}
         target="_blank"
         rel="noopener noreferrer"
-        className={`text-xs text-accent hover:underline ${focusRing}`}
+        data-release=""
+        className={`${RELEASE} ${focusRing}`}
       >
         View release
       </a>

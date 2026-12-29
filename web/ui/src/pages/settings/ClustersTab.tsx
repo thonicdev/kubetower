@@ -18,6 +18,7 @@ import { DetailTip } from '../../components/DetailTip';
 import { FilterBox } from '../../components/FilterBox';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
+import { smallTouch } from '../../components/smallTouch';
 import { bodyCell, headCell, HEAD_ROW, PAD, ROW, TABLE } from '../../components/tableLook';
 import { useMedia } from '../../components/useWindowFacts';
 import { announce } from '../../shell/announce';
@@ -189,9 +190,9 @@ function Unread<T>({ what, query }: { what: 'contexts' | 'clusters'; query: UseQ
     </>
   );
   return (
-    <div role="alert" data-unread={what} className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1.5">
+    <div role="alert" data-unread={what} className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1.5 pointer-coarse:gap-y-2 pointer-coarse:py-2">
       <p className="flex items-center gap-2 text-bad">{why === '' ? line : <DetailTip text={why}>{line}</DetailTip>}</p>
-      <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()} className={`${btnSecondary} pointer-coarse:min-h-11`}>
+      <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()} className={`${btnSecondary} ${smallTouch}`}>
         Try again
       </button>
     </div>

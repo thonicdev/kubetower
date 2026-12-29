@@ -89,6 +89,7 @@ test.describe('under a finger', () => {
     await page.goto('/?scene=settings-clusters-unread-shared');
     await page.locator('[data-unread="clusters"]').waitFor();
     expect(await small(LIST)).toEqual([]);
+    expect(Math.round((await page.getByRole('button', { name: 'Try again' }).boundingBox())?.height ?? 0)).toBe(32);
     await page.goto('/?scene=settings-monitoring-none');
     await page.locator('[data-source-state="none"]').waitFor();
     await page.locator('[data-cluster-edit]').tap();
