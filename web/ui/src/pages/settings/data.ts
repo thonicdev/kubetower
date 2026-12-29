@@ -5,6 +5,7 @@ import { request, useCapabilities, useClusters, useExtensions, type Cluster, typ
 import type { components, paths } from '../../api/schema';
 import { arrange, onlyCluster } from '../../shell/clusterState';
 import { useProfileRead } from '../../shell/sharedCluster';
+import { askInTurn } from './askInTurn';
 
 /**
  * The console's own settings.
@@ -42,9 +43,12 @@ export function getSettings(signal?: AbortSignal): Promise<Settings> {
  * and "not said" are different instructions about keeping events, and a page
  * that posted its whole form on every save would turn one into the other the
  * first time a field failed to render.
+ *
+ * A write that deletes days of the archive is refused with a plan
+ * (`ApiError.plan`); `token` is that plan's, once it is agreed to.
  */
-export function saveSettings(write: SettingsWrite): Promise<Settings> {
-  return request<Settings>(path('/api/settings'), { method: 'PUT', body: write });
+export function saveSettings(write: SettingsWrite, token?: string): Promise<Settings> {
+  return request<Settings>(path('/api/settings'), { method: 'PUT', body: token === undefined ? write : { ...write, token } });
 }
 
 /**
@@ -163,16 +167,6 @@ function chosenCluster(shared: boolean, data: Parameters<typeof onlyCluster>[0],
   return shared ? onlyCluster(data)?.name : (listed.find((one) => one.name === asked) ?? listed[0])?.name;
 }
 
-/** The cluster Settings › General's Monitoring tile is about, with its label. */
-export function useSettingsCluster(): Cluster | undefined {
-  const shared = useCapabilities().data?.mode === 'shared';
-  const clusters = useClusters();
-  const [params] = useSearchParams();
-  const listed = clusters.data?.state === 'ok' ? arrange(clusters.data.items) : [];
-  const name = chosenCluster(shared, clusters.data, listed, params.get(CLUSTER_PARAM));
-  return listed.find((one) => one.name === name);
-}
-
 export type ExtraTab =
   | { readonly state: 'deciding' }
   | { readonly state: 'none' }
@@ -224,12 +218,21 @@ function metricsSourcePath(cluster: string): string {
   return path('/api/c/{cluster}/metrics/source').replace('{cluster}', encodeURIComponent(cluster));
 }
 
-/** One cluster's metrics source and what discovery answered with it. */
-export function useMetricsSource(cluster: string): UseQueryResult<MetricsSource> {
+/** The clusters asked for their metrics source at once: each one costs its API
+ *  server a discovery. */
+const sourceInTurn = askInTurn(3);
+
+/**
+ * One cluster's metrics source and what discovery answered with it. Asked only
+ * where `ask` says the cluster can answer, three clusters at a time, and dropped
+ * once nothing draws it.
+ */
+export function useMetricsSource(cluster: string, ask: boolean): UseQueryResult<MetricsSource> {
   return useQuery({
     queryKey: metricsSourceKey(cluster),
-    queryFn: ({ signal }) => request<MetricsSource>(metricsSourcePath(cluster), { signal }),
+    queryFn: ({ signal }) => sourceInTurn(signal, (one) => request<MetricsSource>(metricsSourcePath(cluster), { signal: one })),
     staleTime: 60_000,
+    enabled: ask,
   });
 }
 
@@ -243,8 +246,9 @@ export type MCPSettings = Schemas['MCPSettings'];
 export const mcpSettingsKey = ['settings', 'mcp'] as const;
 
 /** The `kubetower mcp` switch: whether this console has one, and its state. */
-export function useMCPSettings(): UseQueryResult<MCPSettings> {
+export function useMCPSettings(enabled = true): UseQueryResult<MCPSettings> {
   return useQuery({
+    enabled,
     queryKey: mcpSettingsKey,
     queryFn: ({ signal }) => request<MCPSettings>(path('/api/settings/mcp'), { signal }),
     staleTime: 60_000,

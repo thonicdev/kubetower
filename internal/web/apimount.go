@@ -1289,6 +1289,10 @@ func (a apiSettings) SaveGeneral(write api.SettingsWrite) (api.Settings, error) 
 			api.ErrNotInProfile)
 	}
 
+	// A value the archive refuses is a refusal: nothing was applied.
+	if err := generalAfter(a.s.archive, write).Validate(); err != nil {
+		return api.Settings{}, fmt.Errorf("%w: %s", api.ErrInvalid, firstLine(err.Error()))
+	}
 	applied, err := saveGeneral(a.s.archive, write)
 	out := settingsOf(a.s)
 	// The response carries the settings **as they now stand**, whatever happened
@@ -1299,6 +1303,56 @@ func (a apiSettings) SaveGeneral(write api.SettingsWrite) (api.Settings, error) 
 			firstLine(err.Error())
 	}
 	return out, nil
+}
+
+// PreviewGeneral is the days of the archive this write would have the next
+// cleanup delete, or nil where it deletes none.
+//
+// The days are read off the disk by the rule the cleanup applies
+// (archive.Expiring), so the figure a person agrees to is the one that goes.
+func (a apiSettings) PreviewGeneral(write api.SettingsWrite) (*api.PlanFacts, error) {
+	if a.s.archive == nil {
+		return nil, nil // SaveGeneral says why nothing can be saved
+	}
+	next := generalAfter(a.s.archive, write)
+	if next.Validate() != nil {
+		return nil, nil // SaveGeneral refuses it, and says why
+	}
+	days, size, err := a.s.archive.Expiring(next)
+	if err != nil {
+		return nil, fmt.Errorf("what this change would delete could not be read, so it was not saved: %w", err)
+	}
+	if len(days) == 0 {
+		return nil, nil
+	}
+	count := plural(len(days), "day", "days")
+	span := archiveDay(days[0])
+	if len(days) > 1 {
+		span += " to " + archiveDay(days[len(days)-1])
+	}
+	return &api.PlanFacts{
+		Verb: "delete",
+		// One target, as emptying the archive has. Its name carries the days, so
+		// a plan read over other days is not the same plan (sameFacts).
+		Targets: []api.PlanTarget{{
+			Kind: "archive", Name: count + ", " + span, Note: humanBytes(size),
+		}},
+		Count:        1,
+		Headline:     "The next cleanup deletes " + count + " of the archive.",
+		Button:       "Delete " + count,
+		Destructive:  true,
+		Irreversible: boolTrue(),
+		Confirmation: &api.Confirmation{Kind: "acknowledge"},
+	}, nil
+}
+
+// archiveDay is a day directory's name as a person reads it.
+func archiveDay(name string) string {
+	day, err := time.Parse("2006-01-02", name)
+	if err != nil {
+		return name
+	}
+	return day.Format("Jan 2, 2006")
 }
 
 func (a apiSettings) SaveNodeShell(want api.NodeShellSettings) (api.NodeShellSettings, error) {

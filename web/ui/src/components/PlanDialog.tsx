@@ -244,6 +244,7 @@ export function PlanDialog({
   onApply,
   onAlternative,
   onRenew,
+  binding = false,
   children,
 }: {
   title: string;
@@ -263,6 +264,9 @@ export function PlanDialog({
    *  reads "Ask again" and calls this instead, so nothing is opened on a spent
    *  plan. */
   onRenew?: (() => void) | undefined;
+  /** What is under way cannot be called back: until it has answered, the
+   *  dialog does not close. */
+  binding?: boolean;
   /** Preview the plan `facts.alternative` offers. */
   onAlternative?: (request: NonNullable<ConfirmationPlan['facts']['alternative']>['request']) => void;
   /** What the owner draws of the plan's own subject - an install's chart and
@@ -270,6 +274,10 @@ export function PlanDialog({
    *  never a sentence about the act: that is the server's. */
   children?: ReactNode;
 }): ReactNode {
+  const locked = binding && pending;
+  const close = (): void => {
+    if (!locked) onCancel();
+  };
   const facts = plan.facts;
   const gesture = facts.confirmation;
   // What was typed, and for which question. A fresh plan from a 409 keeps it
@@ -356,7 +364,7 @@ export function PlanDialog({
       key="plan"
       title={title}
       layer={KeyLayer.Confirm}
-      onClose={onCancel}
+      onClose={close}
       tone={facts.destructive === true ? 'danger' : 'default'}
     >
       <div className={`flex max-h-[70vh] min-w-0 flex-col gap-3 overflow-auto text-xs ${focusRoom}`}>
@@ -495,7 +503,8 @@ export function PlanDialog({
 
         <DialogFoot
           cancel={{
-            onClick: onCancel,
+            onClick: close,
+            disabled: locked,
             // Where the keyboard lands when there is nothing to type: the
             // dialog's first control otherwise, which on a delete is the
             // "Force delete" box - a reflex Space would tick it. Cancel is the

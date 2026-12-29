@@ -125,7 +125,7 @@ type Deps struct {
 	// Installer downloads and installs an update on the desktop (#47). Nil
 	// where nothing installs, and the routes are then not registered.
 	Installer UpdateInstaller
-	// MetricsSources is each cluster's metrics source (Settings › General).
+	// MetricsSources is each cluster's metrics source (Settings › Clusters).
 	// Nil where there is no metrics layer, and the routes are then not
 	// registered; its PUT only where the settings writes are.
 	MetricsSources MetricsSources
@@ -342,6 +342,9 @@ type Clusters interface {
 // here is enveloped.
 type SettingsStore interface {
 	Settings() Settings
+	// PreviewGeneral is what a write would have the archive's next cleanup
+	// delete, or nil where it deletes nothing.
+	PreviewGeneral(SettingsWrite) (*PlanFacts, error)
 	SaveGeneral(SettingsWrite) (Settings, error)
 	SaveNodeShell(NodeShellSettings) (NodeShellSettings, error)
 	// KubeconfigContexts is every context of every kubeconfig file read at

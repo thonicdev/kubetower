@@ -280,7 +280,7 @@ func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, a.deps.Settings.Settings())
 }
 
-// listKubeconfigContexts is Settings › General's list of contexts.
+// listKubeconfigContexts is Settings › Clusters's list of contexts.
 func (a *API) listKubeconfigContexts(w http.ResponseWriter, _ *http.Request) {
 	if a.deps.Settings == nil {
 		missing(w, "a settings store")
@@ -363,8 +363,13 @@ func (a *API) installUpdate(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, out)
 }
 
+// saveSettings writes the general settings.
+//
+// A write that would have the archive's next cleanup delete days is refused
+// with the plan of what goes, and saved once it comes back with that plan's
+// token: a client that knows nothing of the plan changes nothing.
 func (a *API) saveSettings(w http.ResponseWriter, r *http.Request) {
-	var body SettingsWrite
+	var body SettingsSave
 	if !decode(w, r, maxBody, &body) {
 		return
 	}
@@ -372,12 +377,39 @@ func (a *API) saveSettings(w http.ResponseWriter, r *http.Request) {
 		missing(w, "a settings store")
 		return
 	}
-	out, err := a.deps.Settings.SaveGeneral(body)
+	a.settingsWrite.Lock()
+	defer a.settingsWrite.Unlock()
+	loses, err := a.deps.Settings.PreviewGeneral(body.SettingsWrite)
 	if err != nil {
 		fail(w, err)
 		return
 	}
-	consoleWrite(r, "the archive's general settings were saved")
+	if loses != nil {
+		if body.Token == "" {
+			a.reissue(w, r, &plan{kind: planSettings, facts: *loses},
+				"this change deletes days of the archive, so it has to be confirmed")
+			return
+		}
+		agreed, ok := a.spendConfirmed(w, r, body.Token, planSettings, "", false)
+		if !ok {
+			return
+		}
+		if !sameFacts(agreed.facts, *loses) {
+			a.reissue(w, r, &plan{kind: planSettings, facts: *loses},
+				"the days this change deletes are not the ones that were confirmed")
+			return
+		}
+	}
+	out, err := a.deps.Settings.SaveGeneral(body.SettingsWrite)
+	if err != nil {
+		fail(w, err)
+		return
+	}
+	if loses != nil {
+		consoleWrite(r, "the archive's general settings were saved; the next cleanup deletes %s", loses.Targets[0].Name)
+	} else {
+		consoleWrite(r, "the archive's general settings were saved")
+	}
 	writeOK(w, out)
 }
 

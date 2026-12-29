@@ -1066,13 +1066,19 @@ paths:
         directory: a retention of seven days on a disk wiped at the next restart is
         a control that lies. The address then answers what an address that never
         existed answers - the contract's 404 - rather than a handler that refuses.
+
+        **A write that would delete days of the archive is confirmed first**: a
+        shorter retention, or the archive turned back on over days older than it.
+        Sent without a token it changes nothing and answers 409 `plan_changed` with
+        the plan: how many days go, and which. The same write with that plan's token
+        is saved, unless the days have changed since, which answers 409 again.
       parameters:
         - $ref: '#/components/parameters/RequestMarker'
       requestBody:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/SettingsWrite' }
+            schema: { $ref: '#/components/schemas/SettingsSave' }
       responses:
         '200':
           description: Written. The settings as they now stand.
@@ -1082,6 +1088,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
+        '409': { $ref: '#/components/responses/PlanStale' }
 
   /api/kubeconfig/contexts:
     get:
@@ -1089,7 +1096,7 @@ paths:
       tags: [clusters]
       summary: Every context of every kubeconfig file, file by file.
       description: >-
-        Settings › General's list. Every context each file declares, as read at
+        Settings › Clusters's list. Every context each file declares, as read at
         startup - the list the clusters were built from - in precedence order:
         the entry in force first, then each entry an earlier file shadows
         (`shadowed`), discarded whole by the merge. Its state and its place on
@@ -5679,6 +5686,20 @@ components:
           minimum: 0
           maximum: 3650
           description: One of `Settings.retentionChoices`. See there for why it is a choice.
+    SettingsSave:
+      type: object
+      description: >-
+        The general write: the members of `SettingsWrite` that change, and the
+        token of the plan where they delete days of the archive.
+      additionalProperties: false
+      properties:
+        archiveEnabled: { type: boolean }
+        captureLogs: { type: boolean }
+        retentionDays: { type: integer, minimum: 0, maximum: 3650 }
+        token:
+          type: string
+          maxLength: 512
+          description: The plan a 409 of this write carried, once it is agreed to.
 
     AuditTrail:
       type: object

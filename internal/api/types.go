@@ -517,6 +517,13 @@ type SettingsWrite struct {
 	RetentionDays *int `json:"retentionDays,omitempty"`
 }
 
+// SettingsSave is the body of the general write: the settings it changes, and
+// the token of the plan where they delete days of the archive.
+type SettingsSave struct {
+	SettingsWrite
+	Token string `json:"token,omitempty"`
+}
+
 // NodeShellSettings is its own write because it carries an image reference that
 // is validated differently from everything else on that page.
 type NodeShellSettings struct {
@@ -558,7 +565,7 @@ type KubeconfigShadow struct {
 }
 
 // KubeconfigContext is one context as one kubeconfig file declares it, for
-// Settings › General's list. Every file's entries, in precedence order: the
+// Settings › Clusters's list. Every file's entries, in precedence order: the
 // entry in force first, then each one an earlier file shadows.
 type KubeconfigContext struct {
 	Name    string `json:"name"`

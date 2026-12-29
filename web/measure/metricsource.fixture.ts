@@ -1,4 +1,4 @@
-// Settings › General's Monitoring tile, one scene per answer, on the desktop
+// The metrics of Settings › Clusters, one scene per answer, on the desktop
 // and under the server profile. Every name is made up.
 
 const SETTINGS = {
@@ -33,7 +33,7 @@ const CLUSTERS = {
   ],
 };
 
-/** What prod-eu's Monitoring tile reads, one per case. */
+/** What prod-eu's row reads, one per case. */
 const CASES: Readonly<Record<string, Record<string, unknown>>> = {
   // Discovery found Prometheus: the badge alone.
   prometheus: {

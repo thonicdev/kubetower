@@ -200,8 +200,12 @@ func settingsInfoOf(s *Server) api.SettingsInfo {
 // nil is "not mentioned", never `false`. The retention is clamped by the archive,
 // whose bound it is.
 func saveGeneral(store Archives, write api.SettingsWrite) (archive.Settings, error) {
-	current := store.Settings()
-	next := current
+	return store.SetSettings(generalAfter(store, write))
+}
+
+// generalAfter is the archive's settings once write is applied to them.
+func generalAfter(store Archives, write api.SettingsWrite) archive.Settings {
+	next := store.Settings()
 	if write.ArchiveEnabled != nil {
 		next.Enabled = *write.ArchiveEnabled
 	}
@@ -211,7 +215,12 @@ func saveGeneral(store Archives, write api.SettingsWrite) (archive.Settings, err
 	if write.RetentionDays != nil {
 		next.RetentionDays = *write.RetentionDays
 	}
-	return store.SetSettings(next)
+	if !next.Enabled && write.CaptureLogs == nil {
+		// Turning the archive off takes the capture off with it: the archive
+		// refuses one without the other, and this write named only the first.
+		next.Logs = false
+	}
+	return next
 }
 
 // appliedNote is the sentence about what the write did: the retention was
