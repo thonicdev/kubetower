@@ -29,6 +29,12 @@ type Go = (next: Record<string, string>) => void;
 export function Lists({ overview, flows, ask, list, go }: { overview: Overview; flows?: Flows | undefined; ask: Ask; list: ListKey; go: Go }): ReactNode {
   // Sent on Enter: the server answers it.
   const [typed, setTyped] = useState(ask.q);
+  // The address changes it too: a workload of the drawing, or Back.
+  const [asked, setAsked] = useState(ask.q);
+  if (asked !== ask.q) {
+    setAsked(ask.q);
+    setTyped(ask.q);
+  }
   const tab = (key: ListKey, label: string, count: number) => {
     const on = list === key || (key === 'policies' && list === 'idle') || (key === 'namespaces' && list === 'deny');
     return (
