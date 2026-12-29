@@ -176,7 +176,7 @@ export function ExtraSwitch({
         aria-disabled={pending || undefined}
         onClick={pending ? undefined : onToggle}
         data-extra-switch={on ? 'on' : 'off'}
-        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50 ${finger ? 'pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-3' : ''} ${focusRingTight} ${
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50 ${finger ? 'pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1.25 pointer-coarse:after:-inset-y-3.25' : ''} ${focusRingTight} ${
           on ? (unusable ? 'border-line bg-muted/40' : 'border-ok bg-ok/60') : 'border-line bg-panel-2'
         }`}
       >

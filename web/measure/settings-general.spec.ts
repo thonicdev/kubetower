@@ -56,11 +56,12 @@ test.describe('under a finger', () => {
         // A name whose detail is a tap away is text; its own size is DetailTip's.
         if (el.closest('[data-detail-tip]') !== null) continue;
         const box = el.getBoundingClientRect();
-        // What takes the press, the invisible margin around a switch included.
+        // What takes the press, the invisible margin around a switch included:
+        // it is placed from inside the border.
         const reach = getComputedStyle(el, '::after');
         const more = reach.position === 'absolute' && reach.content !== 'none';
-        const w = more ? box.width - parseFloat(reach.left) - parseFloat(reach.right) : box.width;
-        const h = more ? box.height - parseFloat(reach.top) - parseFloat(reach.bottom) : box.height;
+        const w = more ? el.clientWidth - parseFloat(reach.left) - parseFloat(reach.right) : box.width;
+        const h = more ? el.clientHeight - parseFloat(reach.top) - parseFloat(reach.bottom) : box.height;
         if (w < 43.5 || h < 43.5) out.push(`${el.tagName} ${el.getAttribute('aria-label') ?? el.textContent}: ${String(w)}x${String(h)}`);
       }
       return { out, count: controls.length };
