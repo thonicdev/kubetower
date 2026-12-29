@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { btnToggle, focusRing, objectPath } from '@kubetower/ui';
+import { btnToggle, focusRing, objectPath, ViewChoice } from '@kubetower/ui';
 
 import { WINDOWS, ago, sinceFirstSeen, type Answer, type Cause, type Section, type Window } from './data';
 
@@ -166,22 +166,7 @@ export function Sources({ answer }: { answer: Answer }): ReactNode {
 
 /** The window, 15 minutes to 3 hours, as a row of buttons. */
 export function WindowPicker({ window, onWindow }: { window: Window; onWindow: (w: Window) => void }): ReactNode {
-  return (
-    <div role="group" aria-label="Window" className="flex overflow-hidden rounded-md border border-line">
-      {WINDOWS.map((w) => (
-        <button
-          key={w}
-          type="button"
-          data-window={w}
-          aria-pressed={window === w}
-          onClick={() => onWindow(w)}
-          className={`px-2.5 py-1 text-xs tabular-nums ${window === w ? 'bg-panel-2 text-fg' : 'bg-panel text-muted hover:bg-panel-2'} ${focusRing}`}
-        >
-          {WINDOW_WORD[w]}
-        </button>
-      ))}
-    </div>
-  );
+  return <ViewChoice label="Window" items={WINDOWS.map((w) => ({ key: w, label: WINDOW_WORD[w] }))} value={window} onPick={onWindow} />;
 }
 
 /** Namespace, type and kind: the controls over the list. */

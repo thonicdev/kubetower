@@ -51,6 +51,7 @@ export function CustomExtraPage(): ReactNode {
     <div className="flex min-w-0 flex-col" data-custom-page={extra.id}>
       <PageHeader
         heading="h1"
+        extra
         kind="Custom extra"
         name={extra.name}
         cluster={cluster}

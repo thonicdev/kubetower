@@ -121,6 +121,7 @@ export {
 export { Breakable } from './components/Breakable';
 export { Remedy, type RemedyProps } from './components/Remedy';
 export { FilterBox, type FilterBoxProps } from './components/FilterBox';
+export { ViewChoice, type ViewChoiceItem } from './components/ViewChoice';
 export { ColumnMenu, type ColumnMenuProps } from './components/ColumnMenu';
 export { TableMenu, type TableMenuProps } from './components/TableMenu';
 export { SelectionBar } from './components/SelectionBar';
@@ -148,6 +149,7 @@ export { formatInstant, formatClock, shortDuration } from './components/instant'
 // kind, the name and the namespace. One header, so an extra's sub-view and the
 // console's object page line up the same.
 export { PageHeader, BackArrow } from './components/PageHeader';
+export { pageTitle } from './components/pageTitle';
 export { WayBack, keepArrival } from './components/WayBack';
 
 // The tile, on the same argument once more: Settings → Extra draws one, and the

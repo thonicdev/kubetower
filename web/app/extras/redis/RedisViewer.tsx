@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ListHead, OldAnswer, Pending, Pill, TILES, TileGrid, TowerTile, Windowed, focusRing, rank, useDeclarePageFacts, useUrlParameter, type TileFact, type Trouble } from '@kubetower/ui';
+import { ListHead, OldAnswer, Pending, Pill, TILES, TileGrid, TowerTile, Windowed, focusRing, pageTitle, rank, useDeclarePageFacts, useUrlParameter, type TileFact, type Trouble } from '@kubetower/ui';
 
 import { inventoryQuery, type Deployment, type Health, type Inventory } from './data';
 import { HEALTH_LEVEL, Modules, modules } from './figures';
@@ -59,7 +59,7 @@ export function RedisViewer(): ReactNode {
   );
 }
 
-const TITLE = <h1 className="text-xl font-medium">Redis</h1>;
+const TITLE = <h1 className={pageTitle}>Redis</h1>;
 
 /** The one namespace the page is about, and the way back to all of them. */
 function Scope({ cluster, scope }: { cluster: string; scope: string }): ReactNode {

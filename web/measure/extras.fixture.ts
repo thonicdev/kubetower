@@ -21,7 +21,7 @@ import type {
 import type { Application } from '../app/extras/argocd/data';
 import type { Detail as CnpgDetail, Overview as CnpgOverview, PodAnswer as CnpgPod, Summary as CnpgSummary } from '../app/extras/cnpg/data';
 import type { View as ArgoReport } from '../app/extras/argocd/report';
-import type { Board, CronJob, HeatmapAnswer } from '../app/extras/kubecron/data';
+import type { Board, CronJob, HeatmapAnswer, RunAnswer } from '../app/extras/kubecron/data';
 import type { Applied, Bar as AdjustBar, Page as AdjustPage, Row as AdjustRow, WorkloadCard as AdjustWorkload } from '../app/extras/kubeadjust/data';
 import {
   CERTMANAGER_ISSUERS_AFTER,
@@ -399,6 +399,24 @@ export const KUBECRON_JOB = {
           })),
         },
       },
+      [`/x/${cluster}/kubecron/runs/run-0`]: {
+        run: { id: 'run-0', pod: `${name}-29460`, trigger: 'schedule', startedAt: at(4 * HOUR), status: 'succeeded', exitCode: 0, retryCount: 0, logSizeBytes: 212, durationMs: 95_000 },
+        namespace,
+        cronJob: name,
+        collector: COLLECTOR,
+        podExists: false,
+        log: {
+          lines: [
+            { at: at(4 * HOUR), text: 'level=info msg="export started" invoices=128' },
+            { at: at(4 * HOUR - 40_000), text: 'level=warn msg="slow answer from the archive" ms=1840' },
+            { at: at(4 * HOUR - 95_000), text: 'level=info msg="export done" written=128 skipped=0' },
+          ],
+          sizeBytes: 212,
+          expired: false,
+          truncated: false,
+          running: false,
+        },
+      } satisfies RunAnswer,
     };
   },
 };
@@ -893,6 +911,11 @@ const CART_PRIMARY: InstanceAnswer = {
 
 export const REDIS_INSTANCE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('redis')}instances/shop/cart-redis-master/6379`]: CART_PRIMARY,
+  // A string a program wrote: shown decoded, or as stored.
+  [`${base('redis')}instances/shop/cart-redis-master/6379/key?key=session%3Aab12`]: {
+    ...probeAnswer(REDIS_DOORS[0]!),
+    key: { name: 'session:ab12', type: 'string', ttl: '29m', length: 52, entries: [{ value: '{"user":"ada","cart":"cart:1042","items":3,"eur":true}' }] },
+  } satisfies InstanceAnswer,
   [`${base('redis')}services/shop/cart-redis-master`]: { namespace: 'shop', service: 'cart-redis-master', deployments: [CART] } satisfies ServiceAnswer,
 };
 
