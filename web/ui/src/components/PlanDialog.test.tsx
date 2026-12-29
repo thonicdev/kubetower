@@ -754,7 +754,7 @@ describe('one line about this object first, and the rest one click away', () => 
     const box = draw(podDelete());
 
     const pinned = box.querySelector('[data-pin]');
-    expect(pinned?.parentElement?.contains(commit(box))).toBe(true);
+    expect(pinned?.closest('[data-dialog-foot]')?.contains(commit(box))).toBe(true);
     expect(pinned?.getAttribute('title')).toContain('Pinned to resourceVersion 4242');
     expect(pinned?.getAttribute('aria-label')).toBe(pinned?.getAttribute('title'));
   });

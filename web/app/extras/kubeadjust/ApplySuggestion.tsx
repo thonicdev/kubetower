@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { CopyButton, Dialog, KeyLayer, Mark, btnPrimary, btnSecondary, dialogFoot, objectPath, type Level } from '@kubetower/ui';
+import { CopyButton, Dialog, DialogFoot, KeyLayer, Mark, btnPrimary, btnSecondary, objectPath, type Level } from '@kubetower/ui';
 
 import { KEY, applyChange, previewChange, problemCode, type Applied, type ApplyPin, type Row } from './data';
 
@@ -265,10 +265,7 @@ function Confirm({
             <CopyButton value={row.kubectl} label="Copy" />
           </div>
         )}
-        <div className={`flex flex-wrap justify-end gap-2 ${dialogFoot}`}>
-          <button type="button" className={btnSecondary} disabled={step.at === 'sending'} onClick={onClose}>
-            {step.at === 'done' || step.at === 'failed' ? 'Close' : 'Cancel'}
-          </button>
+        <DialogFoot cancel={{ label: step.at === 'done' || step.at === 'failed' ? 'Close' : 'Cancel', disabled: step.at === 'sending', onClick: onClose }}>
           {step.at === 'ready' || step.at === 'sending' ? (
             <button type="button" className={btnPrimary} disabled={step.at === 'sending'} onClick={() => onApply(step.seen)}>
               {restarts ? `Apply, restart ${pods(step.seen.pods)}` : 'Apply'}
@@ -284,7 +281,7 @@ function Confirm({
               Open {row.workloadKind}
             </Link>
           ) : null}
-        </div>
+        </DialogFoot>
       </div>
     </Dialog>
   );

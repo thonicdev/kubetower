@@ -12,7 +12,8 @@ import {
   type DataPanel,
 } from '../../api';
 import { CopyButton } from '../../components/CopyButton';
-import { Dialog, dialogFoot } from '../../components/Dialog';
+import { Dialog } from '../../components/Dialog';
+import { DialogFoot } from '../../components/DialogFoot';
 import { FindBar, FindButton, Marked, type Hit } from '../../components/FindBar';
 import { Icon } from '../../components/Icon';
 import { findRanges, useFind, type Range } from '../../components/useFind';
@@ -657,7 +658,7 @@ function Confirm({
           </p>
         ) : null}
 
-        <div className={`flex gap-2 ${dialogFoot}`}>
+        <DialogFoot cancel={{ onClick: onCancel }}>
           <button
             type="button"
             onClick={onApply}
@@ -666,14 +667,7 @@ function Confirm({
           >
             {pending ? 'Saving…' : 'Save'}
           </button>
-          <button
-            type="button"
-            onClick={onCancel}
-            className={btnSecondary}
-          >
-            Cancel
-          </button>
-        </div>
+        </DialogFoot>
       </div>
     </Dialog>
   );
