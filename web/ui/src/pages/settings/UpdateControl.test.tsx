@@ -192,7 +192,7 @@ describe('the banner and its one click', () => {
     // The server carries on to the install: no second request is the page's.
     c.now.install = { ...downloading, phase: 'installing' };
     await waitFor(() => {
-      expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
+      expect(control()?.querySelector('[data-update-step="installing"]') ?? null).not.toBeNull();
     });
     expect(c.sent).toEqual([{ method: 'POST', path: '/api/settings/update/download-and-restart', body: undefined }]);
   });
@@ -215,7 +215,7 @@ describe('the banner and its one click', () => {
       }
       if (step === 'failed') {
         expect(banner()?.textContent).toContain('does not match its signed sha256');
-        expect(banner()?.querySelector('[data-update-retry]')).not.toBeNull();
+        expect(banner()?.querySelector('[data-update-retry]') ?? null).not.toBeNull();
       }
       view.unmount();
       vi.unstubAllGlobals();
@@ -421,7 +421,7 @@ describe('the poll', () => {
       const c = console({ ...idle, phase: 'installing', version: '0.1.3' });
       mountApp('/settings/general');
       await waitFor(() => {
-        expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
+        expect(control()?.querySelector('[data-update-step="installing"]') ?? null).not.toBeNull();
       });
       await vi.advanceTimersByTimeAsync(INSTALL_TIMEOUT_MS);
       await waitFor(() => {
@@ -434,7 +434,7 @@ describe('the poll', () => {
 
       fireEvent.click(control()?.querySelector('[data-update-wait]') as Element);
       await waitFor(() => {
-        expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
+        expect(control()?.querySelector('[data-update-step="installing"]') ?? null).not.toBeNull();
       });
       // Retry waits again on a fresh clock and reads the settings: no second
       // install, which the server refuses outside ready.
@@ -578,12 +578,12 @@ describe('the install timeout', () => {
       const { router } = mountApp('/settings/about');
       const line = (): Element | null => document.querySelector('[data-update-action] [data-update-control]');
       await waitFor(() => {
-        expect(line()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
+        expect(line()?.querySelector('[data-update-step="installing"]') ?? null).not.toBeNull();
       });
       await pastTheTimeout();
       await waitFor(() => {
-        expect(control()?.querySelector('[data-update-step="timed-out"]')).not.toBeNull();
-        expect(line()?.querySelector('[data-update-step="timed-out"]')).not.toBeNull();
+        expect(control()?.querySelector('[data-update-step="timed-out"]') ?? null).not.toBeNull();
+        expect(line()?.querySelector('[data-update-step="timed-out"]') ?? null).not.toBeNull();
       });
       await router.navigate('/settings/general');
       await waitFor(() => {
@@ -596,8 +596,8 @@ describe('the install timeout', () => {
         expect(line()).not.toBeNull();
       });
       expect(line()?.querySelector('[data-update-step="installing"]')).toBeNull();
-      expect(line()?.querySelector('[data-update-step="timed-out"]')).not.toBeNull();
-      expect(control()?.querySelector('[data-update-step="timed-out"]')).not.toBeNull();
+      expect(line()?.querySelector('[data-update-step="timed-out"]') ?? null).not.toBeNull();
+      expect(control()?.querySelector('[data-update-step="timed-out"]') ?? null).not.toBeNull();
     } finally {
       vi.useRealTimers();
     }
@@ -611,11 +611,11 @@ describe('the install timeout', () => {
       const c = console(installing, () => ({ status: 200, body: installing }));
       mountApp('/settings/general');
       await waitFor(() => {
-        expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
+        expect(control()?.querySelector('[data-update-step="installing"]') ?? null).not.toBeNull();
       });
       await pastTheTimeout();
       await waitFor(() => {
-        expect(control()?.querySelector('[data-update-wait]')).not.toBeNull();
+        expect(control()?.querySelector('[data-update-wait]') ?? null).not.toBeNull();
       });
       c.now.install = ready;
       await clickWhenDrawn(() => control()?.querySelector('[data-update-wait]'));
@@ -624,7 +624,7 @@ describe('the install timeout', () => {
       });
       await clickWhenDrawn(() => banner()?.querySelector('[data-update-restart]'));
       await waitFor(() => {
-        expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
+        expect(control()?.querySelector('[data-update-step="installing"]') ?? null).not.toBeNull();
       });
       const polls = c.reads.filter((p) => p === '/api/settings/update').length;
       await vi.advanceTimersByTimeAsync(INSTALL_POLL_MS * 3);
@@ -651,11 +651,11 @@ describe('the install timeout, once the console answers', () => {
       );
       mountApp('/settings/about');
       await waitFor(() => {
-        expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
+        expect(control()?.querySelector('[data-update-step="installing"]') ?? null).not.toBeNull();
       });
       await pastTheTimeout();
       await waitFor(() => {
-        expect(control()?.querySelector('[data-update-step="timed-out"]')).not.toBeNull();
+        expect(control()?.querySelector('[data-update-step="timed-out"]') ?? null).not.toBeNull();
       });
       // On, then off again: by hand, Restart now is offered.
       const box = switchOf;
@@ -671,7 +671,7 @@ describe('the install timeout, once the console answers', () => {
       });
       await clickWhenDrawn(() => control()?.querySelector('[data-update-restart]'));
       await waitFor(() => {
-        expect(control()?.querySelector('[data-update-step="installing"]')).not.toBeNull();
+        expect(control()?.querySelector('[data-update-step="installing"]') ?? null).not.toBeNull();
       });
       await vi.advanceTimersByTimeAsync(INSTALL_POLL_MS * 2);
       expect(control()?.querySelector('[data-update-step="timed-out"]')).toBeNull();
@@ -935,7 +935,7 @@ describe('automatic updates (#122, #290)', () => {
     console({ ...ready, phase: 'downloading', done: 1024 * 1024, total: 4 * 1024 * 1024 });
     mountApp('/settings/about');
     await waitFor(() => {
-      expect(aboutControl()?.querySelector('[role="progressbar"]')).not.toBeNull();
+      expect(aboutControl()?.querySelector('[role="progressbar"]') ?? null).not.toBeNull();
     });
     expect(banner()).toBeNull();
   });

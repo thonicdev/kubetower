@@ -266,7 +266,7 @@ function Release({ url }: { url: string | undefined }): ReactNode {
         target="_blank"
         rel="noopener noreferrer"
         data-release=""
-        className={`text-xs text-accent hover:underline pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:border pointer-coarse:border-transparent ${smallTouch} ${focusRing}`}
+        className={`text-xs text-accent hover:underline pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:-mx-px pointer-coarse:border pointer-coarse:border-transparent ${smallTouch} ${focusRing}`}
       >
         View release
       </a>
