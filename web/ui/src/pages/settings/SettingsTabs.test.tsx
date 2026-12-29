@@ -115,9 +115,11 @@ describe('an old address of Settings', () => {
       serve();
       const answer = globalThis.fetch;
       let read: () => void = () => undefined;
-      const held = new Promise<void>((done) => {
-        read = done;
-      });
+      const hold = (): Promise<void> =>
+        new Promise<void>((done) => {
+          read = done;
+        });
+      let held = hold();
       let reads = 0;
       vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
         if (String(input).startsWith('/api/preferences')) {
@@ -141,10 +143,13 @@ describe('an old address of Settings', () => {
       await vi.advanceTimersByTimeAsync(60_000);
       shown.mockClear();
       const before = reads;
+      held = hold();
       window.dispatchEvent(new Event('visibilitychange'));
       await waitFor(() => {
         expect(reads).toBeGreaterThan(before);
       });
+      await vi.advanceTimersByTimeAsync(1_000);
+      read();
       await vi.advanceTimersByTimeAsync(1_000);
       expect(shown).not.toHaveBeenCalled();
     } finally {
