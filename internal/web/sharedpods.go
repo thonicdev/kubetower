@@ -28,7 +28,18 @@ const (
 	// sharedPodsTTL is how long one read of the pods serves, from its start.
 	sharedPodsTTL = 45 * time.Second
 	// sharedPodsEntries is how many are held: people times clusters.
-	sharedPodsEntries = 8
+	sharedPodsEntries = 4
+)
+
+// Variables so a test need not reach them with real pods, nor wait.
+var (
+	// sharedPodsBytes is the most one read holds, about 20,000 ordinary pods:
+	// what all of them hold stays under 128 MiB.
+	sharedPodsBytes = 32 << 20
+	// sharedPodsRows is the most pods one read holds, the console's own bound.
+	sharedPodsRows = resources.MaxRows
+	// sharedPodsLater runs a function after a while.
+	sharedPodsLater = safego.AfterFunc
 )
 
 var sharedPodsGVR = schema.GroupVersionResource{Version: "v1", Resource: "pods"}
@@ -41,8 +52,8 @@ type sharedPods struct {
 	client *cluster.Client
 	json   []byte
 	ends   []int
-	// tooMany is true past resources.MaxRows: nothing is held, and each reader
-	// reads for itself.
+	// tooMany is true past sharedPodsRows or sharedPodsBytes: nothing is held,
+	// and each reader reads for itself.
 	tooMany bool
 }
 
@@ -113,7 +124,7 @@ func (h host) listShared(r *http.Request, client *cluster.Client, q extension.Li
 	_, _, err = access.List(r.Context(), h.s.gate, client.Context, question, nil, func(ctx context.Context) ([]struct{}, error) {
 		read := func() (*sharedPods, error) {
 			// Dropped once it has expired, asked for again or not.
-			safego.AfterFunc("the shared pods, once expired", sharedPodsTTL+time.Second, h.s.pods.Sweep)
+			sharedPodsLater("the shared pods, once expired", sharedPodsTTL+time.Second, h.s.pods.Sweep)
 			return readSharedPods(ctx, client)
 		}
 		var err error
@@ -164,7 +175,9 @@ func (h host) listShared(r *http.Request, client *cluster.Client, q extension.Li
 	return page, true, nil
 }
 
-// readSharedPods reads every pod page by page, keeping podFields of each.
+// readSharedPods reads every pod page by page, keeping podFields of each. It
+// stops as soon as they are too many to hold: at the first page, where the API
+// server says how many are left, by the weight of those already read.
 func readSharedPods(ctx context.Context, client *cluster.Client) (*sharedPods, error) {
 	out := &sharedPods{client: client}
 	opts := metav1.ListOptions{Limit: resources.PageSize}
@@ -182,7 +195,11 @@ func readSharedPods(ctx context.Context, client *cluster.Client) (*sharedPods, e
 			out.ends = append(out.ends, len(out.json))
 			page.Items[i] = unstructured.Unstructured{}
 		}
-		if len(out.ends) > resources.MaxRows {
+		pods := len(out.ends)
+		if left := page.GetRemainingItemCount(); left != nil {
+			pods += int(*left)
+		}
+		if pods > sharedPodsRows || len(out.json)/max(len(out.ends), 1)*pods > sharedPodsBytes {
 			return &sharedPods{client: client, tooMany: true}, nil
 		}
 		if opts.Continue = page.GetContinue(); opts.Continue == "" {

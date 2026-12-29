@@ -27,6 +27,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/metrics"
+	"github.com/thonicdev/kubetower/internal/resources"
 )
 
 // podCluster plays an API server: its objects by list path, and how often its
@@ -36,6 +37,8 @@ type podCluster struct {
 	objects map[string][]any
 	lists   atomic.Int32
 	fail    atomic.Bool
+	// unsaid is a server that does not say how many are left after a page.
+	unsaid bool
 }
 
 func newPodCluster(t *testing.T, objects map[string][]any) *podCluster {
@@ -73,6 +76,9 @@ func newPodCluster(t *testing.T, objects map[string][]any) *podCluster {
 			if limit > 0 && from+limit < to {
 				to = from + limit
 				metadata["continue"] = strconv.Itoa(to)
+				if !c.unsaid {
+					metadata["remainingItemCount"] = len(items) - to
+				}
 			}
 			answer(200, map[string]any{"kind": "List", "apiVersion": "v1", "metadata": metadata, "items": items[from:to]})
 			return
@@ -321,6 +327,29 @@ func TestAFailedReadOfTheSharedPodsIsNotHeld(t *testing.T) {
 	wantPods(t, s, r, "prod", "shop/a")
 }
 
+// The read itself has its pods dropped once they expire, asked for again or not.
+func TestTheReadHasItsPodsDroppedOnceExpired(t *testing.T) {
+	was := sharedPodsLater
+	t.Cleanup(func() { sharedPodsLater = was })
+	var after time.Duration
+	var drop func()
+	sharedPodsLater = func(_ string, d time.Duration, f func()) *time.Timer {
+		after, drop = d, f
+		return nil
+	}
+	at := ticking()
+	s, _ := sharing(t, at, roleBindings, map[string]*podCluster{"prod": podsNamed(t, "a")})
+	wantPods(t, s, inRoundAs(rita(), "one"), "prod", "shop/a")
+	if drop == nil || s.pods.Len() != 1 {
+		t.Fatalf("%d reads held, and nothing set to drop them", s.pods.Len())
+	}
+	at.advance(after)
+	drop()
+	if s.pods.Len() != 0 {
+		t.Errorf("the pods are still held %s after their read", after)
+	}
+}
+
 // Held pods serve for sharedPodsTTL, and Sweep lets them go without a lookup.
 func TestSharedPodsAreDroppedOnceExpired(t *testing.T) {
 	prod := podsNamed(t, "a")
@@ -348,21 +377,46 @@ func TestSharedPodsAreDroppedOnceExpired(t *testing.T) {
 	}
 }
 
-// Past resources.MaxRows nothing is served from the held read: each extra
-// reads for itself, with its own bounds.
+// Past the most pods or the most bytes nothing is held: each extra reads for
+// itself, with its own bounds, and the read that found out went no further than
+// it had to.
 func TestTooManyPodsAreNotShared(t *testing.T) {
-	prod := podsNamed(t, "a")
-	s, _ := sharing(t, ticking(), roleBindings, map[string]*podCluster{"prod": prod})
-	client, err := s.clusters.Client("prod")
-	if err != nil {
-		t.Fatal(err)
+	names := make([]string, 3*resources.PageSize)
+	for i := range names {
+		names[i] = "p" + strconv.Itoa(i)
 	}
-	r := inRoundAs(rita(), "one")
-	_, _ = s.pods.Read(r, "prod", "", func() (*sharedPods, error) { return &sharedPods{client: client, tooMany: true}, nil })
-	wantPods(t, s, r, "prod", "shop/a")
-	wantPods(t, s, r, "prod", "shop/a")
-	if n := prod.lists.Load(); n != 2 {
-		t.Errorf("%d lists, want one for each read", n)
+	rows, bytes := sharedPodsRows, sharedPodsBytes
+	t.Cleanup(func() { sharedPodsRows, sharedPodsBytes = rows, bytes })
+	for name, c := range map[string]struct {
+		rows, bytes int
+		unsaid      bool
+		pages       int32 // of the read that is thrown away
+		shared      bool
+	}{
+		"as many as are held":              {len(names), bytes, false, 3, true},
+		"too many pods":                    {len(names) - 1, bytes, false, 1, false},
+		"too many bytes":                   {rows, 50 * len(names), false, 1, false},
+		"too many pods, the count unsaid":  {resources.PageSize, bytes, true, 2, false},
+		"too many bytes, the count unsaid": {rows, 100 * resources.PageSize, true, 2, false},
+	} {
+		sharedPodsRows, sharedPodsBytes = c.rows, c.bytes
+		prod := podsNamed(t, names...)
+		prod.unsaid = c.unsaid
+		s, _ := sharing(t, ticking(), roleBindings, map[string]*podCluster{"prod": prod})
+		r := inRoundAs(rita(), "one")
+		want := c.pages
+		for range 2 {
+			got, _, err := podsGiven(t, s, r, "prod")
+			if err != nil || len(got) != len(names) {
+				t.Fatalf("%s: %d pods, %v", name, len(got), err)
+			}
+			if !c.shared {
+				want += 6 // its own read, in pages of its own
+			}
+		}
+		if n := prod.lists.Load(); n != want {
+			t.Errorf("%s: %d pages read, want %d", name, n, want)
+		}
 	}
 }
 
