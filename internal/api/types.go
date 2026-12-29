@@ -517,6 +517,13 @@ type SettingsWrite struct {
 	RetentionDays *int `json:"retentionDays,omitempty"`
 }
 
+// SettingsSave is the body of the general write: the settings it changes, and
+// the token of the plan where they delete days of the archive.
+type SettingsSave struct {
+	SettingsWrite
+	Token string `json:"token,omitempty"`
+}
+
 // NodeShellSettings is its own write because it carries an image reference that
 // is validated differently from everything else on that page.
 type NodeShellSettings struct {

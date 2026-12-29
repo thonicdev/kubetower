@@ -138,6 +138,7 @@ export function ExtraSwitch({
   focusFirst = false,
   pending = false,
   unusable = false,
+  finger = false,
 }: {
   on: boolean;
   label: string;
@@ -151,6 +152,8 @@ export function ExtraSwitch({
   pending?: boolean;
   /** On, and unavailable on the picked cluster: drawn neutral, not green. */
   unusable?: boolean;
+  /** On a line of its own: 44 px each way to a finger, drawn the same. */
+  finger?: boolean;
 }): ReactNode {
   // Said once a write has landed, and then as the listing read again has it.
   const [said, setSaid] = useState(false);
@@ -173,7 +176,7 @@ export function ExtraSwitch({
         aria-disabled={pending || undefined}
         onClick={pending ? undefined : onToggle}
         data-extra-switch={on ? 'on' : 'off'}
-        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50 ${focusRingTight} ${
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-wait aria-disabled:opacity-50 ${finger ? 'pointer-coarse:after:absolute pointer-coarse:after:-inset-x-1 pointer-coarse:after:-inset-y-3' : ''} ${focusRingTight} ${
           on ? (unusable ? 'border-line bg-muted/40' : 'border-ok bg-ok/60') : 'border-line bg-panel-2'
         }`}
       >

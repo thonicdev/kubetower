@@ -42,7 +42,7 @@ import (
 // reads as a mistake in the page rather than as the setting, and a test that only
 // looked for membership would have passed over it.
 
-// archiveStub is the six methods `Archives` declares, with the three this file
+// archiveStub is the methods `Archives` declares, with the three this file
 // reads answered from fields.
 type archiveStub struct {
 	settings archive.Settings
@@ -56,6 +56,9 @@ type archiveStub struct {
 	cleared     int
 	clearErr    error
 	clearResult archive.PruneResult
+
+	expiring    []string
+	expiringErr error
 }
 
 func (a *archiveStub) Status() archive.Status     { return a.status }
@@ -80,6 +83,9 @@ func (a *archiveStub) Clear() (archive.PruneResult, error) {
 		return archive.PruneResult{}, a.clearErr
 	}
 	return a.clearResult, nil
+}
+func (a *archiveStub) Expiring(archive.Settings) ([]string, int64, error) {
+	return a.expiring, 3 << 20, a.expiringErr
 }
 func (a *archiveStub) CapturesLogs() bool { return a.settings.Logs }
 func (a *archiveStub) LogWriter(string, string, string, string) io.WriteCloser {
@@ -264,6 +270,57 @@ func TestASaveThatSaysNothingAboutAFieldDoesNotReassertItsZero(t *testing.T) {
 	}
 	if !store.saved.Enabled {
 		t.Error("a write that said nothing about the archive switch turned it off")
+	}
+}
+
+// The archive refuses a capture without itself, so turning it off takes the
+// capture along: refused, the switch would not turn off at all.
+func TestTurningTheArchiveOffTurnsTheCaptureOff(t *testing.T) {
+	store := filledArchive()
+	store.settings.Logs = true
+	if _, err := (apiSettings{&Server{archive: store}}).SaveGeneral(api.SettingsWrite{ArchiveEnabled: boolOf(false)}); err != nil {
+		t.Fatal(err)
+	}
+	if store.saved == nil || store.saved.Enabled || store.saved.Logs {
+		t.Errorf("saved %+v, want both off", store.saved)
+	}
+}
+
+// A value the archive refuses is a refusal, not "in effect until a restart".
+func TestAValueTheArchiveRefusesIsARefusal(t *testing.T) {
+	store := filledArchive()
+	store.settings.Enabled = false
+	_, err := (apiSettings{&Server{archive: store}}).SaveGeneral(api.SettingsWrite{CaptureLogs: boolOf(true)})
+	if !errors.Is(err, api.ErrInvalid) || store.saved != nil {
+		t.Errorf("the capture on over an archive that is off: %v, saved %+v", err, store.saved)
+	}
+}
+
+// The plan of a change that deletes days says how many, and which.
+func TestAChangeThatDeletesDaysSaysWhich(t *testing.T) {
+	store := filledArchive()
+	settings := apiSettings{&Server{archive: store}}
+	days := 3
+	write := api.SettingsWrite{RetentionDays: &days}
+
+	if facts, err := settings.PreviewGeneral(write); err != nil || facts != nil {
+		t.Errorf("nothing to delete, and it said %+v (%v)", facts, err)
+	}
+	store.expiring = []string{"2026-09-06"}
+	if facts, _ := settings.PreviewGeneral(write); facts == nil ||
+		facts.Headline != "The next cleanup deletes 1 day of the archive." || facts.Button != "Delete 1 day" ||
+		facts.Targets[0].Name != "1 day, Sep 6, 2026" || facts.Targets[0].Note != "3.0 MiB" {
+		t.Errorf("one day said %+v", facts)
+	}
+	store.expiring = []string{"2026-09-06", "2026-09-07", "2026-09-09"}
+	if facts, _ := settings.PreviewGeneral(write); facts == nil ||
+		facts.Targets[0].Name != "3 days, Sep 6, 2026 to Sep 9, 2026" ||
+		!facts.Destructive || facts.Confirmation == nil {
+		t.Errorf("three days said %+v", facts)
+	}
+	store.expiring, store.expiringErr = nil, errors.New("input/output error")
+	if facts, err := settings.PreviewGeneral(write); err == nil || facts != nil {
+		t.Errorf("an archive that could not be read said %+v and no error", facts)
 	}
 }
 
