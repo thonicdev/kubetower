@@ -18,6 +18,7 @@ import {
   Windowed,
   Tabs,
   tabPanel,
+  FilterBox,
 } from '@kubetower/ui';
 
 import {
@@ -183,14 +184,7 @@ function Board({ overview, cluster }: { overview: Overview; cluster: string }): 
           ) : null}
           {ns === '' ? null : <Chip label={`ns ${ns}`} onClear={() => toggle('ns', ns)} />}
           {image === '' ? null : <Chip label={image} onClear={() => toggle('image', image)} />}
-          <input
-            type="search"
-            aria-label="Filter workloads"
-            placeholder="Filter"
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-            className={`ml-auto w-56 rounded-md border border-line bg-bg px-2 py-1 text-xs ${focusRing}`}
-          />
+          <FilterBox name="workloads" value={typed} label="Filter workloads" placeholder="Filter" onChange={setTyped} className="sm:ml-auto" />
         </div>
         <WorkloadTable key={`${tile}|${image}|${q}|${ns}`} rows={rows} cluster={cluster} read={overview.read} />
       </section>

@@ -192,6 +192,7 @@ export function ListToolbar({
               onChange={typeFilter}
               label={`Filter ${page?.label ?? kind ?? 'this list'}`}
               placeholder="search all columns, or app=api"
+              short="search"
               title={FILTER_SYNTAX}
               /* Settling for as long as the rows are not the answer to what is
                  typed: while the typing settles, and then while the previous

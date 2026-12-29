@@ -1,6 +1,6 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
-import { HEAD_ROW, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, focusRing, headCell } from '@kubetower/ui';
+import { HEAD_ROW, Pending, Pill, ROW, TABLE, bodyCell, btnSecondary, focusRing, headCell, FilterBox } from '@kubetower/ui';
 
 import { CellDetail, CellValue, Reach, cellLook, range } from './cells';
 import { rowsQuery, type PageKey, type TableRow, type Tables } from './data';
@@ -32,14 +32,7 @@ export function TableBrowser({ cluster, namespace, name, tables }: { cluster: st
         {tables.schemas.length > 1 ? (
           <Choice label="Schema" value={schema} options={['', ...tables.schemas]} onChange={setSchema} />
         ) : null}
-        <input
-          type="search"
-          aria-label="Find a table"
-          placeholder="table"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className={`min-w-0 flex-1 basis-32 rounded-md border border-line bg-panel-2 px-2 py-1 ${focusRing}`}
-        />
+        <FilterBox name="table" value={search} label="Find a table" placeholder="table" onChange={setSearch} fill className="flex-1 basis-32" />
         <Pill neutral="muted" title={tables.complete ? undefined : `The first ${String(tables.tables.length)} tables`}>
           {`${String(shown.length)}${tables.complete ? '' : '+'} tables`}
         </Pill>
