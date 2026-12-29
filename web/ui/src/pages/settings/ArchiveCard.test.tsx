@@ -76,7 +76,7 @@ const REFUSED: Reply = {
 };
 
 /** A console that keeps what it is sent, unless `refuse` answers instead. */
-function serve(kept: Partial<Kept> = {}, refuse: (body: Record<string, unknown>) => Reply | undefined = () => undefined): Record<string, unknown>[] {
+function serve(kept: Partial<Kept> = {}, refuse: (body: Record<string, unknown>) => Reply | Promise<Reply> | undefined = () => undefined): Record<string, unknown>[] {
   const sent: Record<string, unknown>[] = [];
   const now: Kept = { general: { archiveEnabled: true, captureLogs: false, retentionDays: 7 }, image: 'busybox:1.36', ...kept };
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -88,6 +88,7 @@ function serve(kept: Partial<Kept> = {}, refuse: (body: Record<string, unknown>)
       const body = JSON.parse(String(init.body)) as Record<string, unknown>;
       sent.push(body);
       const no = refuse(body);
+      if (no instanceof Promise) return no.then((late) => json(late.status, late.body));
       if (no !== undefined) return json(no.status, no.body);
       if (path === '/api/settings/nodeshell') {
         now.image = String(body.image);
@@ -225,7 +226,104 @@ describe('a refused save is said beside what changed', () => {
   });
 });
 
+describe('what a save leaves behind', () => {
+  it('a value not written down is said so, and never Saved', async () => {
+    const now = answer({ general: { archiveEnabled: true, captureLogs: false, retentionDays: 30 }, image: '' });
+    serve({}, () => ({ status: 200, body: { ...now, applied: { persisted: false, note: 'will not survive a restart' } } }));
+    mountApp('/settings/general');
+    const at = await line('retentionDays');
+    fireEvent.change(select(at), { target: { value: '30' } });
+    pressIn(at, 'Save');
+    await waitFor(() => {
+      expect(at.textContent).toContain('will not survive a restart');
+    });
+    expect(at.textContent).not.toContain('Saved');
+  });
+
+  it('a refusal goes once another value is picked', async () => {
+    serve({}, () => REFUSED);
+    mountApp('/settings/general');
+    const at = await line('retentionDays');
+    fireEvent.change(select(at), { target: { value: '30' } });
+    pressIn(at, 'Save');
+    await waitFor(() => {
+      expect(within(at).getByRole('alert').textContent).toContain('read-only');
+    });
+    fireEvent.change(select(at), { target: { value: '7' } });
+    await waitFor(() => {
+      expect(within(at).queryByRole('alert')).toBeNull();
+    });
+  });
+
+  it('gives the keyboard to the list once Save is gone', async () => {
+    serve();
+    mountApp('/settings/general');
+    const at = await line('retentionDays');
+    fireEvent.change(select(at), { target: { value: '30' } });
+    saveIn(at)?.focus();
+    pressIn(at, 'Save');
+    await waitFor(() => {
+      expect(document.activeElement).toBe(select(at));
+    });
+  });
+});
+
 describe('a write that deletes days is asked about first', () => {
+  it('cannot be called off once it is agreed to', async () => {
+    let settle: (reply: Reply) => void = () => undefined;
+    serve({}, (body) =>
+      body.token === undefined
+        ? stale('four', '4 days')
+        : new Promise<Reply>((resolve) => {
+            settle = resolve;
+          }),
+    );
+    mountApp('/settings/general');
+    const at = await line('retentionDays');
+    fireEvent.change(select(at), { target: { value: '3' } });
+    pressIn(at, 'Save');
+    const open = await asked();
+    const cancel = within(open).getByRole<HTMLButtonElement>('button', { name: 'Cancel' });
+    expect(cancel.disabled).toBe(false);
+    pressIn(open, 'Delete 4 days');
+    await waitFor(() => {
+      expect(cancel.disabled).toBe(true);
+    });
+    fireEvent.keyDown(document.body, { key: 'Escape' });
+    expect(dialog()).not.toBeNull();
+    settle(REFUSED);
+    await waitFor(() => {
+      expect(cancel.disabled).toBe(false);
+    });
+    pressIn(dialog(), 'Cancel');
+    await waitFor(() => {
+      expect(dialog()).toBeNull();
+    });
+  });
+
+  it('says when the plan could not be asked for again', async () => {
+    let first = true;
+    serve({}, () => {
+      if (!first) return REFUSED;
+      first = false;
+      const plan = stale('four', '4 days');
+      (plan.body as { plan: { expiresIn?: number } }).plan.expiresIn = 5;
+      return plan;
+    });
+    mountApp('/settings/general');
+    const at = await line('retentionDays');
+    fireEvent.change(select(at), { target: { value: '3' } });
+    pressIn(at, 'Save');
+    await asked();
+    await waitFor(() => {
+      expect(within(dialog() as HTMLElement).queryByRole('button', { name: 'Ask again' })).not.toBeNull();
+    });
+    pressIn(dialog(), 'Ask again');
+    await waitFor(() => {
+      expect(dialog()?.textContent).toContain('the state directory is read-only');
+    });
+  });
+
   const needsToken = (body: Record<string, unknown>): Reply | undefined =>
     body.token === 'four' ? undefined : stale('four', '4 days');
 
