@@ -289,7 +289,7 @@ const MORE = {
       file: 'sql.png',
       ready: ['[data-table-page] [data-window-rows] tbody tr'],
       async act(page) {
-        await page.click('[data-table-view="sql"]');
+        await page.click('[data-tab="sql"]');
         await page.fill('[data-statement]', 'SELECT status, count(*) AS orders, sum(total) AS revenue, max(created_at) AS last_order\nFROM public.orders\nGROUP BY status\nORDER BY orders DESC');
         await page.click('[data-run]');
         await page.waitForSelector('[data-sql-result]', { timeout: 15_000 });
@@ -302,7 +302,7 @@ const MORE = {
       alert: '[data-sql-error="statement_failed"]',
       ready: ['[data-table-page] [data-window-rows] tbody tr'],
       async act(page) {
-        await page.click('[data-table-view="sql"]');
+        await page.click('[data-tab="sql"]');
         // "totl" at character 22, where the fixture's error places it.
         await page.fill('[data-statement]', 'SELECT status,\n  sum(totl) AS revenue\nFROM public.orders\nGROUP BY status');
         await page.click('[data-run]');
@@ -315,7 +315,7 @@ const MORE = {
       file: 'sql-off.png',
       ready: ['[data-table-page] [data-window-rows] tbody tr'],
       async act(page) {
-        await page.click('[data-table-view="sql"]');
+        await page.click('[data-tab="sql"]');
         await page.waitForSelector('[data-sql-off]', { timeout: 15_000 });
         await page.mouse.move(2, 2);
       },
