@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { CloseButton, Dialog, applePlatform, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell } from '@kubetower/ui';
+import { CloseButton, Dialog, applePlatform, pageTitle, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell } from '@kubetower/ui';
 
 import { CellDetail, CellValue, Reach, cellLook, range } from './cells';
 import { CnpgProblem, SQL_OFF, checkStatement, getRows, runStatement, tableHref, type Cell, type Column, type Filter, type FilterOp, type Sort, type StatementAnswer } from './data';
@@ -60,7 +60,7 @@ export function TablePage(): ReactNode {
   return (
     <main className="flex h-full min-h-0 flex-col gap-2 p-4 max-sm:p-2" data-table-page={`${at.schema}.${at.table}`}>
       <div className="flex flex-wrap items-baseline gap-2">
-        <h1 className="font-mono text-base font-medium">
+        <h1 className={`${pageTitle} font-mono`}>
           {at.schema === 'public' ? null : <span className="text-muted">{at.schema}.</span>}
           {at.table}
         </h1>

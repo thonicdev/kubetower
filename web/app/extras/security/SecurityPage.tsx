@@ -11,6 +11,7 @@ import {
   RefreshButton,
   focusRing,
   headCell,
+  pageTitle,
   useDebounced,
   useDeclarePageFacts,
   useUrlParameter,
@@ -90,7 +91,7 @@ export function SecurityPage(): ReactNode {
   return (
     <div className="flex flex-col gap-4 p-4" data-security-page="" aria-busy={busy}>
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-medium whitespace-nowrap">Security Center</h1>
+        <h1 className={pageTitle}>Security Center</h1>
         <nav aria-label="Views" className="flex gap-1" data-views="">
           {VIEWS.map(([v, label]) => (
             <button

@@ -13,6 +13,7 @@ import {
   btnSecondary,
   focusRing,
   focusRingInside,
+  pageTitle,
   rank,
   trail,
   useDeclarePageFacts,
@@ -43,7 +44,7 @@ export function ClusterPage(): ReactNode {
           <header className="flex items-start gap-2.5">
             <WayBack fallback={listHref(cluster)} />
             <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
-              <h1 className="min-w-0 text-xl font-medium wrap-anywhere text-fg">{name}</h1>
+              <h1 className={pageTitle}>{name}</h1>
               <span className="wrap-anywhere">{namespace}</span>
             </div>
           </header>
@@ -69,7 +70,7 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
         <Tower plates={plates(s, state.data?.brokers)} old={state.isError} />
         <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 self-center text-xs text-muted max-sm:contents">
           <div className="contents max-sm:block max-sm:min-w-0 max-sm:grow max-sm:basis-16 max-sm:self-center">
-            <h1 className="min-w-0 text-xl font-medium wrap-anywhere text-fg">{s.name}</h1>
+            <h1 className={pageTitle}>{s.name}</h1>
             <span className="wrap-anywhere">{s.namespace}</span>
           </div>
           <div className="contents max-sm:order-last max-sm:flex max-sm:basis-full max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-3 max-sm:gap-y-0.5" data-cluster-facts="">

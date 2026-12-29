@@ -3,6 +3,7 @@ import { Link, type LinkProps } from 'react-router';
 
 import { focusRing } from '../focus';
 import { Icon } from './Icon';
+import { pageTitle } from './pageTitle';
 
 // 44 px to a finger: the margin takes back what the size adds, so the title
 // stays where it is.
@@ -50,6 +51,8 @@ export function BackArrow({
  * at the right. A header with no way back (the side panel) lines up the same.
  *
  * `heading` is the heading's level (`h1` on a page, `h2` in a drawer).
+ * `extra` is for the page of an extra: its name takes the look of their titles
+ * and breaks, where a console's name is bold and cut at one line.
  * `badges` sit beside the name, `children` under the title block.
  */
 export function PageHeader({
@@ -61,6 +64,7 @@ export function PageHeader({
   badges,
   actions,
   heading: Heading = 'h2',
+  extra = false,
   className = 'border-b border-line px-3 py-2',
 }: {
   back?: ReactNode;
@@ -71,6 +75,7 @@ export function PageHeader({
   badges?: ReactNode;
   actions?: ReactNode;
   heading?: 'h1' | 'h2' | 'h3';
+  extra?: boolean;
   className?: string;
 }): ReactNode {
   const context = [namespace, cluster].filter((part) => part !== undefined && part !== '').join(' · ');
@@ -84,7 +89,7 @@ export function PageHeader({
         <div className="flex min-w-0 flex-wrap items-center gap-x-2">
           {/* `title` as well: a name is one unbreakable token and a narrow
               column truncates plenty of them. */}
-          <Heading title={name} className="max-w-full shrink-0 truncate text-lg font-semibold">
+          <Heading title={name} className={extra ? `max-w-full ${pageTitle}` : 'max-w-full shrink-0 truncate text-lg font-semibold'}>
             {name}
           </Heading>
           {badges}
