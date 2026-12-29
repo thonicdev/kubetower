@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 /* -------------------------------------------------------------------------- */
-/* Settings › General and the MCP card: every badge's detail is a tap away     */
+/* Settings › General and the MCP server: every badge's detail is a tap away   */
 /* -------------------------------------------------------------------------- */
 
 // Touch without `isMobile`, as phone.spec does.
@@ -16,7 +16,7 @@ for (const scene of ['settings-kubeconfig', 'settings-monitoring-server', 'setti
       pills.map((pill) => `${pill.textContent.trim()}: ${pill.getAttribute('title') ?? ''}`),
     );
     expect(hoverOnly, 'a badge whose detail is a hover only').toEqual([]);
-    const badges = page.locator('#page [data-detail-tip]:has([data-pill]) button');
+    const badges = page.locator('#page [data-detail-tip]:has([data-pill]) button:visible');
     const count = await badges.count();
     console.log(`${scene}: ${String(count)} badges with a detail`);
     for (let i = 0; i < count; i += 1) {
@@ -33,3 +33,11 @@ for (const scene of ['settings-kubeconfig', 'settings-monitoring-server', 'setti
     }
   });
 }
+
+test("at 390 the MCP server's one badge says its proposals wait for a review", async ({ page }) => {
+  await page.goto('/?scene=settings-mcp-on');
+  const badges = page.locator('[data-settings="mcp"] [data-detail-tip] button:visible');
+  await expect(badges).toHaveCount(1);
+  await badges.tap();
+  await expect(page.locator('[data-detail-tip-text]')).toContainText('wait for your review');
+});

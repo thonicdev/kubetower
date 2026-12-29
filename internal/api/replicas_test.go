@@ -270,7 +270,7 @@ func TestAPlanStoreThatDoesNotAnswerIsA503(t *testing.T) {
 // store would act with no precondition at all, which is a write guarded by
 // nothing, and every other test would still pass.
 func TestAPlanSurvivesTheStoreWhole(t *testing.T) {
-	kinds := []planKind{planAction, planBulk, planData, planManifest, planCreate, planNodeShell, planClear}
+	kinds := []planKind{planAction, planBulk, planData, planManifest, planCreate, planNodeShell, planClear, planSettings}
 	for _, kind := range kinds {
 		in := &plan{kind: kind, cluster: "prod", expiresAt: time.Unix(1_900_000_000, 0).UTC(), clear: "archive"}
 		fill(reflect.ValueOf(&in.facts).Elem())

@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/thonicdev/kubetower/internal/extras"
@@ -56,6 +57,9 @@ type API struct {
 	mux   *http.ServeMux
 	plans *planStore
 	now   func() time.Time
+	// settingsWrite makes one act of what a settings change would delete and of
+	// saving it: another change saved in between would not have been asked about.
+	settingsWrite sync.Mutex
 }
 
 // New builds the router over whatever the caller could supply. Every group in

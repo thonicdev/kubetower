@@ -42,9 +42,12 @@ export function getSettings(signal?: AbortSignal): Promise<Settings> {
  * and "not said" are different instructions about keeping events, and a page
  * that posted its whole form on every save would turn one into the other the
  * first time a field failed to render.
+ *
+ * A write that deletes days of the archive is refused with a plan
+ * (`ApiError.plan`); `token` is that plan's, once it is agreed to.
  */
-export function saveSettings(write: SettingsWrite): Promise<Settings> {
-  return request<Settings>(path('/api/settings'), { method: 'PUT', body: write });
+export function saveSettings(write: SettingsWrite, token?: string): Promise<Settings> {
+  return request<Settings>(path('/api/settings'), { method: 'PUT', body: token === undefined ? write : { ...write, token } });
 }
 
 /**
@@ -243,8 +246,9 @@ export type MCPSettings = Schemas['MCPSettings'];
 export const mcpSettingsKey = ['settings', 'mcp'] as const;
 
 /** The `kubetower mcp` switch: whether this console has one, and its state. */
-export function useMCPSettings(): UseQueryResult<MCPSettings> {
+export function useMCPSettings(enabled = true): UseQueryResult<MCPSettings> {
   return useQuery({
+    enabled,
     queryKey: mcpSettingsKey,
     queryFn: ({ signal }) => request<MCPSettings>(path('/api/settings/mcp'), { signal }),
     staleTime: 60_000,

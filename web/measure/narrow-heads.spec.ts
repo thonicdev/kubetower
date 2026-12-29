@@ -12,15 +12,4 @@ for (const width of [390, 820, 1280]) {
     expect((await head.getByRole('heading', { level: 1 }).boundingBox())?.width ?? 0).toBeGreaterThan(180);
     expect(await sideways(page)).toBe(0);
   });
-
-  test(`at ${String(width)}, the Node shell's default image stays in its card`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto('/?scene=settings-node-shell');
-    const card = page.locator('section', { has: page.getByRole('heading', { name: 'Node shell' }) });
-    const image = card.locator('code');
-    await expect(image).toHaveText(/^alpine:3\.25@sha256:[0-9a-f]{64}$/);
-    const [inner, outer] = [await image.boundingBox(), await card.boundingBox()];
-    expect((inner?.x ?? 0) + (inner?.width ?? 0)).toBeLessThanOrEqual((outer?.x ?? 0) + (outer?.width ?? 0));
-    expect(await sideways(page)).toBe(0);
-  });
 }

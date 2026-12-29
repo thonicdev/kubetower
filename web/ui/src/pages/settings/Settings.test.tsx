@@ -157,7 +157,7 @@ describe('each tab draws its own sections and not the others', () => {
     mountApp('/settings/general');
 
     await waitFor(() => {
-      expect(page().textContent).toContain('What the archive keeps');
+      expect(page().textContent).toContain('Keep cluster events');
     });
     const text = page().textContent ?? '';
     expect(text).toContain('Node shell');
@@ -178,7 +178,7 @@ describe('each tab draws its own sections and not the others', () => {
       expect(router.state.location.pathname).toBe('/settings/general');
     });
     await waitFor(() => {
-      expect(page().textContent).toContain('What the archive keeps');
+      expect(page().textContent).toContain('Keep cluster events');
     });
     // And no tab named for it, so nothing offers the address back.
     expect(page().textContent).not.toContain('Extra');
@@ -192,7 +192,7 @@ describe('each tab draws its own sections and not the others', () => {
     await waitFor(() => {
       expect(page().querySelector('[data-infos]')).not.toBeNull();
     });
-    expect(page().textContent).not.toContain('What the archive keeps');
+    expect(page().textContent).not.toContain('Keep cluster events');
   });
 });
 
@@ -207,7 +207,7 @@ describe('a tab is a real address', () => {
     // A stale bookmark is a stale bookmark, not an error page: it lands on a
     // working tab rather than on a 404 or an empty panel.
     await waitFor(() => {
-      expect(page().textContent).toContain('What the archive keeps');
+      expect(page().textContent).toContain('Keep cluster events');
     });
   });
 
@@ -280,23 +280,17 @@ describe('the retention dropdown can always show what is set', () => {
 
     mountApp('/settings/general');
     await waitFor(() => {
-      expect(page().querySelector('input[name="captureLogs"]')).not.toBeNull();
+      expect(page().querySelector('[data-setting="captureLogs"]')).not.toBeNull();
     });
-
-    const logs = page().querySelector<HTMLInputElement>('input[name="captureLogs"]');
-    logs?.click();
-    const save = [...page().querySelectorAll('button')].find(
-      (each) => each.textContent === 'Save',
-    );
-    save?.click();
+    // A switch acts at once: there is no Save to press for it.
+    fireEvent.click(switchOf('captureLogs'));
 
     await waitFor(() => {
       expect(bodies).toHaveLength(1);
     });
 
     // **Only what moved.** `false` and "not said" are different instructions
-    // about keeping events, and a form that posted all three would turn one into
-    // the other the first time a field failed to render.
+    // about keeping events.
     expect(bodies[0]).toEqual({ captureLogs: true });
   });
 });
@@ -312,6 +306,10 @@ describe('a save that could not be written is not a failure', () => {
     };
     stubFetch(shell({ '/api/settings': { body: applied } }));
     mountApp('/settings/general');
+    await waitFor(() => {
+      expect(page().querySelector('[data-setting="captureLogs"]')).not.toBeNull();
+    });
+    fireEvent.click(switchOf('captureLogs'));
 
     await waitFor(() => {
       expect(page().querySelector('[data-persisted="false"]')).not.toBeNull();
@@ -620,12 +618,12 @@ describe('a state directory that does not survive a restart', () => {
     const text = page().textContent ?? '';
     // Not the form, not the figures, not the destructive control - and not the
     // "this build has no archive" notice either, which is a different fact.
-    expect(text).not.toContain('What the archive keeps');
+    expect(text).not.toContain('Keep cluster events');
     expect(text).not.toContain('Nothing is being kept');
     expect(text).not.toContain('Empty the archive');
     expect(text).not.toContain('This build has no archive');
     expect(page().querySelector('[data-archive]')).toBeNull();
-    expect(page().querySelector('input[name="archiveEnabled"]')).toBeNull();
+    expect(page().querySelector('[data-archive] [role="switch"]')).toBeNull();
     expect(page().querySelector('select[name="retentionDays"]')).toBeNull();
     expect(text).not.toContain('Node shell');
     // The detail is a press away, not a hover only.
@@ -672,7 +670,7 @@ describe('a state directory that does not survive a restart', () => {
     mountApp('/settings/general');
 
     await waitFor(() => {
-      expect(page().textContent).toContain('What the archive keeps');
+      expect(page().textContent).toContain('Keep cluster events');
     });
     expect(page().querySelector('[data-state-persistent]')).toBeNull();
   });
@@ -701,7 +699,7 @@ describe('the node shell', () => {
     mountApp('/settings/general');
 
     await waitFor(() => {
-      expect(page().textContent).toContain('What the archive keeps');
+      expect(page().textContent).toContain('Keep cluster events');
     });
     // A control that cannot work is worse than an absent one.
     expect(page().textContent).not.toContain('Node shell');
@@ -822,6 +820,13 @@ function apply(): HTMLButtonElement {
   return found;
 }
 
+/** The switch of one setting. */
+function switchOf(setting: string): HTMLElement {
+  const found = page().querySelector<HTMLElement>(`[data-setting="${setting}"] [role="switch"]`);
+  if (found === null) throw new Error(`no switch for ${setting}`);
+  return found;
+}
+
 function press(text: string): void {
   const found = [...page().querySelectorAll('button')].find((one) => one.textContent?.includes(text));
   if (found === undefined) throw new Error(`no control saying ${text}`);
@@ -866,9 +871,9 @@ describe('where several replicas share one address', () => {
       expect(page().textContent).toContain('Settings are not kept here');
     });
     expect(page().textContent).toContain('shared console');
-    expect(page().querySelector('input[name="archiveEnabled"]')).toBeNull();
+    expect(page().querySelector('[data-archive] [role="switch"]')).toBeNull();
     expect(page().textContent).not.toContain('Empty the archive');
-    expect(page().textContent).toContain('What it costs');
+    expect(page().textContent).toContain('On disk');
   });
 
   it('draws no write the server does not have', async () => {
@@ -878,11 +883,11 @@ describe('where several replicas share one address', () => {
     await waitFor(() => {
       expect(page().textContent).toContain('Settings are not kept here');
     });
-    expect(page().querySelector('input[name="archiveEnabled"]')).toBeNull();
+    expect(page().querySelector('[data-archive] [role="switch"]')).toBeNull();
     expect(page().querySelector('input[name="image"]')).toBeNull();
     expect(page().textContent).not.toContain('Empty the archive');
     // What is only read is still drawn.
-    expect(page().textContent).toContain('What it costs');
+    expect(page().textContent).toContain('On disk');
   });
 
   it('draws every form where the server keeps them', async () => {
@@ -890,7 +895,7 @@ describe('where several replicas share one address', () => {
     mountApp('/settings/general');
 
     await waitFor(() => {
-      expect(page().querySelector('input[name="archiveEnabled"]')).not.toBeNull();
+      expect(page().querySelector('[data-setting="archiveEnabled"] [role="switch"]')).not.toBeNull();
     });
     expect(page().querySelector('input[name="image"]')).not.toBeNull();
     expect(page().textContent).toContain('Empty the archive');
@@ -1779,7 +1784,7 @@ describe('an open Infos page follows the scheduled check', () => {
     const stub = live({ state: 'current', latest: '0.7.2', note: 'This is the latest release.', checking: false });
     mountApp('/settings/general');
     await waitFor(() => {
-      expect(page().textContent).toContain('What the archive keeps');
+      expect(page().textContent).toContain('Keep cluster events');
     });
     const before = stub.reads();
     await vi.advanceTimersByTimeAsync(181_000);

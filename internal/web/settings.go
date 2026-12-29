@@ -17,6 +17,8 @@ type Archives interface {
 	Usage() archive.Usage
 	RefreshUsage() archive.Usage
 	Clear() (archive.PruneResult, error)
+	// Expiring is the days a change of settings would delete at the next prune.
+	Expiring(archive.Settings) (days []string, bytes int64, err error)
 	// What the log streamer tees into. CapturesLogs is asked per stream, so the
 	// setting takes effect on the next panel opened rather than the next restart.
 	CapturesLogs() bool

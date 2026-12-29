@@ -122,6 +122,20 @@ func TestNoPlanFamilyLeavesTheClientDrawingTheVerbSlug(t *testing.T) {
 			want: "Empty this archive",
 		},
 		{
+			what: "a change that deletes days of the archive",
+			facts: func(t *testing.T) api.PlanFacts {
+				t.Helper()
+				store := filledArchive()
+				store.expiring = []string{"2026-09-06", "2026-09-07"}
+				facts, err := (apiSettings{&Server{archive: store}}).PreviewGeneral(api.SettingsWrite{})
+				if err != nil || facts == nil {
+					t.Fatalf("previewing a shorter retention: %v", err)
+				}
+				return *facts
+			},
+			want: "Delete 2 days",
+		},
+		{
 			what: "a drain's second stage",
 			facts: func(t *testing.T) api.PlanFacts {
 				t.Helper()
