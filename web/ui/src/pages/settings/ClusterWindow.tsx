@@ -36,8 +36,10 @@ export function ClusterWindow({
   const cache = useQueryClient();
   const field = useId();
   const read = useMetricsSource(name, asked);
-  const current = asked ? read.data : undefined;
   const [typed, setTyped] = useState<string | undefined>(undefined);
+  // A cluster that stops answering does not take the field from under what is
+  // being typed.
+  const current = asked || typed !== undefined ? read.data : undefined;
   const save = useMutation({
     mutationFn: (next: string) => saveMetricsSource(name, next),
     onSuccess: (next) => {
@@ -82,7 +84,7 @@ export function ClusterWindow({
             ) : null
           }
         >
-          {!asked ? (
+          {!asked && !editable ? (
             <span className="text-muted">—</span>
           ) : editable ? (
             <FieldRoom label="Metrics service" field={field} className="max-sm:w-full">

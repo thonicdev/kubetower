@@ -1314,7 +1314,11 @@ func (a apiSettings) PreviewGeneral(write api.SettingsWrite) (*api.PlanFacts, er
 	if a.s.archive == nil {
 		return nil, nil // SaveGeneral says why nothing can be saved
 	}
-	days, size, err := a.s.archive.Expiring(generalAfter(a.s.archive, write))
+	next := generalAfter(a.s.archive, write)
+	if next.Validate() != nil {
+		return nil, nil // SaveGeneral refuses it, and says why
+	}
+	days, size, err := a.s.archive.Expiring(next)
 	if err != nil {
 		return nil, fmt.Errorf("what this change would delete could not be read, so it was not saved: %w", err)
 	}

@@ -46,6 +46,18 @@ for (const width of [320, 390, 820, 1024, 1280]) {
   });
 }
 
+for (const width of [320, 390, 1280]) {
+  test(`at ${String(width)}, clusters that could not be read are said whole`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    for (const scene of ['settings-clusters-unread', 'settings-clusters-unread-shared']) {
+      await page.goto(`/?scene=${scene}`);
+      await page.locator('[data-unread="clusters"]').waitFor();
+      expect(await cut(page), scene).toEqual([]);
+      expect(await sideways(page), scene).toBe(0);
+    }
+  });
+}
+
 test.describe('under a finger', () => {
   test.use({ hasTouch: true, viewport: { width: 320, height: 844 } });
 
@@ -73,6 +85,9 @@ test.describe('under a finger', () => {
       }, within);
     await page.goto('/?scene=settings-kubeconfig-12');
     await page.locator('[data-cluster-edit]').first().waitFor();
+    expect(await small(LIST)).toEqual([]);
+    await page.goto('/?scene=settings-clusters-unread-shared');
+    await page.locator('[data-unread="clusters"]').waitFor();
     expect(await small(LIST)).toEqual([]);
     await page.goto('/?scene=settings-monitoring-none');
     await page.locator('[data-source-state="none"]').waitFor();

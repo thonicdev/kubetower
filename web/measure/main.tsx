@@ -1399,7 +1399,7 @@ function withDiscovery(answers: Readonly<Record<string, unknown>>, discovery: { 
   return { ...answers, [path]: { ...nav, data: { ...nav.data, discovery } }, [`${path}/occupancy`]: occupancy };
 }
 
-/** Settings › General on the desktop, its answers: the kubeconfig's
+/** Settings › Clusters on the desktop, its answers: the kubeconfig's
  *  contexts, one hidden and disconnected, one shadowed by an earlier file. */
 const KUBECONFIG_ANSWERS: Readonly<Record<string, unknown>> = {
   ...OVERVIEW_ANSWERS,
@@ -1424,6 +1424,8 @@ const KUBECONFIG_ANSWERS: Readonly<Record<string, unknown>> = {
     ],
   },
 };
+
+const UNREAD = { state: 'unreadable', reason: { code: 'unreadable', message: 'the answer of the console was cut short' } };
 
 /** Settings › Clusters with `n` kubeconfigs, one context each: the first in force. */
 function kubeconfigAnswers(n: number): Readonly<Record<string, unknown>> {
@@ -1588,6 +1590,13 @@ const CONSOLES: Readonly<
   // Settings › Clusters on the desktop: the kubeconfig's contexts, one hidden
   // and disconnected, one shadowed by an earlier file.
   'settings-kubeconfig': { at: '/settings/clusters', answers: KUBECONFIG_ANSWERS },
+  // The clusters could not be read: on the desktop, with the contexts, and on a
+  // shared console, with nothing else to list.
+  'settings-clusters-unread': { at: '/settings/clusters', answers: { ...KUBECONFIG_ANSWERS, '/api/clusters': UNREAD } },
+  'settings-clusters-unread-shared': {
+    at: '/settings/clusters',
+    answers: { ...KUBECONFIG_ANSWERS, '/api/clusters': UNREAD, '/api/capabilities': { ...(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>), mode: 'shared' } },
+  },
   // A cluster removed from the rail, its page open: Connect on a server that
   // leaves it disconnected.
   'console-removed-cluster': {

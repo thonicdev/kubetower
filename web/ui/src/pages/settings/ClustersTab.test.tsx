@@ -1,4 +1,4 @@
-import { fireEvent, waitFor } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../../keyboard/stack';
@@ -49,6 +49,8 @@ interface Options {
   /** The contexts answer, or a function giving it at each read. */
   contexts?: unknown;
   clusters?: { name: string; [key: string]: unknown }[];
+  /** What the clusters' read answers instead of them, where it says anything. */
+  clustersRead?: () => { status: number; body: unknown } | undefined;
   /** Every GET path, in order. */
   reads?: string[];
   /** What a cluster's metrics source answers; Prometheus otherwise. */
@@ -92,6 +94,8 @@ function serve(mode: string, options: Options = {}): Sent[] {
       '/api/kubeconfig/contexts': typeof options.contexts === 'function' ? (options.contexts as () => unknown)() : (options.contexts ?? CONTEXTS),
       '/api/clusters': { state: 'ok', items: clusters },
     };
+    const instead = path === '/api/clusters' ? options.clustersRead?.() : undefined;
+    if (instead !== undefined) return json(instead.status, instead.body);
     const read = reads[path];
     return read === undefined ? json(404, { status: 404, title: 'Not Found', detail: `no stub for ${path}` }) : json(200, read);
   });
@@ -296,6 +300,137 @@ describe('the kubeconfig list', () => {
     });
     expect(document.querySelector('[data-context="lab"]')).not.toBeNull();
     expect(document.querySelector('[data-kubeconfig] [role="switch"]')).toBeNull();
+  });
+});
+
+describe('clusters that could not be read', () => {
+  const FAILED = { status: 500, body: { status: 500, title: 'Not read', code: 'internal', detail: 'the registry did not answer' } };
+  const unread = (): Promise<HTMLElement> =>
+    waitFor(
+      () => {
+        const found = document.querySelector<HTMLElement>('[data-unread="clusters"][role="alert"]');
+        if (found === null) throw new Error('nothing says so');
+        return found;
+      },
+      { timeout: 15_000 },
+    );
+
+  it('are said so on a shared console, never as none, and read again on a press', async () => {
+    let down = true;
+    serve('shared', { clusters: [{ name: 'in-cluster', label: 'in-cluster', state: 'ok' }], clustersRead: () => (down ? FAILED : undefined) });
+    mountApp('/settings/clusters');
+    const said = await unread();
+    expect(said.textContent).toContain('The clusters could not be read');
+    expect(document.querySelector('[data-kubeconfig-none]')).toBeNull();
+    // The rail asks once more as it is drawn; then the reason and the press.
+    const again = [...said.querySelectorAll('button')].find((one) => one.textContent === 'Try again') as HTMLButtonElement;
+    await waitFor(
+      () => {
+        expect(again.disabled).toBe(false);
+      },
+      { timeout: 10_000 },
+    );
+    expect(said.querySelector('[title]')?.getAttribute('title')).toContain('the registry did not answer');
+    down = false;
+    fireEvent.click(again);
+    await waitFor(() => {
+      expect(document.querySelector('[data-context="in-cluster"]')).not.toBeNull();
+    });
+    expect(document.querySelector('[data-unread]')).toBeNull();
+    expect(document.querySelector('table')?.getAttribute('aria-label')).toBe('Clusters');
+  }, 20_000);
+
+  it('stay said while they are read again, and are not asked for without end', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const reads: string[] = [];
+      serve('shared', { reads, clustersRead: () => FAILED });
+      mountApp('/settings/clusters');
+      await vi.advanceTimersByTimeAsync(4_000);
+      const said = await unread();
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(said.isConnected).toBe(true);
+      // The page's three attempts, and the rail's as it is drawn.
+      expect(reads.filter((path) => path === '/api/clusters').length).toBeLessThanOrEqual(6);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('are said so on the desktop, above the contexts that were read', async () => {
+    serve('desktop', { clustersRead: () => FAILED });
+    mountApp('/settings/clusters');
+    await unread();
+    expect(list().querySelectorAll('tbody tr')).toHaveLength(4);
+    expect(document.querySelector('[data-kubeconfig-none]')).toBeNull();
+  }, 20_000);
+});
+
+describe('what is open or refused stays when the list is drawn anew', () => {
+  /** A window's width that a test turns narrow. */
+  function turnable(): () => void {
+    let narrow = false;
+    const heard = new Set<() => void>();
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      get matches() {
+        return narrow && query.includes('1023');
+      },
+      addEventListener: (_: string, changed: () => void) => heard.add(changed),
+      removeEventListener: (_: string, changed: () => void) => heard.delete(changed),
+    }));
+    return () => {
+      narrow = true;
+      act(() => {
+        for (const changed of heard) changed();
+      });
+    };
+  }
+
+  it('keeps the window and what was typed, and the refusal of a switch', async () => {
+    const turn = turnable();
+    serve('desktop', { refuse: { '/api/preferences/rail/hide': 500 } });
+    mountApp('/settings/clusters');
+    await waitFor(() => {
+      expect(row('lab').querySelector('[data-cluster-edit]')).not.toBeNull();
+    });
+    fireEvent.click(railSwitch('lab'));
+    await waitFor(() => {
+      expect(refusal('lab')).not.toBeNull();
+    });
+    fireEvent.click(row('lab').querySelector('[data-cluster-edit]') as HTMLElement);
+    const field = (): HTMLInputElement | null => document.querySelector('[data-cluster-window="lab"] input');
+    fireEvent.change(field() as HTMLInputElement, { target: { value: 'vm/typed:8428' } });
+    turn();
+    await waitFor(() => {
+      expect(document.querySelector('ul li[data-context="lab"]')).not.toBeNull();
+    });
+    expect(field()?.value).toBe('vm/typed:8428');
+    expect(refusal('lab')).not.toBeNull();
+  });
+
+  it('keeps the field while the cluster stops answering under it', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let down = false;
+      const gone = { status: 200, body: { state: 'ok', items: [{ name: 'lab', label: 'lab', state: 'unreachable', reason: { code: 'cluster_unreachable', message: 'timeout' } }] } };
+      serve('desktop', { clustersRead: () => (down ? gone : undefined) });
+      mountApp('/settings/clusters');
+      await waitFor(() => {
+        expect(row('lab').querySelector('[data-cluster-edit]')).not.toBeNull();
+      });
+      fireEvent.click(row('lab').querySelector('[data-cluster-edit]') as HTMLElement);
+      const field = (): HTMLInputElement | null => document.querySelector('[data-cluster-window="lab"] input');
+      fireEvent.change(field() as HTMLInputElement, { target: { value: 'vm/typed:8428' } });
+      down = true;
+      await vi.advanceTimersByTimeAsync(31_000);
+      await waitFor(() => {
+        expect(row('lab').querySelector('[data-cluster-edit]')).toBeNull();
+      });
+      expect(field()?.value).toBe('vm/typed:8428');
+      expect(document.querySelector('[data-cluster-window="lab"] button[type="submit"]')).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 
