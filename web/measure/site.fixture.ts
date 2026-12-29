@@ -141,6 +141,13 @@ const FEW_FAVOURITES = ['extra:argocd'];
 /** Marks a route answered with an empty 204, as the server answers a write. */
 export const NO_CONTENT = Symbol('no content');
 
+/** The clusters of a scene, each on the first bar: a rail whose preferences name
+ *  a bar draws no cluster that is on none. */
+export function onTheFirstBar(answers: Readonly<Record<string, unknown>>): Readonly<Record<string, unknown>> {
+  const clusters = answers['/api/clusters'] as { items: readonly object[] };
+  return { '/api/clusters': { ...clusters, items: clusters.items.map((one) => ({ ...one, bar: 1 })) }, '/api/preferences/rail/nameplate': NO_CONTENT };
+}
+
 /** Settings as a desktop install reads them, with no update to offer. */
 const SETTINGS = {
   general: { archiveEnabled: true, captureLogs: false, retentionDays: 7 },

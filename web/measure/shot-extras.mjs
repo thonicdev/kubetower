@@ -68,7 +68,22 @@ const EXTRAS = {
  */
 const MORE = {
   // The Certificate tab of an Ingress with two certificates, issuance chains drawn.
-  certmanager: [{ scene: 'extra-certmanager-tab', file: 'chain.png', ready: ['[data-chain]'], element: '[data-shot]' }],
+  // Then, in the whole console, the Secrets list with the Expires column ticked, and
+  // a Secret's Certificate tab.
+  certmanager: [
+    { scene: 'extra-certmanager-tab', file: 'chain.png', ready: ['[data-chain]'], element: '[data-shot]' },
+    { scene: 'console-secrets-certmanager', file: 'column.png', ready: ['th:has-text("Expires")', 'text=3 d'], columns: ['certmanager/expires'] },
+    {
+      scene: 'console-secret-certmanager',
+      file: 'tab.png',
+      ready: ['role=tab[name="Certificate"]'],
+      async act(page) {
+        await page.click('role=tab[name="Certificate"]');
+        await page.waitForSelector('[data-cert-tab] [data-cert]', { timeout: 15_000 });
+        await page.mouse.move(VIEWPORT.width - 2, VIEWPORT.height - 2);
+      },
+    },
+  ],
   // Every orphan by kind; the Storage tab of a claim, alone; the tile on the Overview.
   storage: [
     { scene: 'extra-storage-orphans', file: 'orphans.png', ready: ['[data-orphans] [data-volume]'] },
@@ -207,7 +222,7 @@ const MORE = {
       scene: 'console-activity-on',
       file: 'activity.png',
       ready: ['[data-activity-view] [data-strip]', '[data-activity-view] [data-cause]', '[data-activity="change"]'],
-      viewport: { width: 720, height: 760 },
+      viewport: { width: 720, height: 800 },
       element: '[role="tabpanel"]',
       // The open tab's line reaches one pixel into its panel.
       act: (page) => page.addStyleTag({ content: '[role="tablist"] { visibility: hidden }' }),
