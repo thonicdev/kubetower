@@ -8,7 +8,7 @@ import {
   ROW,
   TABLE,
   bodyCell,
-  btnSecondary,
+  RefreshButton,
   focusRing,
   headCell,
   useDebounced,
@@ -106,9 +106,7 @@ export function SecurityPage(): ReactNode {
           ))}
         </nav>
         {view !== 'workloads' || data === undefined || !data.operator ? null : <SourcePills sources={[...data.sources, ...supplySources(data)]} />}
-        <button type="button" className={`${btnSecondary} ml-auto`} onClick={again} disabled={busy}>
-          {busy ? 'Reading…' : 'Read again'}
-        </button>
+        <RefreshButton reading={busy} onRefresh={again} className="ml-auto" />
       </header>
       {view === 'policies' ? (
         <PoliciesView cluster={cluster} />

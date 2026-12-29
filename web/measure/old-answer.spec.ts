@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 /* The mark over each answer kept after a read that failed: its two parts wrap,
  * and nothing of the page is pushed past the narrowest phones. */
 const REFRESHED = [
-  { scene: 'extra-redis-instance', press: 'Read again', marks: 2 },
+  { scene: 'extra-redis-instance', press: 'Refresh', marks: 2 },
   { scene: 'extra-storage', press: 'Refresh', marks: 1 },
   { scene: 'extra-certmanager', press: 'Refresh', marks: 1 },
 ];

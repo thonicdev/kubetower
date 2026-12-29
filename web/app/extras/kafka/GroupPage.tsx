@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { Pending, Pill, WayBack, Windowed, btnSecondary, focusRing, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
+import { Pending, Pill, WayBack, Windowed, RefreshButton, focusRing, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
 import { as, clusterHref, groupQuery, listHref, topicHref, type GroupDetail, type GroupPartition, type Member } from './data';
 import { Lag, StatePill } from './GroupsView';
@@ -40,9 +40,7 @@ export function GroupPage(): ReactNode {
             </span>
           </div>
         </div>
-        <button type="button" className={btnSecondary} onClick={() => void query.refetch()} disabled={query.isFetching} data-refresh="">
-          Refresh
-        </button>
+        <RefreshButton reading={query.isFetching} onRefresh={() => void query.refetch()} />
       </header>
       <Stale query={query} />
       {d !== undefined ? (
