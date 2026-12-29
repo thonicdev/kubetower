@@ -640,6 +640,38 @@ function TypedDialogScene(): ReactNode {
   );
 }
 
+/** A name with no place to break, an act too long to stand beside Cancel, and
+ *  the second choice under them. */
+function LongDialogScene(): ReactNode {
+  return (
+    <>
+      <IconSprite />
+      <PlanDialog
+        title="Drain worker-pool-eu-west-3a-memory-optimized-7c9f8d6b54.compute.internal"
+        plan={{
+          token: 'measure',
+          expiresAt: '2099-01-01T00:00:00Z',
+          sentence: 'Drain this node? Its pods are evicted.',
+          facts: {
+            verb: 'drain',
+            targets: [{ kind: 'Node', name: 'worker-pool-eu-west-3a-memory-optimized-7c9f8d6b54.compute.internal' }],
+            count: 1,
+            destructive: true,
+            irreversible: false,
+            button: 'Evict 12 pods and lose all their local data',
+            alternative: { label: 'Cordon only', request: { verb: 'cordon', target: { kind: 'nodes', name: 'node-a' } } },
+          },
+        }}
+        pending={false}
+        error={null}
+        onCancel={() => undefined}
+        onApply={() => undefined}
+        onAlternative={() => undefined}
+      />
+    </>
+  );
+}
+
 /** The plain dialog too, since `PlanDialog` renders inside one. */
 function PlainDialogScene(): ReactNode {
   return (
@@ -1207,6 +1239,8 @@ function Scene(): ReactNode {
       return <div data-scene="dialog" className="h-screen"><DialogScene /></div>;
     case 'dialog-plain':
       return <div data-scene="dialog-plain" className="h-screen"><PlainDialogScene /></div>;
+    case 'dialog-long':
+      return <div data-scene="dialog-long" className="h-screen"><LongDialogScene /></div>;
     case 'dialog-typed':
       return <div data-scene="dialog-typed" className="h-screen"><TypedDialogScene /></div>;
     case 'list-controls':

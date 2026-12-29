@@ -88,7 +88,7 @@ export function ApplicationPage(): ReactNode {
         // The whole name, on two lines where it needs them, and on a phone the buttons under it.
         className="max-sm:flex-wrap [&_:is(h1,[data-header-context])]:overflow-visible [&_:is(h1,[data-header-context])]:whitespace-normal [&_:is(h1,[data-header-context])]:wrap-anywhere"
         actions={
-          <span className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:pl-10">
+          <span className="flex flex-wrap items-center gap-2 max-sm:w-full max-sm:pl-10 pointer-coarse:gap-y-3">
             {argoUrl === undefined || query.data === undefined ? null : (
               <ExternalLink className="text-xs" href={argoLink(argoUrl, namespace, name)} label={`Open ${name} in Argo CD`}>
                 Open in Argo CD

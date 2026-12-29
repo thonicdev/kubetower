@@ -109,8 +109,11 @@ export const focusRingClear = `${RING} focus-visible:outline-offset-3`;
  * `scroll-p-1` keeps the same 4px when Tab scrolls a control into view, which
  * otherwise lines its border up with the region's edge and clips the ring again.
  *
+ * Under a finger the bottom has 8px: the buttons at a dialog's foot take a press
+ * 7px past their drawing (`smallTouch`), which the region would cut as well.
+ *
  * The alternative the rule above offers - draw the ring inside the control - is
  * the wrong one here: these are fields and buttons on a panel, which have room
  * outside themselves once the region stops cutting it off.
  */
-export const focusRoom = '-m-1 p-1 scroll-p-1';
+export const focusRoom = '-m-1 p-1 scroll-p-1 pointer-coarse:-mb-2 pointer-coarse:pb-2';

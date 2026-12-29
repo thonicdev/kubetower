@@ -7,6 +7,7 @@ import { btnDanger, btnPrimary, btnSecondary } from './buttons';
 import { focusRing, focusRingTight, focusRoom } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
 import { Icon } from './Icon';
+import { smallTouch } from './smallTouch';
 
 /**
  * How long the commit control stays disabled after a fresh plan arrives that
@@ -546,7 +547,8 @@ export function PlanDialog({
         </DialogFoot>
 
         {facts.alternative === undefined || onAlternative === undefined ? null : (
-          <div className="flex justify-end">
+          // Over the end of the foot, whose padding would cut its border and its press.
+          <div className="relative z-10 flex justify-end">
             <button
               type="button"
               data-alternative=""
@@ -554,7 +556,7 @@ export function PlanDialog({
               onClick={() => {
                 if (facts.alternative !== undefined) onAlternative(facts.alternative.request);
               }}
-              className={btnSecondary}
+              className={`${btnSecondary} ${smallTouch}`}
             >
               {facts.alternative.label}
             </button>

@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import type { ExtensionInfo } from '../../api';
 import { btnSecondary } from '../../components/buttons';
 import { Dialog } from '../../components/Dialog';
+import { smallTouch } from '../../components/smallTouch';
 import { Pill } from '../../components/Pill';
 import type { Extension } from '../../extension';
 import { KeyLayer } from '../../keyboard/layers';
@@ -102,7 +103,7 @@ export function ExtraPreview({
         ))}
 
         <div className="sticky -bottom-4 -mx-4 -mb-4 flex justify-end border-t border-line bg-panel px-4 py-3">
-          <button type="button" className={btnSecondary} onClick={onClose} data-dialog-focus="" data-extra-preview-close="">
+          <button type="button" className={`${btnSecondary} ${smallTouch}`} onClick={onClose} data-dialog-focus="" data-extra-preview-close="">
             Close
           </button>
         </div>
