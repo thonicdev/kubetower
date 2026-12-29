@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Dialog, dialogFoot, KeyLayer, btnPrimary, btnSecondary, request } from '@kubetower/ui';
+import { Dialog, DialogFoot, KeyLayer, btnPrimary, btnSecondary, request } from '@kubetower/ui';
 
 import { said } from './data';
 
@@ -81,20 +81,11 @@ export function RefreshApplication({
             <p>
               Argo CD compares <strong>{name}</strong> again now.
             </p>
-            <div className={`flex justify-end gap-2 ${dialogFoot}`}>
-              <button
-                type="button"
-                className={btnSecondary}
-                onClick={() => {
-                  setRun({ status: 'idle' });
-                }}
-              >
-                Cancel
-              </button>
+            <DialogFoot cancel={{ onClick: () => setRun({ status: 'idle' }) }}>
               <button type="button" data-argo-refresh-go="" className={btnPrimary} onClick={() => void go()}>
                 Refresh
               </button>
-            </div>
+            </DialogFoot>
           </div>
         </Dialog>
       ) : null}

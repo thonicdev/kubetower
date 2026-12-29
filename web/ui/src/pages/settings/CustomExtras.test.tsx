@@ -390,6 +390,9 @@ describe('the custom extras section', () => {
     expect(about?.querySelector('[data-custom-queries]')).not.toBeNull();
     // Not running: no page to open.
     expect(about?.querySelector('[data-custom-about-open]')).toBeNull();
+    fireEvent.click(about?.closest('[role="dialog"]')?.querySelector('[data-dialog-cancel]') as HTMLElement);
+    // Closed, and nothing opened in its place: not the question that removes it.
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
   });
 
   it('opens its page from About, and removes it from there once confirmed', async () => {
@@ -434,6 +437,17 @@ describe('the custom extras section', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({ method: 'DELETE', path: '/api/extras/custom/up-board/1.0.0', body: undefined });
     await waitFor(() => expect(document.querySelector('[data-custom-extra]')).toBeNull());
+  });
+
+  it('removes nothing on Cancel', async () => {
+    const sent = serve([extra('active')], []);
+    await mounted();
+    fireEvent.click(button(card(), 'data-custom-remove'));
+    fireEvent.click(button(document, 'data-dialog-cancel'));
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(sent).toHaveLength(0);
+    expect(card()).not.toBeNull();
   });
 
   it('sends a file as a proposal and opens its review', async () => {

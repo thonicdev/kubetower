@@ -911,6 +911,11 @@ const CART_PRIMARY: InstanceAnswer = {
 
 export const REDIS_INSTANCE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('redis')}instances/shop/cart-redis-master/6379`]: CART_PRIMARY,
+  // A string a program wrote: shown decoded, or as stored.
+  [`${base('redis')}instances/shop/cart-redis-master/6379/key?key=session%3Aab12`]: {
+    ...probeAnswer(REDIS_DOORS[0]!),
+    key: { name: 'session:ab12', type: 'string', ttl: '29m', length: 52, entries: [{ value: '{"user":"ada","cart":"cart:1042","items":3,"eur":true}' }] },
+  } satisfies InstanceAnswer,
   [`${base('redis')}services/shop/cart-redis-master`]: { namespace: 'shop', service: 'cart-redis-master', deployments: [CART] } satisfies ServiceAnswer,
 };
 
