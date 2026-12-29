@@ -97,6 +97,7 @@ export function PortForwards(): ReactNode {
                 onChange={setSearch}
                 label="Filter port forwards"
                 placeholder="search all columns"
+                short="search"
               >
                 {/* Inert, as on every list with no column to filter by: absent,
                     it read as missing beside the lists that have it. */}

@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { Dialog, Failure, GoneNotice, KeyLayer, Pending, WayBack, focusRing, pageTitle, useDeclarePageFacts, useEscape, type ExtensionTabProps } from '@kubetower/ui';
+import { Dialog, Failure, GoneNotice, KeyLayer, Pending, WayBack, focusRing, pageTitle, useDeclarePageFacts, useEscape, type ExtensionTabProps, FilterBox } from '@kubetower/ui';
 
 import { FlowUIButtons } from './FlowUIs';
 import { PAGE_PATH, podQuery, problemCode, type PodAnswer } from './data';
@@ -179,15 +179,7 @@ export function PodView({ cluster, answer, large = false }: { cluster: string; a
             })}
       />
       {large ? (
-        <input
-          type="search"
-          name="podq"
-          value={filter}
-          placeholder="Filter"
-          aria-label="Filter the rules and flows"
-          onChange={(e) => setFilter(e.target.value)}
-          className={`w-64 rounded-md border border-line bg-panel-2 px-2 py-1 text-xs text-fg placeholder:text-muted ${focusRing}`}
-        />
+        <FilterBox name="podq" value={filter} placeholder="Filter" label="Filter the rules and flows" onChange={setFilter} />
       ) : null}
       <div className={`grid grid-cols-1 gap-3 ${large ? 'xl:grid-cols-2' : '2xl:grid-cols-2'}`}>
         <DirectionBox title="Ingress" side="ingress" direction={answer.ingress} hostNetwork={pod.hostNetwork} flows={sides.ingress.flows} lit={lit.ingress.rows} onRow={onRow('ingress')} onClearFilter={() => setSticky(null)} {...(large ? { query: filter, expanded: true } : {})} />

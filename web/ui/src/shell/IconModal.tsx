@@ -2,6 +2,7 @@ import { useId, useState, type ReactNode } from 'react';
 
 import { btnPrimary, btnSecondary } from '../components/buttons';
 import { Dialog, dialogFoot } from '../components/Dialog';
+import { FilterBox } from '../components/FilterBox';
 import { focusRing, focusRingTight } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
 import { ClusterIcon } from './ClusterIcon';
@@ -52,7 +53,6 @@ export function IconModal({
   const [recipe, setRecipe] = useState<IconRecipe>(initial);
   const [tab, setTab] = useState<Tab>('all');
   const [filter, setFilter] = useState('');
-  const filterId = useId();
   const seedId = useId();
 
   const inTab: readonly IconStyle[] =
@@ -87,19 +87,7 @@ export function IconModal({
               </button>
             ))}
           </div>
-          <label htmlFor={filterId} className="sr-only">
-            Filter styles
-          </label>
-          <input
-            id={filterId}
-            type="search"
-            data-dialog-focus=""
-            value={filter}
-            placeholder="Filter styles: pod, server, database…"
-            spellCheck={false}
-            onChange={(event) => setFilter(event.target.value)}
-            className={`w-full rounded-md border border-line bg-panel-2 px-2 py-1 text-sm text-fg ${focusRingTight}`}
-          />
+          <FilterBox name="styles" value={filter} label="Filter styles" placeholder="Filter styles: pod, server, database…" field={{ 'data-dialog-focus': '' }} onChange={setFilter} fill />
           <div className="max-h-[50vh] min-h-40 overflow-y-auto rounded-md border border-line p-2">
             {shown.length === 0 ? (
               <p role="status" className="p-2 text-xs text-muted">

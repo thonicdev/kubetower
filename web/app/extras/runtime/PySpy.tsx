@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { Dialog, Failure, KeyLayer, Pending, Pill, btnPrimary, btnSecondary, dialogFoot } from '@kubetower/ui';
+import { Dialog, Failure, KeyLayer, Pending, Pill, btnPrimary, btnSecondary, dialogFoot, FilterBox } from '@kubetower/ui';
 
 import {
   InspectProblem,
@@ -142,14 +142,7 @@ function StackGroups({ stacks }: { stacks: PyStacks }): ReactNode {
   return (
     <div className="flex flex-col gap-1">
       {stacks.groups.length > 5 ? (
-        <input
-          type="search"
-          aria-label="Filter stacks"
-          placeholder="Filter"
-          className="w-48 rounded border border-line bg-panel px-2 py-0.5 text-xs"
-          value={filter}
-          onChange={(e) => setFilter(e.target.value)}
-        />
+        <FilterBox name="stacks" value={filter} label="Filter stacks" placeholder="Filter" onChange={setFilter} />
       ) : null}
       <ul className="flex flex-col gap-1">
         {shown.map((g) => (

@@ -3,6 +3,7 @@ import { useId, useMemo, useState, type ReactNode } from 'react';
 import type { FieldNode, PrinterColumn } from '../../api';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
 import { Dialog, dialogFoot } from '../../components/Dialog';
+import { FilterBox } from '../../components/FilterBox';
 import { focusRing } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
 import {
@@ -92,18 +93,7 @@ export function FieldPicker({
   return (
     <Dialog title={`Add column · ${label}`} onClose={onClose} layer={KeyLayer.Dialog} size="wide">
       <div data-field-picker="" className="flex flex-col gap-3">
-        <input
-          type="search"
-          value={query}
-          placeholder="Search fields"
-          aria-label="Search fields"
-          spellCheck={false}
-          autoComplete="off"
-          className={`${input} font-mono`}
-          onChange={(event) => {
-            setQuery(event.target.value);
-          }}
-        />
+        <FilterBox name="fields" value={query} label="Search fields" onChange={setQuery} fill mono />
 
         <div className="flex gap-3 max-sm:flex-col">
           <div className="min-w-0 flex-1">

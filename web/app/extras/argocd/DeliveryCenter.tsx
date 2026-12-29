@@ -25,6 +25,7 @@ import {
   RefreshButton,
   btnSecondary,
   btnToggle,
+  FilterBox,
 } from '@kubetower/ui';
 
 import type { Destination } from './application';
@@ -231,7 +232,16 @@ export function DeliveryCenter(): ReactNode {
         </div>
       ) : (
         <>
-          {neither ? null : <SearchBox value={search} onChange={type} />}
+          {neither ? null : <FilterBox
+              name="app"
+              value={search}
+              label="Search applications"
+              title="Name, project, namespace or repository"
+              field={{ 'data-argo-search': '' }}
+              onChange={type}
+              fill
+              className="max-w-xl"
+            />}
 
           {showArgo ? (
             <section aria-labelledby="engine-argocd" className="flex flex-col gap-3">
@@ -918,35 +928,6 @@ function Summary({ apps, at }: { apps: readonly Application[] | undefined; at: n
     <p className="text-xs text-muted tabular-nums" data-argo-summary="">
       {projects} {projects === 1 ? 'project' : 'projects'} · read at {formatClock(new Date(at))}
     </p>
-  );
-}
-
-/** The search, as Argo CD's own UI puts it: one box over every Application. */
-function SearchBox({ value, onChange }: { value: string; onChange: (next: string) => void }): ReactNode {
-  return (
-    <div className="relative w-full max-w-xl">
-      <svg
-        aria-hidden="true"
-        viewBox="0 0 16 16"
-        className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-muted"
-        fill="none"
-        stroke="currentColor"
-        strokeWidth="1.5"
-      >
-        <circle cx="7" cy="7" r="4.5" />
-        <path d="m10.5 10.5 3 3" strokeLinecap="round" />
-      </svg>
-      <input
-        type="search"
-        value={value}
-        onChange={(event) => onChange(event.currentTarget.value)}
-        placeholder="Search applications"
-        title="Name, project, namespace or repository"
-        aria-label="Search applications"
-        data-argo-search=""
-        className={`w-full rounded-lg border border-line bg-panel py-2 pr-3 pl-9 text-sm placeholder:text-muted ${focusRing}`}
-      />
-    </div>
   );
 }
 

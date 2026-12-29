@@ -1,5 +1,5 @@
 import { memo, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
-import { btnToggle, focusRing } from '@kubetower/ui';
+import { btnToggle, focusRing, FilterBox } from '@kubetower/ui';
 
 import { DIAGONALS, type FlowEdge, type Graph, type GraphNode } from './data';
 import { fold, ORDERS, TOPS, type CellData, type FoldAsk, type Order } from './fold';
@@ -61,15 +61,7 @@ export function Matrix({
     <div className="flex flex-col gap-2" data-matrix="">
       {tools ? (
         <div className="flex flex-wrap items-center gap-2" data-matrix-tools="">
-          <input
-            type="search"
-            name="mq"
-            value={ask.find}
-            placeholder="Find"
-            aria-label="Find a namespace"
-            onChange={(e) => onAsk({ mq: e.target.value })}
-            className={`h-6 w-48 rounded-md border border-line bg-panel-2 px-2 text-xs text-fg placeholder:text-muted ${focusRing}`}
-          />
+          <FilterBox name="mq" value={ask.find} placeholder="Find" label="Find a namespace" onChange={(mq) => onAsk({ mq })} />
           <div role="group" aria-label="Namespaces drawn" className="flex gap-1">
             {TOPS.map((top) => (
               <button key={top} type="button" data-top={top} aria-pressed={ask.top === top} onClick={() => onAsk({ top: String(top) })} className={`${btnToggle(ask.top === top)} tabular-nums`}>
