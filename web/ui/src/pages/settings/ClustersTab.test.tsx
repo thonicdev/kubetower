@@ -5,9 +5,9 @@ import { resetKeyboardStack } from '../../keyboard/stack';
 import { mountApp } from '../../testing/harness';
 
 /**
- * Settings › General's list of the kubeconfig's contexts: every file's
- * entries, each joined to its cluster's state and place on the rail, with
- * Remove (off the rail, disconnected) and Add (back, connected).
+ * Settings › Clusters: every file's contexts, each joined to its cluster's
+ * state, its metrics and its place on the rail, with one switch - off (off the
+ * rail, disconnected) and on (back, connected).
  */
 
 afterEach(() => {
@@ -31,6 +31,7 @@ const CONTEXTS = {
     { name: 'prod', file: '/home/u/.kube/kind', cluster: 'prod', user: 'kind', server: '127.0.0.1:1', shadowed: true },
   ],
 };
+const FOUND = { source: '', editable: true, kind: 'prometheus', engine: 'prometheus', address: 'monitoring/kps:9090', transport: 'proxy', detail: 'found' };
 const DISCONNECTED = { code: 'cluster_disconnected', message: 'disconnected from the rail' };
 
 interface Sent {
@@ -50,6 +51,8 @@ interface Options {
   clusters?: { name: string; [key: string]: unknown }[];
   /** Every GET path, in order. */
   reads?: string[];
+  /** What a cluster's metrics source answers; Prometheus otherwise. */
+  metrics?: (cluster: string, signal: AbortSignal | undefined) => Promise<Response>;
 }
 
 function serve(mode: string, options: Options = {}): Sent[] {
@@ -80,6 +83,8 @@ function serve(mode: string, options: Options = {}): Sent[] {
       return json(200, { state: 'ok', data: clusters.find((c) => c.name === name) });
     }
     options.reads?.push(path);
+    const asked = /^\/api\/c\/([^/]+)\/metrics\/source$/.exec(path)?.[1];
+    if (asked !== undefined) return options.metrics?.(asked, init?.signal ?? undefined) ?? json(200, FOUND);
     const reads: Record<string, unknown> = {
       '/api/session': SESSION,
       '/api/capabilities': { mode, localShell: false },
@@ -107,10 +112,22 @@ function row(name: string, shadowed = false): HTMLElement {
   return found;
 }
 
+/** Why the switch of a row was refused, where it was. */
+function refusal(name: string): Element | null {
+  return document.querySelector(`[data-rail-failure="${name}"][role="alert"]`);
+}
+
+/** The switch of a row, once drawn. */
+function railSwitch(name: string): HTMLElement {
+  const found = row(name).querySelector<HTMLElement>('[role="switch"]');
+  if (found === null) throw new Error(`no switch for ${name}`);
+  return found;
+}
+
 describe('the kubeconfig list', () => {
   it('lists every context of every file, with its cluster state and its act', async () => {
     serve('desktop');
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
       expect(row('lab').textContent).toContain('reachable');
     });
@@ -120,12 +137,15 @@ describe('the kubeconfig list', () => {
     expect(prod.textContent).toContain('(current)');
     expect(prod.textContent).toContain('config');
     expect(prod.querySelector('td[title]')?.getAttribute('title')).toBe('/home/u/.kube/config');
+    // The cluster's name in the file is a tooltip, where it is another one.
+    expect(row('lab').querySelector('[title="Cluster kind-lab"]')?.textContent).toBe('lab');
+    expect(prod.querySelector('[title^="Cluster"]')).toBeNull();
     expect(prod.textContent).toContain('prod.example:6443');
     expect(prod.textContent).toContain('could not be reached');
-    expect(prod.querySelector('button')?.textContent).toBe('Remove');
+    expect(railSwitch('prod').getAttribute('aria-checked')).toBe('true');
 
-    expect(row('old').textContent).toContain('disconnected · hidden');
-    expect(row('old').querySelector('button')?.textContent).toBe('Add');
+    expect(row('old').textContent).toContain('disconnected');
+    expect(railSwitch('old').getAttribute('aria-checked')).toBe('false');
 
     const shadow = row('prod', true);
     expect(shadow.textContent).toContain('shadowed');
@@ -136,11 +156,11 @@ describe('the kubeconfig list', () => {
 
   it('removes a cluster by taking it off the rail and disconnecting it', async () => {
     const sent = serve('desktop');
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
-      expect(row('lab').querySelector('button')).not.toBeNull();
+      expect(railSwitch('lab')).toBeTruthy();
     });
-    fireEvent.click(row('lab').querySelector('button') as HTMLElement);
+    fireEvent.click(railSwitch('lab'));
     await waitFor(() => {
       expect(sent.map((s) => s.path)).toEqual(['/api/preferences/rail/hide', '/api/c/lab/disconnect']);
     });
@@ -150,11 +170,11 @@ describe('the kubeconfig list', () => {
 
   it('adds a cluster back to the rail and connects it', async () => {
     const sent = serve('desktop');
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
-      expect(row('old').querySelector('button')).not.toBeNull();
+      expect(railSwitch('old')).toBeTruthy();
     });
-    fireEvent.click(row('old').querySelector('button') as HTMLElement);
+    fireEvent.click(railSwitch('old'));
     await waitFor(() => {
       expect(sent.map((s) => s.path)).toEqual(['/api/preferences/rail/reveal', '/api/c/old/connect']);
     });
@@ -162,40 +182,40 @@ describe('the kubeconfig list', () => {
 
   it('sends no disconnect when the hide is refused, and says it failed', async () => {
     const sent = serve('desktop', { refuse: { '/api/preferences/rail/hide': 500 } });
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
-      expect(row('lab').querySelector('button')).not.toBeNull();
+      expect(railSwitch('lab')).toBeTruthy();
     });
-    fireEvent.click(row('lab').querySelector('button') as HTMLElement);
+    fireEvent.click(railSwitch('lab'));
     await waitFor(() => {
-      expect(row('lab').querySelector('[role="alert"]')).not.toBeNull();
+      expect(refusal('lab')).not.toBeNull();
     });
     expect(sent.map((s) => s.path)).toEqual(['/api/preferences/rail/hide']);
   });
 
-  it('says why when Remove hid the cluster and the disconnect failed', async () => {
+  it('says why when the switch hid the cluster and the disconnect failed', async () => {
     serve('desktop', { fail: { '/api/c/lab/disconnect': 'the console could not drop it' } });
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
-      expect(row('lab').querySelector('button')).not.toBeNull();
+      expect(railSwitch('lab')).toBeTruthy();
     });
-    fireEvent.click(row('lab').querySelector('button') as HTMLElement);
+    fireEvent.click(railSwitch('lab'));
     await waitFor(() => {
-      expect(row('lab').querySelector('[role="alert"]')?.textContent).toBe(
+      expect(refusal('lab')?.textContent).toBe(
         'Hidden, not disconnected: the console could not drop it',
       );
     });
   });
 
-  it('says why when Add put the cluster back and the connect failed', async () => {
+  it('says why when the switch put the cluster back and the connect failed', async () => {
     serve('desktop', { fail: { '/api/c/old/connect': 'dial tcp: i/o timeout' } });
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
-      expect(row('old').querySelector('button')).not.toBeNull();
+      expect(railSwitch('old')).toBeTruthy();
     });
-    fireEvent.click(row('old').querySelector('button') as HTMLElement);
+    fireEvent.click(railSwitch('old'));
     await waitFor(() => {
-      expect(row('old').querySelector('[role="alert"]')?.textContent).toBe('Added, not connected: dial tcp: i/o timeout');
+      expect(refusal('old')?.textContent).toBe('Added, not connected: dial tcp: i/o timeout');
     });
   });
 
@@ -207,11 +227,11 @@ describe('the kubeconfig list', () => {
         { name: 'old', label: 'old', state: 'ok', hidden: true },
       ],
     });
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
-      expect(row('old').querySelector('button')?.textContent).toBe('Add');
+      expect(railSwitch('old').getAttribute('aria-checked')).toBe('false');
     });
-    fireEvent.click(row('old').querySelector('button') as HTMLElement);
+    fireEvent.click(railSwitch('old'));
     await waitFor(() => {
       expect(sent.map((s) => s.path)).toEqual(['/api/preferences/rail/reveal']);
     });
@@ -221,7 +241,7 @@ describe('the kubeconfig list', () => {
     serve('desktop', {
       contexts: { state: 'ok', items: [...CONTEXTS.items, { name: '', file: '/home/u/.kube/broken', unreadable: true }] },
     });
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
       expect(list().querySelector('tr[data-unreadable="/home/u/.kube/broken"]')).not.toBeNull();
     });
@@ -237,7 +257,7 @@ describe('the kubeconfig list', () => {
     try {
       let contexts = CONTEXTS;
       serve('desktop', { contexts: () => contexts });
-      mountApp('/settings/general');
+      mountApp('/settings/clusters');
       await waitFor(() => {
         expect(list().querySelectorAll('tbody tr')).toHaveLength(4);
       });
@@ -251,27 +271,31 @@ describe('the kubeconfig list', () => {
     }
   });
 
-  it('is absent where the console is shared, even where nothing is kept', async () => {
-    // The not-persistent branch draws the list for the other profiles: only
-    // the mode keeps it off here.
+  it('lists the clusters where the console is shared, with no switch and no kubeconfig read', async () => {
     const reads: string[] = [];
-    serve('shared', { settings: { ...SETTINGS, info: { ...SETTINGS.info, statePersistent: false } }, reads });
-    mountApp('/settings/general');
-    await waitFor(() => {
-      expect(document.querySelector('[data-state-persistent="false"]')).not.toBeNull();
+    serve('shared', {
+      reads,
+      clusters: [{ name: 'in-cluster', label: 'in-cluster', state: 'ok' }],
+      metrics: () => Promise.resolve(new Response(JSON.stringify({ ...FOUND, source: 'vm/vmsingle:8428', editable: false }), { headers: { 'Content-Type': 'application/json' } })),
     });
-    // Asked for nothing: the section is not mounted, so the list is never read.
+    mountApp('/settings/clusters');
+    await waitFor(() => {
+      expect(document.querySelector('[data-context="in-cluster"]')?.textContent).toContain('vm/vmsingle:8428');
+    });
+    const drawn = document.querySelector('[data-kubeconfig="none"]');
+    expect(drawn?.querySelector('[role="switch"]')).toBeNull();
+    expect(drawn?.querySelector('[data-cluster-edit]')).toBeNull();
     expect(reads).not.toContain('/api/kubeconfig/contexts');
-    expect(document.querySelector('[data-kubeconfig]')).toBeNull();
   });
 
-  it('is absent where the console is shared', async () => {
-    serve('shared');
-    mountApp('/settings/general');
+  it('says the contexts could not be read, and still lists the clusters', async () => {
+    serve('desktop', { contexts: { state: 'unreadable', reason: { code: 'unreadable', message: 'no' } } });
+    mountApp('/settings/clusters');
     await waitFor(() => {
-      expect(document.querySelector('[data-settings="not-kept"]')).not.toBeNull();
+      expect(document.querySelector('[data-kubeconfig="failed"] [role="alert"]')).not.toBeNull();
     });
-    expect(document.querySelector('[data-kubeconfig]')).toBeNull();
+    expect(document.querySelector('[data-context="lab"]')).not.toBeNull();
+    expect(document.querySelector('[data-kubeconfig] [role="switch"]')).toBeNull();
   });
 });
 
@@ -285,35 +309,21 @@ describe('a long kubeconfig list', () => {
       server: `s${String(i)}.example:6443`,
     })),
   });
-  const box = (): HTMLElement => {
-    const found = list().querySelector<HTMLElement>('[data-kubeconfig-list]');
-    if (found === null) throw new Error('no scrolling frame');
-    return found;
-  };
   const field = (): HTMLInputElement | null => list().querySelector<HTMLInputElement>('input[type="search"]');
   const names = (): string[] => [...list().querySelectorAll('tbody tr')].map((r) => r.getAttribute('data-context') ?? '');
-  /** jsdom lays nothing out: give the frame a size and a scroll offset, as a browser would. */
-  const scrolled = (top: number): void => {
-    const frame = box();
-    Object.defineProperty(frame, 'clientHeight', { configurable: true, value: 240 });
-    Object.defineProperty(frame, 'scrollHeight', { configurable: true, value: 462 });
-    Object.defineProperty(frame, 'scrollTop', { configurable: true, value: top });
-    fireEvent.scroll(frame);
-  };
 
   it('draws no search field at five entries or fewer', async () => {
     serve('desktop', { contexts: many(5), clusters: [] });
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
       expect(names()).toHaveLength(5);
     });
     expect(field()).toBeNull();
-    expect(list().querySelector('[data-kubeconfig-more]')).toBeNull();
   });
 
   it('filters by context, cluster or file past five entries, and brings every row back when cleared', async () => {
     serve('desktop', { contexts: many(12), clusters: [] });
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
       expect(names()).toHaveLength(12);
     });
@@ -336,22 +346,92 @@ describe('a long kubeconfig list', () => {
     expect(list().querySelector('[data-kubeconfig-none]')).toBeNull();
   });
 
-  it('scrolls inside its frame, with a fade while rows remain below', async () => {
+  it('is as tall as its rows: no frame of its own scrolls', async () => {
     serve('desktop', { contexts: many(12), clusters: [] });
-    mountApp('/settings/general');
+    mountApp('/settings/clusters');
     await waitFor(() => {
       expect(names()).toHaveLength(12);
     });
-    expect(box().className).toContain('overflow-auto');
-    expect(box().className).toMatch(/\bmax-h-/);
+    expect(list().querySelector('[class*="overflow-auto"], [class*="max-h-"]')).toBeNull();
+  });
+});
 
-    scrolled(0);
+describe('the metrics of several clusters', () => {
+  const json = (status: number, body: unknown): Promise<Response> =>
+    Promise.resolve(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': status >= 400 ? 'application/problem+json' : 'application/json' } }));
+  const some = (n: number, over: (i: number) => object = () => ({})) => ({
+    contexts: { state: 'ok', items: Array.from({ length: n }, (_, i) => ({ name: `c${String(i)}`, file: '/k/config', cluster: `c${String(i)}`, server: `s${String(i)}:6443` })) },
+    clusters: Array.from({ length: n }, (_, i) => ({ name: `c${String(i)}`, label: `c${String(i)}`, state: 'ok', ...over(i) })),
+  });
+  const badge = (name: string): string | null | undefined => row(name).querySelector('[data-source-state]')?.getAttribute('data-source-state');
+
+  it('asks no cluster that is disconnected, off the rail or not reachable', async () => {
+    const reads: string[] = [];
+    const states = [{}, { state: 'unreachable', reason: DISCONNECTED }, { hidden: true }, { state: 'unreachable', reason: { code: 'cluster_unreachable', message: 'timeout' } }, { state: 'pending' }, { state: 'forbidden', reason: { code: 'forbidden', message: 'no' } }];
+    serve('desktop', { ...some(6, (i) => states[i] ?? {}), reads });
+    mountApp('/settings/clusters');
     await waitFor(() => {
-      expect(list().querySelector('[data-kubeconfig-more]')).not.toBeNull();
+      expect(badge('c0')).toBe('found');
     });
-    scrolled(222);
+    expect(reads.filter((path) => path.includes('/metrics/'))).toEqual(['/api/c/c0/metrics/source']);
+    for (const name of ['c1', 'c2', 'c3', 'c4', 'c5']) expect(badge(name)).toBeUndefined();
+  });
+
+  it('draws the page and the other rows while one does not answer, and says a refusal on its own row', async () => {
+    serve('desktop', {
+      ...some(4),
+      metrics: (cluster) =>
+        cluster === 'c0' ? new Promise(() => undefined) : cluster === 'c1' ? json(403, { status: 403, title: 'Refused', code: 'forbidden', detail: 'services is forbidden' }) : json(200, FOUND),
+    });
+    mountApp('/settings/clusters');
     await waitFor(() => {
-      expect(list().querySelector('[data-kubeconfig-more]')).toBeNull();
+      expect(badge('c3')).toBe('found');
+      expect(badge('c1')).toBe('failed');
     });
+    expect(badge('c0')).toBe('pending');
+    expect(badge('c2')).toBe('found');
+    expect(row('c1').querySelector('[data-source-state] button')?.getAttribute('title')).toContain('services is forbidden');
+    expect(document.querySelectorAll('#page [data-source-state="failed"]')).toHaveLength(1);
+  });
+
+  it('asks three at a time, and nothing more once the tab is left', async () => {
+    const asked: string[] = [];
+    const stopped: string[] = [];
+    let running = 0;
+    let most = 0;
+    const answers = new Map<string, () => void>();
+    serve('desktop', {
+      ...some(8),
+      metrics: (cluster, signal) =>
+        new Promise((resolve, reject) => {
+          asked.push(cluster);
+          running += 1;
+          most = Math.max(most, running);
+          answers.set(cluster, () => {
+            running -= 1;
+            resolve(new Response(JSON.stringify(FOUND), { headers: { 'Content-Type': 'application/json' } }));
+          });
+          signal?.addEventListener('abort', () => {
+            running -= 1;
+            stopped.push(cluster);
+            reject(new DOMException('Aborted', 'AbortError'));
+          });
+        }),
+    });
+    const { router } = mountApp('/settings/clusters');
+    await waitFor(() => {
+      expect(asked).toEqual(['c0', 'c1', 'c2']);
+    });
+    answers.get('c1')?.();
+    await waitFor(() => {
+      expect(asked).toEqual(['c0', 'c1', 'c2', 'c3']);
+    });
+    await router.navigate('/settings/audit');
+    await waitFor(() => {
+      expect(stopped.sort()).toEqual(['c0', 'c2', 'c3']);
+    });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked).toHaveLength(4);
+    expect(most).toBe(3);
   });
 });

@@ -531,7 +531,7 @@ export interface paths {
         };
         /**
          * Every context of every kubeconfig file, file by file.
-         * @description Settings › General's list. Every context each file declares, as read at startup - the list the clusters were built from - in precedence order: the entry in force first, then each entry an earlier file shadows (`shadowed`), discarded whole by the merge. Its state and its place on the rail are `listClusters`' and the rail preferences', joined by the client on `name`. Nothing here writes a kubeconfig. **Local profile only**: under the server profile the files are not a person's own, so the route is not registered there and answers 404.
+         * @description Settings › Clusters's list. Every context each file declares, as read at startup - the list the clusters were built from - in precedence order: the entry in force first, then each entry an earlier file shadows (`shadowed`), discarded whole by the merge. Its state and its place on the rail are `listClusters`' and the rail preferences', joined by the client on `name`. Nothing here writes a kubeconfig. **Local profile only**: under the server profile the files are not a person's own, so the route is not registered there and answers 404.
          */
         get: operations["listKubeconfigContexts"];
         put?: never;

@@ -280,7 +280,7 @@ func (a *API) getSettings(w http.ResponseWriter, r *http.Request) {
 	writeOK(w, a.deps.Settings.Settings())
 }
 
-// listKubeconfigContexts is Settings › General's list of contexts.
+// listKubeconfigContexts is Settings › Clusters's list of contexts.
 func (a *API) listKubeconfigContexts(w http.ResponseWriter, _ *http.Request) {
 	if a.deps.Settings == nil {
 		missing(w, "a settings store")

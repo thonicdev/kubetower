@@ -32,9 +32,7 @@ for (const width of [320, 390, 820, 1280]) {
       await page.locator('[data-archive="ok"]').waitFor();
       await page.locator('[data-settings="tools"]').waitFor();
       expect(await cut(page), scene).toEqual([]);
-      // The kubeconfig list, drawn on the desktop's scene only, is still too
-      // wide at 320: there the check is the two cards' alone.
-      if (scene === 'settings-node-shell' || width > 320) expect(await sideways(page), scene).toBe(0);
+      expect(await sideways(page), scene).toBe(0);
     }
   });
 }

@@ -61,7 +61,7 @@ type Options struct {
 	// its build and not in this one. See bundle.go.
 	UI      fs.FS
 	Metrics Usage
-	// MetricsSources is each cluster's metrics source in Settings › General.
+	// MetricsSources is each cluster's metrics source in Settings › Clusters.
 	// Nil leaves its routes unregistered.
 	MetricsSources api.MetricsSources
 	// MCP is the Settings switch of `kubetower mcp`. Nil leaves its routes

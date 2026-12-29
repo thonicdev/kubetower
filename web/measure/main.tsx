@@ -1425,7 +1425,7 @@ const KUBECONFIG_ANSWERS: Readonly<Record<string, unknown>> = {
   },
 };
 
-/** Settings › General with `n` kubeconfigs, one context each: the first in force. */
+/** Settings › Clusters with `n` kubeconfigs, one context each: the first in force. */
 function kubeconfigAnswers(n: number): Readonly<Record<string, unknown>> {
   const names = ['prod-eu-west', 'staging', 'docker-desktop', 'dev-paris', 'qa-lyon', 'prod-us-east', 'sandbox', 'perf-lab', 'edge-nantes', 'ci-runners', 'data-platform', 'legacy-ovh'];
   const items = names.slice(0, n).map((name, i) => ({
@@ -1466,10 +1466,10 @@ const CONSOLES: Readonly<
   overview: { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_ANSWERS },
   'console-bars-one': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_ONE_ANSWERS },
   'console-bars-three': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_THREE_ANSWERS },
-  // Settings › General's Monitoring tile: `settings-monitoring-<case>` on the
+  // The metrics of Settings › Clusters: `settings-monitoring-<case>` on the
   // desktop, opened from prod-eu, and `settings-monitoring-server`.
   ...Object.fromEntries(
-    MONITORING_CASES.map((which) => [`settings-monitoring-${which}`, { at: '/settings/general?cluster=prod-eu', answers: monitoringAnswers(which) }]),
+    MONITORING_CASES.map((which) => [`settings-monitoring-${which}`, { at: '/settings/clusters', answers: monitoringAnswers(which) }]),
   ),
   // The Node shell's default image, pinned by digest as a release ships it.
   'settings-node-shell': { at: '/settings/general?cluster=prod-eu', answers: nodeShellAnswers() },
@@ -1495,7 +1495,7 @@ const CONSOLES: Readonly<
     extensions: extras.filter((one) => one.key === 'kubecron'),
     extra: KUBECRON_JOB.answer(OVERVIEW_CLUSTER),
   },
-  'settings-monitoring-server': { at: '/settings/general', answers: monitoringAnswers('server') },
+  'settings-monitoring-server': { at: '/settings/clusters', answers: monitoringAnswers('server') },
   // Four extras suggested at once: the one grouped line above the page.
   'suggestions-group': {
     at: `/c/${OVERVIEW_CLUSTER}`,
@@ -1585,9 +1585,9 @@ const CONSOLES: Readonly<
       { at: '/settings/infos', answers: { ...OVERVIEW_ANSWERS, ...updateSettings(install) } },
     ]),
   ),
-  // Settings › General on the desktop: the kubeconfig's contexts, one hidden
+  // Settings › Clusters on the desktop: the kubeconfig's contexts, one hidden
   // and disconnected, one shadowed by an earlier file.
-  'settings-kubeconfig': { at: '/settings/general', answers: KUBECONFIG_ANSWERS },
+  'settings-kubeconfig': { at: '/settings/clusters', answers: KUBECONFIG_ANSWERS },
   // A cluster removed from the rail, its page open: Connect on a server that
   // leaves it disconnected.
   'console-removed-cluster': {
@@ -1601,10 +1601,10 @@ const CONSOLES: Readonly<
       '/api/preferences/rail/reveal': null,
     },
   },
-  // The list with three kubeconfigs, and with twelve: capped at about five
-  // rows, scrolling, with a search field past five entries (#450).
-  'settings-kubeconfig-3': { at: '/settings/general', answers: kubeconfigAnswers(3) },
-  'settings-kubeconfig-12': { at: '/settings/general', answers: kubeconfigAnswers(12) },
+  // The list with three kubeconfigs, and with twelve: a search field past five
+  // entries.
+  'settings-kubeconfig-3': { at: '/settings/clusters', answers: kubeconfigAnswers(3) },
+  'settings-kubeconfig-12': { at: '/settings/clusters', answers: kubeconfigAnswers(12) },
   // The same page with the MCP server's switch, off and on (#422).
   'settings-mcp-off': {
     at: '/settings/general',
