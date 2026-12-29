@@ -62,6 +62,7 @@ export function WorkloadPage(): ReactNode {
     <div className="flex flex-col gap-4 p-4" data-security-workload="" aria-busy={query.isFetching}>
       <PageHeader
         heading="h1"
+        extra
         back={<WayBack fallback={pageHref(cluster)} />}
         kind={kind}
         name={name}

@@ -80,6 +80,7 @@ export function ApplicationPage(): ReactNode {
     <div className="flex flex-col gap-4 p-4">
       <PageHeader
         heading="h1"
+        extra
         back={<WayBack fallback={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} />}
         kind="Application"
         name={name}
