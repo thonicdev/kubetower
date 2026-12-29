@@ -2,10 +2,9 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 
 import { DetailTip } from '../../components/DetailTip';
-import { Icon } from '../../components/Icon';
+import { ExternalLink } from '../../components/ExternalLink';
 import { Pill } from '../../components/Pill';
 import { externalHref } from '../../externalHref';
-import { focusRing } from '../../focus';
 import { mcpSettingsKey, saveMCPEnabled, type Settings } from './data';
 import { ExtraSwitch, WriteFailure } from './extraParts';
 import { SettingLine } from './SettingLine';
@@ -51,16 +50,13 @@ export function McpLine({ on, info }: { on: boolean; info: Settings['info'] }): 
       data-on={on ? 'true' : 'false'}
     >
       {repository === undefined ? null : (
-        <a
+        <ExternalLink
           href={`${repository.replace(/\/+$/, '')}/blob/${releaseOf(info.version) ?? 'main'}/docs/MCP.md`}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`inline-flex items-center gap-1 text-accent hover:underline pointer-coarse:min-h-11 ${focusRing}`}
+          className="inline-flex items-center pointer-coarse:min-h-11"
           data-mcp-guide=""
         >
           Guide
-          <Icon name="external" />
-        </a>
+        </ExternalLink>
       )}
       <ExtraSwitch
         finger

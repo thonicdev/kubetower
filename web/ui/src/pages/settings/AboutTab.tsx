@@ -3,10 +3,10 @@ import type { ReactNode } from 'react';
 
 import { useCapabilities } from '../../api/queries';
 import { btnSecondary } from '../../components/buttons';
+import { ExternalLink } from '../../components/ExternalLink';
 import { smallTouch } from '../../components/smallTouch';
 import { Pill } from '../../components/Pill';
 import { externalHref } from '../../externalHref';
-import { focusRing } from '../../focus';
 
 import { checkUpdates, settingsKey, useUpdateWatch, type Settings } from './data';
 import { openWhatsNew } from '../../whatsnew/WhatsNew';
@@ -61,6 +61,9 @@ export function AboutTab({ info }: { info: Settings['info'] }): ReactNode {
   );
 }
 
+/** A link with the height and the room of the buttons under a finger. */
+const LINK = `whitespace-nowrap pointer-coarse:-mx-px pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:border pointer-coarse:border-transparent ${smallTouch}`;
+
 /** Opens the What's new banner again (#80), where this build has a release. */
 function WhatsNewButton(): ReactNode {
   const release = useCapabilities().data?.release;
@@ -112,14 +115,9 @@ function Links({
               {one.raw}
             </span>
           ) : (
-            <a
-              href={one.href}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`text-accent underline underline-offset-2 ${focusRing}`}
-            >
+            <ExternalLink href={one.href} className={LINK}>
               {one.label}
-            </a>
+            </ExternalLink>
           )}
         </li>
       ))}
@@ -261,15 +259,9 @@ function Release({ url }: { url: string | undefined }): ReactNode {
   const release = externalHref(url);
   if (release !== undefined) {
     return (
-      <a
-        href={release}
-        target="_blank"
-        rel="noopener noreferrer"
-        data-release=""
-        className={`text-xs text-accent hover:underline pointer-coarse:inline-flex pointer-coarse:items-center pointer-coarse:-mx-px pointer-coarse:border pointer-coarse:border-transparent ${smallTouch} ${focusRing}`}
-      >
+      <ExternalLink href={release} className={`text-xs ${LINK}`} data-release="">
         View release
-      </a>
+      </ExternalLink>
     );
   }
   return url === undefined || url === '' ? null : (
