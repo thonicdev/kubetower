@@ -33,7 +33,11 @@ describe('DialogFoot', () => {
       </DialogFoot>,
     );
     expect(words()).toEqual(['Remove', 'Keep editing', 'Save']);
-    expect(screen.getByRole('button', { name: 'Keep editing' }).hasAttribute('data-dialog-focus')).toBe(true);
+    const back = screen.getByRole('button', { name: 'Keep editing' });
+    expect(back.hasAttribute('data-dialog-focus')).toBe(true);
+    // The two buttons go to the next line together, without the rest.
+    expect(back.parentElement?.contains(screen.getByRole('button', { name: 'Save' }))).toBe(true);
+    expect(back.parentElement?.contains(screen.getByRole('button', { name: 'Remove' }))).toBe(false);
   });
 });
 
@@ -54,7 +58,9 @@ function sources(dir: string): string[] {
   });
 }
 
-/** The lines where an act stands in a dialog's own markup and outside its foot. */
+/** The lines where an act stands in a dialog's own markup and outside its foot,
+ *  or in the foot's `start`, which is before the way back. A red button may be
+ *  there beside an act of the foot, such as About's Remove beside Open. */
 export function actsOutsideTheFoot(name: string, text: string): number[] {
   const file = ts.createSourceFile(name, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   const found: number[] = [];
@@ -64,7 +70,14 @@ export function actsOutsideTheFoot(name: string, text: string): number[] {
       const opening = ts.isJsxElement(node) ? node.openingElement : node;
       const tag = opening.tagName.getText();
       if (tag === 'Dialog') inside = true;
-      if (tag === 'DialogFoot') return;
+      if (tag === 'DialogFoot') {
+        const start = opening.attributes.properties.find((p) => ts.isJsxAttribute(p) && p.name.getText() === 'start');
+        const act = ts.isJsxElement(node) && node.children.some((child) => !ts.isJsxText(child) || child.getText().trim() !== '');
+        if (start !== undefined && (act ? /\bbtnPrimary\b/ : /\bbtn(Primary|Danger)\b/).test(start.getText())) {
+          found.push(file.getLineAndCharacterOfPosition(start.getStart()).line + 1);
+        }
+        return;
+      }
       const look = opening.attributes.properties.find((p) => ts.isJsxAttribute(p) && p.name.getText() === 'className');
       if (inside && /\bbtn(Primary|Danger)\b/.test(look?.getText() ?? '')) {
         found.push(file.getLineAndCharacterOfPosition(node.getStart()).line + 1);
@@ -98,5 +111,15 @@ describe("every dialog's act", () => {
       </Dialog>
     );`;
     expect(actsOutsideTheFoot('own.tsx', own)).toEqual([4]);
+  });
+
+  it('is found where a foot has it before the way back', () => {
+    const foot = (start: string, act: string) => `const A = () => <DialogFoot cancel={{ onClick: b }} start={<button className={${start}}>x</button>}>${act}</DialogFoot>;`;
+    const open = '<a className={btnPrimary}>Open</a>';
+    expect(actsOutsideTheFoot('a.tsx', foot('btnPrimary', ''))).toEqual([1]);
+    expect(actsOutsideTheFoot('a.tsx', foot('btnDanger', ''))).toEqual([1]);
+    expect(actsOutsideTheFoot('a.tsx', foot('btnPrimary', open))).toEqual([1]);
+    expect(actsOutsideTheFoot('a.tsx', foot('btnDanger', open))).toEqual([]);
+    expect(actsOutsideTheFoot('a.tsx', foot('btnSecondary', open))).toEqual([]);
   });
 });
