@@ -345,7 +345,7 @@ export async function getVerdict(cluster: string, ask: VerdictAsk, signal?: Abor
 /**
  * One read per question; no interval. The rules change rarely, and a page
  * that polled would re-read every pod of the cluster for nothing. The page
- * says when it read them and offers "Check again".
+ * says when it read them and offers "Refresh".
  */
 export const overviewQuery = (cluster: string, ask: Ask) =>
   queryOptions({
@@ -561,7 +561,7 @@ export async function getFlows(cluster: string, ns: string, signal?: AbortSignal
 }
 
 /**
- * Observed traffic: one read when the page opens and on "Check again" - each
+ * Observed traffic: one read when the page opens and on "Refresh" - each
  * read opens a tunnel to the flow source. The one exception is a live read
  * on screen (the pod's Observed panel), asked again every
  * LIVE_FLOWS_EVERY_MS while it says `live`.

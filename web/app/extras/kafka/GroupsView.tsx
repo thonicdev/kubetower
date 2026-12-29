@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { FilterBox, FilterTile, Pending, Pill, TileGrid, Windowed, btnSecondary, focusRingInside, useUrlParameter } from '@kubetower/ui';
+import { FilterBox, FilterTile, Pending, Pill, TileGrid, Windowed, btnSecondary, RefreshButton, focusRingInside, useUrlParameter } from '@kubetower/ui';
 
 import { groupHref, groupsQuery, type Group, type Groups } from './data';
 import { Bar, DASH, count } from './parts';
@@ -79,9 +79,7 @@ function List({ d, href, reread, reading }: { d: Groups; href: (id: string) => s
     />
   );
   const again = (
-    <button type="button" className={`${btnSecondary} shrink-0 whitespace-nowrap`} onClick={reread} disabled={reading} data-reread="">
-      Read again
-    </button>
+    <RefreshButton reading={reading} onRefresh={reread} />
   );
   if (d.groups.length === 0) {
     return (

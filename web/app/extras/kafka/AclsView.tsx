@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Breakable, FilterBox, FilterTile, Pending, Pill, TileGrid, Windowed, btnSecondary, useUrlParameter } from '@kubetower/ui';
+import { Breakable, FilterBox, FilterTile, Pending, Pill, TileGrid, Windowed, btnSecondary, RefreshButton, useUrlParameter } from '@kubetower/ui';
 
 import { aclsQuery, type Principal, type Rule, type Rules } from './data';
 import { count } from './parts';
@@ -48,9 +48,7 @@ function List({ d, reread, reading }: { d: Rules; reread: () => void; reading: b
   const marked = d.users.state === 'read' && d.users.complete && d.principals.some((p) => p.rules.some((r) => r.declared));
   const show: Show = raw === 'denied' || (raw === 'undeclared' && marked) ? raw : 'all';
   const again = (
-    <button type="button" className={`${btnSecondary} shrink-0 whitespace-nowrap`} onClick={reread} disabled={reading} data-reread="">
-      Read again
-    </button>
+    <RefreshButton reading={reading} onRefresh={reread} />
   );
   const notes = (
     <Notes

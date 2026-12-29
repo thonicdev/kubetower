@@ -14,7 +14,7 @@ import {
   useDeclarePageFacts,
   Windowed,
   type GridColumn,
-  btnSecondary,
+  RefreshButton,
 } from '@kubetower/ui';
 
 import { RefreshApplication } from './RefreshApplication';
@@ -92,14 +92,7 @@ export function ApplicationPage(): ReactNode {
               </ExternalLink>
             )}
             <RefreshApplication cluster={cluster} namespace={namespace} name={name} label="Refresh Application" />
-            <button
-              type="button"
-              onClick={() => void query.refetch()}
-              disabled={query.isFetching}
-              className={btnSecondary}
-            >
-              {query.isFetching ? 'Reading…' : 'Refresh'}
-            </button>
+            <RefreshButton reading={query.isFetching} onRefresh={() => void query.refetch()} />
           </span>
         }
       />

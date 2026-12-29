@@ -9,6 +9,7 @@ import {
   Tower,
   Treemap,
   Windowed,
+  RefreshButton,
   btnSecondary,
   focusRing,
   focusRingInside,
@@ -89,9 +90,7 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
             <UserPick users={d.users} value={user ?? ''} open={d.listener} onPick={setPicked} />
           </div>
         </div>
-        <button type="button" className={btnSecondary} onClick={() => void state.refetch()} disabled={user === null || state.isFetching} data-refresh="">
-          Refresh
-        </button>
+        <RefreshButton reading={state.isFetching} onRefresh={() => void state.refetch()} disabled={user === null} />
       </header>
       {stale}
       <Stale query={state} />

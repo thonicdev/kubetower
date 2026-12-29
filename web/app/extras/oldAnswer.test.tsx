@@ -47,7 +47,7 @@ function draw(routes: RouteObject[], at: string, answers: Readonly<Record<string
   );
   /** Reads again: on Refresh, or as the page's own interval does. */
   const again = async (button: boolean) => {
-    if (button) fireEvent.click(screen.getByRole('button', { name: /^(Refresh|Read again)$/ }));
+    if (button) fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
     else await act(() => client.refetchQueries());
   };
   return { reads, again };
