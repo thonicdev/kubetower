@@ -1,11 +1,11 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
-import { Pending, Pill, WayBack, Windowed, RefreshButton, focusRing, pageTitle, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
+import { Pending, Pill, WayBack, Windowed, RefreshButton, focusRing, pageTitle, trail, useDeclarePageFacts, useUrlParameter, Tabs, tabPanel } from '@kubetower/ui';
 
 import { as, clusterHref, groupQuery, listHref, topicHref, type GroupDetail, type GroupPartition, type Member } from './data';
 import { Lag, StatePill } from './GroupsView';
-import { Bar, DASH, Tabs, ViaPill, count } from './parts';
+import { Bar, DASH, ViaPill, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes } from './states';
 
 /** One consumer group: how far behind it is on each partition, and who is in it. */
@@ -72,6 +72,7 @@ function View({ d, topic }: { d: GroupDetail; topic: (name: string) => string })
         </div>
       </dl>
       <Tabs
+        id="kafka-group"
         label="This consumer group"
         tabs={[
           { key: 'lag' as const, label: 'Partitions', count: d.partitionCount },
@@ -80,7 +81,9 @@ function View({ d, topic }: { d: GroupDetail; topic: (name: string) => string })
         value={tab}
         onPick={(t) => setTab(t === 'lag' ? '' : t)}
       />
-      {tab === 'members' ? <Members d={d} /> : <Lags d={d} topic={topic} />}
+      <div {...tabPanel('kafka-group', tab)} className="flex min-w-0 flex-col gap-4">
+        {tab === 'members' ? <Members d={d} /> : <Lags d={d} topic={topic} />}
+      </div>
     </>
   );
 }

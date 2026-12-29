@@ -141,7 +141,7 @@ for (const width of [320, 390]) {
         await page.locator('[data-table="public.orders"]').click();
         await page.locator('[data-open-window]').click();
       }
-      await page.locator('[data-table-view="sql"]').click();
+      await page.locator('[data-tab="sql"]').click();
       const past = () =>
         page.evaluate(() => [...document.querySelectorAll('[data-window-sql], [data-window-sql] *, [role="tablist"], [role="tablist"] ~ *')].filter((e) => e.closest('table') === null && e.getBoundingClientRect().right > innerWidth).map((e) => e.textContent));
       await page.locator('[data-statement]').waitFor();

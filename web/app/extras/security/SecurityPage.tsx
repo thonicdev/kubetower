@@ -16,6 +16,8 @@ import {
   useDeclarePageFacts,
   useUrlParameter,
   Windowed,
+  Tabs,
+  tabPanel,
 } from '@kubetower/ui';
 
 import {
@@ -42,7 +44,7 @@ import { ComplianceView } from './ComplianceView';
 import { PoliciesView } from './PoliciesView';
 import { policiesQuery } from './policyData';
 import { Install } from './Install';
-import { Pager, SEV, SevBar, SevCounts, SourcePills, hint, scaleOf, tabLook } from './parts';
+import { Pager, SEV, SevBar, SevCounts, SourcePills, hint, scaleOf } from './parts';
 import { ComponentsCell, SignatureCell, supplySources } from './SbomCells';
 
 /**
@@ -92,65 +94,54 @@ export function SecurityPage(): ReactNode {
     <div className="flex flex-col gap-4 p-4" data-security-page="" aria-busy={busy}>
       <header className="flex flex-wrap items-center gap-3">
         <h1 className={pageTitle}>Security Center</h1>
-        <nav aria-label="Views" className="flex gap-1" data-views="">
-          {VIEWS.map(([v, label]) => (
-            <button
-              key={v}
-              type="button"
-              data-view={v}
-              aria-pressed={view === v}
-              onClick={() => open(v)}
-              className={`${tabLook(view === v)} ${focusRing}`}
-            >
-              {label}
-            </button>
-          ))}
-        </nav>
         {view !== 'workloads' || data === undefined || !data.operator ? null : <SourcePills sources={[...data.sources, ...supplySources(data)]} />}
         <RefreshButton reading={busy} onRefresh={again} className="ml-auto" />
       </header>
-      {view === 'policies' ? (
-        <PoliciesView cluster={cluster} />
-      ) : view === 'rbac' ? (
-        <RbacReports cluster={cluster} />
-      ) : view === 'compliance' ? (
-        <ComplianceView cluster={cluster} />
-      ) : data === undefined ? (
-        query.isError ? (
-          <Failure error={query.error} onRetry={() => void query.refetch()} />
-        ) : (
-          <Pending what="trivy-operator's reports" />
-        )
-      ) : (
-        <>
-          {query.isError ? <Failure error={query.error} onRetry={() => void query.refetch()} /> : null}
-          {data.operator ? (
-            <Board overview={data} cluster={cluster} />
+      <Tabs id="security" label="Views" tabs={VIEWS} value={view} onPick={open} />
+      <div {...tabPanel('security', view)} className="flex min-w-0 flex-col gap-4">
+        {view === 'policies' ? (
+          <PoliciesView cluster={cluster} />
+        ) : view === 'rbac' ? (
+          <RbacReports cluster={cluster} />
+        ) : view === 'compliance' ? (
+          <ComplianceView cluster={cluster} />
+        ) : data === undefined ? (
+          query.isError ? (
+            <Failure error={query.error} onRetry={() => void query.refetch()} />
           ) : (
-            <div className="flex min-w-0 flex-wrap items-center gap-2">
-              <p
-                data-operator="absent"
-                title="No aquasecurity.github.io resource is served on this cluster"
-                className="self-start rounded-full border border-line px-3 py-1 text-sm text-muted"
-              >
-                trivy-operator absent
-              </p>
-              {/* The console's own install route, linked: this page writes nothing. */}
-              <Install cluster={cluster} onInstalled={() => void query.refetch()} />
-            </div>
-          )}
-        </>
-      )}
+            <Pending what="trivy-operator's reports" />
+          )
+        ) : (
+          <>
+            {query.isError ? <Failure error={query.error} onRetry={() => void query.refetch()} /> : null}
+            {data.operator ? (
+              <Board overview={data} cluster={cluster} />
+            ) : (
+              <div className="flex min-w-0 flex-wrap items-center gap-2">
+                <p
+                  data-operator="absent"
+                  title="No aquasecurity.github.io resource is served on this cluster"
+                  className="self-start rounded-full border border-line px-3 py-1 text-sm text-muted"
+                >
+                  trivy-operator absent
+                </p>
+                {/* The console's own install route, linked: this page writes nothing. */}
+                <Install cluster={cluster} onInstalled={() => void query.refetch()} />
+              </div>
+            )}
+          </>
+        )}
+      </div>
     </div>
   );
 }
 
 type View = 'workloads' | 'policies' | 'rbac' | 'compliance';
-const VIEWS: ReadonlyArray<readonly [View, string]> = [
-  ['workloads', 'Workloads'],
-  ['policies', 'Policies'],
-  ['rbac', 'RBAC'],
-  ['compliance', 'Compliance'],
+const VIEWS: readonly { key: View; label: string }[] = [
+  { key: 'workloads', label: 'Workloads' },
+  { key: 'policies', label: 'Policies' },
+  { key: 'rbac', label: 'RBAC' },
+  { key: 'compliance', label: 'Compliance' },
 ];
 const viewOf = (v: string | null): View => (v === 'rbac' || v === 'compliance' || v === 'policies' ? v : 'workloads');
 

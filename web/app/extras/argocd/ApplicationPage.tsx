@@ -16,6 +16,8 @@ import {
   Windowed,
   type GridColumn,
   RefreshButton,
+  Tabs,
+  tabPanel,
 } from '@kubetower/ui';
 
 import { RefreshApplication } from './RefreshApplication';
@@ -151,30 +153,16 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
     <>
       <Head cluster={cluster} app={app} />
 
-      <div role="tablist" aria-label="Application views" className="flex gap-1 border-b border-line">
-        {VIEWS.map((v) => (
-          <button
-            key={v.key}
-            type="button"
-            role="tab"
-            aria-selected={view === v.key}
-            data-view={v.key}
-            id={`argocd-tab-${v.key}`}
-            aria-controls={`argocd-panel-${v.key}`}
-            onClick={() => show(v.key)}
-            className={`-mb-px border-b-2 px-3 py-1.5 text-sm max-sm:px-2 ${
-              view === v.key ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'
-            } ${focusRing}`}
-          >
-            {v.label}
-            {v.key === 'resources' ? <span className="ml-1.5 text-xs text-muted tabular-nums">{app.resources.length}</span> : null}
-            {v.key === 'history' ? <span className="ml-1.5 text-xs text-muted tabular-nums">{app.history.length}</span> : null}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        id="argocd"
+        label="Application views"
+        tabs={VIEWS.map((v) => ({ ...v, count: v.key === 'resources' ? app.resources.length : v.key === 'history' ? app.history.length : undefined }))}
+        value={view}
+        onPick={show}
+      />
 
       {view === 'history' ? (
-        <section id="argocd-panel-history" aria-labelledby="argocd-tab-history" role="tabpanel" className="flex flex-col gap-2">
+        <section {...tabPanel('argocd', 'history')} className="flex flex-col gap-2">
           {app.history.length === 0 ? (
             <p className="text-sm text-muted">Argo CD has recorded no deployment of this Application.</p>
           ) : (
@@ -188,7 +176,7 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
           )}
         </section>
       ) : view === 'sync' ? (
-        <section id="argocd-panel-sync" aria-labelledby="argocd-tab-sync" role="tabpanel" className="flex flex-col gap-2">
+        <section {...tabPanel('argocd', 'sync')} className="flex flex-col gap-2">
           {app.operation === undefined ? (
             <p className="text-sm text-muted">Argo CD records no sync of this Application.</p>
           ) : (
@@ -196,7 +184,7 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
           )}
         </section>
       ) : (
-        <div id="argocd-panel-resources" role="tabpanel" aria-labelledby="argocd-tab-resources" className="flex flex-col gap-4 xl:flex-row xl:items-start">
+        <div {...tabPanel('argocd', 'resources')} className="flex flex-col gap-4 xl:flex-row xl:items-start">
           <section aria-labelledby="argocd-resources" className="flex min-w-0 flex-1 flex-col gap-3">
             <h2 id="argocd-resources" className="sr-only">
               Resources

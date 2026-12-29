@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { CloseButton, Dialog, applePlatform, pageTitle, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell } from '@kubetower/ui';
+import { CloseButton, Dialog, applePlatform, pageTitle, useCapabilities, HEAD_ROW, KeyLayer, Pending, Pill, ROW, TABLE, bodyCell, btnPrimary, btnSecondary, focusRing, headCell, Tabs, tabPanel } from '@kubetower/ui';
 
 import { CellDetail, CellValue, Reach, cellLook, range } from './cells';
 import { CnpgProblem, SQL_OFF, checkStatement, getRows, runStatement, tableHref, type Cell, type Column, type Filter, type FilterOp, type Sort, type StatementAnswer } from './data';
@@ -101,34 +101,25 @@ function Workspace({ at, extra }: { at: At; extra?: ReactNode }): ReactNode {
   const [sqlOpened, setSqlOpened] = useState(false);
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2 text-xs">
-      <div className="flex flex-wrap items-center gap-2">
-        <div role="tablist" aria-label="Table views" className="flex gap-1">
-          {VIEWS.map((v) => (
-            <button
-              key={v.key}
-              type="button"
-              role="tab"
-              aria-selected={view === v.key}
-              data-table-view={v.key}
-              onClick={() => {
-                setView(v.key);
-                if (v.key === 'sql') setSqlOpened(true);
-              }}
-              className={`-mb-px border-b-2 px-2.5 py-1 text-sm ${view === v.key ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'} ${focusRing}`}
-            >
-              {v.label}
-            </button>
-          ))}
-        </div>
+      <Tabs
+        id="table"
+        label="Table views"
+        tabs={VIEWS}
+        value={view}
+        onPick={(v) => {
+          setView(v);
+          if (v === 'sql') setSqlOpened(true);
+        }}
+      >
         <Pill tone="info">read-only</Pill>
         <Pill tone="warn" title="Beta: tell us what you think">Beta</Pill>
         {extra}
-      </div>
-      <div role="tabpanel" data-table-panel="rows" className={view === 'rows' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+      </Tabs>
+      <div {...tabPanel('table', 'rows')} data-table-panel="rows" className={view === 'rows' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
         <RowsView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
       </div>
       {sqlOpened ? (
-        <div role="tabpanel" data-table-panel="sql" className={view === 'sql' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
+        <div {...tabPanel('table', 'sql')} data-table-panel="sql" className={view === 'sql' ? 'flex min-h-0 flex-1 flex-col' : 'hidden'}>
           <SqlView cluster={cluster} namespace={namespace} name={name} database={database} schema={schema} table={table} />
         </div>
       ) : null}
