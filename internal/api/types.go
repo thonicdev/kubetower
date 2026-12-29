@@ -643,7 +643,7 @@ type SettingsInfo struct {
 	Update *SettingsUpdate `json:"update,omitempty"`
 }
 
-// SettingsUpdate is the update check's answer, as the Infos tab receives it.
+// SettingsUpdate is the update check's answer, as the About tab receives it.
 //
 // **A plain struct here and not internal/update's own.** This package owns the
 // contract and nothing else; it knows what a response must look like and must

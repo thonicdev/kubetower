@@ -2983,7 +2983,7 @@ export interface components {
                 }[];
                 /** @description The address this console is bound to, as bound: never `KT_LISTEN` as typed, which can name two addresses on a dual-stack machine. */
                 listenAddress?: string;
-                /** @description This console asks nobody for a password: the loopback desktop, whose windows open signed in. Always sent. No page draws it: the Infos tab shows the version, and the install report says the same fact in words of its own. */
+                /** @description This console asks nobody for a password: the loopback desktop, whose windows open signed in. Always sent. No page draws it: the About tab shows the version, and the install report says the same fact in words of its own. */
                 withoutPassword?: boolean;
                 /** @description The whole line the binary's `--version` prints, as **one opaque string**. Not four fields: four would let a page compose a second spelling of the same fact, and the two would eventually disagree. Empty means a caller that did not say, and the page then draws no build section rather than an empty one. */
                 version?: string;

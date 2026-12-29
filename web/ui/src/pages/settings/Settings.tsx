@@ -65,7 +65,9 @@ import { useForgetRefusals } from './updateInstall';
  *
  * ## One update button on a screen
  *
- * The banner is on every tab but About, whose update line has the button.
+ * The banner is on every tab but About, whose update line has the button. Where
+ * the settings cannot be read again there is no line: the banner is back, with
+ * the step of the update and its way out.
  *
  * ## What is deliberately not here
  *
@@ -166,7 +168,7 @@ export function SettingsPage(): ReactNode {
         <h1 className="text-xl font-medium">Settings</h1>
       </header>
 
-      {tab === 'about' ? null : <UpdateBanner />}
+      {tab === 'about' && !settings.isError ? null : <UpdateBanner />}
 
       <nav aria-label="Settings sections" className={TABS_ROW}>
         {drawn.map((each) => (

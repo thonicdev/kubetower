@@ -61,6 +61,8 @@ interface Console {
   reads: string[];
   /** What GET /api/settings/update and the next settings read answer. */
   now: { install: UpdateInstall };
+  /** The console has stopped: its settings are refused. */
+  down: boolean;
 }
 
 /** A console whose update is `install`; the writes answer `next(method, path)`. */
@@ -78,7 +80,7 @@ function console(
   /** GET answers that replace the defaults below. */
   extra: Readonly<Record<string, unknown>> = {},
 ): Console {
-  const out: Console = { sent: [], reads: [], now: { install: install ?? idle } };
+  const out: Console = { sent: [], reads: [], now: { install: install ?? idle }, down: false };
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
     const path = String(typeof input === 'string' ? input : input instanceof URL ? input.pathname : input.url).split('?')[0] ?? '';
     const method = init?.method ?? 'GET';
@@ -100,6 +102,7 @@ function console(
     }
     out.reads.push(path);
     if (path in extra) return json(200, extra[path]);
+    if (out.down && path.startsWith('/api/settings')) return json(500, { status: 500, title: 'Stopped', code: 'stopped', detail: 'the console has stopped' });
     switch (path) {
       case '/api/session':
         return json(200, { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' });
@@ -602,6 +605,37 @@ describe('the install timeout', () => {
       vi.useRealTimers();
     }
   });
+
+  it.each(['about', 'general'])('is said on %s where the settings cannot be read again, with a way out', async (tab) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const c = console(installing);
+      mountApp(`/settings/${tab}`);
+      const step = (): string | undefined => control()?.querySelector('[data-update-step]')?.getAttribute('data-update-step') ?? undefined;
+      await waitFor(() => {
+        expect(step()).toBe('installing');
+      });
+      // The window takes the focus again once the console has stopped.
+      c.down = true;
+      await vi.advanceTimersByTimeAsync(6_000);
+      document.dispatchEvent(new Event('visibilitychange'));
+      window.dispatchEvent(new Event('visibilitychange'));
+      await waitFor(
+        () => {
+          expect(document.body.textContent).toContain('The console could not read its own settings');
+        },
+        { timeout: 15_000 },
+      );
+      expect(step()).toBe('installing');
+      await pastTheTimeout();
+      await waitFor(() => {
+        expect(step()).toBe('timed-out');
+      });
+      expect(control()?.querySelector('[data-update-wait]') ?? null).not.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  }, 20_000);
 
   it('does not carry over to the next install', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });

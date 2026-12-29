@@ -447,10 +447,10 @@ func TestClearingPreferencesIsStillNotWired(t *testing.T) {
 	}
 }
 
-// The Infos tab's three links come off `SetupInfo`: the
+// The About tab's three links come off `SetupInfo`: the
 // repository, its issues (drawn from the repository's address by the page) and
 // the documentation. Sent whether or not the update check ran.
-func TestTheInfosTabIsHandedTheRepositoryAndTheDocumentation(t *testing.T) {
+func TestTheAboutTabIsHandedTheRepositoryAndTheDocumentation(t *testing.T) {
 	s := &Server{setup: SetupInfo{
 		RepositoryURL:    "https://github.com/thonicdev/kubetower",
 		DocumentationURL: "https://thonicdev.github.io/kubetower-site/docs/",

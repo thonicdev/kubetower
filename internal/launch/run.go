@@ -334,7 +334,7 @@ func Run(ctx context.Context, args []string, bundle fs.FS) error {
 	// when nothing works"* — and a version check hanging on a DNS timeout must
 	// never be between an operator and that page. Nothing below waits for this,
 	// nothing fails because of it, and its whole output is a log line and the
-	// update line on the Infos tab.
+	// update line on the About tab.
 	//
 	// It makes no request at all when the check is off, in a container, or on a
 	// development build; that is decided inside `Check`, before a socket is

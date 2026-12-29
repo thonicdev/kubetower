@@ -13,11 +13,11 @@ type offers bool
 
 func (o offers) OffersPassword() bool { return bool(o) }
 
-// TestTheInfosTabIsToldPasswordlessOnlyOnTheLoopbackDesktop. The Infos tab
+// TestTheAboutTabIsToldPasswordlessOnlyOnTheLoopbackDesktop. The About tab
 // tells a person there is no password on this machine when this is true, so
 // it must be false wherever a password is asked for: a real front door, built
 // the way Run builds it.
-func TestTheInfosTabIsToldPasswordlessOnlyOnTheLoopbackDesktop(t *testing.T) {
+func TestTheAboutTabIsToldPasswordlessOnlyOnTheLoopbackDesktop(t *testing.T) {
 	t.Run("the loopback desktop", func(t *testing.T) {
 		aFirstRun(t, "127.0.0.1:5823", "false")
 		front, _, err := frontDoor(false, nil)
@@ -64,12 +64,12 @@ func TestTheInfosTabIsToldPasswordlessOnlyOnTheLoopbackDesktop(t *testing.T) {
 		t.Error("the server profile is described as passwordless")
 	}
 
-	// And Run hands this to the Infos tab, rather than a value of its own.
+	// And Run hands this to the About tab, rather than a value of its own.
 	source, err := os.ReadFile("run.go")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(source), "opts.Setup.WithoutPassword = signedInWithoutPassword(inCluster, front)") {
-		t.Error("run.go no longer hands the Infos tab signedInWithoutPassword's answer")
+		t.Error("run.go no longer hands the About tab signedInWithoutPassword's answer")
 	}
 }

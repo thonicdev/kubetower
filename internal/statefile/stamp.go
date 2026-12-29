@@ -18,7 +18,7 @@ import (
 //
 // Warn rather than refuse: a console that will not open cannot be used to find
 // out what went wrong, and downgrading to check whether a defect is new is
-// legitimate. The caller says it in the log and on the Infos tab in Settings.
+// legitimate. The caller says it in the log and on the About tab in Settings.
 //
 // The comparison is by version, not by file time, which two machines, a
 // restored backup or a moved clock make a lie.

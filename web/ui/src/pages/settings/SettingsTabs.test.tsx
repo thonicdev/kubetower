@@ -88,6 +88,11 @@ describe('an old address of Settings', () => {
       await waitFor(() => {
         expect(document.querySelector('[data-settings-back="/c/prod/pods?q=web"]')).not.toBeNull();
       });
+      // The old address is not in the history: Back does not come to it again.
+      await router.navigate(-1);
+      await waitFor(() => {
+        expect(router.state.location.pathname).toBe('/settings/audit');
+      });
     });
   }
 
@@ -102,6 +107,49 @@ describe('an old address of Settings', () => {
     await waitFor(() => {
       expect(shown).toHaveBeenCalledWith('columns');
     });
+  });
+
+  it('brings the columns on the screen again once they are read, and then leaves them', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      serve();
+      const answer = globalThis.fetch;
+      let read: () => void = () => undefined;
+      const held = new Promise<void>((done) => {
+        read = done;
+      });
+      let reads = 0;
+      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        if (String(input).startsWith('/api/preferences')) {
+          reads += 1;
+          await held;
+        }
+        return answer(input, init);
+      });
+      mountApp('/settings/columns');
+      await waitFor(() => {
+        expect(shown).toHaveBeenCalledWith('columns');
+      });
+      expect(document.querySelector('[data-columns-kind="pods"]')).toBeNull();
+      shown.mockClear();
+      read();
+      await waitFor(() => {
+        expect(document.querySelector('[data-columns-kind="pods"]')).not.toBeNull();
+        expect(shown).toHaveBeenCalledWith('columns');
+      });
+      // All is read. A later read, as when the window takes the focus again, does not move the page.
+      await vi.advanceTimersByTimeAsync(60_000);
+      shown.mockClear();
+      const before = reads;
+      window.dispatchEvent(new Event('visibilitychange'));
+      await waitFor(() => {
+        expect(reads).toBeGreaterThan(before);
+      });
+      await vi.advanceTimersByTimeAsync(1_000);
+      expect(shown).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

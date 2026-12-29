@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, useLocation } from 'react-router';
 
@@ -108,14 +108,25 @@ export function ColumnsCard({ cluster }: { cluster?: string | undefined }): Reac
     onSettled: refresh,
   });
 
-  // Opened at the columns: the card is brought on the screen, and again once
-  // the lists above and in it are read.
+  // Opened at the columns: the card is brought on the screen, and again as what
+  // is above and in it is read. A second after the last read it is left alone.
   const card = useRef<HTMLElement>(null);
   const asked = useLocation().hash === COLUMNS_HASH;
   const pending = preferences.isPending;
+  const reading = useIsFetching() > 0;
+  const brought = useRef(false);
   useEffect(() => {
-    if (asked) card.current?.scrollIntoView({ block: 'nearest' });
-  }, [asked, pending]);
+    if (!asked) brought.current = false;
+    if (!asked || brought.current) return undefined;
+    card.current?.scrollIntoView({ block: 'nearest' });
+    if (pending || reading) return undefined;
+    const settled = setTimeout(() => {
+      brought.current = true;
+    }, 1000);
+    return () => {
+      clearTimeout(settled);
+    };
+  }, [asked, pending, reading]);
 
   return (
     <section ref={card} data-settings="columns" className={CARD}>

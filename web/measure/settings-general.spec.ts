@@ -38,6 +38,20 @@ for (const width of [320, 390, 820, 1280]) {
   });
 }
 
+test('the old address of the columns shows their card whole on a low phone', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.goto('/?scene=settings-columns&at=/settings/columns');
+  await page.locator('[data-columns-kind]').first().waitFor();
+  await page.locator('[data-settings="mcp"]').waitFor();
+  const card = page.locator('[data-settings="columns"]');
+  await expect
+    .poll(async () => {
+      const box = await card.boundingBox();
+      return box !== null && box.y >= 0 && box.y + box.height <= 500.5;
+    })
+    .toBe(true);
+});
+
 test('at 1280, the columns are under the tools, beside the archive', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/?scene=settings-columns');

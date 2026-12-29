@@ -581,11 +581,11 @@ func fakePNG(n int) []byte {
 func TestTheInstallBannerOnlyPromisesWhatSetupOffers(t *testing.T) {
 	banner := installedHelp(installation{Binary: `C:\x\kubetower.exe`})
 
-	// The Infos tab says only the version: a banner
+	// The About tab says only the version: a banner
 	// pointing there for the password or the address sends people to a page
 	// that does not have them.
-	if strings.Contains(banner, "Infos") {
-		t.Errorf("the banner points at the Infos tab, which does not say it:\n%s", banner)
+	if strings.Contains(banner, "About") {
+		t.Errorf("the banner points at the About tab, which does not say it:\n%s", banner)
 	}
 	// And the banner must not offer an MCP connection, which the console does
 	// not have.

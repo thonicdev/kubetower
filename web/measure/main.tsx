@@ -2313,7 +2313,7 @@ createRoot(root).render(
     <QueryClientProvider client={createQueryClient()}>
       <KeyboardStack>
         {consoleScene !== undefined ? (
-          <ConsoleScene at={consoleScene.at} {...(consoleScene.extensions === undefined ? {} : { extensions: consoleScene.extensions })} />
+          <ConsoleScene at={parameters.get('at') ?? consoleScene.at} {...(consoleScene.extensions === undefined ? {} : { extensions: consoleScene.extensions })} />
         ) : scene === 'redis-hash' ? (
           <RedisScene />
         ) : extraScene !== undefined ? (

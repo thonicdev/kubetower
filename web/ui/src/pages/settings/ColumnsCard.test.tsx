@@ -239,12 +239,13 @@ describe('Settings › General › Columns', () => {
   });
 
   it('is not drawn where the console keeps no preferences', async () => {
-    mounted(false);
-    await waitFor(() => {
-      expect(screen.getByRole('navigation', { name: 'Settings sections' })).toBeTruthy();
+    mounted(false, {
+      '/api/settings': { body: { general: {}, archive: { state: 'empty' }, nodeShell: { enabled: false, available: false }, info: {} } },
     });
     await waitFor(() => {
-      expect(within(screen.getByRole('navigation', { name: 'Settings sections' })).queryByText('Columns')).toBeNull();
+      expect(document.querySelector('[data-archive="empty"]')).not.toBeNull();
     });
+    expect(document.querySelector('[data-settings="columns"]')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Columns' })).toBeNull();
   });
 });

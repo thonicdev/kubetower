@@ -128,7 +128,7 @@ func archiveNote(status archive.Status, usage archive.Usage) string {
 	return ""
 }
 
-// settingsInfoOf is the Infos tab: read-only facts about this installation, from
+// settingsInfoOf is the About tab: read-only facts about this installation, from
 // `SetupInfo` and `cluster.KubeconfigSurvey`, both held since startup.
 func settingsInfoOf(s *Server) api.SettingsInfo {
 	// The survey taken at startup, which every client and URL was built from.
@@ -239,7 +239,7 @@ func appliedNote(asked api.SettingsWrite, got archive.Settings) string {
 	return ""
 }
 
-// settingsUpdate is the contract's form of an UpdateReport, for the Infos read
+// settingsUpdate is the contract's form of an UpdateReport, for the About read
 // and Check now alike.
 func settingsUpdate(report UpdateReport) *api.SettingsUpdate {
 	out := &api.SettingsUpdate{

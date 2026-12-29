@@ -54,7 +54,7 @@ type aboutPanelText struct {
 // aboutPanel is the About box's text.
 //
 // The version line is versionLine itself, as `--version`, the log and the
-// Infos tab print it, and it is right outside a bundle, where the standard
+// About tab print it, and it is right outside a bundle, where the standard
 // panel's CFBundleShortVersionString is missing. Every release is
 // AGPL-3.0-only, so there is one license sentence.
 func aboutPanel() aboutPanelText {
