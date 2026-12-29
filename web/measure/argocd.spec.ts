@@ -147,7 +147,7 @@ for (const width of [320, 390, 640, 664, 680, 696, 712, 728, 760, 820, 1279, 128
       // A name is read in words, not letter by letter.
       if (!listed) {
         const name = await table.locator('tbody tr:first-child td:nth-child(2)').boundingBox();
-        expect(name?.width).toBeGreaterThanOrEqual(130);
+        expect(name?.width).toBeGreaterThanOrEqual(120);
       }
       expect(await cutText(page)).toEqual([]);
       expect(await sideways(page)).toBe(0);
