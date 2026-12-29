@@ -10,6 +10,10 @@ describe('ExternalLink', () => {
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
+    // In one unbroken piece with the last letter, and in the line: an svg is a block by default.
+    const end = link.querySelector('[data-external-end]');
+    expect(end?.className).toBe('whitespace-nowrap');
+    expect(end?.querySelector('svg')?.classList.contains('inline')).toBe(true);
     expect(link.querySelector('use')?.getAttribute('href')).toBe('#i-external');
   });
 

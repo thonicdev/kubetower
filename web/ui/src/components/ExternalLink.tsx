@@ -17,9 +17,9 @@ export const NEW_TAB = '(opens a new tab)';
  *   answer.
  * - **The new tab cannot reach back**: `noopener`, and no referrer, which is
  *   the console's own address.
- * - **The arrow stays with the last word.** Its room is the words' own end
- *   padding, which no line break can part from them, and the arrow is pulled
- *   back over it. A space that does not break would not do: a browser may
+ * - **The arrow stays with the last word.** It is in one piece with the last
+ *   letter, which nothing parts from its word unless the word is itself too
+ *   long for the line. A space that does not break would not do: a browser may
  *   always break a line before an image.
  * - `look="button"` is the same link in the box of the console's buttons, for
  *   one that stands among them.
@@ -56,6 +56,8 @@ export function ExternalLink({
     );
   }
   const button = look === 'button';
+  const letters = [...children];
+  const last = letters.pop();
   return (
     <a
       ref={ref}
@@ -69,8 +71,20 @@ export function ExternalLink({
       className={`${button ? btnSecondary : `wrap-anywhere text-accent hover:underline ${focusRing}`} ${className}`}
       {...data}
     >
-      {button ? children : <span className="pr-4">{children}</span>}
-      <Icon name="external" className={button ? 'size-3!' : '-ml-3 size-3!'} />
+      {button ? (
+        <>
+          {children}
+          <Icon name="external" className="size-3!" />
+        </>
+      ) : (
+        <>
+          {letters.join('')}
+          <span className="whitespace-nowrap" data-external-end="">
+            {last}
+            <Icon name="external" className="ml-1 inline size-3!" />
+          </span>
+        </>
+      )}
     </a>
   );
 }
