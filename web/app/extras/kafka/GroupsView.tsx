@@ -104,7 +104,7 @@ function List({ d, href, reread, reading }: { d: Groups; href: (id: string) => s
       </TileGrid>
       {notes}
       <div className="flex items-center justify-between gap-2 max-sm:flex-wrap">
-        <span className="flex shrink-0 gap-2">
+        <span className="flex shrink-0 items-center gap-2">
           <button type="button" className={`${btnSecondary} shrink-0 whitespace-nowrap`} aria-pressed={sort === 'name'} onClick={() => setSort(sort === 'name' ? '' : 'name')} data-sort="">
             Sort: {sort === 'name' ? 'name' : 'lag'}
           </button>

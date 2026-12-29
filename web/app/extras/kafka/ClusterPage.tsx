@@ -19,6 +19,8 @@ import {
   useDeclarePageFacts,
   useUrlParameter,
   WayBack,
+  Tabs,
+  tabPanel,
   ViewChoice,
 } from '@kubetower/ui';
 
@@ -26,7 +28,7 @@ import { askedAs, clusterQuery, listHref, stateQuery, topicHref, type Detail, ty
 import { AclsView } from './AclsView';
 import { BrokerLines, Brokers, FEW, clusterLevel, plates, topicLevel } from './figures';
 import { GroupsView } from './GroupsView';
-import { Bar, DASH, HEALTH_LABEL, ListenerWords, Tabs, UserPick, ViaPill, bytes, count } from './parts';
+import { Bar, DASH, HEALTH_LABEL, ListenerWords, UserPick, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, cutNote, noteOf, unreadHint } from './states';
 
 /** One Kafka cluster: what Kubernetes says of it, then its topics and brokers
@@ -124,11 +126,13 @@ function Contents({ state, old, cluster, namespace, name, user }: { state: State
   const lines = new URLSearchParams(search);
   lines.set('tab', 'brokers');
   const notes = [...brokerNotes(unread), state.brokersCut === true ? `Only ${count(state.brokers.length)} brokers listed` : undefined];
+  const open = (many && tab === 'brokers') || tab === 'groups' || tab === 'acls' ? tab : 'topics';
   return (
     <>
       <Notes notes={notes} />
       <Brokers state={state} old={old} href={`?${lines.toString()}`} />
       <Tabs
+        id="kafka-cluster"
         label="This Kafka cluster"
         tabs={[
           { key: 'topics', label: 'Topics', count: state.hidden ? `≥ ${count(topics)}` : topics },
@@ -136,31 +140,33 @@ function Contents({ state, old, cluster, namespace, name, user }: { state: State
           ...(many ? [{ key: 'brokers' as const, label: 'Brokers', count: state.brokers.length }] : []),
           { key: 'acls', label: 'ACLs' },
         ]}
-        value={(many && tab === 'brokers') || tab === 'groups' || tab === 'acls' ? tab : 'topics'}
+        value={open}
         onPick={(t) => setTab(t === 'topics' ? '' : t)}
       />
-      <Notes
-        notes={[
-          totals.topics > state.topics.length ? `${count(state.topics.length)} of ${count(totals.topics)} topics listed` : undefined,
-          state.hidden && tab !== 'groups' && tab !== 'acls' ? 'An ACL may hide some topics' : undefined,
-          noteOf('KafkaTopics', state.declared),
-        ]}
-      />
-      {many && tab === 'brokers' ? (
-        <Windowed items={state.brokers}>
-          {(shown) => (
-            <div className="overflow-hidden rounded-lg border border-line bg-panel">
-              <BrokerLines state={state} brokers={shown} old={old} />
-            </div>
-          )}
-        </Windowed>
-      ) : tab === 'groups' ? (
-        <GroupsView cluster={cluster} namespace={namespace} name={name} user={user} />
-      ) : tab === 'acls' ? (
-        <AclsView cluster={cluster} namespace={namespace} name={name} user={user} />
-      ) : (
-        <Topics state={state} old={old} href={(t) => topicHref(cluster, namespace, name, t, user)} />
-      )}
+      <div {...tabPanel('kafka-cluster', open)} className="flex min-w-0 flex-col gap-3">
+        <Notes
+          notes={[
+            totals.topics > state.topics.length ? `${count(state.topics.length)} of ${count(totals.topics)} topics listed` : undefined,
+            state.hidden && tab !== 'groups' && tab !== 'acls' ? 'An ACL may hide some topics' : undefined,
+            noteOf('KafkaTopics', state.declared),
+          ]}
+        />
+        {many && tab === 'brokers' ? (
+          <Windowed items={state.brokers}>
+            {(shown) => (
+              <div className="overflow-hidden rounded-lg border border-line bg-panel">
+                <BrokerLines state={state} brokers={shown} old={old} />
+              </div>
+            )}
+          </Windowed>
+        ) : tab === 'groups' ? (
+          <GroupsView cluster={cluster} namespace={namespace} name={name} user={user} />
+        ) : tab === 'acls' ? (
+          <AclsView cluster={cluster} namespace={namespace} name={name} user={user} />
+        ) : (
+          <Topics state={state} old={old} href={(t) => topicHref(cluster, namespace, name, t, user)} />
+        )}
+      </div>
     </>
   );
 }

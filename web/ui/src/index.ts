@@ -150,6 +150,7 @@ export { formatInstant, formatClock, shortDuration } from './components/instant'
 // console's object page line up the same.
 export { PageHeader, BackArrow } from './components/PageHeader';
 export { pageTitle } from './components/pageTitle';
+export { Tabs, tabPanel, type TabItem } from './components/Tabs';
 export { WayBack, keepArrival } from './components/WayBack';
 
 // The tile, on the same argument once more: Settings → Extra draws one, and the
@@ -226,6 +227,7 @@ export { destructive } from './destructive';
 export { btn, btnSecondary, btnPrimary, btnDanger, btnGhost, btnToggle } from './components/buttons';
 export { CloseButton, type CloseButtonProps } from './components/CloseButton';
 export { RefreshButton, type RefreshButtonProps } from './components/RefreshButton';
+export { smallTouch, smallTouchRow } from './components/smallTouch';
 export { useMedia } from './components/useWindowFacts';
 
 // The one look of a table, on the argument of the list primitives: an extra's

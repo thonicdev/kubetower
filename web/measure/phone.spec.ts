@@ -27,7 +27,10 @@ async function small(page: Page): Promise<string[]> {
       // A control inside a label or a row takes the target of what holds it.
       const target = node.closest('label') ?? node;
       const area = target.getBoundingClientRect();
-      if (area.width >= 44 && area.height >= 44) continue;
+      // What takes a press past the drawing: an empty `::after` around it.
+      const past = getComputedStyle(node, '::after');
+      const more = (side: 'top' | 'bottom' | 'left' | 'right'): number => (past.content === '""' && past.position === 'absolute' ? Math.max(0, -parseFloat(past[side])) : 0);
+      if (area.width + more('left') + more('right') >= 44 && area.height + more('top') + more('bottom') >= 44) continue;
       const name = node.getAttribute('aria-label') ?? node.textContent.trim().slice(0, 24);
       const where = node.closest('#panel table') === null ? '' : 'list ';
       out.push(`${where}${node.tagName.toLowerCase()} "${name}" ${String(Math.round(area.width))}x${String(Math.round(area.height))}`);

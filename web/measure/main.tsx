@@ -45,7 +45,7 @@ import { RELEASES, replaceReleases } from '../ui/src/whatsnew/changelog';
 import { NEXT_RELEASE, WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers, whatsNewRealAnswers } from './whatsnew.fixture';
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
-import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, KUBECRON_JOB, type ExtraAnswer } from './extras.fixture';
+import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, KUBECRON_JOB, KUBECRON_LONG, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
 import { EXTRA_BUSY, EXTRA_FINE, EXTRA_PAGE_AT, FAVOURITES_EXTRAS, FAVOURITES_FINE_EXTRAS } from './extrapage.fixture';
 import { LONG_GROUP_ANSWERS, LONG_GROUP_AT, STORAGE_LONG_ANSWERS, FAVOURITES_ANSWERS, FAVOURITES_FINE_ANSWERS, FAVOURITES_AT, API_GROUP_ANSWERS, API_GROUP_AT, CUSTOM_AT, CUSTOM_BUSY_ANSWERS, STORAGE_AT, STORAGE_BUSY_ANSWERS, STORAGE_FINE_ANSWERS, ACCESS_AT, ACCESS_BUSY_ANSWERS, ACCESS_FINE_ANSWERS, CONFIGURATION_AT, CONFIGURATION_BUSY_ANSWERS, CONFIGURATION_FINE_ANSWERS, GROUP_AT, GROUP_BUSY_ANSWERS, GROUP_FINE_ANSWERS, NETWORK_AT, NETWORK_BUSY_ANSWERS, NETWORK_FINE_ANSWERS, NETWORK_STOPPED_ANSWERS } from './group.fixture';
@@ -640,6 +640,38 @@ function TypedDialogScene(): ReactNode {
   );
 }
 
+/** A name with no place to break, an act too long to stand beside Cancel, and
+ *  the second choice under them. */
+function LongDialogScene(): ReactNode {
+  return (
+    <>
+      <IconSprite />
+      <PlanDialog
+        title="Drain worker-pool-eu-west-3a-memory-optimized-7c9f8d6b54.compute.internal"
+        plan={{
+          token: 'measure',
+          expiresAt: '2099-01-01T00:00:00Z',
+          sentence: 'Drain this node? Its pods are evicted.',
+          facts: {
+            verb: 'drain',
+            targets: [{ kind: 'Node', name: 'worker-pool-eu-west-3a-memory-optimized-7c9f8d6b54.compute.internal' }],
+            count: 1,
+            destructive: true,
+            irreversible: false,
+            button: 'Evict 12 pods and lose all their local data',
+            alternative: { label: 'Cordon only', request: { verb: 'cordon', target: { kind: 'nodes', name: 'node-a' } } },
+          },
+        }}
+        pending={false}
+        error={null}
+        onCancel={() => undefined}
+        onApply={() => undefined}
+        onAlternative={() => undefined}
+      />
+    </>
+  );
+}
+
 /** The plain dialog too, since `PlanDialog` renders inside one. */
 function PlainDialogScene(): ReactNode {
   return (
@@ -1207,6 +1239,8 @@ function Scene(): ReactNode {
       return <div data-scene="dialog" className="h-screen"><DialogScene /></div>;
     case 'dialog-plain':
       return <div data-scene="dialog-plain" className="h-screen"><PlainDialogScene /></div>;
+    case 'dialog-long':
+      return <div data-scene="dialog-long" className="h-screen"><LongDialogScene /></div>;
     case 'dialog-typed':
       return <div data-scene="dialog-typed" className="h-screen"><TypedDialogScene /></div>;
     case 'list-controls':
@@ -1498,28 +1532,33 @@ const CONSOLES: Readonly<
   ),
   // The Node shell's default image, pinned by digest as a release ships it.
   'settings-node-shell': { at: '/settings/general?cluster=prod-eu', answers: nodeShellAnswers() },
-  // A CronJob's page in KubeCron, its verbs beside its name.
-  'console-kubecron-job': {
-    at: `/c/${OVERVIEW_CLUSTER}/x/kubecron/${KUBECRON_JOB.namespace}/${KUBECRON_JOB.name}`,
-    answers: {
-      ...withExtraOn(OVERVIEW_ANSWERS, 'kubecron', 'KubeCron'),
-      [`/api/c/${OVERVIEW_CLUSTER}/r/cronjobs/${KUBECRON_JOB.namespace}/${KUBECRON_JOB.name}`]: {
-        state: 'ok',
-        data: {
-          title: 'CronJob',
-          name: KUBECRON_JOB.name,
-          namespace: KUBECRON_JOB.namespace,
-          actions: [
-            { verb: 'run', label: 'Run now', permitted: true },
-            { verb: 'suspend', label: 'Suspend', permitted: true },
-            { verb: 'delete', label: 'Delete', permitted: true, destructive: true, irreversible: true },
-          ],
+  // A CronJob's page in KubeCron, its verbs beside its name; the second has the longest a CronJob may have.
+  ...Object.fromEntries(
+    [['console-kubecron-job', KUBECRON_JOB] as const, ['console-kubecron-long', KUBECRON_LONG] as const].map(([scene, job]) => [
+      scene,
+      {
+        at: `/c/${OVERVIEW_CLUSTER}/x/kubecron/${job.namespace}/${job.name}`,
+        answers: {
+          ...withExtraOn(OVERVIEW_ANSWERS, 'kubecron', 'KubeCron'),
+          [`/api/c/${OVERVIEW_CLUSTER}/r/cronjobs/${job.namespace}/${job.name}`]: {
+            state: 'ok',
+            data: {
+              title: 'CronJob',
+              name: job.name,
+              namespace: job.namespace,
+              actions: [
+                { verb: 'run', label: 'Run now', permitted: true },
+                { verb: 'suspend', label: 'Suspend', permitted: true },
+                { verb: 'delete', label: 'Delete', permitted: true, destructive: true, irreversible: true },
+              ],
+            },
+          },
         },
+        extensions: extras.filter((one) => one.key === 'kubecron'),
+        extra: job.answer(OVERVIEW_CLUSTER),
       },
-    },
-    extensions: extras.filter((one) => one.key === 'kubecron'),
-    extra: KUBECRON_JOB.answer(OVERVIEW_CLUSTER),
-  },
+    ]),
+  ),
   // One run's log, full-page.
   'console-kubecron-log': {
     at: `/c/${OVERVIEW_CLUSTER}/x/kubecron/runs/run-0/log`,

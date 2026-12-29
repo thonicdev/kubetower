@@ -23,6 +23,7 @@ import { Message } from '../../components/FoldedMessage';
 import { PageHeader } from '../../components/PageHeader';
 import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
+import { Tabs, tabPanel } from '../../components/Tabs';
 import { useUrlParameter } from '../../components/useUrlParameter';
 import { externalHref, internalHref } from '../../externalHref';
 import { focusRing, focusRingTight } from '../../focus';
@@ -492,35 +493,21 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
       {/* The tab strip. A strip of one tab is chrome that teaches a user there is
           nothing else, but Details is always present and the strip is drawn
           from the first frame. */}
-      <div role="tablist" aria-label="Panels" className="flex gap-1 border-b border-line px-2">
-        {strip.map((one) => (
-          <button
-            key={one.key}
-            type="button"
-            role="tab"
-            id={`object-tab-${one.key}`}
-            aria-selected={active === one.key}
-            aria-controls={`object-panel-${one.key}`}
-            // **The empty address means Details, on every kind**, so Details clears
-            // the parameter and every other tab names itself. That keeps the link
-            // short for the ordinary case. There is no other landing tab for the
-            // comparison to be wrong about.
-            onClick={() => setTab(one.key === 'details' ? '' : one.key)}
-            className={`-mb-px border-b-2 px-2 py-1 text-xs pointer-coarse:min-h-11 pointer-coarse:min-w-11 ${focusRingTight} ${
-              active === one.key
-                ? 'border-accent text-fg'
-                : 'border-transparent text-muted hover:text-fg'
-            }`}
-          >
-            {one.label}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        id="object"
+        label="Panels"
+        tabs={strip}
+        value={active}
+        // **The empty address means Details, on every kind**, so Details clears
+        // the parameter and every other tab names itself. That keeps the link
+        // short for the ordinary case. There is no other landing tab for the
+        // comparison to be wrong about.
+        onPick={(key) => setTab(key === 'details' ? '' : key)}
+        className="px-2"
+      />
 
       <div
-        id={`object-panel-${active}`}
-        role="tabpanel"
-        aria-labelledby={`object-tab-${active}`}
+        {...tabPanel('object', active)}
         // `relative`: the scroller is the containing block of what it scrolls.
         // Without it a copy button's `sr-only` live region low in the ports
         // could escape this panel and make the whole document scroll beside it
