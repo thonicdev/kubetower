@@ -17,10 +17,11 @@ export const NEW_TAB = '(opens a new tab)';
  *   answer.
  * - **The new tab cannot reach back**: `noopener`, and no referrer, which is
  *   the console's own address.
- * - **The arrow stays with the last word.** It is in one piece with the last
- *   letter, which nothing parts from its word unless the word is itself too
- *   long for the line. A space that does not break would not do: a browser may
- *   always break a line before an image.
+ * - **The arrow stays with the last word.** It is in one piece with the word's
+ *   last three letters, which nothing parts from it unless the word is itself
+ *   too long for the line. A space that does not break would not do: a browser
+ *   may always break a line before an image.
+ * - **No words, no link**: an arrow alone would say nothing.
  * - `look="button"` is the same link in the box of the console's buttons, for
  *   one that stands among them.
  */
@@ -47,6 +48,7 @@ export function ExternalLink({
   onClick?: MouseEventHandler<HTMLAnchorElement>;
   [data: `data-${string}`]: string | undefined;
 }): ReactNode {
+  if (children.trim() === '') return null;
   const to = externalHref(href);
   if (to === undefined) {
     return (
@@ -56,8 +58,7 @@ export function ExternalLink({
     );
   }
   const button = look === 'button';
-  const letters = [...children];
-  const last = letters.pop();
+  const end = /\S{1,3}\s*$/u.exec(children)?.index ?? 0;
   return (
     <a
       ref={ref}
@@ -78,9 +79,9 @@ export function ExternalLink({
         </>
       ) : (
         <>
-          {letters.join('')}
+          {children.slice(0, end)}
           <span className="whitespace-nowrap" data-external-end="">
-            {last}
+            {children.slice(end)}
             <Icon name="external" className="ml-1 inline size-3!" />
           </span>
         </>

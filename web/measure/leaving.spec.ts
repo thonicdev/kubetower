@@ -2,12 +2,12 @@ import { expect, test, type Page } from '@playwright/test';
 import { sideways } from './sideways';
 
 /* A link that leaves the console: its icon stands on the line of its last
- * letter, right after it, at every width. */
+ * letters, right after them, at every width. */
 async function icons(page: Page): Promise<{ text: string; lines: number; size: number }[]> {
   return page.locator('a[data-external] > [data-external-end]:visible').evaluateAll((all) =>
     all.map((end) => ({
       text: end.parentElement?.textContent ?? '',
-      // The letter and the icon are one box, on one line.
+      // The letters and the icon are one box, on one line.
       lines: end.getClientRects().length,
       size: Math.round(end.querySelector('svg')?.getBoundingClientRect().width ?? 0),
     })),

@@ -127,6 +127,8 @@ describe('the links to the tools\' own UIs', () => {
     mount();
     const link = await screen.findByRole('link', { name: 'Open apps in Flux (opens a new tab)' });
     expect(link.getAttribute('href')).toBe('https://gitops.test/kustomization/details?clusterName=Default&name=apps&namespace=flux-system');
+    // The size of the row it stands in.
+    expect(link.classList.contains('text-xs')).toBe(true);
     expect(link.getAttribute('target')).toBe('_blank');
     expect(screen.getByRole('link', { name: 'Open podinfo in Flux (opens a new tab)' }).getAttribute('href')).toContain('/helm_release/details?');
   });

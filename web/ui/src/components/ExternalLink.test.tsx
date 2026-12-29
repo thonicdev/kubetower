@@ -10,9 +10,11 @@ describe('ExternalLink', () => {
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
     expect(link.querySelector('svg')?.getAttribute('aria-hidden')).toBe('true');
-    // In one unbroken piece with the last letter, and in the line: an svg is a block by default.
+    // In one unbroken piece with the last letters of the last word, and in the line: an svg is a block by default.
     const end = link.querySelector('[data-external-end]');
     expect(end?.className).toBe('whitespace-nowrap');
+    expect(end?.textContent).toBe('ocs');
+    expect(link.textContent).toBe('The docs');
     expect(end?.querySelector('svg')?.classList.contains('inline')).toBe(true);
     expect(link.querySelector('use')?.getAttribute('href')).toBe('#i-external');
   });
@@ -35,6 +37,16 @@ describe('ExternalLink', () => {
       expect(container.querySelector('a, svg')).toBeNull();
     },
   );
+
+  it('keeps no more than the last word with its icon', () => {
+    render(<ExternalLink href="https://argo.example.com">Open in Argo CD</ExternalLink>);
+    expect(document.querySelector('[data-external-end]')?.textContent).toBe('CD');
+  });
+
+  it.each(['', ' '])('draws nothing for the words "%s"', (words) => {
+    const { container } = render(<ExternalLink href="https://docs.example.com/a">{words}</ExternalLink>);
+    expect(container.childElementCount).toBe(0);
+  });
 
   it('hands over its anchor and its press to whoever asks', () => {
     const [ref, onClick] = [vi.fn(), vi.fn((event: { preventDefault: () => void }) => event.preventDefault())];
