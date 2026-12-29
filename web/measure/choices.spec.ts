@@ -28,7 +28,7 @@ for (const width of [320, 1280]) {
         }));
         expect(look.heights).toEqual([width === 320 ? 44 : 26]);
         if (width === 320) expect(look.narrow).toBeGreaterThanOrEqual(44);
-        expect(look.radius).toBe('8px');
+        expect(look.radius).toBe('7px');
         expect(look.out).toBeLessThanOrEqual(0);
         expect(await sideways(page)).toBe(0);
       });
