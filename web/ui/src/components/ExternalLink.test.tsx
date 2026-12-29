@@ -1,5 +1,5 @@
-import { render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, render, screen } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { ExternalLink } from './ExternalLink';
 
 describe('ExternalLink', () => {
@@ -35,6 +35,19 @@ describe('ExternalLink', () => {
       expect(container.querySelector('a, svg')).toBeNull();
     },
   );
+
+  it('hands over its anchor and its press to whoever asks', () => {
+    const [ref, onClick] = [vi.fn(), vi.fn((event: { preventDefault: () => void }) => event.preventDefault())];
+    render(
+      <ExternalLink href="https://ui.example.com" ref={ref} onClick={onClick}>
+        Hubble UI
+      </ExternalLink>,
+    );
+    const link = screen.getByRole('link');
+    expect(ref).toHaveBeenCalledWith(link);
+    fireEvent.click(link);
+    expect(onClick).toHaveBeenCalledOnce();
+  });
 
   it('keeps the look of a button among buttons', () => {
     render(
