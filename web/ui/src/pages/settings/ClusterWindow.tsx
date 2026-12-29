@@ -4,6 +4,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
 import { Dialog, dialogFoot } from '../../components/Dialog';
 import { focusRingTight } from '../../focus';
+import { KeyLayer } from '../../keyboard/layers';
 import { Refused } from './ArchiveCard';
 import { metricsSourceKey, saveMetricsSource, useMetricsSource } from './data';
 import { SourceBadge } from './MetricsSource';
@@ -49,7 +50,7 @@ export function ClusterWindow({
   const editable = current?.editable === true;
   const changed = current !== undefined && typed !== undefined && typed.trim() !== current.source;
   return (
-    <Dialog title={name} onClose={onClose}>
+    <Dialog title={name} onClose={onClose} layer={KeyLayer.Dialog}>
       <form
         data-cluster-window={name}
         onSubmit={(event) => {
