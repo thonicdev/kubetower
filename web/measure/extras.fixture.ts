@@ -2187,7 +2187,11 @@ export const EXTRA_SCENES = {
     },
     at: 'x/cnpg/clusters/shop/orders',
   },
-  'extra-cnpg-cluster': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders' },
+  'extra-cnpg-cluster': {
+    key: 'cnpg',
+    answers: { ...CNPG_ANSWERS, [`${base('cnpg')}clusters/shop/orders/statement?db=app`]: { available: true }, [`${base('cnpg')}clusters/shop/orders/statement`]: SQL_ANSWER },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
   // One that nothing answers for: a page with no more than its address.
   'extra-cnpg-cluster-unread': { key: 'cnpg', answers: CNPG_ANSWERS, at: 'x/cnpg/clusters/shop/orders-archive' },
   // A backup every hour, and one of them failed.
@@ -2254,6 +2258,23 @@ export const EXTRA_SCENES = {
       }),
     },
     at: `/w/c/${EXTRA_CLUSTER}/x/cnpg/clusters/shop/orders/table?db=app&schema=public&table=orders`,
+  },
+  // A cluster whose read failed, said in ordinary words, then with a long address.
+  'extra-cnpg-failed': {
+    key: 'cnpg',
+    answers: { ...CNPG_ANSWERS, [`${base('cnpg')}clusters/shop/orders`]: new ExtraProblem(502, { code: 'read_failed', message: 'The API server did not answer in the time it was given.' }) },
+    at: 'x/cnpg/clusters/shop/orders',
+  },
+  'extra-cnpg-failed-long': {
+    key: 'cnpg',
+    answers: {
+      ...CNPG_ANSWERS,
+      [`${base('cnpg')}clusters/shop/orders`]: new ExtraProblem(502, {
+        code: 'read_failed',
+        message: 'Get "https://a1b2c3d4e5f60718293a4b5c6d7e8f90.clusters.example.com:6443/apis/postgresql.cnpg.io/v1/namespaces/shop/clusters/orders": the connection was reset',
+      }),
+    },
+    at: 'x/cnpg/clusters/shop/orders',
   },
   // A database whose tables all belong to another role: none readable as the one signed in.
   'extra-cnpg-unreadable': {

@@ -313,7 +313,7 @@ export function Failure({ error, onRetry }: { error: unknown; onRetry?: (() => v
   return (
     <div role="alert" data-box data-refused={refused ? code : undefined} className="rounded-lg border border-line bg-panel-2 p-3 text-sm">
       <p className={`font-medium ${refused ? 'text-warn' : 'text-bad'}`}>{title}</p>
-      <p className="mt-1 text-muted">{error instanceof Error ? error.message : String(error)}</p>
+      <p className="mt-1 wrap-anywhere text-muted">{error instanceof Error ? error.message : String(error)}</p>
       {/* The server's own plain-text sentence, where it sent one - the extension
           gate's refusal is the case this exists for. Text, never markup: React
           escapes it, and `NotJsonError.excerpt` keeps plain-text bodies only. */}
