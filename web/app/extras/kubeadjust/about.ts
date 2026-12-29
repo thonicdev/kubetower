@@ -20,6 +20,7 @@ export const about: ExtensionAbout = {
     'The Deployment, StatefulSet, DaemonSet or CronJob whose tab is open',
     'Nodes, namespaces and PersistentVolumeClaims',
     'HorizontalPodAutoscalers and VerticalPodAutoscalers',
+    'LimitRanges of the namespace, when a suggestion is applied',
     "Each container's CPU and memory now, from metrics-server",
     'Seven days of CPU and memory, from Prometheus',
     "Each node's disk figures, from its kubelet",
@@ -32,6 +33,7 @@ export const about: ExtensionAbout = {
     'list pods (metrics.k8s.io)',
     'get nodes/proxy, for disk figures',
     'get and patch deployments, statefulsets, daemonsets, replicasets (apps), cronjobs (batch), to apply a suggestion',
+    'list limitranges, to say when one refuses the new pods of a suggestion',
     "list services, and get services/proxy (or create pods/portforward) on Prometheus's Service",
   ],
   requires: [

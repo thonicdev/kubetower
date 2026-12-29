@@ -16,6 +16,71 @@ entry whose subject a later release removed carries `<!-- gone -->`, and the
 dialog no longer draws it. What follows the version in a release's heading is
 its short title there.
 
+## 0.13.0 — One look on every page, and Settings in five tabs
+
+### Added
+
+- **Settings has a tab for the clusters.** Each context of the kubeconfig has its
+  state in words, what answers for its metrics, and a switch `In the rail` in place
+  of `Add` and `Remove`: off takes the cluster off the rail and disconnects it. The
+  kubeconfig is never written. The metrics source is set there for any cluster that
+  can be reached, and no longer for the current one alone. A shared console lists
+  its own clusters, with no switch (#1033).
+- **KubeAdjust says when a LimitRange refuses the pods of a suggestion.** The dry
+  run names the LimitRange, the container and the limit, before anything is changed.
+  The suggestion can still be applied, and the answer then says that its new pods
+  are refused. This needs the right to list LimitRanges: without it the line says
+  `Not checked`, and why (#999).
+
+### Changed
+
+- **Every page has the same buttons, tabs and filter box.** <!-- highlight -->
+  - One `Refresh` to read a page again, where some said `Read again` or
+    `Check again`. Its word stays while it reads (#1002).
+  - Every dialog ends with `Cancel`, then its action, at the right. Those of the
+    manifest editor and of a terminal's paste had the action first (#1003).
+  - One filter box, with a magnifier (#1004).
+  - One row of tabs, which goes on to a second line where it does not fit. Those of
+    Security Center have a row of their own, under the title (#1005).
+  - One look for a choice of two or three views, such as `Map` and `List` in Kafka
+    Explorer (#1006).
+  - One title for the pages of the extras, never cut (#1007).
+  - One icon on each link of an extra that leaves the console. An address that is
+    not http or https is written as text (#1008).
+- **On a phone, the buttons are drawn smaller, and a finger still has 44 px.** So
+  are `Refresh`, the tabs, the filter box, and the buttons of a dialog and of an
+  object (#1038, #1046, #1004, #1005). <!-- highlight -->
+- **The archive asks before it deletes days.** A shorter retention, or the archive
+  turned back on over older days, first says how many days go and which. A script
+  that sends such a change to `PUT /api/settings` is answered 409 with that plan,
+  and sends it again with the plan's token (#1032). <!-- highlight -->
+- **Turning the archive off also turns `Capture pod output` off.** It was refused
+  while the capture was on. Turning the archive back on leaves the capture off
+  (#1032).
+- **Settings has five tabs: `General`, `Clusters`, `Extra`, `Audit` and `About`.**
+  `Infos` is now `About`, and `Columns` is a card of `General`. Their old addresses
+  still lead there. The archive has one card and the tools another, and a screen has
+  one update button (#1034, #1032).
+- **The page of `Extra` reads the pods of a cluster once.** Four extras each read
+  them all for their state there. That state may rest on pods up to 45 seconds old
+  (#1035).
+
+### Fixed
+
+- **Security Center fits a phone.** The names of its lists are read whole, with
+  their counts under them, and so are a workload's name and namespace (#1039).
+- **An application of Delivery Center fits a phone.** Its resources are a list
+  there, with their sync and their health in words (#1021).
+- **A value of a Postgres table can be copied over plain HTTP.** `Copy` says whether
+  it was copied; where the browser refuses, the value is selected (#1009).
+- **A long word of an error message stays inside its frame**, and the page no longer
+  scrolls sideways (#1047).
+- **A dialog that opens by itself has its keys at once.** Escape pressed as it
+  appeared could close what was under it (#1027).
+- **The second choice of a plan is no longer cut at its top**, such as `Cordon only`
+  for a drain, and a long title no longer squeezes a dialog's cross (#1038).
+- **A long namespace is read whole on the page of a CronJob**, in KubeCron (#1022).
+
 ## 0.12.0 — A page for each heading of the menu
 
 ### Added

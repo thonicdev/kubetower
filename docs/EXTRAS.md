@@ -109,8 +109,11 @@ makes a dry run and shows what the container asks for now, which pods restart
 and how, and whether Argo CD, Helm or another object may put the old value
 back; then the button applies it. The value is the server's, worked out again
 as you apply it, and never one the browser sends. A workload that changed since
-the dry run is refused, and so is one a LimitRange, a quota or an admission
-webhook would not take, in the cluster's own words. A ReplicaSet its Deployment
+the dry run is refused, and so is one an admission webhook would not take, in the
+cluster's own words. A LimitRange refuses pods, never the change itself: the dry
+run names the one that would refuse the new pods, its container and its limit, and
+the answer says it again once the change is made. It says *Not checked* where the
+LimitRanges could not be read; a quota is not looked at. A ReplicaSet its Deployment
 runs is not changed: the Deployment would put it back. When no answer comes back,
 the page says that the result is not known and offers to check. It needs `get` and `patch`
 on that workload, it is recorded like every other write, and a read-only
