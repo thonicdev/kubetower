@@ -315,10 +315,21 @@ describe('one Kafka cluster', () => {
     const flat = own.filter((t) => (t.bytes ?? 0) === 0);
     expect(document.querySelector('[data-treemap]')?.getAttribute('data-treemap')).toBe(String(own.length - flat.length));
     expect(all('[data-topic-flat]')).toHaveLength(flat.length);
+    const on = () => screen.getByRole('group', { name: 'Topics as' }).querySelector('[aria-pressed="true"]')?.textContent;
+    expect(on()).toBe('Map');
     fireEvent.click(document.querySelector('[data-choice="list"]') as Element);
     await waitFor(() => expect(topics()).toHaveLength(own.length));
+    expect(on()).toBe('List');
     fireEvent.click(document.querySelector('[data-choice="map"]') as Element);
     await drawn('[data-topic-map]');
+  });
+
+  it('has no map to choose where no topic has a size', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    draw('/clusters/shop/events', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: s.topics.map((t) => ({ ...t, bytes: null })) } });
+    await drawn('[data-topic]');
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Map' }).disabled).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'List' }).disabled).toBe(false);
   });
 
   it('keeps every topic that has something to say on the map, and counts what it leaves out', async () => {
