@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Fragment, useState, type ReactNode } from 'react';
 
 import {
@@ -11,9 +11,12 @@ import {
   useKubeconfigContexts,
   type Cluster,
   type KubeconfigContext,
+  type ListResult,
 } from '../../api';
+import { btnSecondary } from '../../components/buttons';
 import { DetailTip } from '../../components/DetailTip';
 import { FilterBox } from '../../components/FilterBox';
+import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import { bodyCell, headCell, HEAD_ROW, PAD, ROW, TABLE } from '../../components/tableLook';
 import { useMedia } from '../../components/useWindowFacts';
@@ -64,6 +67,9 @@ interface Entry {
  *
  * Where the console reads no kubeconfig - in a cluster, shared - the list is
  * the console's clusters, with no switch.
+ *
+ * What is open or refused is held here and not in a row: turned from a table to
+ * a list, as when a tablet is, the rows are drawn anew.
  */
 export function ClustersTab(): ReactNode {
   const capabilities = useCapabilities();
@@ -73,8 +79,11 @@ export function ClustersTab(): ReactNode {
   const clusters = useClusters();
   const [needle, setNeedle] = useState('');
   const narrow = useMedia(NARROW);
+  const [opened, setOpened] = useState<string | undefined>(undefined);
+  const railOf = useRail();
 
-  if (capabilities.isPending || clusters.isPending || (files && contexts.isPending)) return null;
+  // Read again after a failure, the failure stays on screen.
+  if (capabilities.isPending || (clusters.isPending && clusters.errorUpdateCount === 0) || (files && contexts.isPending)) return null;
   const listed = clusters.data?.state === 'ok' ? clusters.data.items : [];
   const byName = new Map(listed.map((one) => [one.name, one]));
   const read = files && !contexts.isError && contexts.data?.state === 'ok' ? contexts.data.items : undefined;
@@ -86,6 +95,18 @@ export function ClustersTab(): ReactNode {
       context,
       cluster: context.shadowed === true || context.unreadable === true ? undefined : byName.get(context.name),
     })) ?? listed.map((cluster) => ({ key: cluster.name, name: cluster.name, cluster }));
+  // A list that could not be read is not an empty one.
+  const unlisted = clusters.data?.state !== 'ok' && clusters.data?.state !== 'empty';
+  const inWindow = entries.find((one) => one.key === opened);
+  const row = (entry: Entry): RowProps => ({
+    entry,
+    switched: read !== undefined,
+    rail: railOf(entry.cluster),
+    open: () => {
+      setOpened(entry.key);
+    },
+  });
+  const label = read === undefined ? 'Clusters' : 'Kubeconfig contexts';
   const searchable = entries.length >= SEARCH_FROM;
   const shown = searchable ? entries.filter((one) => matches(one, needle)) : entries;
 
@@ -96,23 +117,24 @@ export function ClustersTab(): ReactNode {
         {searchable ? (
           <div className={FILTER}>
             <label htmlFor="filter-kubeconfig" className="absolute inset-x-0 -inset-y-1.5 hidden pointer-coarse:block" />
-            <FilterBox name="kubeconfig" value={needle} onChange={setNeedle} label="Filter contexts" placeholder="Filter" title="Context, cluster or file" />
+            <FilterBox name="kubeconfig" value={needle} onChange={setNeedle} label={read === undefined ? 'Filter clusters' : 'Filter contexts'} placeholder="Filter" title={read === undefined ? 'Cluster' : 'Context, cluster or file'} />
           </div>
         ) : null}
       </div>
       {failed ? (
-        <p role="alert" className="pb-1 text-bad">
-          The contexts could not be read.
-        </p>
+        <Unread what="contexts" query={contexts} />
+      ) : null}
+      {unlisted ? (
+        <Unread what="clusters" query={clusters} />
       ) : null}
       {narrow ? (
-        <ul aria-label="Kubeconfig contexts">
+        <ul aria-label={label}>
           {shown.map((entry) => (
-            <Line key={entry.key} entry={entry} rail={read !== undefined} />
+            <Line key={entry.key} {...row(entry)} />
           ))}
         </ul>
       ) : (
-        <table className={`${TABLE} w-full`} aria-label="Kubeconfig contexts">
+        <table className={`${TABLE} w-full`} aria-label={label}>
           <thead>
             <tr className={HEAD_ROW}>
               {(read === undefined ? ['Cluster', 'State', 'Metrics', 'Source'] : ['Context', 'State', 'Metrics', 'File', 'Server']).map((head) => (
@@ -129,17 +151,49 @@ export function ClustersTab(): ReactNode {
           </thead>
           <tbody>
             {shown.map((entry) => (
-              <Row key={entry.key} entry={entry} rail={read !== undefined} />
+              <Row key={entry.key} {...row(entry)} />
             ))}
           </tbody>
         </table>
       )}
-      {shown.length === 0 ? (
+      {shown.length === 0 && !(unlisted && entries.length === 0) ? (
         <p data-kubeconfig-none="" className="px-2 py-2 text-muted">
-          {needle.trim() === '' ? 'No cluster' : 'No context matches.'}
+          {needle.trim() === '' ? 'No cluster' : read === undefined ? 'No cluster matches.' : 'No context matches.'}
         </p>
       ) : null}
+      {inWindow === undefined ? null : (
+        <ClusterWindow
+          key={inWindow.key}
+          name={inWindow.name}
+          file={inWindow.context?.file}
+          server={inWindow.context?.server}
+          asked={asks(inWindow.cluster)}
+          onClose={() => {
+            setOpened(undefined);
+          }}
+        />
+      )}
     </section>
+  );
+}
+
+/** A list that could not be read: said, the reason a tap away, and read again
+ *  on a press. */
+function Unread<T>({ what, query }: { what: 'contexts' | 'clusters'; query: UseQueryResult<ListResult<T>> }): ReactNode {
+  const why = (query.error ?? query.failureReason)?.message ?? query.data?.reason?.message ?? '';
+  const line = (
+    <>
+      <Icon name="warning" />
+      The {what} could not be read
+    </>
+  );
+  return (
+    <div role="alert" data-unread={what} className="flex flex-wrap items-center gap-x-3 gap-y-1 pb-1.5">
+      <p className="flex items-center gap-2 text-bad">{why === '' ? line : <DetailTip text={why}>{line}</DetailTip>}</p>
+      <button type="button" disabled={query.isFetching} onClick={() => void query.refetch()} className={`${btnSecondary} pointer-coarse:min-h-11`}>
+        Try again
+      </button>
+    </div>
   );
 }
 
@@ -159,16 +213,22 @@ function asks(cluster: Cluster | undefined): boolean {
   return cluster !== undefined && cluster.state === 'ok' && cluster.hidden !== true;
 }
 
-/** What a row and a line hold alike. */
+/** What the tab hands a row or a line. */
+interface RowProps {
+  entry: Entry;
+  /** Whether the list has the rail's switch. */
+  switched: boolean;
+  rail: Rail;
+  /** Opens the entry's window. */
+  open: () => void;
+}
+
+/** What a row and a line read alike. */
 function useEntry(entry: Entry): {
   asked: boolean;
   source: MetricsSource | undefined;
   metrics: ReactNode;
-  rail: ReturnType<typeof useRail>;
-  open: () => void;
-  dialog: ReactNode;
 } {
-  const [opened, setOpened] = useState(false);
   const asked = asks(entry.cluster);
   const read = useMetricsSource(entry.name, asked);
   const source = asked ? read.data : undefined;
@@ -176,28 +236,13 @@ function useEntry(entry: Entry): {
     asked,
     source,
     metrics: asked ? <SourceBadge source={source} failed={read.error} /> : null,
-    rail: useRail(entry.cluster),
-    open: () => {
-      setOpened(true);
-    },
-    dialog: opened ? (
-      <ClusterWindow
-        name={entry.name}
-        file={entry.context?.file}
-        server={entry.context?.server}
-        asked={asked}
-        onClose={() => {
-          setOpened(false);
-        }}
-      />
-    ) : null,
   };
 }
 
 const PRESS = 'pointer-coarse:size-11';
 
-function Row({ entry, rail: switched }: { entry: Entry; rail: boolean }): ReactNode {
-  const { asked, source, metrics, rail, open, dialog } = useEntry(entry);
+function Row({ entry, switched, rail, open }: RowProps): ReactNode {
+  const { asked, source, metrics } = useEntry(entry);
   const { context, cluster } = entry;
   const file = context === undefined ? '—' : fileName(context.file);
   const failed = rail.failed !== undefined;
@@ -217,7 +262,6 @@ function Row({ entry, rail: switched }: { entry: Entry; rail: boolean }): ReactN
               <TilePress icon="edit" title="Metrics service" label={`Metrics service of ${entry.name}`} onClick={open} className={PRESS} data={{ 'data-cluster-edit': entry.name }} />
             ) : null}
           </span>
-          {dialog}
         </td>
         {switched ? (
           <>
@@ -245,8 +289,8 @@ function Row({ entry, rail: switched }: { entry: Entry; rail: boolean }): ReactN
 }
 
 /** The same on a narrow screen: the name, its state and its metrics under it. */
-function Line({ entry, rail: switched }: { entry: Entry; rail: boolean }): ReactNode {
-  const { asked, source, metrics, rail, open, dialog } = useEntry(entry);
+function Line({ entry, switched, rail, open }: RowProps): ReactNode {
+  const { asked, source, metrics } = useEntry(entry);
   const { context, cluster } = entry;
   const details = cluster !== undefined && (switched || (asked && source?.editable === true));
   return (
@@ -268,7 +312,6 @@ function Line({ entry, rail: switched }: { entry: Entry; rail: boolean }): React
         {switched ? <RailSwitch entry={entry} rail={rail} /> : null}
       </div>
       <RailFailure of={entry.name} said={rail.failed} />
-      {dialog}
     </li>
   );
 }
@@ -326,11 +369,23 @@ function StateOf({ entry: { name, context, cluster } }: { entry: Entry }): React
   );
 }
 
-/** Off: off the rail, then disconnected. On: back on the rail, then connected
- *  where it was disconnected. */
-function useRail(cluster: Cluster | undefined): { failed: string | undefined; pending: boolean; toggle: () => void } {
+/** One cluster's switch: its write, and why the last one was refused. */
+interface Rail {
+  readonly failed?: string | undefined;
+  readonly pending: boolean;
+  readonly toggle: () => void;
+}
+
+/** Each cluster's switch, several of which may be written at once. Off: off the
+ *  rail, then disconnected. On: back on the rail, then connected where it was
+ *  disconnected. */
+function useRail(): (cluster: Cluster | undefined) => Rail {
   const queryClient = useQueryClient();
+  const [acts, setActs] = useState<Readonly<Record<string, { pending: boolean; failed?: string | undefined }>>>({});
   const act = useMutation({
+    onMutate: (one: Cluster) => {
+      setActs((was) => ({ ...was, [one.name]: { pending: true } }));
+    },
     mutationFn: async (one: Cluster) => {
       // The rail half first: a refused hide or reveal stops here, before the
       // connection is touched. A connection answer that is not ok is a half
@@ -353,23 +408,27 @@ function useRail(cluster: Cluster | undefined): { failed: string | undefined; pe
       const label = one.label ?? one.name;
       announce(one.hidden === true ? `${label} added to the rail.` : `${label} removed from the rail.`);
     },
-    onSettled: async () => {
+    onSettled: async (_, error, one) => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.clusters }),
         queryClient.invalidateQueries({ queryKey: queryKeys.preferences }),
       ]);
+      setActs((was) => ({ ...was, [one.name]: { pending: false, failed: error === null ? undefined : error.message || 'Failed' } }));
     },
   });
-  return {
-    failed: act.isError ? act.error.message || 'Failed' : undefined,
-    pending: act.isPending,
-    toggle: () => {
-      if (cluster !== undefined && !act.isPending) act.mutate(cluster);
-    },
+  return (cluster) => {
+    const last = cluster === undefined ? undefined : acts[cluster.name];
+    return {
+      failed: last?.failed,
+      pending: last?.pending === true,
+      toggle: () => {
+        if (cluster !== undefined && last?.pending !== true) act.mutate(cluster);
+      },
+    };
   };
 }
 
-function RailSwitch({ entry, rail }: { entry: Entry; rail: ReturnType<typeof useRail> }): ReactNode {
+function RailSwitch({ entry, rail }: { entry: Entry; rail: Rail }): ReactNode {
   if (entry.cluster === undefined) return null;
   return (
     <ExtraSwitch finger on={entry.cluster.hidden !== true} label={`${entry.name} in the rail`} disabled={false} pending={rail.pending} onToggle={rail.toggle} />
