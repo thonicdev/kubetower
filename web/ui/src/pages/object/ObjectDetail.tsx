@@ -450,6 +450,7 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
             kind={identity.kind}
             namespace={identity.namespace}
             name={identity.name}
+            small
           />
         )}
         <Terminals
