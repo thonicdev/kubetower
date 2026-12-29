@@ -148,7 +148,7 @@ describe("KubeCron's diagnosis in its Settings tile", () => {
     expect(command('check')).toBe('kubectl --context prod get svc -A -l kubecron.io/collector=true');
     expect(screen.getByRole('button', { name: 'Copy the install command' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Copy the check command' })).toBeTruthy();
-    expect(screen.getByRole('link', { name: 'github.com/schmitech-fr/kubecron' }).getAttribute('href')).toBe('https://github.com/schmitech-fr/kubecron');
+    expect(screen.getByRole('link', { name: 'github.com/schmitech-fr/kubecron (opens a new tab)' }).getAttribute('href')).toBe('https://github.com/schmitech-fr/kubecron');
     expect(document.querySelector('img')).toBeNull();
   });
 

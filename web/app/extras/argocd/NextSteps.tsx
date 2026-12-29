@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CopyButton } from '@kubetower/ui';
+import { ExternalLink, CopyButton } from '@kubetower/ui';
 
 import { APPLICATION_KIND } from './data';
 
@@ -92,9 +92,7 @@ export function Install({ engine = 'argocd' }: { engine?: EngineKey }): ReactNod
         <li>
           <p>
             Install {e.product}, as its{' '}
-            <a href={e.docs} target="_blank" rel="noreferrer" className="underline">
-              {e.docsLabel}
-            </a>{' '}
+            <ExternalLink href={e.docs}>{e.docsLabel}</ExternalLink>{' '}
             describes:
           </p>
           <Command value={e.install} label="Copy the install command" />
