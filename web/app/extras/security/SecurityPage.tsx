@@ -266,7 +266,7 @@ function Namespaces({ overview, ns, onPick }: { overview: Overview; ns: string; 
     <section aria-label="Namespaces" className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel px-3.5 py-3">
       <h2 className="text-sm font-semibold">Namespaces</h2>
       {overview.namespaces.length === 0 ? <p className="text-xs text-muted">None</p> : null}
-      <ul className="flex max-h-72 flex-col gap-0.5 overflow-y-auto" data-namespaces="">
+      <ul className="flex max-h-72 max-sm:max-h-110 flex-col gap-0.5 overflow-y-auto" data-namespaces="">
         <Windowed items={overview.namespaces} more={(button) => <li className="text-center">{button}</li>}>
           {(page) =>
             page.map((x) => (
@@ -299,7 +299,7 @@ function Images({ overview, image, all, onPick }: { overview: Overview; image: s
         Images <span className="font-normal text-muted">{n(shown.length)}</span>
       </h2>
       {shown.length === 0 ? <p className="text-xs text-muted">None</p> : null}
-      <ul className="flex max-h-72 flex-col gap-0.5 overflow-y-auto" data-images="">
+      <ul className="flex max-h-72 max-sm:max-h-130 flex-col gap-0.5 overflow-y-auto" data-images="">
         <Windowed items={shown} more={(button) => <li className="text-center">{button}</li>}>
           {(page) =>
             page.map((x) => (
@@ -349,13 +349,13 @@ function BarRow({
       aria-pressed={pressed}
       onClick={onClick}
       title={`${label}\n${hint(counts)}`}
-      className={`flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-xs ${
+      className={`flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-xs max-sm:flex-wrap max-sm:gap-y-0.5 ${
         pressed ? 'bg-panel-2 ring-1 ring-accent' : 'hover:bg-panel-2'
       } ${focusRing}`}
     >
-      <span className="w-56 shrink-0 truncate" title={label}>{label}</span>
+      <span className="max-sm:w-full max-sm:wrap-anywhere sm:w-56 sm:shrink-0 sm:truncate" title={label}>{label}</span>
       <SevBar counts={counts} scale={scale} />
-      <span className="flex gap-1.5 tabular-nums">
+      <span className="flex gap-1.5 tabular-nums max-sm:min-w-12 max-sm:justify-end">
         <span className={counts.critical === 0 ? 'text-muted/50' : SEV.critical.text}>{n(counts.critical)}</span>
         <span className={counts.high === 0 ? 'text-muted/50' : SEV.high.text}>{n(counts.high)}</span>
       </span>

@@ -43,8 +43,7 @@ for (const width of [320, 1280]) {
         if (width === 320) expect(await touchFaults(tabs)).toEqual([]);
         expect(await page.evaluate(() => window.scrollY)).toBe(before);
         // The resources of an application are a table wider than the phone's screen: its last tab is not that one.
-        // At 320 these two are wider than the page under their last tab, whatever the tabs are.
-        if (width !== 320 || !/security-workload|cnpg-table/.test(scene)) expect(await sideways(page)).toBe(0);
+        expect(await sideways(page)).toBe(0);
       });
     }
   });

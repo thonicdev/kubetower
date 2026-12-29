@@ -71,7 +71,7 @@ export function WorkloadPage(): ReactNode {
         cluster={cluster}
         badges={data === undefined ? null : <SourcePills sources={data.sources} />}
         actions={
-        <span className="flex items-center gap-2">
+        <span className="flex items-center gap-2 max-sm:w-full">
           {open === undefined ? null : (
             <Link to={open} className={`text-xs text-accent hover:underline ${focusRing}`}>
               Open
@@ -80,7 +80,8 @@ export function WorkloadPage(): ReactNode {
           <RefreshButton reading={query.isFetching} onRefresh={() => void query.refetch()} />
         </span>
         }
-        className=""
+        // On a phone the buttons go under the name, which has the width to itself.
+        className="max-sm:flex-wrap [&_[data-header-context]]:overflow-visible [&_[data-header-context]]:whitespace-normal [&_[data-header-context]]:wrap-anywhere"
       />
       {data === undefined ? (
         query.isError ? (
@@ -250,7 +251,7 @@ function CveTab({ detail, source }: { detail: Detail; source: Source | undefined
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <div role="group" aria-label="Severity" className="flex gap-1">
+        <div role="group" aria-label="Severity" className="flex flex-wrap gap-1">
           {SEVERITIES.map((s) => {
             const l = levelOf(s);
             const on = severity === s;
