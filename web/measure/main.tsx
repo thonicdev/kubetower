@@ -45,7 +45,7 @@ import { RELEASES, replaceReleases } from '../ui/src/whatsnew/changelog';
 import { NEXT_RELEASE, WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswers, whatsNewRealAnswers } from './whatsnew.fixture';
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
-import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, KUBECRON_JOB, type ExtraAnswer } from './extras.fixture';
+import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, KUBECRON_JOB, KUBECRON_LONG, type ExtraAnswer } from './extras.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
 import { EXTRA_BUSY, EXTRA_FINE, EXTRA_PAGE_AT, FAVOURITES_EXTRAS, FAVOURITES_FINE_EXTRAS } from './extrapage.fixture';
 import { LONG_GROUP_ANSWERS, LONG_GROUP_AT, STORAGE_LONG_ANSWERS, FAVOURITES_ANSWERS, FAVOURITES_FINE_ANSWERS, FAVOURITES_AT, API_GROUP_ANSWERS, API_GROUP_AT, CUSTOM_AT, CUSTOM_BUSY_ANSWERS, STORAGE_AT, STORAGE_BUSY_ANSWERS, STORAGE_FINE_ANSWERS, ACCESS_AT, ACCESS_BUSY_ANSWERS, ACCESS_FINE_ANSWERS, CONFIGURATION_AT, CONFIGURATION_BUSY_ANSWERS, CONFIGURATION_FINE_ANSWERS, GROUP_AT, GROUP_BUSY_ANSWERS, GROUP_FINE_ANSWERS, NETWORK_AT, NETWORK_BUSY_ANSWERS, NETWORK_FINE_ANSWERS, NETWORK_STOPPED_ANSWERS } from './group.fixture';
@@ -1399,7 +1399,7 @@ function withDiscovery(answers: Readonly<Record<string, unknown>>, discovery: { 
   return { ...answers, [path]: { ...nav, data: { ...nav.data, discovery } }, [`${path}/occupancy`]: occupancy };
 }
 
-/** Settings › General on the desktop, its answers: the kubeconfig's
+/** Settings › Clusters on the desktop, its answers: the kubeconfig's
  *  contexts, one hidden and disconnected, one shadowed by an earlier file. */
 const KUBECONFIG_ANSWERS: Readonly<Record<string, unknown>> = {
   ...OVERVIEW_ANSWERS,
@@ -1425,7 +1425,9 @@ const KUBECONFIG_ANSWERS: Readonly<Record<string, unknown>> = {
   },
 };
 
-/** Settings › General with `n` kubeconfigs, one context each: the first in force. */
+const UNREAD = { state: 'unreadable', reason: { code: 'unreadable', message: 'the answer of the console was cut short' } };
+
+/** Settings › Clusters with `n` kubeconfigs, one context each: the first in force. */
 function kubeconfigAnswers(n: number): Readonly<Record<string, unknown>> {
   const names = ['prod-eu-west', 'staging', 'docker-desktop', 'dev-paris', 'qa-lyon', 'prod-us-east', 'sandbox', 'perf-lab', 'edge-nantes', 'ci-runners', 'data-platform', 'legacy-ovh'];
   const items = names.slice(0, n).map((name, i) => ({
@@ -1489,35 +1491,40 @@ const CONSOLES: Readonly<
   ),
   'console-bars-one': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_ONE_ANSWERS },
   'console-bars-three': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_THREE_ANSWERS },
-  // Settings › General's Monitoring tile: `settings-monitoring-<case>` on the
+  // The metrics of Settings › Clusters: `settings-monitoring-<case>` on the
   // desktop, opened from prod-eu, and `settings-monitoring-server`.
   ...Object.fromEntries(
-    MONITORING_CASES.map((which) => [`settings-monitoring-${which}`, { at: '/settings/general?cluster=prod-eu', answers: monitoringAnswers(which) }]),
+    MONITORING_CASES.map((which) => [`settings-monitoring-${which}`, { at: '/settings/clusters', answers: monitoringAnswers(which) }]),
   ),
   // The Node shell's default image, pinned by digest as a release ships it.
   'settings-node-shell': { at: '/settings/general?cluster=prod-eu', answers: nodeShellAnswers() },
-  // A CronJob's page in KubeCron, its verbs beside its name.
-  'console-kubecron-job': {
-    at: `/c/${OVERVIEW_CLUSTER}/x/kubecron/${KUBECRON_JOB.namespace}/${KUBECRON_JOB.name}`,
-    answers: {
-      ...withExtraOn(OVERVIEW_ANSWERS, 'kubecron', 'KubeCron'),
-      [`/api/c/${OVERVIEW_CLUSTER}/r/cronjobs/${KUBECRON_JOB.namespace}/${KUBECRON_JOB.name}`]: {
-        state: 'ok',
-        data: {
-          title: 'CronJob',
-          name: KUBECRON_JOB.name,
-          namespace: KUBECRON_JOB.namespace,
-          actions: [
-            { verb: 'run', label: 'Run now', permitted: true },
-            { verb: 'suspend', label: 'Suspend', permitted: true },
-            { verb: 'delete', label: 'Delete', permitted: true, destructive: true, irreversible: true },
-          ],
+  // A CronJob's page in KubeCron, its verbs beside its name; the second has the longest a CronJob may have.
+  ...Object.fromEntries(
+    [['console-kubecron-job', KUBECRON_JOB] as const, ['console-kubecron-long', KUBECRON_LONG] as const].map(([scene, job]) => [
+      scene,
+      {
+        at: `/c/${OVERVIEW_CLUSTER}/x/kubecron/${job.namespace}/${job.name}`,
+        answers: {
+          ...withExtraOn(OVERVIEW_ANSWERS, 'kubecron', 'KubeCron'),
+          [`/api/c/${OVERVIEW_CLUSTER}/r/cronjobs/${job.namespace}/${job.name}`]: {
+            state: 'ok',
+            data: {
+              title: 'CronJob',
+              name: job.name,
+              namespace: job.namespace,
+              actions: [
+                { verb: 'run', label: 'Run now', permitted: true },
+                { verb: 'suspend', label: 'Suspend', permitted: true },
+                { verb: 'delete', label: 'Delete', permitted: true, destructive: true, irreversible: true },
+              ],
+            },
+          },
         },
+        extensions: extras.filter((one) => one.key === 'kubecron'),
+        extra: job.answer(OVERVIEW_CLUSTER),
       },
-    },
-    extensions: extras.filter((one) => one.key === 'kubecron'),
-    extra: KUBECRON_JOB.answer(OVERVIEW_CLUSTER),
-  },
+    ]),
+  ),
   // One run's log, full-page.
   'console-kubecron-log': {
     at: `/c/${OVERVIEW_CLUSTER}/x/kubecron/runs/run-0/log`,
@@ -1525,7 +1532,7 @@ const CONSOLES: Readonly<
     extensions: extras.filter((one) => one.key === 'kubecron'),
     extra: KUBECRON_JOB.answer(OVERVIEW_CLUSTER),
   },
-  'settings-monitoring-server': { at: '/settings/general', answers: monitoringAnswers('server') },
+  'settings-monitoring-server': { at: '/settings/clusters', answers: monitoringAnswers('server') },
   // Four extras suggested at once: the one grouped line above the page.
   'suggestions-group': {
     at: `/c/${OVERVIEW_CLUSTER}`,
@@ -1615,9 +1622,16 @@ const CONSOLES: Readonly<
       { at: '/settings/infos', answers: { ...OVERVIEW_ANSWERS, ...updateSettings(install) } },
     ]),
   ),
-  // Settings › General on the desktop: the kubeconfig's contexts, one hidden
+  // Settings › Clusters on the desktop: the kubeconfig's contexts, one hidden
   // and disconnected, one shadowed by an earlier file.
-  'settings-kubeconfig': { at: '/settings/general', answers: KUBECONFIG_ANSWERS },
+  'settings-kubeconfig': { at: '/settings/clusters', answers: KUBECONFIG_ANSWERS },
+  // The clusters could not be read: on the desktop, with the contexts, and on a
+  // shared console, with nothing else to list.
+  'settings-clusters-unread': { at: '/settings/clusters', answers: { ...KUBECONFIG_ANSWERS, '/api/clusters': UNREAD } },
+  'settings-clusters-unread-shared': {
+    at: '/settings/clusters',
+    answers: { ...KUBECONFIG_ANSWERS, '/api/clusters': UNREAD, '/api/capabilities': { ...(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>), mode: 'shared' } },
+  },
   // A cluster removed from the rail, its page open: Connect on a server that
   // leaves it disconnected.
   'console-removed-cluster': {
@@ -1631,10 +1645,10 @@ const CONSOLES: Readonly<
       '/api/preferences/rail/reveal': null,
     },
   },
-  // The list with three kubeconfigs, and with twelve: capped at about five
-  // rows, scrolling, with a search field past five entries (#450).
-  'settings-kubeconfig-3': { at: '/settings/general', answers: kubeconfigAnswers(3) },
-  'settings-kubeconfig-12': { at: '/settings/general', answers: kubeconfigAnswers(12) },
+  // The list with three kubeconfigs, and with twelve: a search field past five
+  // entries.
+  'settings-kubeconfig-3': { at: '/settings/clusters', answers: kubeconfigAnswers(3) },
+  'settings-kubeconfig-12': { at: '/settings/clusters', answers: kubeconfigAnswers(12) },
   // The same page with the MCP server's switch, off and on (#422).
   'settings-mcp-off': {
     at: '/settings/general',

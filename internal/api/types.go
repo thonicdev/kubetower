@@ -565,7 +565,7 @@ type KubeconfigShadow struct {
 }
 
 // KubeconfigContext is one context as one kubeconfig file declares it, for
-// Settings › General's list. Every file's entries, in precedence order: the
+// Settings › Clusters's list. Every file's entries, in precedence order: the
 // entry in force first, then each one an earlier file shadows.
 type KubeconfigContext struct {
 	Name    string `json:"name"`

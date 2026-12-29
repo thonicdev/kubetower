@@ -41,11 +41,9 @@ export function McpLine({ on, info }: { on: boolean; info: Settings['info'] }): 
           <DetailTip text="Writes, terminals and revealed values are refused. Custom extras it proposes wait for your review">
             <Pill neutral="muted">read-only</Pill>
           </DetailTip>
-          <span className="contents max-sm:hidden">
-            <DetailTip text="Custom extras it proposes are installed only after your review">
-              <Pill neutral="muted">proposals</Pill>
-            </DetailTip>
-          </span>
+          <DetailTip text="Custom extras it proposes are installed only after your review">
+            <Pill neutral="muted">proposals</Pill>
+          </DetailTip>
         </>
       }
       below={toggle.isError ? <WriteFailure error={toggle.error} /> : null}

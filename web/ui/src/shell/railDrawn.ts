@@ -12,15 +12,16 @@ import { useProfileRead } from './sharedCluster';
  * A pending list is not "one cluster", so a cold load draws the rail and then
  * takes it away. **Except on a shared console**: the server profile serves one
  * cluster, so once the capabilities say `shared` there is no rail to draw
- * while the list is read. A list that failed is not pending, and
- * draws the rail that reports it.
+ * while the list is read. A list that failed draws the rail that reports it,
+ * and keeps it while it is read again: the rail asks for the list as it mounts,
+ * so taking it away then would mount it, and ask, over and over.
  */
 export function useRailDrawn(): boolean {
   const clusters = useClusters();
   const capabilities = useCapabilities();
   const alone =
     onlyCluster(clusters.data) !== undefined ||
-    (clusters.isPending && capabilities.data?.mode === 'shared');
+    (clusters.isPending && clusters.errorUpdateCount === 0 && capabilities.data?.mode === 'shared');
   return !alone;
 }
 
