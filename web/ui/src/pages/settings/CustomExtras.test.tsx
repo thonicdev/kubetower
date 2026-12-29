@@ -390,6 +390,8 @@ describe('the custom extras section', () => {
     expect(about?.querySelector('[data-custom-queries]')).not.toBeNull();
     // Not running: no page to open.
     expect(about?.querySelector('[data-custom-about-open]')).toBeNull();
+    fireEvent.click(about?.closest('[role="dialog"]')?.querySelector('[data-dialog-cancel]') as HTMLElement);
+    expect(document.querySelector('[data-custom-about]')).toBeNull();
   });
 
   it('opens its page from About, and removes it from there once confirmed', async () => {

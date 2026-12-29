@@ -104,6 +104,8 @@ describe('Apply a suggestion', () => {
     expect(asked[1]).toEqual({ url: `${BASE}?confirm=confirm`, method: 'POST', body: { command: row.kubectl, pin: seen.pin } });
     expect(within(dialog()).getByRole('link', { name: 'Open Deployment' }).getAttribute('href')).toBe('/c/kind/deployments/shop/api');
     expect(invalidated).not.toHaveBeenCalled();
+    // Done: there is nothing left to cancel.
+    expect(dialog().querySelector('[data-dialog-cancel]')?.textContent).toBe('Close');
     fireEvent.click(within(dialog()).getAllByRole('button', { name: 'Close' })[0] as HTMLElement);
     expect(invalidated).toHaveBeenCalledWith({ queryKey: ['kubeadjust', 'kind'] });
   });
