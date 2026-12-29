@@ -167,7 +167,7 @@ describe('the MCP server line', () => {
     mountApp('/settings/general?cluster=prod');
 
     await waitFor(() => {
-      expect(document.querySelector('[data-settings="monitoring"]')).not.toBeNull();
+      expect(document.querySelector('[data-archive]')).not.toBeNull();
     });
     expect(tile()).toBeNull();
   });
@@ -177,7 +177,7 @@ describe('the MCP server line', () => {
     mountApp('/settings/general?cluster=prod');
 
     await waitFor(() => {
-      expect(document.querySelector('[data-settings="monitoring"]')).not.toBeNull();
+      expect(document.querySelector('[data-archive]')).not.toBeNull();
     });
     expect(tile()).toBeNull();
   });

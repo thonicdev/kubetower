@@ -185,7 +185,7 @@ type Options struct {
 	// Nil there means no Prometheus: the charts have no history and say why.
 	Prometheus *PromTarget
 
-	// Sources is the desktop's choice per cluster (Settings › General): the
+	// Sources is the desktop's choice per cluster (Settings › Clusters): the
 	// cluster's source, or nil where discovery decides. A source set there is
 	// the only one queried on that cluster, never replaced by discovery when it
 	// does not answer. Never read when Configured is set; nil chooses nothing.

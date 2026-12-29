@@ -9,7 +9,7 @@ for (const [scene, ready, open] of [
   ['console-extra-pending-pod', '[data-matrix]'],
   ['console-extra-kubeadjust-namespace', '[data-apply]', '[data-commands]'],
   ['console-extra-netinspect-service', '[data-policy-copy]'],
-  ['settings-kubeconfig-12', '[data-kubeconfig-list] tbody tr'],
+  ['settings-kubeconfig-12', '[data-kubeconfig] [data-context]'],
   ['console-extra-security-workload', '[data-cves]'],
   ['console-extra-security-sbom', '[data-sbom-images]'],
 ] as const) {

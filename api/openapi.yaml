@@ -1096,7 +1096,7 @@ paths:
       tags: [clusters]
       summary: Every context of every kubeconfig file, file by file.
       description: >-
-        Settings › General's list. Every context each file declares, as read at
+        Settings › Clusters's list. Every context each file declares, as read at
         startup - the list the clusters were built from - in precedence order:
         the entry in force first, then each entry an earlier file shadows
         (`shadowed`), discarded whole by the merge. Its state and its place on

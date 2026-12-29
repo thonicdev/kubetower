@@ -5,6 +5,7 @@ import { request, useCapabilities, useClusters, useExtensions, type Cluster, typ
 import type { components, paths } from '../../api/schema';
 import { arrange, onlyCluster } from '../../shell/clusterState';
 import { useProfileRead } from '../../shell/sharedCluster';
+import { askInTurn } from './askInTurn';
 
 /**
  * The console's own settings.
@@ -166,16 +167,6 @@ function chosenCluster(shared: boolean, data: Parameters<typeof onlyCluster>[0],
   return shared ? onlyCluster(data)?.name : (listed.find((one) => one.name === asked) ?? listed[0])?.name;
 }
 
-/** The cluster Settings › General's Monitoring tile is about, with its label. */
-export function useSettingsCluster(): Cluster | undefined {
-  const shared = useCapabilities().data?.mode === 'shared';
-  const clusters = useClusters();
-  const [params] = useSearchParams();
-  const listed = clusters.data?.state === 'ok' ? arrange(clusters.data.items) : [];
-  const name = chosenCluster(shared, clusters.data, listed, params.get(CLUSTER_PARAM));
-  return listed.find((one) => one.name === name);
-}
-
 export type ExtraTab =
   | { readonly state: 'deciding' }
   | { readonly state: 'none' }
@@ -227,12 +218,21 @@ function metricsSourcePath(cluster: string): string {
   return path('/api/c/{cluster}/metrics/source').replace('{cluster}', encodeURIComponent(cluster));
 }
 
-/** One cluster's metrics source and what discovery answered with it. */
-export function useMetricsSource(cluster: string): UseQueryResult<MetricsSource> {
+/** The clusters asked for their metrics source at once: each one costs its API
+ *  server a discovery. */
+const sourceInTurn = askInTurn(3);
+
+/**
+ * One cluster's metrics source and what discovery answered with it. Asked only
+ * where `ask` says the cluster can answer, three clusters at a time, and dropped
+ * once nothing draws it.
+ */
+export function useMetricsSource(cluster: string, ask: boolean): UseQueryResult<MetricsSource> {
   return useQuery({
     queryKey: metricsSourceKey(cluster),
-    queryFn: ({ signal }) => request<MetricsSource>(metricsSourcePath(cluster), { signal }),
+    queryFn: ({ signal }) => sourceInTurn(signal, (one) => request<MetricsSource>(metricsSourcePath(cluster), { signal: one })),
     staleTime: 60_000,
+    enabled: ask,
   });
 }
 
