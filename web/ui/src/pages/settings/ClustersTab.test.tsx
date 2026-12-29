@@ -434,6 +434,37 @@ describe('what is open or refused stays when the list is drawn anew', () => {
   });
 });
 
+describe('contexts that cannot be read again', () => {
+  it('stay listed under the failure, with the window open on them', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      let down = false;
+      serve('desktop', {
+        contexts: () => {
+          if (down) throw new TypeError('no network');
+          return CONTEXTS;
+        },
+      });
+      mountApp('/settings/clusters');
+      await waitFor(() => {
+        expect(row('lab').querySelector('[data-cluster-edit]')).not.toBeNull();
+      });
+      fireEvent.click(row('lab').querySelector('[data-cluster-edit]') as HTMLElement);
+      const field = (): HTMLInputElement | null => document.querySelector('[data-cluster-window="lab"] input');
+      fireEvent.change(field() as HTMLInputElement, { target: { value: 'vm/typed:8428' } });
+      down = true;
+      await vi.advanceTimersByTimeAsync(12_000);
+      await waitFor(() => {
+        expect(document.querySelector('[data-unread="contexts"]')).not.toBeNull();
+      });
+      expect(document.querySelectorAll('[data-kubeconfig] tbody tr')).toHaveLength(4);
+      expect(field()?.value).toBe('vm/typed:8428');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe('a long kubeconfig list', () => {
   const many = (n: number) => ({
     state: 'ok',
