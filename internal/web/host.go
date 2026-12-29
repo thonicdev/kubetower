@@ -272,6 +272,11 @@ func (h host) list(r *http.Request, name string, q extension.ListQuery) (extensi
 	if q.Columns {
 		return h.listTable(r, client, q, base, question)
 	}
+	if inRound(r, q) {
+		if page, ok, err := h.listShared(r, client, q, question); ok {
+			return page, err
+		}
+	}
 	if q.Each != nil {
 		return h.listEach(r, client, q, base, question)
 	}

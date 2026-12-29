@@ -217,16 +217,16 @@ export function overviewPath(cluster: string, ns: string): string {
   return ns === '' ? base(cluster) : `${base(cluster)}?${new URLSearchParams({ ns }).toString()}`;
 }
 
-async function read<T>(path: string, signal: AbortSignal | undefined): Promise<T> {
+async function read<T>(path: string, signal: AbortSignal | undefined, round = false): Promise<T> {
   try {
-    return await request<T>(path, signal === undefined ? {} : { signal });
+    return await request<T>(path, { ...(signal === undefined ? {} : { signal }), round });
   } catch (error) {
     throw said(error);
   }
 }
 
-export async function getOverview(cluster: string, ns: string, signal?: AbortSignal): Promise<Overview> {
-  const body = await read<Overview>(overviewPath(cluster, ns), signal);
+export async function getOverview(cluster: string, ns: string, signal?: AbortSignal, round = false): Promise<Overview> {
+  const body = await read<Overview>(overviewPath(cluster, ns), signal, round);
   if (!Array.isArray(body.claims) || typeof body.counts !== 'object') {
     throw new EnvelopeError('Storage Inspector answered without its claims and its counts', body);
   }
