@@ -168,7 +168,7 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
             id={`argocd-tab-${v.key}`}
             aria-controls={`argocd-panel-${v.key}`}
             onClick={() => show(v.key)}
-            className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
+            className={`-mb-px border-b-2 px-3 py-1.5 text-sm max-sm:px-2 ${
               view === v.key ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'
             } ${focusRing}`}
           >
@@ -269,7 +269,7 @@ function Head({ cluster, app }: { cluster: string; app: ApplicationDetail }): Re
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel px-4 py-3" data-app-head="">
       <div className="flex flex-wrap items-center gap-2">
-        <span title={app.healthMessage ?? 'Health'}>
+        <span title={app.healthMessage ?? 'Health'} className="inline-flex">
           <Word word={app.health} grades={HEALTH} />
         </span>
         <Word word={app.sync} grades={SYNC} />
@@ -577,7 +577,7 @@ function resourceColumns(cluster: string, withHealth: boolean): readonly GridCol
       label: 'Health',
       measure: (r) => r.health ?? '',
       cell: (r) => (
-        <span title={r.healthMessage}>
+        <span title={r.healthMessage} className="inline-flex">
           <Word word={r.health ?? ''} grades={HEALTH} />
         </span>
       ),
