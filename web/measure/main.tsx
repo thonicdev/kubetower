@@ -1466,6 +1466,29 @@ const CONSOLES: Readonly<
   >
 > = {
   overview: { at: `/c/${OVERVIEW_CLUSTER}`, answers: OVERVIEW_ANSWERS },
+  // A cluster that refused the read, said in ordinary words, then with a long identity.
+  ...Object.fromEntries(
+    [
+      ['console-refused', 'This identity may not list the nodes.', 'nodes'] as const,
+      [
+        'console-refused-long',
+        'nodes is forbidden: User "arn:aws:sts::123456789012:assumed-role/platform-team-readonly-production-eu-west-1/first.last@example.com" cannot list resource "nodes"',
+        'validatingadmissionpolicybindings.admissionregistration.k8s.io',
+      ] as const,
+    ].map(([scene, message, resource]) => [
+      scene,
+      {
+        at: `/c/${OVERVIEW_CLUSTER}`,
+        answers: {
+          ...OVERVIEW_ANSWERS,
+          [`/api/c/${OVERVIEW_CLUSTER}/overview`]: {
+            state: 'forbidden',
+            reason: { code: 'read_denied', message, scope: { cluster: OVERVIEW_CLUSTER, resource, verb: 'list' }, retryable: true },
+          },
+        },
+      },
+    ]),
+  ),
   'console-bars-one': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_ONE_ANSWERS },
   'console-bars-three': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_THREE_ANSWERS },
   // The metrics of Settings › Clusters: `settings-monitoring-<case>` on the
