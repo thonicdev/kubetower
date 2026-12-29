@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
-import { Dialog, Failure, GoneNotice, KeyLayer, Pending, WayBack, focusRing, useDeclarePageFacts, useEscape, type ExtensionTabProps } from '@kubetower/ui';
+import { Dialog, Failure, GoneNotice, KeyLayer, Pending, WayBack, focusRing, pageTitle, useDeclarePageFacts, useEscape, type ExtensionTabProps } from '@kubetower/ui';
 
 import { FlowUIButtons } from './FlowUIs';
 import { PAGE_PATH, podQuery, problemCode, type PodAnswer } from './data';
@@ -69,7 +69,7 @@ export function PodPage(): ReactNode {
     <div className="flex flex-col gap-2 p-4" data-pod-page="">
       <header className="flex items-center gap-2">
         <WayBack fallback={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} />
-        <h1 className="min-w-0 text-xl font-medium wrap-anywhere">
+        <h1 className={pageTitle}>
           <span className="text-muted">{namespace}/</span>
           {name}
         </h1>

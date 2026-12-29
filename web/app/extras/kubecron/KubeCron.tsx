@@ -15,6 +15,7 @@ import {
   focusRing,
   formatClock,
   headCell,
+  pageTitle,
   rank,
   useDeclarePageFacts,
   type Level,
@@ -86,7 +87,7 @@ export function KubeCron(): ReactNode {
       <div className="relative flex items-start gap-2">
         <div className="min-w-0 flex-1 max-sm:[&_h1]:pr-22 max-sm:pointer-coarse:[&_h1]:pb-2">
           {rows === undefined ? (
-            <h1 className="text-xl font-medium">KubeCron</h1>
+            <h1 className={pageTitle}>KubeCron</h1>
           ) : (
             <ListHead
               title="KubeCron"

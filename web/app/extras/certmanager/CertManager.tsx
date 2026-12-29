@@ -17,6 +17,7 @@ import {
   RefreshButton,
   btnSecondary,
   focusRing,
+  pageTitle,
   useDeclarePageFacts,
   type Level,
 } from '@kubetower/ui';
@@ -91,7 +92,7 @@ export function CertManager(): ReactNode {
               onPick={(key) => pick(showOf(key))}
             />
           ) : (
-            <h1 className="text-xl font-medium">Cert Manager</h1>
+            <h1 className={pageTitle}>Cert Manager</h1>
           )}
         </div>
         <RefreshButton reading={overview.isFetching} onRefresh={() => void overview.refetch()} />

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { Breakable, FilterBox, Pending, Pill, WayBack, Windowed, RefreshButton, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
+import { Breakable, FilterBox, Pending, Pill, WayBack, Windowed, RefreshButton, pageTitle, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
 
 import { as, clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
 import { GroupsView } from './GroupsView';
@@ -22,7 +22,7 @@ export function TopicPage(): ReactNode {
       <header className="flex items-start gap-3">
         <WayBack fallback={up} />
         <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-          <h1 className="text-xl font-medium wrap-anywhere">
+          <h1 className={pageTitle}>
             <Breakable text={topic} />
           </h1>
           <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted">
