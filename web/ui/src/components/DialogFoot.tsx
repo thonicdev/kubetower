@@ -34,25 +34,28 @@ export interface DialogFootProps {
  * screen shows them. Which of the two has the focus when the dialog opens is
  * another question, and the dialog's own (`focus`, `data-dialog-focus`).
  *
- * The row wraps, for a long act on a narrow phone: each button keeps its words
- * and its height, small under a finger too.
+ * The two stay side by side: on a narrow phone what is in `start` keeps the
+ * first line and they take the next one. They wrap for a long act only, and
+ * each button keeps its words and its height, small under a finger too.
  */
 export function DialogFoot({ cancel, cancelRef, children, start, still = false, className = '' }: DialogFootProps): ReactNode {
   return (
-    <div data-dialog-foot="" className={`flex flex-wrap items-center justify-end gap-2 ${smallTouchRow} ${still ? '' : dialogFoot} ${className}`}>
+    <div data-dialog-foot="" className={`flex flex-wrap items-center justify-end gap-2 pointer-coarse:gap-y-3 ${still ? '' : dialogFoot} ${className}`}>
       {start === undefined || start === null ? null : <div className="mr-auto flex min-w-0 items-center gap-2">{start}</div>}
-      <button
-        ref={cancelRef}
-        type="button"
-        data-dialog-cancel=""
-        {...(cancel.focus === true ? { 'data-dialog-focus': '' } : {})}
-        onClick={cancel.onClick}
-        disabled={cancel.disabled}
-        className={btnSecondary}
-      >
-        {cancel.label ?? 'Cancel'}
-      </button>
-      {children}
+      <div className={`flex max-w-full min-w-0 flex-wrap items-center justify-end gap-2 ${smallTouchRow}`}>
+        <button
+          ref={cancelRef}
+          type="button"
+          data-dialog-cancel=""
+          {...(cancel.focus === true ? { 'data-dialog-focus': '' } : {})}
+          onClick={cancel.onClick}
+          disabled={cancel.disabled}
+          className={btnSecondary}
+        >
+          {cancel.label ?? 'Cancel'}
+        </button>
+        {children}
+      </div>
     </div>
   );
 }

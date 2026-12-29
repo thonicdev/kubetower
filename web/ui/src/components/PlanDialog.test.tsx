@@ -385,6 +385,12 @@ describe('the outcome, per target', () => {
     expect(text).toContain('kube-system/dns-0');
   });
 
+  it('has the keyboard on its Close, at the foot', () => {
+    const box = draw(podRestart(), outcome);
+    expect(document.activeElement?.textContent).toBe('Close');
+    expect(box.querySelector('[data-dialog-foot]')?.contains(document.activeElement)).toBe(true);
+  });
+
   it('puts the failures first and says the verdict on every row', () => {
     const rows = [...draw(podRestart(), outcome).querySelectorAll('li')];
 

@@ -18,7 +18,7 @@ for (const width of [320, 390]) {
       if (press !== null) await page.getByRole('button', { name: press }).click();
       const dialog = page.getByRole('dialog');
       await dialog.waitFor();
-      const foot = dialog.locator('[data-dialog-foot] > :is(a, button)');
+      const foot = dialog.locator('[data-dialog-foot] > :last-child > :is(a, button)');
       // The plain one has its cross and no foot.
       if (scene === 'dialog-plain') await expect(foot).toHaveCount(0);
       else {
