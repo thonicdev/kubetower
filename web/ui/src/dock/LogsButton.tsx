@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import { btn } from '../components/buttons';
+import { smallTouch } from '../components/smallTouch';
 import { Icon } from '../components/Icon';
 import { watching } from '../hover';
 import { useShellIfPresent } from '../shell/ShellContext';
@@ -98,7 +99,7 @@ export function LogsButton({
       // stream, so its hover moves the frame to the accent *and* the word to
       // `--fg`. The word alone would make the button that opens the log look
       // like the one that copies a value.
-      className={`${btn} border-line text-muted ${watching}`}
+      className={`${btn} ${smallTouch} border-line text-muted ${watching}`}
       onClick={() => {
         if (dock.openLogs({ cluster, kind: 'pods', namespace, name })) shell?.closeDrawer();
       }}
