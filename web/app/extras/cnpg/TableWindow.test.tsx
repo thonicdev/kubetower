@@ -11,6 +11,7 @@ afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  Reflect.deleteProperty(document, 'execCommand');
 });
 
 type Reply = { status?: number; body: unknown };
@@ -104,7 +105,20 @@ describe("a table window's cell", () => {
     fireEvent.click(copy);
     expect(written).toBe('a');
     expect(copy.getAttribute('aria-label')).toBe('Copied.');
-    Reflect.deleteProperty(document, 'execCommand');
+  });
+
+  it('says nothing of a copy once another cell is opened, the same text in it', async () => {
+    vi.stubGlobal('isSecureContext', false);
+    Object.defineProperty(document, 'execCommand', { value: () => true, configurable: true });
+    stub({ ...OK, [`${BASE}/tables/public/orders`]: { body: { ...ROWS, rows: [[{ text: '1' }, { text: 'a' }], [{ text: '2' }, { text: 'a' }]] } } });
+    mount();
+    await waitFor(() => expect(document.querySelector('[data-cell="1:1"]')).not.toBeNull());
+    const said = () => document.querySelector('[data-cell-detail] [data-copy-state]')?.getAttribute('aria-label');
+    fireEvent.click(document.querySelector('[data-cell="0:1"]') as Element);
+    fireEvent.click(document.querySelector('[data-cell-detail] [data-copy-state]') as Element);
+    expect(said()).toBe('Copied.');
+    fireEvent.click(document.querySelector('[data-cell="1:1"]') as Element);
+    expect(said()).toBe('Copy');
   });
 });
 

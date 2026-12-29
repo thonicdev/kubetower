@@ -95,7 +95,7 @@ export function CellDetail({ column, value, onClose }: { column: { name: string;
         {value.bytes !== undefined ? <Pill neutral="muted">{bytes(value.bytes)}</Pill> : null}
         <span className="ml-auto flex items-center gap-1">
           {value.null === true || value.bytes !== undefined ? null : (
-            // Keyed on the value: what is said of one is not left on the next.
+            // Keyed on the value, as the callers key this on the cell: what is said of one is not left on the next.
             <CopyButton key={text} value={text} label="Copy" selectRef={block} />
           )}
           <CloseButton onClick={onClose} label="Close the value" />
