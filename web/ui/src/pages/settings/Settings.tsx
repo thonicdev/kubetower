@@ -1,7 +1,6 @@
 import { type ReactNode } from 'react';
 import { NavLink, Navigate, useLocation, useParams, useSearchParams } from 'react-router';
 
-import { useKeepsPreferences } from '../../api';
 import { BackArrow } from '../../components/PageHeader';
 import { focusRing } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
@@ -9,14 +8,15 @@ import { useKeyLayer } from '../../keyboard/useKeyLayer';
 import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { useNoteSettingsScroll, useSettingsBack } from '../../shell/settingsOrigin';
 import { CLUSTER_PARAM, useExtraTab, useSettings, type ExtraTab as ExtraTabState } from './data';
+import { AboutTab } from './AboutTab';
 import { AuditTab } from './AuditTab';
 import { ClustersTab } from './ClustersTab';
-import { ColumnsTab } from './ColumnsTab';
+import { COLUMNS_HASH } from './ColumnsCard';
 import { CustomExtras } from './CustomExtras';
 import { ExtraTab } from './ExtraTab';
 import { GeneralTab } from './GeneralTab';
-import { InfosTab } from './InfosTab';
 import { UpdateBanner } from './UpdateControl';
+import { useForgetRefusals } from './updateInstall';
 
 /**
  * The console's settings, at `/settings/:tab`.
@@ -47,7 +47,7 @@ import { UpdateBanner } from './UpdateControl';
  * that adds a column as the screen widens, so a section is never wider than a
  * card, Clusters is one table of the contexts (`ClustersTab.tsx`), Extra draws
  * its tiles the same way, Audit is one table of the console's
- * audit records (`AuditTab.tsx`), and Infos is one small card.
+ * audit records (`AuditTab.tsx`), and About is one small card.
  *
  * ## The way back
  *
@@ -59,8 +59,15 @@ import { UpdateBanner } from './UpdateControl';
  * press. `../../shell/settingsOrigin.ts` holds the mechanism.
  *
  * **Anything unrecognized lands on General** rather than on an empty panel.
- * A stale bookmark is a stale
- * bookmark, not an error page.
+ * A stale bookmark is a stale bookmark, not an error page. The two tabs that
+ * had another name lead to where they went: `infos` is About, and `columns` is
+ * a card of General.
+ *
+ * ## One update button on a screen
+ *
+ * The banner is on every tab but About, whose update line has the button. Where
+ * the settings cannot be read again there is no line: the banner is back, with
+ * the step of the update and its way out.
  *
  * ## What is deliberately not here
  *
@@ -78,10 +85,23 @@ const TABS = [
   { key: 'general', label: 'General' },
   { key: 'clusters', label: 'Clusters' },
   { key: 'extra', label: 'Extra' },
-  { key: 'columns', label: 'Columns' },
   { key: 'audit', label: 'Audit' },
-  { key: 'infos', label: 'Infos' },
+  { key: 'about', label: 'About' },
 ] as const;
+
+/** One tab: the look of `Tabs`, on a link. A finger's 44 px are past the
+ *  drawing. On the narrowest phone the five are smaller and share the line, to
+ *  stay on one whatever the font, and the room around them makes up for it. */
+const TAB =
+  'relative shrink-0 border-b-2 px-2 py-1.5 text-sm whitespace-nowrap md:px-3 pointer-coarse:min-w-11 ' +
+  'max-[389px]:px-1.5 ' + // style-allow: the phones between, whose five tabs need 20 px less for one line
+  'max-[359px]:min-w-0! max-[359px]:px-0.5 max-[359px]:text-xs max-[359px]:after:-top-1.75! max-[359px]:after:-bottom-2.25! ' + // style-allow: the narrowest phones, under the theme's first step
+  'pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-top-1.25 ' +
+  `pointer-coarse:after:-bottom-1.75 pointer-coarse:after:content-[''] ${focusRing}`;
+
+const TABS_ROW =
+  'relative z-1 flex flex-wrap border-b border-line md:gap-x-1 pointer-coarse:gap-y-3 ' +
+  'max-[359px]:justify-between'; // style-allow: the narrowest phones, as for TAB
 
 type TabKey = (typeof TABS)[number]['key'];
 
@@ -112,12 +132,10 @@ export function SettingsPage(): ReactNode {
     way !== undefined,
   );
   // The tabs this console draws: Extra only where `useExtraTab` says so.
-  // Columns only where the console keeps preferences: in a browser's own column
-  // memory there is no shared layout to review, reset or move (#283).
-  const keeps = useKeepsPreferences();
-  const drawn = TABS.filter(
-    (one) => (one.key !== 'extra' || extra.state === 'shown') && (one.key !== 'columns' || keeps),
-  );
+  const drawn = TABS.filter((one) => one.key !== 'extra' || extra.state === 'shown');
+  // For the banner and for About's update line alike, and here because the
+  // banner is not on every tab.
+  useForgetRefusals(useLocation().pathname);
   // The tab title and the breadcrumb's last segment. A page that declares
   // nothing leaves the window titled "KubeTower" alone, which is a taskbar of
   // identical entries.
@@ -127,6 +145,8 @@ export function SettingsPage(): ReactNode {
     title: `Settings / ${TABS.find((one) => one.key === tab)?.label ?? 'General'}`,
   });
 
+  if (tab === 'infos') return <Navigate to={`/settings/about${carried}`} state={state} replace />;
+  if (tab === 'columns') return <Navigate to={`/settings/general${carried}${COLUMNS_HASH}`} state={state} replace />;
   // A stale bookmark or a hand-edited address. It lands on General rather than
   // on an empty panel or a 404; the page the user wanted is one of the tabs.
   if (!isTab(tab)) return <Navigate to={`/settings/general${carried}`} state={state} replace />;
@@ -134,7 +154,6 @@ export function SettingsPage(): ReactNode {
   // other. Not while that is still being read: a reload of the tab would
   // otherwise land on General before the answer came in.
   if (tab === 'extra' && extra.state === 'none') return <Navigate to={`/settings/general${carried}`} state={state} replace />;
-  if (tab === 'columns' && !keeps) return <Navigate to={`/settings/general${carried}`} state={state} replace />;
 
   return (
     // The whole width: the menu column is gone on this route (`Menu.tsx`), and
@@ -149,9 +168,9 @@ export function SettingsPage(): ReactNode {
         <h1 className="text-xl font-medium">Settings</h1>
       </header>
 
-      <UpdateBanner />
+      {tab === 'about' && !settings.isError ? null : <UpdateBanner />}
 
-      <nav aria-label="Settings sections" className="flex flex-wrap gap-1 border-b border-line">
+      <nav aria-label="Settings sections" className={TABS_ROW}>
         {drawn.map((each) => (
           <NavLink
             key={each.key}
@@ -159,9 +178,7 @@ export function SettingsPage(): ReactNode {
             state={state}
             replace
             className={({ isActive }) =>
-              `-mb-px border-b-2 px-3 py-1.5 text-xs ${focusRing} ${
-                isActive ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'
-              }`
+              `${TAB} ${isActive ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'}`
             }
           >
             {each.label}
@@ -227,15 +244,13 @@ function Tab({
           Reading which extra pages this console carries…
         </p>
       );
-    case 'columns':
-      return <ColumnsTab cluster={cluster} />;
     case 'clusters':
       return <ClustersTab />;
     case 'audit':
       return <AuditTab />;
-    case 'infos':
-      return <InfosTab info={settings.info} />;
+    case 'about':
+      return <AboutTab info={settings.info} />;
     default:
-      return <GeneralTab settings={settings} />;
+      return <GeneralTab settings={settings} cluster={cluster} />;
   }
 }

@@ -1,12 +1,13 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 
 import { btnPrimary } from '../../components/buttons';
+import { smallTouch } from '../../components/smallTouch';
 import { focusRingTight } from '../../focus';
 import { Refused } from './ArchiveCard';
 import { saveNodeShell, settingsKey, useMCPSettings, type Settings } from './data';
 import { McpLine } from './McpLine';
-import { CARD, CARD_TITLE, FIELD, SettingLine } from './SettingLine';
+import { CARD, CARD_TITLE, FIELD, FieldRoom, SettingLine } from './SettingLine';
 
 /**
  * Settings › General's Tools: `kubetower mcp` and the node shell's image.
@@ -33,6 +34,7 @@ export function ToolsCard({ settings, mcp }: { settings: Settings; mcp: boolean 
  *  which the placeholder and the tip name. */
 function NodeShellLine({ settings }: { settings: Settings }): ReactNode {
   const cache = useQueryClient();
+  const field = useId();
   const shell = settings.nodeShell;
   const kept = shell.image ?? '';
   const [typed, setTyped] = useState<string | undefined>(undefined);
@@ -59,20 +61,22 @@ function NodeShellLine({ settings }: { settings: Settings }): ReactNode {
           if (changed && !save.isPending) save.mutate(typed.trim());
         }}
       >
-        <input
-          name="image"
-          aria-label="Node shell image"
-          value={typed ?? kept}
-          onChange={(event) => {
-            setTyped(event.target.value);
-          }}
-          placeholder={shell.defaultImage}
-          autoComplete="off"
-          spellCheck={false}
-          className={`${FIELD} w-56 font-mono text-xs max-sm:w-auto max-sm:flex-1 ${focusRingTight}`}
-        />
+        <FieldRoom label="Node shell image" field={field} className="max-sm:flex-1">
+          <input
+            id={field}
+            name="image"
+            value={typed ?? kept}
+            onChange={(event) => {
+              setTyped(event.target.value);
+            }}
+            placeholder={shell.defaultImage}
+            autoComplete="off"
+            spellCheck={false}
+            className={`${FIELD} w-56 font-mono text-xs max-sm:w-full ${focusRingTight}`}
+          />
+        </FieldRoom>
         {changed ? (
-          <button type="submit" disabled={save.isPending} className={btnPrimary}>
+          <button type="submit" disabled={save.isPending} className={`${btnPrimary} ${smallTouch}`}>
             {save.isPending ? 'Saving…' : 'Save'}
           </button>
         ) : (

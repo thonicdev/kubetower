@@ -86,7 +86,7 @@ type Options struct {
 	Tunnels  metrics.Tunneller
 	Series   Series
 	Terminal Terminals
-	// Setup is what the Infos tab in Settings answers with: where the state lives, and
+	// Setup is what the About tab in Settings answers with: where the state lives, and
 	// whether that state was last written by a newer build. See setup.go.
 	Setup SetupInfo
 	// Hotbars is the rail's arrangement. Nil is valid and means an arrangement
@@ -304,7 +304,7 @@ type Terminals interface {
 	// front of kubectl and helm in a dock session, as measured at start-up
 	// rather than as intended.
 	//
-	// Asked because this page *promises* it. The Infos tab in Settings says
+	// Asked because this page *promises* it. The About tab in Settings says
 	// that `KT_CLAUDE_READONLY` fences every dock session by default, and that
 	// holds only if the override a session resolves is KubeTower's — a shim is
 	// only written when
@@ -376,7 +376,7 @@ type Server struct {
 	// claude answers one question: can this image open a Claude session. Nil is
 	// valid and means no — a build assembled without the terminal layer.
 	claude Terminals
-	// setup is what the Infos tab in Settings answers with: where the state lives, and
+	// setup is what the About tab in Settings answers with: where the state lives, and
 	// whether a newer build wrote it. See setup.go.
 	setup SetupInfo
 	// inCluster is Options.InCluster, kept because the decisions it makes are at

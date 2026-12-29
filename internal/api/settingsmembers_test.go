@@ -19,7 +19,7 @@ import (
 //     field.
 //
 // Otherwise the General tab cannot be read *or* written, the retention dropdown
-// has no list, and the Infos tab has a state path and one kubeconfig line.
+// has no list, and the About tab has a state path and one kubeconfig line.
 //
 // # The one that is not cosmetic
 //

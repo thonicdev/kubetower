@@ -148,9 +148,9 @@ describe('Settings opened from a console page', () => {
     const { router } = mountApp(ORIGIN);
     await openFromTopbar(router);
 
-    fireEvent.click(document.querySelector('nav[aria-label="Settings sections"] a[href^="/settings/infos"]') as Element);
+    fireEvent.click(document.querySelector('nav[aria-label="Settings sections"] a[href^="/settings/about"]') as Element);
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/settings/infos');
+      expect(router.state.location.pathname).toBe('/settings/about');
     });
     expect(router.state.historyAction).toBe('REPLACE');
     // The way back went along with the tab.
@@ -357,9 +357,9 @@ describe('under the browser router', () => {
     );
     await openFromTopbar(router);
     const below = (window.history.state as { idx: number }).idx - 1;
-    fireEvent.click(document.querySelector('nav[aria-label="Settings sections"] a[href^="/settings/infos"]') as Element);
+    fireEvent.click(document.querySelector('nav[aria-label="Settings sections"] a[href^="/settings/about"]') as Element);
     await waitFor(() => {
-      expect(router.state.location.pathname).toBe('/settings/infos');
+      expect(router.state.location.pathname).toBe('/settings/about');
     });
 
     fireEvent.click(back() as HTMLButtonElement);
@@ -487,12 +487,12 @@ describe('Settings opened directly', () => {
 
   it('keeps the address on Escape', async () => {
     stubFetch(routes);
-    const { router } = mountApp('/settings/infos');
+    const { router } = mountApp('/settings/about');
     await waitFor(() => {
       expect(document.querySelector('h1')?.textContent).toBe('Settings');
     });
     fireEvent.keyDown(document.body, { key: 'Escape' });
-    expect(router.state.location.pathname).toBe('/settings/infos');
+    expect(router.state.location.pathname).toBe('/settings/about');
   });
 });
 

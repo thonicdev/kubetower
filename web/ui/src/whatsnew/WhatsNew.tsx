@@ -35,7 +35,7 @@ import { rememberSeen, useSeenHere } from './seenMemory';
  * Close, Get started, Escape, a click on the veil or a card closes it, and it
  * stays closed for this release: the desktop
  * keeps the release seen in its state directory (`preferences`), a server
- * console in each browser. Settings › Infos › What's new opens it again, on
+ * console in each browser. Settings › About › What's new opens it again, on
  * every release.
  * Nothing on a development build, nor under automation (`navigator.webdriver`)
  * or `?welcome=off`.
@@ -45,7 +45,7 @@ type Shown = { kind: 'welcome' } | { kind: 'news'; releases: Release[] } | { kin
 
 /** The dialog's own state, shared by every surface: opened from About, closed for a release. */
 interface DialogState {
-  /** Opened from Settings › Infos, whatever was seen. */
+  /** Opened from Settings › About, whatever was seen. */
   reopened: boolean;
   /** The release closed in this page, before the store has answered. */
   closed: string | undefined;
@@ -112,8 +112,8 @@ export function useWhatsNew(): {
       );
     },
     // Not kept: it would come back on the next start unannounced, so it comes back now.
-    // Where the preferences never answered, only Infos could have opened it:
-    // it comes back as Infos opened it, or nothing would draw the failure.
+    // Where the preferences never answered, only About could have opened it:
+    // it comes back as About opened it, or nothing would draw the failure.
     onError: (error) =>
       setDialog({ ...dialog, reopened: dialog.reopened || prefs.data === undefined, closed: undefined, failed: error.message || 'Not saved' }),
   });
@@ -126,7 +126,7 @@ export function useWhatsNew(): {
     const dismissing = dialog.failed !== undefined;
     setDialog({ ...dialog, reopened: false, closed: release, failed: undefined });
     if (dismissing) return;
-    // An older build, opened from Infos, records nothing: the newer release
+    // An older build, opened from About, records nothing: the newer release
     // seen stays the one What's new counts from.
     if (seen !== undefined && seen !== '' && compareVersions(release, seen) <= 0) return;
     if (keeps) write.mutate(release);

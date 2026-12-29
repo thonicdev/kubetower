@@ -8,14 +8,14 @@ import { originOf } from '../../shell/settingsOrigin';
 
 /**
  * The settings page: its tabs, the archive's controls, the node shell's image,
- * the Infos tab and the Extra tab.
+ * the About tab and the Extra tab.
  *
  * Covered here:
  *
  *   - each tab draws its own sections and not the others;
  *   - an unknown tab is the General tab;
  *   - the retention dropdown can always show what is set;
- *   - the Infos tab names the build it is running, as one string;
+ *   - the About tab names the build it is running, as one string;
  *   - Extra draws a switch for every extension, and the switch posts the wanted
  *     state and not the box.
  *
@@ -185,12 +185,12 @@ describe('each tab draws its own sections and not the others', () => {
     expect(page().querySelector('[data-cluster="prod"]')).toBeNull();
   });
 
-  it('draws Infos', async () => {
+  it('draws About', async () => {
     stubFetch(shell());
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
-      expect(page().querySelector('[data-infos]')).not.toBeNull();
+      expect(page().querySelector('[data-about]')).not.toBeNull();
     });
     expect(page().textContent).not.toContain('Keep cluster events');
   });
@@ -224,12 +224,12 @@ describe('a tab is a real address', () => {
 
   it('survives a reload on a tab that is not the first', async () => {
     stubFetch(shell());
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     // Which is what a `useState` tab strip loses, and this is the page somebody
     // is told to open by somebody else.
     await waitFor(() => {
-      expect(page().querySelector('[data-infos]')).not.toBeNull();
+      expect(page().querySelector('[data-about]')).not.toBeNull();
     });
   });
 });
@@ -376,16 +376,16 @@ describe('the archive says what it costs, and whether it is writing', () => {
   });
 });
 
-describe('the Infos tab links the repository, its issues and the documentation', () => {
+describe('the About tab links the repository, its issues and the documentation', () => {
   // Three links, and no header sentence about what this console keeps.
   it('draws the three links with their addresses, leaving the console', async () => {
     stubFetch(shell());
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
-      expect(page().querySelector('[data-infos-links]')).not.toBeNull();
+      expect(page().querySelector('[data-about-links]')).not.toBeNull();
     });
-    const links = [...page().querySelectorAll<HTMLAnchorElement>('[data-infos-links] a')];
+    const links = [...page().querySelectorAll<HTMLAnchorElement>('[data-about-links] a')];
     expect(links.map((one) => [one.textContent, one.getAttribute('href')])).toEqual([
       ['GitHub repository', 'https://github.com/thonicdev/kubetower'],
       ['Issues', 'https://github.com/thonicdev/kubetower/issues'],
@@ -401,26 +401,26 @@ describe('the Infos tab links the repository, its issues and the documentation',
   it('links no address it was not sent, nor one that is not http or https', async () => {
     const info = { ...settings.body.info, repositoryUrl: 'javascript:alert(1)', documentationUrl: undefined };
     stubFetch(shell({ '/api/settings': { body: { ...settings.body, info } } }));
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
       expect(page().querySelector('[data-version]')).not.toBeNull();
     });
     // The refused repository is drawn as the text it is, with no issues
     // link built from it, and the documentation that was not sent is not drawn.
-    expect(page().querySelector('[data-infos-links] [data-refused-href]')?.textContent).toBe('javascript:alert(1)');
-    expect(page().querySelectorAll('[data-infos-links] a')).toHaveLength(0);
+    expect(page().querySelector('[data-about-links] [data-refused-href]')?.textContent).toBe('javascript:alert(1)');
+    expect(page().querySelectorAll('[data-about-links] a')).toHaveLength(0);
     expect(page().querySelector('a[href^="javascript:"]')).toBeNull();
     expect(page().textContent).not.toContain('Documentation');
   });
 });
 
-describe('the Infos tab says the version and whether a newer one exists, and nothing else', () => {
+describe('the About tab says the version and whether a newer one exists, and nothing else', () => {
   // No explanations - address, signing in, cluster access, kubeconfig, stored
   // state, repository - on any profile.
   it('draws the version and the update line, and none of the other sections', async () => {
     stubFetch(shell());
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
       expect(page().querySelector('[data-version]')?.textContent).toBe('kubetower 0.7.2 (2026-09-11, windows/amd64)');
@@ -452,7 +452,7 @@ describe('the Infos tab says the version and whether a newer one exists, and not
         },
       }),
     );
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
       expect(page().querySelector('[data-version]')).not.toBeNull();
@@ -463,7 +463,7 @@ describe('the Infos tab says the version and whether a newer one exists, and not
 
   it('offers the release page when a newer release exists, in a few words', async () => {
     stubFetch(shell());
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
       expect(page().querySelector('[data-update="newer"]')).not.toBeNull();
@@ -471,7 +471,7 @@ describe('the Infos tab says the version and whether a newer one exists, and not
     const line = page().querySelector('[data-update="newer"]');
     expect(line?.textContent).toContain('0.8.0 available');
     // The server's sentence - the start-up log's - is on hover, not on the page.
-    expect(line?.getAttribute('title')).toContain('KubeTower 0.8.0 has been released.');
+    expect(line?.querySelector('[data-pill]')?.getAttribute('title')).toContain('KubeTower 0.8.0 has been released.');
     // It offers; it does not update. The whole of the offer is this link, and it
     // leaves the console, so it leaves the tab, with `noopener`.
     const link = page().querySelector<HTMLAnchorElement>(
@@ -494,7 +494,7 @@ describe('the Infos tab says the version and whether a newer one exists, and not
         },
       }),
     );
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
       expect(page().querySelector('[data-update="newer"]')).not.toBeNull();
@@ -515,7 +515,7 @@ describe('the Infos tab says the version and whether a newer one exists, and not
         },
       }),
     );
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
       expect(page().querySelector('[data-update="failed"]')).not.toBeNull();
@@ -523,13 +523,13 @@ describe('the Infos tab says the version and whether a newer one exists, and not
     // The whole point of the line. A check that could not be made drawn as an
     // unannotated version reads as confirmation.
     const failed = page().querySelector('[data-update="failed"]');
-    expect(failed?.firstElementChild?.textContent).toBe('Could not check for updates');
-    expect(failed?.firstElementChild?.className).toContain('text-warn');
+    expect(failed?.querySelector('[data-pill]')?.textContent).toBe('Could not check');
+    expect(failed?.querySelector('[data-pill]')?.className).toContain('text-warn');
     // Why, on the page and so not again on hover: the one thing a user can act on.
     expect(failed?.querySelector('[data-update-why]')?.textContent).toBe(
       'Could not reach GitHub, so whether a newer release exists is unknown.',
     );
-    expect(failed?.getAttribute('title')).toBeNull();
+    expect(failed?.querySelector('[data-pill]')?.hasAttribute('title')).toBe(false);
     expect(page().textContent).not.toContain('Up to date');
     expect(page().querySelector('[data-update] a')).toBeNull();
   });
@@ -537,14 +537,14 @@ describe('the Infos tab says the version and whether a newer one exists, and not
   it('says up to date only when the check answered so', async () => {
     const current = { state: 'current', latest: '0.7.2', note: 'This is the latest release.' };
     stubFetch(shell({ '/api/settings': { body: { ...settings.body, info: { ...settings.body.info, update: current } } } }));
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
       expect(page().querySelector('[data-update="current"]')).not.toBeNull();
     });
     const line = page().querySelector('[data-update="current"]');
-    expect(line?.textContent).toBe('Up to date');
-    expect(line?.firstElementChild?.className).toContain('text-ok');
+    expect(line?.querySelector('[data-pill]')?.textContent).toBe('Up to date');
+    expect(line?.querySelector('[data-pill]')?.className).toContain('text-ok');
     expect(line?.querySelector('[data-update-why]')).toBeNull();
     expect(page().textContent).not.toContain('Could not check');
   });
@@ -560,20 +560,20 @@ describe('the Infos tab says the version and whether a newer one exists, and not
       },
     };
     stubFetch(shell({ '/api/settings': { body: dev } }));
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
       expect(page().querySelector('[data-update="notApplicable"]')).not.toBeNull();
     });
     expect(page().textContent).toContain('development build');
-    expect(page().querySelector('[data-update="notApplicable"]')?.getAttribute('title')).toContain('no version to compare');
+    expect(page().querySelector('[data-update="notApplicable"] [data-pill]')?.getAttribute('title')).toContain('no version to compare');
     expect(page().textContent).not.toContain('available');
   });
 
   it('draws no update line at all where nothing checks', async () => {
     const nothing = { ...settings.body, info: { ...settings.body.info, update: undefined } };
     stubFetch(shell({ '/api/settings': { body: nothing } }));
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
       expect(page().textContent).toContain('kubetower 0.7.2');
@@ -651,9 +651,9 @@ describe('a state directory that does not survive a restart', () => {
     expect(page().querySelector('[data-state-persistent="false"]')).not.toBeNull();
   });
 
-  it("leaves the Infos tab to the version: the warning is General's", async () => {
+  it("leaves the About tab to the version: the warning is General's", async () => {
     stubFetch(shell({ '/api/settings': { body: ephemeral } }));
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
 
     await waitFor(() => {
       expect(page().querySelector('[data-version]')).not.toBeNull();
@@ -1133,7 +1133,7 @@ describe('in a cluster, Extra lists every extra with a button, as the server say
       expect(page().textContent).toContain('Settings are not kept here');
     });
     await waitFor(() => {
-      expect(tabs()).toContain('Infos');
+      expect(tabs()).toContain('About');
     });
     expect(tabs()).not.toContain('Extra');
     expect(page().textContent).not.toContain('Could not');
@@ -1580,9 +1580,7 @@ describe('check now', () => {
   }
 
   function button(): HTMLButtonElement | null {
-    return [...page().querySelectorAll<HTMLButtonElement>('[data-update-check] button')].find(
-      (one) => one.textContent === 'Check now',
-    ) ?? null;
+    return page().querySelector<HTMLButtonElement>('[data-update-check] button');
   }
 
   it('asks, shows the running check, and draws the answer in place', async () => {
@@ -1591,7 +1589,7 @@ describe('check now', () => {
       { state: 'newer', latest: '0.9.0', releaseUrl: 'https://github.com/thonicdev/kubetower/releases/tag/v0.9.0',
         checkedAt: '2026-11-04T09:00:00Z', note: 'KubeTower 0.9.0 has been released.', checking: false },
     );
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(button()).not.toBeNull();
     });
@@ -1602,6 +1600,7 @@ describe('check now', () => {
       expect(page().querySelector('[data-update-checking]')?.textContent).toBe('Checking for updates…');
     });
     expect(button()?.disabled).toBe(true);
+    expect(button()?.textContent).toBe('Checking…');
     // Disabled while out: a second press does not send a second request.
     fireEvent.click(button() as HTMLButtonElement);
     expect(stub.posts()).toBe(1);
@@ -1612,6 +1611,7 @@ describe('check now', () => {
     });
     expect(page().querySelector('[data-update-checking]')).toBeNull();
     expect(button()?.disabled).toBe(false);
+    expect(button()?.textContent).toBe('Check now');
   });
 
   // Each outcome from a different starting line, so "drawn in place" cannot be
@@ -1638,7 +1638,7 @@ describe('check now', () => {
     },
   ])('shows the running check, then lands in $outcome', async ({ outcome, from, answer }) => {
     const stub = holding(from, answer);
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(button()).not.toBeNull();
     });
@@ -1665,9 +1665,9 @@ describe('check now', () => {
       expect(line).toContain('0.9.0 available');
       expect(lines[0]?.querySelector('a')?.textContent).toBe('View release');
     } else if (outcome === 'current') {
-      expect(line).toBe('Up to date');
+      expect(lines[0]?.querySelector('[data-pill]')?.textContent).toBe('Up to date');
     } else {
-      expect(line).toContain('Could not check for updates');
+      expect(line).toContain('Could not check');
       expect(line).toContain(answer.note);
       expect(line).not.toContain('Up to date');
     }
@@ -1675,7 +1675,7 @@ describe('check now', () => {
 
   it('draws a check the server is running on its own as running', async () => {
     stubFetch(shell({ '/api/settings': { body: withUpdate({ state: 'failed', note: 'The check has not run yet.', checking: true }) } }));
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(page().querySelector('[data-update-checking]')).not.toBeNull();
     });
@@ -1684,7 +1684,7 @@ describe('check now', () => {
 
   it.each(['off', 'notApplicable'])('offers no button where nothing can be asked: %s', async (state) => {
     stubFetch(shell({ '/api/settings': { body: withUpdate({ state, checking: false }) } }));
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(page().querySelector(`[data-update="${state}"]`)).not.toBeNull();
     });
@@ -1702,7 +1702,7 @@ describe('check now', () => {
         },
       }),
     );
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(button()).not.toBeNull();
     });
@@ -1716,12 +1716,12 @@ describe('check now', () => {
 });
 
 /**
- * The server's own scheduled check answers while the Infos page is open: the
+ * The server's own scheduled check answers while the About page is open: the
  * page reads the update state again and draws the new line without a remount.
  * Before, it read again only while a check said it was running, so a page
  * that read `checking: false` said "Up to date" next to a Dock showing "1".
  */
-describe('an open Infos page follows the scheduled check', () => {
+describe('an open About page follows the scheduled check', () => {
   const withUpdate = (update: unknown) => ({ ...settings.body, info: { ...settings.body.info, update } });
 
   afterEach(() => {
@@ -1746,11 +1746,11 @@ describe('an open Infos page follows the scheduled check', () => {
   it('draws a newer release the server found, without a remount', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const stub = live({ state: 'current', latest: '0.7.2', note: 'This is the latest release.', checking: false });
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
-      expect(page().querySelector('[data-update="current"]')?.textContent).toBe('Up to date');
+      expect(page().querySelector('[data-update="current"] [data-pill]')?.textContent).toBe('Up to date');
     });
-    const infos = page().querySelector('[data-infos]');
+    const card = page().querySelector('[data-about]');
 
     // The hourly tick finds 0.9.0; nothing on the page asks for it.
     stub.routes['/api/settings'] = {
@@ -1764,13 +1764,13 @@ describe('an open Infos page follows the scheduled check', () => {
     });
     expect(page().querySelector('[data-update="current"]')).toBeNull();
     // The same section, so this was a re-read and not a remount.
-    expect(page().querySelector('[data-infos]')).toBe(infos);
+    expect(page().querySelector('[data-about]')).toBe(card);
   });
 
   it.each(['off', 'notApplicable'])('reads nothing again where no check can run: %s', async (state) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const stub = live({ state, checking: false });
-    mountApp('/settings/infos');
+    mountApp('/settings/about');
     await waitFor(() => {
       expect(page().querySelector(`[data-update="${state}"]`)).not.toBeNull();
     });

@@ -82,7 +82,7 @@ The first time you open a version you have not seen, a banner atop the console s
 - **After an upgrade:** the highlights of every version since the one you last saw, and a link to [`CHANGELOG.md`](CHANGELOG.md).
 - **Nothing notable since:** the tour.
 
-Close it with × or Escape; it stays closed for that version. **Settings > Infos > What's new** opens it again. The desktop remembers the last version seen in its state directory, a console in a cluster in each browser. Nothing is fetched: the highlights are read from `CHANGELOG.md`, built into the console. A development build, a browser under automation and `?welcome=off` show no banner.
+Close it with × or Escape; it stays closed for that version. **Settings > About > What's new** opens it again. The desktop remembers the last version seen in its state directory, a console in a cluster in each browser. Nothing is fetched: the highlights are read from `CHANGELOG.md`, built into the console. A development build, a browser under automation and `?welcome=off` show no banner.
 
 ## Build
 

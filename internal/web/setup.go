@@ -9,7 +9,7 @@ import (
 )
 
 // SetupInfo is what `internal/launch` tells this package about its own
-// installation, decided once at startup. It feeds the Settings page's Infos tab
+// installation, decided once at startup. It feeds the Settings page's About tab
 // and its version line.
 type SetupInfo struct {
 	// StateDir is where credentials.json and the rest of the state live.
@@ -56,7 +56,7 @@ type SetupInfo struct {
 	// since the update check asks the same repository.
 	RepositoryURL string
 
-	// DocumentationURL is the public documentation, the Infos tab's third link.
+	// DocumentationURL is the public documentation, the About tab's third link.
 	// Handed over because the desktop's Help menu opens the same address.
 	DocumentationURL string
 

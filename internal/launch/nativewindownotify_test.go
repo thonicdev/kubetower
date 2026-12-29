@@ -86,14 +86,14 @@ func TestANewerReleaseIsNotifiedOnceWhileTheWindowIsNotActive(t *testing.T) {
 	if note.Title != "KubeTower 0.5.0 is available" {
 		t.Errorf("title %q", note.Title)
 	}
-	if note.Body != "You are on 0.4.2. Settings ▸ Infos links to its release page." {
+	if note.Body != "You are on 0.4.2. Settings ▸ About links to its release page." {
 		t.Errorf("body %q", note.Body)
 	}
 	if note.ID != noticeUpdateID {
 		t.Errorf("id %q", note.ID)
 	}
-	if got := pathOf(t, note); got != "/settings/infos" {
-		t.Errorf("a click goes to %q, want Settings ▸ Infos", got)
+	if got := pathOf(t, note); got != "/settings/about" {
+		t.Errorf("a click goes to %q, want Settings ▸ About", got)
 	}
 	checkBounds(t, note)
 	if again != 0 {

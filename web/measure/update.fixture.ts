@@ -4,7 +4,7 @@ import type { components } from '../ui/src/api/schema';
 /**
  * Settings with a newer release and the desktop's installer at each step
  * (#48), for the `console-update-<phase>` scenes: the badge on the top bar's
- * Settings, the banner atop Settings and the Infos line. Every value is invented.
+ * Settings, the banner atop Settings and the About line. Every value is invented.
  */
 type UpdateInstall = components['schemas']['UpdateInstall'];
 

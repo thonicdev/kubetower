@@ -67,7 +67,7 @@ export function saveNodeShell(write: NodeShellSettings): Promise<NodeShellSettin
 }
 
 /**
- * Settings › Infos' Check now: the update check past its
+ * Settings › About's Check now: the update check past its
  * cache. It answers once the check has settled, with the object
  * `info.update` carries.
  */
@@ -100,7 +100,7 @@ export function useSettings(): UseQueryResult<Settings> {
   return useQuery(settingsQuery());
 }
 
-/** How often an open Infos page reads the update state again while nothing runs. */
+/** How often an open About page reads the update state again while nothing runs. */
 export const UPDATE_POLL_MS = 60_000;
 
 /**
@@ -111,7 +111,7 @@ export const UPDATE_POLL_MS = 60_000;
 const CHANGEABLE: ReadonlySet<string> = new Set(['current', 'newer', 'failed']);
 
 /**
- * Keeps the update state current **while the Infos page is open**.
+ * Keeps the update state current **while the About page is open**.
  *
  * The settings read above polls only while a check is in flight, so a page
  * that read `checking: false` never read again: the server's scheduled check
@@ -119,7 +119,7 @@ const CHANGEABLE: ReadonlySet<string> = new Set(['current', 'newer', 'failed']);
  * "Up to date" - and the notification's click routes to this same page, so
  * nothing remounted it. This second observer of the same query reads again
  * every `UPDATE_POLL_MS` (every `CHECKING_POLL_MS` while a check runs), and
- * only from Infos: the read is the server's answer from memory, never a request
+ * only from About: the read is the server's answer from memory, never a request
  * to GitHub, and General has no reason to poll for it.
  */
 export function useUpdateWatch(): void {

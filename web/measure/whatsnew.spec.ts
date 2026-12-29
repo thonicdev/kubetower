@@ -9,7 +9,7 @@ import { sideways } from './sideways';
  * `?scene=console-whats-new-<state>` (`whatsnew.fixture.ts`): a first visit, an
  * upgrade across two releases, a release with nothing notable, and a desktop
  * whose preferences never answered, What's new opened again from Settings ›
- * Infos and not kept. At each width, in the dark theme:
+ * About and not kept. At each width, in the dark theme:
  *
  * - the dialog is drawn, as the state it is for;
  * - the page draws no sideways scroll, and the dialog lies inside the window;
@@ -62,7 +62,7 @@ function inside(reading: Awaited<ReturnType<typeof measure>>, width: number): vo
 }
 
 for (const width of [1280, 420, 390]) {
-  test(`Settings › Infos opens on the newest release, each other one press away, at ${String(width)}px (#446)`, async ({ page }) => {
+  test(`Settings › About opens on the newest release, each other one press away, at ${String(width)}px (#446)`, async ({ page }) => {
     await open(page, 'console-whats-new-failed', width);
     await page.locator('[data-whats-new-open]').click();
     await page.waitForSelector('[role="dialog"] [data-whats-new="news"]');

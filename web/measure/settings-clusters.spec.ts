@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { sideways } from './sideways';
+import { touchFaults } from './touch';
 
 /* -------------------------------------------------------------------------- */
 /* Settings › Clusters                                                        */
@@ -89,6 +90,7 @@ test.describe('under a finger', () => {
     await page.goto('/?scene=settings-clusters-unread-shared');
     await page.locator('[data-unread="clusters"]').waitFor();
     expect(await small(LIST)).toEqual([]);
+    expect(Math.round((await page.getByRole('button', { name: 'Try again' }).boundingBox())?.height ?? 0)).toBe(32);
     await page.goto('/?scene=settings-monitoring-none');
     await page.locator('[data-source-state="none"]').waitFor();
     await page.locator('[data-cluster-edit]').tap();
@@ -97,3 +99,29 @@ test.describe('under a finger', () => {
     expect(await sideways(page)).toBe(0);
   });
 });
+
+for (const width of [320, 390]) {
+  test.describe(`under a finger at ${String(width)}`, () => {
+    test.use({ hasTouch: true, viewport: { width, height: 844 } });
+
+    test('the filter, the tabs above it and the buttons under it take no press of one another', async ({ page }) => {
+      for (const scene of ['settings-kubeconfig-12', 'settings-clusters-unread', 'settings-clusters-unread-shared']) {
+        await page.goto(`/?scene=${scene}`);
+        await page.locator(`${LIST} :is([data-cluster-edit], [data-context]), [data-unread="clusters"]`).first().waitFor();
+        const tabs = page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link');
+        // On the narrowest phone a tab is as wide as its name.
+        const faults = (await touchFaults(tabs)).filter((one) => !one.endsWith('wide'));
+        const controls = page.locator(`${LIST} :is(button, input, a):not([data-detail-tip] *)`);
+        for (const one of await controls.all()) {
+          await one.evaluate((el) => {
+            el.scrollIntoView({ block: 'center' });
+          });
+          faults.push(...(await touchFaults(one)));
+        }
+        expect(faults, scene).toEqual([]);
+      }
+      await page.goto('/?scene=settings-kubeconfig-12');
+      await expect(page.locator(LIST).getByRole('searchbox')).toBeVisible();
+    });
+  });
+}

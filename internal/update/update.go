@@ -41,7 +41,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/statefile"
 )
 
-// Repository is where KubeTower lives: the link the Infos tab draws beside the
+// Repository is where KubeTower lives: the link the About tab draws beside the
 // version, and the repository the endpoint below names.
 const Repository = "https://github.com/thonicdev/kubetower"
 
@@ -95,7 +95,7 @@ const (
 )
 
 // Report is what the Settings page is told. The sentence is composed here so
-// the start-up log and the Infos tab say the same thing.
+// the start-up log and the About tab say the same thing.
 type Report struct {
 	State State `json:"state"`
 	// Latest is the release GitHub named, without its leading `v`. Empty unless
@@ -196,7 +196,7 @@ func (c *Checker) Check(ctx context.Context) {
 	c.check(ctx, false, true)
 }
 
-// CheckNow is Settings › Infos' "Check now": the same check past the cache's
+// CheckNow is Settings › About's "Check now": the same check past the cache's
 // window, returning the answer it settled on.
 //
 // The guards still come first, so the button is never a way round

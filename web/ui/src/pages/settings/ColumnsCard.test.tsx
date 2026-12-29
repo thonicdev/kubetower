@@ -55,7 +55,7 @@ interface Sent {
 let reads: string[] = [];
 let app: MountedApp | undefined;
 
-function mounted(keeps = true, routes: Record<string, StubReply> = {}, at = '/settings/columns'): Sent[] {
+function mounted(keeps = true, routes: Record<string, StubReply> = {}, at = '/settings/general'): Sent[] {
   stubFetch({
     '/api/session': session,
     '/api/capabilities': capabilities(keeps),
@@ -93,7 +93,7 @@ function row(kind: string): HTMLElement {
   return found;
 }
 
-describe('Settings › Columns', () => {
+describe('Settings › General › Columns', () => {
   it('lists every kind with its own columns, one layout for every cluster', async () => {
     mounted();
     await waitFor(() => {
@@ -103,8 +103,8 @@ describe('Settings › Columns', () => {
     expect(within(row('pods')).getByText('1 hidden')).toBeTruthy();
     expect(document.querySelector('[data-scope]')).toBeNull();
     expect(screen.queryByText(/only$/)).toBeNull();
-    // Edit opens the kind's list on the first cluster.
-    expect(within(row('pods')).getByRole('link', { name: 'Edit' }).getAttribute('href')).toBe('/c/prod/pods');
+    // Open leads to the kind's list on the first cluster.
+    expect(within(row('pods')).getByRole('link', { name: 'Open' }).getAttribute('href')).toBe('/c/prod/pods');
   });
 
   it('resets as the list does: the kind forgets its layout', async () => {
@@ -223,7 +223,7 @@ describe('Settings › Columns', () => {
     await waitFor(() => {
       expect(helmReads()).toBe(1);
     });
-    await app?.router.navigate('/settings/columns');
+    await app?.router.navigate('/settings/general');
     await waitFor(() => {
       expect(document.querySelectorAll('[data-columns-kind]')).toHaveLength(2);
     });
@@ -239,12 +239,13 @@ describe('Settings › Columns', () => {
   });
 
   it('is not drawn where the console keeps no preferences', async () => {
-    mounted(false);
-    await waitFor(() => {
-      expect(screen.getByRole('navigation', { name: 'Settings sections' })).toBeTruthy();
+    mounted(false, {
+      '/api/settings': { body: { general: {}, archive: { state: 'empty' }, nodeShell: { enabled: false, available: false }, info: {} } },
     });
     await waitFor(() => {
-      expect(within(screen.getByRole('navigation', { name: 'Settings sections' })).queryByText('Columns')).toBeNull();
+      expect(document.querySelector('[data-archive="empty"]')).not.toBeNull();
     });
+    expect(document.querySelector('[data-settings="columns"]')).toBeNull();
+    expect(screen.queryByRole('heading', { name: 'Columns' })).toBeNull();
   });
 });

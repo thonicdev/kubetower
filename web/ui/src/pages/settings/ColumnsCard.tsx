@@ -1,6 +1,6 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { useIsFetching, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link, useLocation } from 'react-router';
 
 import {
   exportColumns,
@@ -14,14 +14,19 @@ import {
 } from '../../api';
 import { clusterPath } from '../../clusters/clusterPath';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
+import { smallTouch } from '../../components/smallTouch';
 import { Dialog } from '../../components/Dialog';
 import { DialogFoot } from '../../components/DialogFoot';
 import { KeyLayer } from '../../keyboard/layers';
+import { CARD, SettingLine } from './SettingLine';
+
+/** The place of the card on General: where `/settings/columns` leads. */
+export const COLUMNS_HASH = '#columns';
 
 /**
- * Settings › Columns (#283): every kind whose columns were changed, one layout
- * for every cluster, with a way to its list, a reset, and the whole set saved
- * to a file or read back from one.
+ * Settings › General's Columns (#283): every kind whose columns were changed,
+ * one layout for every cluster, with a way to its list, a reset, and the whole
+ * set saved to a file or read back from one.
  *
  * **Reset here is the list's Reset**: the kind forgets its widths, order,
  * hidden columns and headings, as Reset at the foot of Columns does. Nothing is ever
@@ -37,7 +42,7 @@ interface Row {
   columns: KindColumns;
 }
 
-export function ColumnsTab({ cluster }: { cluster?: string | undefined }): ReactNode {
+export function ColumnsCard({ cluster }: { cluster?: string | undefined }): ReactNode {
   const preferences = usePreferences();
   const clusters = useClusters();
   const client = useQueryClient();
@@ -50,7 +55,7 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
     ]);
 
   const listed = clusters.data?.state === 'ok' ? clusters.data.items : [];
-  // Where Edit opens a shared layout's list: the cluster Settings was opened
+  // Where Open leads to a shared layout's list: the cluster Settings was opened
   // for, else the first one.
   const target = cluster ?? listed[0]?.name;
 
@@ -103,12 +108,33 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
     onSettled: refresh,
   });
 
+  // Opened at the columns: the card is brought on the screen, and again as what
+  // is above and in it is read. A second after the last read it is left alone.
+  const card = useRef<HTMLElement>(null);
+  const asked = useLocation().hash === COLUMNS_HASH;
+  const pending = preferences.isPending;
+  const reading = useIsFetching() > 0;
+  const brought = useRef(false);
+  useEffect(() => {
+    if (!asked) brought.current = false;
+    if (!asked || brought.current) return undefined;
+    card.current?.scrollIntoView({ block: 'nearest' });
+    if (pending || reading) return undefined;
+    const settled = setTimeout(() => {
+      brought.current = true;
+    }, 1000);
+    return () => {
+      clearTimeout(settled);
+    };
+  }, [asked, pending, reading]);
+
   return (
-    <section aria-label="Columns" className="flex max-w-5xl flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <section ref={card} data-settings="columns" className={CARD}>
+      <div className="flex flex-wrap items-center gap-2 pb-1.5">
+        <h2 className="mr-auto text-base font-medium">Columns</h2>
         <button
           type="button"
-          className={btnSecondary}
+          className={`${btnSecondary} ${smallTouch}`}
           disabled={exported.isPending}
           title="Save every kind's columns to a file"
           onClick={() => {
@@ -120,7 +146,7 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
         </button>
         <button
           type="button"
-          className={btnSecondary}
+          className={`${btnSecondary} ${smallTouch}`}
           disabled={read.isPending}
           title="Read a file saved by Export; what it changes is shown before anything is written"
           onClick={() => picker.current?.click()}
@@ -147,57 +173,39 @@ export function ColumnsTab({ cluster }: { cluster?: string | undefined }): React
         </p>
       )}
 
-      {preferences.isPending ? (
-        <p role="status" className="text-sm text-muted">
-          Reading the columns…
+      {pending ? (
+        <p role="status" className="py-1.5 text-sm text-muted">
+          …
         </p>
       ) : rows.length === 0 ? (
-        <p role="status" className="text-sm text-muted">
-          No kind has its own columns.
+        <p role="status" className="py-1.5 text-sm text-muted">
+          None changed
         </p>
       ) : (
-        <ul className="flex flex-col divide-y divide-line rounded-lg border border-line bg-panel-2">
-          {rows.map((row) => {
-            const busy = reset.isPending && reset.variables.kind === row.kind;
-            return (
-              <li
-                key={row.kind}
-                data-columns-kind={row.kind}
-                className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2"
+        rows.map((row) => {
+          const busy = reset.isPending && reset.variables.kind === row.kind;
+          return (
+            <SettingLine key={row.kind} name={row.kind} badge={<Summary columns={row.columns} />} data-columns-kind={row.kind}>
+              {target === undefined ? null : (
+                <Link to={`${clusterPath(target)}/${encodeURIComponent(row.kind)}`} title={`Open the ${row.kind} list`} className={`${btnSecondary} ${smallTouch}`}>
+                  Open
+                </Link>
+              )}
+              <button
+                type="button"
+                className={`${btnSecondary} ${smallTouch}`}
+                disabled={busy}
+                aria-busy={busy}
+                title="Forget the widths, order, hidden columns and headings of this kind"
+                onClick={() => {
+                  reset.mutate(row);
+                }}
               >
-                {/* Its own line on a phone, so the counts never cut the kind's
-                    name. */}
-                <span className="min-w-0 basis-full truncate font-mono text-sm sm:flex-1 sm:basis-auto" title={row.kind}>
-                  {row.kind}
-                </span>
-                <Summary columns={row.columns} />
-                <span className="flex gap-2">
-                  {target === undefined ? null : (
-                    <Link
-                      to={`${clusterPath(target)}/${encodeURIComponent(row.kind)}`}
-                      title={`Open the ${row.kind} list`}
-                      className={btnSecondary}
-                    >
-                      Edit
-                    </Link>
-                  )}
-                  <button
-                    type="button"
-                    className={btnSecondary}
-                    disabled={busy}
-                    aria-busy={busy}
-                    title="Forget the widths, order, hidden columns and headings of this kind"
-                    onClick={() => {
-                      reset.mutate(row);
-                    }}
-                  >
-                    Reset
-                  </button>
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+                Reset
+              </button>
+            </SettingLine>
+          );
+        })
       )}
 
       {preview === undefined ? null : (

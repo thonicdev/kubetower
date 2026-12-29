@@ -9,7 +9,7 @@ import { KeyLayer } from '../../keyboard/layers';
 import { Refused } from './ArchiveCard';
 import { metricsSourceKey, saveMetricsSource, useMetricsSource } from './data';
 import { SourceBadge } from './MetricsSource';
-import { FIELD, SettingLine } from './SettingLine';
+import { FIELD, FieldRoom, SettingLine } from './SettingLine';
 
 const PLACEHOLDER = 'namespace/service:port/path';
 
@@ -88,12 +88,7 @@ export function ClusterWindow({
           {!asked && !editable ? (
             <span className="text-muted">—</span>
           ) : editable ? (
-            // Drawn 32 px tall under a finger too: its label takes the press
-            // 6 px above and below it, in room of its own.
-            <span className="relative flex min-w-0 max-sm:w-full pointer-coarse:my-1.5">
-              <label htmlFor={field} className="absolute inset-0 pointer-coarse:-inset-y-1.5">
-                <span className="sr-only">Metrics service</span>
-              </label>
+            <FieldRoom label="Metrics service" field={field} className="max-sm:w-full">
               <input
                 id={field}
                 name="source"
@@ -104,9 +99,9 @@ export function ClusterWindow({
                 placeholder={PLACEHOLDER}
                 autoComplete="off"
                 spellCheck={false}
-                className={`${FIELD} relative w-72 max-w-full font-mono text-xs max-sm:w-full pointer-coarse:h-8! ${focusRingTight}`}
+                className={`${FIELD} w-72 max-w-full font-mono text-xs max-sm:w-full ${focusRingTight}`}
               />
-            </span>
+            </FieldRoom>
           ) : null}
         </SettingLine>
         {editable ? (

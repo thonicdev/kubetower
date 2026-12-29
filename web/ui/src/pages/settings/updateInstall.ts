@@ -85,7 +85,7 @@ export const INSTALL_TIMEOUT_MS = 3 * 60_000;
 
 /**
  * The writes that start work, keyed so every surface sees one running: the
- * banner and Infos' version line both offer them, and one click must disable
+ * banner and About's update line both offer them, and one click must disable
  * both.
  */
 const DOWNLOAD_KEY = ['update', 'download'] as const;
@@ -132,7 +132,7 @@ function useKeep(): (next: UpdateInstall) => void {
 /**
  * The current `installing`'s clock - when it began and whether its time ran
  * out - in the query cache rather than in a component, so the banner and
- * Infos' line, and a tab mounted later, read one clock and say the same thing.
+ * About's line, and a tab mounted later, read one clock and say the same thing.
  */
 const CLOCK_KEY = ['update', 'installing-clock'] as const;
 

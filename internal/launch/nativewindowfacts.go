@@ -125,7 +125,7 @@ const (
 //
 // "1" rather than the version: a Dock badge is a count everywhere on a Mac, and
 // `0.5.0` would read as a number. The version and its link are on Settings ▸
-// Infos.
+// About.
 func updateBadge(report update.Report) string {
 	if report.State == update.Newer {
 		return "1"

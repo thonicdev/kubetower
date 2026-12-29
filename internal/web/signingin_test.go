@@ -2,12 +2,12 @@ package web
 
 import "testing"
 
-// TestTheInfosTabIsToldHowThisConsoleIsSignedInto. The facts about how this
+// TestTheAboutTabIsToldHowThisConsoleIsSignedInto. The facts about how this
 // console is signed into - no password here, loopback only - are said on the
-// Infos tab, and the tab can only say them
+// About tab, and the tab can only say them
 // if this package hands them over. `listenAddress` is in the contract and
 // drawn by the page, and this asserts that something fills it.
-func TestTheInfosTabIsToldHowThisConsoleIsSignedInto(t *testing.T) {
+func TestTheAboutTabIsToldHowThisConsoleIsSignedInto(t *testing.T) {
 	desktop := serverWithState(t, false)
 	desktop.setup.ListenAddress = "127.0.0.1:5823"
 	desktop.setup.WithoutPassword = true

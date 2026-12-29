@@ -6,10 +6,10 @@ import { btnDanger, btnPrimary } from '../../components/buttons';
 import { formatDay } from '../../components/instant';
 import { Pill } from '../../components/Pill';
 import { PlanDialog } from '../../components/PlanDialog';
-import { focusRing } from '../../focus';
+import { smallTouch } from '../../components/smallTouch';
 import { saveSettings, settingsKey, type Settings, type SettingsWrite } from './data';
 import { ExtraSwitch } from './extraParts';
-import { CARD, CARD_TITLE, FIELD, SettingLine } from './SettingLine';
+import { CARD, CARD_TITLE, SettingLine } from './SettingLine';
 
 /**
  * Settings › General's Archive: what it keeps, what that costs on disk, and
@@ -242,7 +242,7 @@ function ArchiveControls({
           <button
             type="button"
             disabled={retention.pending}
-            className={btnPrimary}
+            className={`${btnPrimary} ${smallTouch}`}
             onClick={() => {
               retention.send({ retentionDays: picked });
             }}
@@ -256,23 +256,32 @@ function ArchiveControls({
         )}
         {/* The list always holds the value in force (the server inserts it): a
             select that cannot show what is set would send another one. */}
-        <select
-          ref={field}
-          name="retentionDays"
-          aria-label="Keep them for"
-          value={picked ?? days}
-          onChange={(event) => {
-            setPicked(Number(event.target.value));
-            retention.forget();
-          }}
-          className={`${FIELD} ${focusRing}`}
-        >
-          {choices.map((choice) => (
-            <option key={choice.days} value={choice.days}>
-              {choice.label}
-            </option>
-          ))}
-        </select>
+        {/* A press on a list's label focuses it and does not open it. So under a
+            finger the list itself is 44 px tall, and the 32 px drawn are a
+            frame behind it. */}
+        <span className="relative flex">
+          <select
+            ref={field}
+            name="retentionDays"
+            aria-label="Keep them for"
+            value={picked ?? days}
+            onChange={(event) => {
+              setPicked(Number(event.target.value));
+              retention.forget();
+            }}
+            className="peer relative z-1 h-8 min-w-0 px-2 outline-none pointer-coarse:h-11"
+          >
+            {choices.map((choice) => (
+              <option key={choice.days} value={choice.days}>
+                {choice.label}
+              </option>
+            ))}
+          </select>
+          <span
+            aria-hidden="true"
+            className="absolute inset-0 rounded-md border border-line bg-panel-2 outline-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 pointer-coarse:inset-y-1.5"
+          />
+        </span>
       </SettingLine>
     </>
   );
@@ -337,7 +346,7 @@ function EmptyArchive(): ReactNode {
         type="button"
         disabled={review.isPending}
         onClick={() => review.mutate()}
-        className={btnDanger}
+        className={`${btnDanger} ${smallTouch}`}
         title="Deletes every kept event and log line: the only copy"
       >
         Empty the archive…

@@ -50,7 +50,7 @@ for (const width of [390, 820, 1280]) {
 }
 
 for (const width of [390, 1280]) {
-  test(`opened from Settings › Infos, every release is there and no sideways scrollbar, at ${String(width)}px`, async ({ page }) => {
+  test(`opened from Settings › About, every release is there and no sideways scrollbar, at ${String(width)}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 844 });
     await page.addInitScript(() => Object.defineProperty(Navigator.prototype, 'webdriver', { get: () => false }));
     await page.goto('/?scene=console-whats-new-real-infos');

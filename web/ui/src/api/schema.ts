@@ -699,7 +699,7 @@ export interface paths {
         put?: never;
         /**
          * Ask GitHub now whether a newer release exists.
-         * @description Settings › Infos' **Check now**: the update check of `info.update`, run past its cache - an answer kept for a day is not the answer to "ask now". It answers once the check has settled, with the same object `GET /api/settings` carries in `info.update`, `install` included where the desktop installs: the page writes this answer over its update line, and one without `install` lost a ready download's Install (#96).
+         * @description Settings › About's **Check now**: the update check of `info.update`, run past its cache - an answer kept for a day is not the answer to "ask now". It answers once the check has settled, with the same object `GET /api/settings` carries in `info.update`, `install` included where the desktop installs: the page writes this answer over its update line, and one without `install` lost a ready download's Install (#96).
          *     The switches still hold: a check that is off (`KT_UPDATE_CHECK`), or a development build, makes no request however it is asked and answers `off` or `notApplicable`. Checks are taken one at a time, so a press during the startup check waits for it and then asks once more.
          *     **Not registered under the server profile** (`mode: shared`), which never checks: a console in a cluster is upgraded by its image tag. The address then answers the contract's 404 and the page draws no control.
          */
@@ -2983,7 +2983,7 @@ export interface components {
                 }[];
                 /** @description The address this console is bound to, as bound: never `KT_LISTEN` as typed, which can name two addresses on a dual-stack machine. */
                 listenAddress?: string;
-                /** @description This console asks nobody for a password: the loopback desktop, whose windows open signed in. Always sent. No page draws it: the Infos tab shows the version, and the install report says the same fact in words of its own. */
+                /** @description This console asks nobody for a password: the loopback desktop, whose windows open signed in. Always sent. No page draws it: the About tab shows the version, and the install report says the same fact in words of its own. */
                 withoutPassword?: boolean;
                 /** @description The whole line the binary's `--version` prints, as **one opaque string**. Not four fields: four would let a page compose a second spelling of the same fact, and the two would eventually disagree. Empty means a caller that did not say, and the page then draws no build section rather than an empty one. */
                 version?: string;

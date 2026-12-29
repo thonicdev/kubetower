@@ -254,15 +254,15 @@ func (n *windowNotices) take(now time.Time, active bool, report update.Report) (
 var versionShaped = regexp.MustCompile(`^[0-9]{1,6}\.[0-9]{1,6}\.[0-9]{1,6}(-[0-9A-Za-z.]{1,32})?$`)
 
 // updatePath is where a click on the update notification goes: Settings ▸
-// Infos, which holds the newer version and its release link.
-const updatePath = "/settings/infos"
+// About, which holds the newer version and its release link.
+const updatePath = "/settings/about"
 
 func updateNotice(latest string) notice {
 	title := "A newer KubeTower is available"
 	if versionShaped.MatchString(latest) {
 		title = "KubeTower " + latest + " is available"
 	}
-	body := "Settings ▸ Infos links to its release page."
+	body := "Settings ▸ About links to its release page."
 	if versionShaped.MatchString(version) {
 		body = "You are on " + version + ". " + body
 	}

@@ -271,7 +271,7 @@ func TestTheUninstallerSaysItKeptYourSettings(t *testing.T) {
 // TestTheInstallReportSaysWhatNobodyGuesses. The facts nobody guesses - no
 // password on this machine, loopback only, a password only in a container or
 // beyond loopback - in two lines, and the commands that undo a mistake. The
-// Infos tab says only the version, so the report does not point there.
+// About tab says only the version, so the report does not point there.
 func TestTheInstallReportSaysWhatNobodyGuesses(t *testing.T) {
 	body := installedHelp(installation{
 		Binary:  "/home/x/.local/bin/kubetower",

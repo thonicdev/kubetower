@@ -135,8 +135,8 @@ has not been tried on a real Linux desktop yet.
 ## Updating
 
 The desktop checks for a newer release once a day, an hour after a check that
-failed, and on **Check now** in Settings › Infos (`KT_UPDATE_CHECK=off` turns the
-check off). **Install updates automatically**, in Settings › Infos and on by
+failed, and on **Check now** in Settings › About (`KT_UPDATE_CHECK=off` turns the
+check off). **Install updates automatically**, in Settings › About and on by
 default, downloads and verifies a newer release on its own, and installs it
 as KubeTower closes, starting nothing: the next start runs the new version.
 Once it is verified, Settings shows **Ready** and the version with **Restart
