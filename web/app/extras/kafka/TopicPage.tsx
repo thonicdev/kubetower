@@ -1,12 +1,12 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
-import { Breakable, FilterBox, Pending, Pill, WayBack, Windowed, RefreshButton, pageTitle, trail, useDeclarePageFacts, useUrlParameter } from '@kubetower/ui';
+import { Breakable, FilterBox, Pending, Pill, WayBack, Windowed, RefreshButton, pageTitle, trail, useDeclarePageFacts, useUrlParameter, Tabs, tabPanel } from '@kubetower/ui';
 
 import { as, clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
 import { GroupsView } from './GroupsView';
 import { Messages } from './Messages';
-import { Bar, DASH, Tabs, ViaPill, bytes, count } from './parts';
+import { Bar, DASH, ViaPill, bytes, count } from './parts';
 import { Notes, Problem, Stale, brokerNotes, unreadHint } from './states';
 
 /** One topic: where its partitions live, what they hold, and its settings. */
@@ -47,6 +47,7 @@ function View({ d, cluster, namespace, name, user }: { d: TopicDetail; cluster: 
   return (
     <>
       <Tabs
+        id="kafka-topic"
         label="This topic"
         tabs={[
           { key: 'partitions' as const, label: 'Partitions', count: d.partitionCount },
@@ -57,15 +58,17 @@ function View({ d, cluster, namespace, name, user }: { d: TopicDetail; cluster: 
         value={tab}
         onPick={(t) => setTab(t === 'partitions' ? '' : t)}
       />
-      {tab === 'config' ? (
-        <Settings d={d} />
-      ) : tab === 'groups' ? (
-        <GroupsView cluster={cluster} namespace={namespace} name={name} topic={d.name} user={user} />
-      ) : tab === 'messages' ? (
-        <Messages key={`${cluster}/${namespace}/${name}/${d.name}/${user}`} cluster={cluster} namespace={namespace} name={name} topic={d.name} user={user} partitions={d.partitions.map((p) => p.id)} />
-      ) : (
-        <Partitions d={d} />
-      )}
+      <div {...tabPanel('kafka-topic', tab)} className="flex min-w-0 flex-col gap-4">
+        {tab === 'config' ? (
+          <Settings d={d} />
+        ) : tab === 'groups' ? (
+          <GroupsView cluster={cluster} namespace={namespace} name={name} topic={d.name} user={user} />
+        ) : tab === 'messages' ? (
+          <Messages key={`${cluster}/${namespace}/${name}/${d.name}/${user}`} cluster={cluster} namespace={namespace} name={name} topic={d.name} user={user} partitions={d.partitions.map((p) => p.id)} />
+        ) : (
+          <Partitions d={d} />
+        )}
+      </div>
     </>
   );
 }

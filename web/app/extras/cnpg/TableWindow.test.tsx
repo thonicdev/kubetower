@@ -80,7 +80,7 @@ function filterAndSort(): void {
 }
 
 async function openSql(): Promise<HTMLTextAreaElement> {
-  fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
+  fireEvent.click(document.querySelector('[data-tab="sql"]') as Element);
   return waitFor(() => {
     const found = document.querySelector<HTMLTextAreaElement>('[data-statement]');
     expect(found).not.toBeNull();
@@ -227,12 +227,12 @@ describe("a table window's SQL tab", () => {
     fireEvent.change(box, { target: { value: 'SELECT status, n FROM public.orders' } });
     fireEvent.click(document.querySelector('[data-run]') as Element);
     await waitFor(() => expect(document.querySelector('[data-sql-result]')).not.toBeNull());
-    fireEvent.click(document.querySelector('[data-table-view="rows"]') as Element);
+    fireEvent.click(document.querySelector('[data-tab="rows"]') as Element);
     expect(document.querySelector('[data-window-rows]')).toBe(rowsPanel);
     expect(document.querySelector('[data-filter]')?.getAttribute('data-filter')).toBe('note starts');
     expect(document.querySelector('[data-sort="id"]')?.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
     expect(document.querySelector('[data-table-panel="sql"]')?.className).toContain('hidden');
-    fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
+    fireEvent.click(document.querySelector('[data-tab="sql"]') as Element);
     expect(document.querySelector<HTMLTextAreaElement>('[data-statement]')?.value).toBe('SELECT status, n FROM public.orders');
     expect(document.querySelectorAll('[data-window-sql] tbody tr')).toHaveLength(3);
     expect(document.querySelector('[data-table-panel="rows"]')?.className).toContain('hidden');
@@ -298,7 +298,7 @@ describe("a table window's SQL tab", () => {
   ])('draws SQL off in one line on %s, and the rows still read', async (_, status, code, message) => {
     stub({ ...OK, [CHECK]: { status, body: { code, message } } });
     mount();
-    fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
+    fireEvent.click(document.querySelector('[data-tab="sql"]') as Element);
     const off = await waitFor(() => {
       const found = document.querySelector(`[data-sql-off="${code}"]`);
       expect(found).not.toBeNull();
@@ -308,7 +308,7 @@ describe("a table window's SQL tab", () => {
     expect(off.textContent).toBe(message);
     expect(document.querySelector('[data-statement]')).toBeNull();
     expect(document.querySelector('[data-table-panel="sql"] [data-state]')).toBeNull();
-    fireEvent.click(document.querySelector('[data-table-view="rows"]') as Element);
+    fireEvent.click(document.querySelector('[data-tab="rows"]') as Element);
     await waitFor(() => expect(document.querySelectorAll('[data-window-rows] tbody tr')).toHaveLength(2));
   });
 });

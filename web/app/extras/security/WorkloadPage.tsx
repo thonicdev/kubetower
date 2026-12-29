@@ -14,6 +14,8 @@ import {
   focusRing,
   headCell,
   useDeclarePageFacts,
+  Tabs,
+  tabPanel,
 } from '@kubetower/ui';
 
 import {
@@ -123,22 +125,8 @@ function Body({ detail, cluster }: { detail: Detail; cluster: string }): ReactNo
   return (
     <div className="flex flex-col gap-4">
       <Head detail={detail} />
-      <div role="tablist" aria-label="Findings" className="flex gap-1 border-b border-line">
-        {tabs.map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={tab === t}
-            data-tab={t}
-            onClick={() => pick(t)}
-            className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${tab === t ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'} ${focusRing}`}
-          >
-            {labels[t].label} {labels[t].count === undefined ? null : <span className="tabular-nums text-muted">{n(labels[t].count)}</span>}
-          </button>
-        ))}
-      </div>
-      <div role="tabpanel">
+      <Tabs id="security-workload" label="Findings" tabs={tabs.map((t) => ({ key: t, ...labels[t] }))} value={tab} onPick={pick} />
+      <div {...tabPanel('security-workload', tab)}>
         {tab === 'cve' ? (
           <CveTab detail={detail} source={source('vulnerabilityreports')} />
         ) : tab === 'policies' ? (

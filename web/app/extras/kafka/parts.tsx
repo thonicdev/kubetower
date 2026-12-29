@@ -93,23 +93,3 @@ export function Bar({ part, whole, tone = 'bg-accent', label }: { part: number |
     </span>
   );
 }
-
-export function Tabs<T extends string>({ tabs, value, onPick, label }: { tabs: readonly { key: T; label: string; count?: number | string | undefined }[]; value: T; onPick: (t: T) => void; label: string }): ReactNode {
-  return (
-    <div role="tablist" aria-label={label} className="flex overflow-x-auto overflow-y-hidden border-b border-line max-sm:flex-wrap md:gap-1">
-      {tabs.map((t) => (
-        <button
-          key={t.key}
-          type="button"
-          role="tab"
-          aria-selected={value === t.key}
-          data-tab={t.key}
-          onClick={() => onPick(t.key)}
-          className={`shrink-0 border-b-2 px-2 py-1.5 text-sm whitespace-nowrap md:px-3 ${value === t.key ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'} ${focusRing}`}
-        >
-          {t.label} {t.count === undefined ? null : <span className="tabular-nums text-muted">{typeof t.count === 'string' ? t.count : count(t.count)}</span>}
-        </button>
-      ))}
-    </div>
-  );
-}
