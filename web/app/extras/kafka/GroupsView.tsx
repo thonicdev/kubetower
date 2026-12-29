@@ -79,7 +79,7 @@ function List({ d, href, reread, reading }: { d: Groups; href: (id: string) => s
     />
   );
   const again = (
-    <RefreshButton reading={reading} onRefresh={reread} />
+    <RefreshButton reading={reading} onRefresh={reread} title="Read the groups again" />
   );
   if (d.groups.length === 0) {
     return (
