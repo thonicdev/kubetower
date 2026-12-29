@@ -316,10 +316,10 @@ export function problemCode(error: unknown): string {
   return typeof problem?.code === 'string' ? problem.code : '';
 }
 
-export async function getOverview(cluster: string, ask: Ask, signal?: AbortSignal): Promise<Overview> {
+export async function getOverview(cluster: string, ask: Ask, signal?: AbortSignal, round = false): Promise<Overview> {
   let body: Overview;
   try {
-    body = await request<Overview>(overviewPath(cluster, ask), signal === undefined ? {} : { signal });
+    body = await request<Overview>(overviewPath(cluster, ask), { ...(signal === undefined ? {} : { signal }), round });
   } catch (error) {
     throw said(error);
   }

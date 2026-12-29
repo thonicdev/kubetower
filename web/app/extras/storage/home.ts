@@ -20,7 +20,7 @@ export function parts(data: Overview): ListPart[] {
   ];
 }
 
-export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getOverview(cluster, '', signal));
+export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getOverview(cluster, '', signal, true));
 
 export function stateOf(data: Overview): ExtensionState {
   // With no claim measured, one may be full: that is not fine.

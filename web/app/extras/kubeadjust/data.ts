@@ -406,10 +406,10 @@ function said(error: unknown): unknown {
  * One read. `signal` is React Query's: a newer question for this page aborts
  * the one in flight, so an older answer never paints over a newer one.
  */
-export async function getPage(cluster: string, ns: string, signal?: AbortSignal): Promise<Page> {
+export async function getPage(cluster: string, ns: string, signal?: AbortSignal, round = false): Promise<Page> {
   let body: Page;
   try {
-    body = await request<Page>(pagePath(cluster, ns), signal === undefined ? {} : { signal });
+    body = await request<Page>(pagePath(cluster, ns), { ...(signal === undefined ? {} : { signal }), round });
   } catch (error) {
     throw said(error);
   }
