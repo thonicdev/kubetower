@@ -86,8 +86,9 @@ export function ClustersTab(): ReactNode {
   if (capabilities.isPending || (clusters.isPending && clusters.errorUpdateCount === 0) || (files && contexts.isPending)) return null;
   const listed = clusters.data?.state === 'ok' ? clusters.data.items : [];
   const byName = new Map(listed.map((one) => [one.name, one]));
-  const read = files && !contexts.isError && contexts.data?.state === 'ok' ? contexts.data.items : undefined;
-  const failed = files && read === undefined && contexts.data?.state !== 'empty';
+  // What was read stays when it cannot be read again: the failure is said over it.
+  const read = files && contexts.data?.state === 'ok' ? contexts.data.items : undefined;
+  const failed = files && (contexts.isError || (read === undefined && contexts.data?.state !== 'empty'));
   const entries: readonly Entry[] =
     read?.map((context) => ({
       key: `${context.file}\u0000${context.name}\u0000${context.unreadable === true ? 'x' : ''}`,
