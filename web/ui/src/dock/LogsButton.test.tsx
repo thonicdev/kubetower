@@ -288,6 +288,11 @@ describe('Logs, pressed from the drawer', () => {
     expect(classes).toContain('focus-visible:outline-offset-1');
   });
 
+  it('is not small on its own: only the row of an object asks for that', () => {
+    mount();
+    expect(screen.getByRole('button', { name: 'Logs' }).className).not.toContain('pointer-coarse:min-h-8');
+  });
+
   it('still opens the log where there is no Shell above it', () => {
     // A page rendered alone has a dock and no drawer. There the control opens
     // the log and has nothing to close, and that is not an error.

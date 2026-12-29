@@ -101,7 +101,8 @@ function List({ d, reread, reading }: { d: Rules; reread: () => void; reading: b
       </TileGrid>
       {supers}
       {notes}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pointer-coarse:gap-y-3.5">
+        {/* On a phone the box is under the button: 14px, so that no press meant for one reaches the other. */}
         {again}
         <FilterBox name="acl" value={filter} onChange={setFilter} label="Filter the rules by principal or resource" placeholder="Principal or resource" />
       </div>

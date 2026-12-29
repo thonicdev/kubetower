@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import type { ActOutcome, DetailAction } from '../../api';
 import { Icon, type IconName } from '../../components/Icon';
 import { btnDanger, btnSecondary } from '../../components/buttons';
+import { smallTouchRow } from '../../components/smallTouch';
 import type { ObjectIdentity } from './address';
 import { useObjectAct, type ObjectAct } from './useObjectAct';
 
@@ -67,7 +68,7 @@ export function Verbs({
   if (actions.length === 0) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Actions">
+    <div className={`flex flex-wrap items-center gap-1 ${smallTouchRow}`} role="group" aria-label="Actions">
       {actions.map((action) => (
         <button
           key={action.verb}

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Failure, Mark, NoMetrics, Pill, btnSecondary, ink, rank, type Level } from '@kubetower/ui';
+import { Failure, Mark, NoMetrics, Pill, TryAgain, ink, rank, type Level } from '@kubetower/ui';
 
 import { ORPHAN_HINTS, ORPHAN_WORDS, StorageProblem, VIA_WORDS, bytes, type Claim, type Fill, type FillSource, type Orphan, type Section, type SnapshotSection } from './data';
 
@@ -234,9 +234,7 @@ export function ProblemNotice({ error, onRetry }: { error: unknown; onRetry?: ()
         {error.message}
       </p>
       {onRetry === undefined || error.refused ? null : (
-        <button type="button" onClick={onRetry} className={`self-start ${btnSecondary}`}>
-          Try again
-        </button>
+        <TryAgain onClick={onRetry} className="self-start" />
       )}
     </div>
   );
