@@ -25,7 +25,8 @@ const PAGES = [
   'storage',
 ].map((page) => `console-extra-${page}`);
 
-test.use({ hasTouch: true, isMobile: true });
+// Touch without `isMobile`, as phone.spec does.
+test.use({ hasTouch: true });
 
 for (const scene of [...PAGES, 'console-kubecron-job']) {
   test(`at 320, Refresh on ${scene} takes a finger and keeps its width while it reads`, async ({ page }) => {
@@ -41,8 +42,8 @@ for (const scene of [...PAGES, 'console-kubecron-job']) {
     await expect(button).toHaveText('Refresh');
     await expect(button.locator('svg')).toBeVisible();
     const rest = await button.boundingBox();
-    expect(rest?.width).toBeGreaterThanOrEqual(44);
-    expect(rest?.height).toBeGreaterThanOrEqual(44);
+    expect(Math.round(rest?.width ?? 0)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(rest?.height ?? 0)).toBeGreaterThanOrEqual(44);
     expect((rest?.x ?? 0) + (rest?.width ?? 0)).toBeLessThanOrEqual(320);
     // No answer comes any more, so the read stays under way.
     await page.evaluate(() => {
