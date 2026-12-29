@@ -905,6 +905,17 @@ one 30 s timeout gives 35 s, two give 65 s, ten give 5 min 5 s. Either way, a re
 `RoleBinding` can go on showing those two pages' answers for that long after the
 gate's own entry expires.
 
+The `Extra` page asks the extras of a cluster for their state one after another, and
+four of them list every pod for it. Those requests carry `X-KubeTower-Round` and share
+one read of the pods (`internal/web/sharedpods.go`): held 45 s from its start, keyed by
+cluster and **person** as above, four at most of 32 MiB each, and only the fields those
+extras use; past that, or past 50,000 pods, nothing is held and each reads for itself. The
+gate is asked **at each request**, before anything held is looked at, so this hold adds
+nothing to §5.4's delay. Only a person who may list every pod is served from it: anyone
+else is read for and narrowed as usual. A context that now names another cluster is read
+again, a failed read is not held, and an expired one is dropped by a timer. The header
+grants nothing: without it the same request makes its own read.
+
 ---
 
 ## 7. Assumption 1 — the caps are per process, and there are two of them

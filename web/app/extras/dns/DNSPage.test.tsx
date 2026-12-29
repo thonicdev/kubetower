@@ -146,9 +146,9 @@ describe('the states', () => {
     expect(how.textContent).toContain('prometheus :9153');
     expect(how.textContent).toContain('kind: ServiceMonitor');
     expect(how.textContent).toContain('job_name: coredns');
-    const link = screen.getByText('CoreDNS metrics plugin');
+    const link = screen.getByRole('link', { name: 'CoreDNS metrics plugin (opens a new tab)' });
     expect(link.getAttribute('href')).toBe('https://coredns.io/plugins/metrics/');
-    expect(link.getAttribute('rel')).toBe('noreferrer');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
   });
 
   it('draws no how-to for a failed read', async () => {

@@ -370,6 +370,10 @@ describe("one Application's page", () => {
     const head = document.querySelector('[data-app-head]') as HTMLElement;
     expect([...head.querySelectorAll('[data-pill]')].map((p) => p.textContent)).toEqual(['Degraded', 'Out of sync']);
     expect(head.querySelector('[data-app-facts]')?.textContent).toContain('auto-sync');
+    // Its repository opens where it lives, without the .git, and says its whole address.
+    const repo = head.querySelector('a[data-external]');
+    expect(repo?.getAttribute('href')).toBe('https://github.com/argoproj/argocd-example-apps');
+    expect(repo?.getAttribute('title')).toContain('argocd-example-apps');
     expect(head.querySelector('[data-last-sync="Failed"]')?.textContent).toContain('sync failed');
     expect(head.querySelector('[data-condition="SyncError"]')).toBeTruthy();
 
