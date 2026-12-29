@@ -10,6 +10,7 @@ import { useDeclarePageFacts } from '../../shell/pageFacts';
 import { useNoteSettingsScroll, useSettingsBack } from '../../shell/settingsOrigin';
 import { CLUSTER_PARAM, useExtraTab, useSettings, type ExtraTab as ExtraTabState } from './data';
 import { AuditTab } from './AuditTab';
+import { ClustersTab } from './ClustersTab';
 import { ColumnsTab } from './ColumnsTab';
 import { CustomExtras } from './CustomExtras';
 import { ExtraTab } from './ExtraTab';
@@ -34,7 +35,7 @@ import { UpdateBanner } from './UpdateControl';
  * the `use` permission on one turns it on; the listing says per row whether this
  * person may, and why not (`ExtraTab.tsx`). Drawn on any profile only where the
  * listing names at least one extra (`useExtraTab`). A build that carries none
- * has two tabs, and `/settings/extra` is not a dead address: where the tab is
+ * has no such tab, and `/settings/extra` is not a dead address: where the tab is
  * not drawn it lands on General like any other stale bookmark, so removing a tab
  * needs no redirect of its own.
  *
@@ -44,7 +45,8 @@ import { UpdateBanner } from './UpdateControl';
  * form label must not sit a screen away from its control, and that is each
  * tab's job: General lays its sections out as cards in a grid
  * that adds a column as the screen widens, so a section is never wider than a
- * card, Extra draws its tiles the same way, Audit is one table of the console's
+ * card, Clusters is one table of the contexts (`ClustersTab.tsx`), Extra draws
+ * its tiles the same way, Audit is one table of the console's
  * audit records (`AuditTab.tsx`), and Infos is one small card.
  *
  * ## The way back
@@ -74,6 +76,7 @@ import { UpdateBanner } from './UpdateControl';
 /** The tabs, and the vocabulary in one place. */
 const TABS = [
   { key: 'general', label: 'General' },
+  { key: 'clusters', label: 'Clusters' },
   { key: 'extra', label: 'Extra' },
   { key: 'columns', label: 'Columns' },
   { key: 'audit', label: 'Audit' },
@@ -226,6 +229,8 @@ function Tab({
       );
     case 'columns':
       return <ColumnsTab cluster={cluster} />;
+    case 'clusters':
+      return <ClustersTab />;
     case 'audit':
       return <AuditTab />;
     case 'infos':

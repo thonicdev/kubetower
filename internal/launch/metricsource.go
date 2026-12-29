@@ -11,7 +11,7 @@ import (
 	"github.com/thonicdev/kubetower/textutil"
 )
 
-// metricsSources is api.MetricsSources: Settings › General's metrics source
+// metricsSources is api.MetricsSources: Settings › Clusters's metrics source
 // per cluster.
 //
 // On the desktop the source is the store's, set per cluster, and empty leaves

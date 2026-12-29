@@ -5,23 +5,17 @@ import { DetailTip } from '../../components/DetailTip';
 import { Pill } from '../../components/Pill';
 import { ArchiveCard } from './ArchiveCard';
 import type { Settings } from './data';
-import { KubeconfigContexts } from './KubeconfigContexts';
-import { MonitoringTile } from './MonitoringTile';
 import { ToolsCard } from './ToolsCard';
 
 /**
- * General: the kubeconfig's contexts, the archive, the tools and the metrics
- * source of the current cluster.
+ * General: the archive and the tools.
  *
  * **A switch acts at once; what is typed or picked has a Save, drawn only once
  * it has changed.** Each card holds that rule for its own settings.
  */
 export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
   const notKept = useSettingsNotKept();
-  // The kubeconfig's contexts, where the console runs on the person's own
-  // files: its route is the local profile's, as the rail's connection menu.
   const mode = useCapabilities().data?.mode;
-  const contexts = mode !== undefined && mode !== 'shared' ? <KubeconfigContexts /> : null;
   const keeps = notKept === null;
   // **No archive at all where the state directory does not survive a restart**,
   // as the deployment says - not the "this build has no archive" notice, which
@@ -34,10 +28,8 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
   if (settings.info.statePersistent === false) {
     return (
       <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-        {contexts}
         <NothingKept />
         {keeps ? <ToolsCard settings={settings} mcp={false} /> : null}
-        <MonitoringTile />
       </div>
     );
   }
@@ -70,18 +62,13 @@ export function GeneralTab({ settings }: { settings: Settings }): ReactNode {
           </div>
         </section>
         <ArchiveCard settings={settings} keeps={false} />
-        <MonitoringTile />
       </div>
     );
   }
   return (
     <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-2">
-      {contexts}
       <ArchiveCard settings={settings} keeps />
-      <div className="flex min-w-0 flex-col gap-4">
-        <ToolsCard settings={settings} mcp={mode !== 'shared'} />
-        <MonitoringTile />
-      </div>
+      <ToolsCard settings={settings} mcp={mode !== 'shared'} />
     </div>
   );
 }

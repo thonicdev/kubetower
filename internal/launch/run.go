@@ -921,7 +921,7 @@ func openProfile(inCluster bool) (*profile, error) {
 		return nil, err
 	}
 	log.Printf("[kubetower] Prometheus: %s", prometheusSummary(promConfigured, promTarget))
-	// The desktop's per-cluster choice (Settings › General), in front of
+	// The desktop's per-cluster choice (Settings › Clusters), in front of
 	// discovery; none under the server profile.
 	sources := openMetricsSources(inCluster)
 	measure := metrics.New(metrics.Options{
@@ -1383,7 +1383,7 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers, mcpAud
 		},
 		Clusters: clusters,
 		Metrics:  measure,
-		// Settings › General's metrics source: editable where the settings
+		// Settings › Clusters's metrics source: editable where the settings
 		// writes are (api.Deps' `kept`).
 		MetricsSources: newMetricsSources(measure, p.sources, p.promTarget,
 			p.sources != nil && p.statePersistent && !p.replicas.Several, clusters),

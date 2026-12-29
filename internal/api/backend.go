@@ -125,7 +125,7 @@ type Deps struct {
 	// Installer downloads and installs an update on the desktop (#47). Nil
 	// where nothing installs, and the routes are then not registered.
 	Installer UpdateInstaller
-	// MetricsSources is each cluster's metrics source (Settings › General).
+	// MetricsSources is each cluster's metrics source (Settings › Clusters).
 	// Nil where there is no metrics layer, and the routes are then not
 	// registered; its PUT only where the settings writes are.
 	MetricsSources MetricsSources
