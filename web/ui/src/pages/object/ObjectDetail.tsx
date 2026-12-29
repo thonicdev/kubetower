@@ -441,7 +441,8 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
         // finding it by its position under the header; that is the whole
         // reason a presentational div carries an attribute at all.
         data-object-controls=""
-        className="flex flex-wrap items-center gap-x-1 gap-y-3 border-b border-line px-3 py-1.5 empty:hidden"
+        // Under a finger 4px more below: the press of a tab starts above the tab.
+        className="flex flex-wrap items-center gap-x-1 gap-y-3 border-b border-line px-3 py-1.5 empty:hidden pointer-coarse:pb-2.5"
       >
         {refused ? null : (
           <LogsButton
