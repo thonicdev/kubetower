@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from 'react-router';
 import {
   Breakable,
   DataGrid,
+  ExternalLink,
   Failure,
   ListHead,
   ListView,
@@ -28,7 +29,7 @@ import {
 
 import type { Destination } from './application';
 import { APPLICATION_KIND, deliveryQuery, type Application, type Delivery, type Refusal } from './data';
-import { ExternalArrow, ExternalLink } from './ExternalLink';
+import { ExternalArrow } from './ExternalArrow';
 import { GitToCluster, healthLevel, joinedOf } from './figures';
 import { ProjectsAndSets } from './ProjectsAndSets';
 import { fluxQuery, type Flux, type FluxObject } from './flux';
@@ -193,9 +194,10 @@ export function DeliveryCenter(): ReactNode {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      {/* On a phone the counts have the width, under the name and the button. */}
+      {/* On a phone the counts have the width, under the name and the button,
+          past the area where a finger presses that button. */}
       <div className="relative flex items-start gap-x-3">
-        <div className="flex min-w-0 flex-1 flex-col max-sm:[&_h1]:pr-22">
+        <div className="flex min-w-0 flex-1 flex-col max-sm:[&_h1]:pr-22 max-sm:pointer-coarse:[&_h1]:pb-2">
           {counted === undefined ? (
             <h1 className="text-xl font-medium">Delivery Center</h1>
           ) : (
@@ -790,7 +792,7 @@ const fluxSingle = (uiUrl: string | undefined): readonly GridColumn<FluxObject>[
 function FluxLink({ uiUrl, row }: { uiUrl: string; row: FluxObject }): ReactNode {
   const href = fluxLink(uiUrl, row.kind, row.namespace, row.name);
   return href === undefined ? null : (
-    <ExternalLink href={href} label={`Open ${row.name} in Flux`}>
+    <ExternalLink className="text-xs" href={href} label={`Open ${row.name} in Flux`}>
       Open in Flux
     </ExternalLink>
   );

@@ -81,9 +81,10 @@ export function KubeCron(): ReactNode {
 
   return (
     <div className="flex flex-col gap-4 p-4">
-      {/* On a phone the counts have the width, under the name and the button. */}
+      {/* On a phone the counts have the width, under the name and the button,
+          past the area where a finger presses that button. */}
       <div className="relative flex items-start gap-2">
-        <div className="min-w-0 flex-1 max-sm:[&_h1]:pr-22">
+        <div className="min-w-0 flex-1 max-sm:[&_h1]:pr-22 max-sm:pointer-coarse:[&_h1]:pb-2">
           {rows === undefined ? (
             <h1 className="text-xl font-medium">KubeCron</h1>
           ) : (

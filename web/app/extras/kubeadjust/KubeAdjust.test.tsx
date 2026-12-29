@@ -984,7 +984,7 @@ describe('KubeAdjust', () => {
       // Above the headline: met before any figure.
       const headline = screen.getByRole('region', { name: 'In this cluster' });
       expect(banner.compareDocumentPosition(headline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-      const link = within(banner).getByRole('link', { name: 'How to install it' });
+      const link = within(banner).getByRole('link', { name: 'How to install it (opens a new tab)' });
       expect(link.getAttribute('href')).toBe('https://github.com/prometheus-community/helm-charts/tree/main/charts/kube-prometheus-stack');
       expect(link.getAttribute('target')).toBe('_blank');
       const command = banner.querySelector('[data-install]')?.textContent ?? '';

@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CopyButton, focusRing } from '@kubetower/ui';
+import { ExternalLink, CopyButton, focusRing } from '@kubetower/ui';
 
 const DOCS = 'https://coredns.io/plugins/metrics/';
 
@@ -48,9 +48,9 @@ export function EnableMetrics(): ReactNode {
         </p>
         <Snippet title="ServiceMonitor" code={MONITOR} />
         <Snippet title="scrape_config" code={SCRAPE} />
-        <a href={DOCS} target="_blank" rel="noreferrer" className="text-accent underline">
-          CoreDNS metrics plugin
-        </a>
+        <p>
+          <ExternalLink href={DOCS}>CoreDNS metrics plugin</ExternalLink>
+        </p>
       </div>
     </details>
   );
