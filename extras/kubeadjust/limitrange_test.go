@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -137,6 +138,38 @@ func TestALimitRangeListCutShortSaysSo(t *testing.T) {
 	}
 }
 
+// stalled is a host whose reads of one resource end only with their request.
+type stalled struct {
+	*applyHost
+	resource string
+}
+
+func (h stalled) List(r *http.Request, cluster string, q extension.ListQuery) (extension.Page, error) {
+	if q.GVR.Resource == h.resource {
+		<-r.Context().Done()
+		return extension.Page{}, r.Context().Err()
+	}
+	return h.applyHost.List(r, cluster, q)
+}
+
+// The change is made before the check: what stalls in it never hides that.
+func TestACheckThatStallsDoesNotHideTheChange(t *testing.T) {
+	was := limitsWait
+	limitsWait = 50 * time.Millisecond
+	t.Cleanup(func() { limitsWait = was })
+	for _, resource := range []string{"limitranges", "deployments"} {
+		h := stalled{limitedShop(t, "u", limitRange("bounds", corev1.LimitRangeItem{Type: corev1.LimitTypeContainer, Max: memory("1Mi")})), resource}
+		rec := post(t, h, shopAPI+"?confirm=confirm", named(commandOf(t, h.applyHost)))
+		var got applyAnswer
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || rec.Code != http.StatusOK || !got.Applied {
+			t.Fatalf("%s: %d %s", resource, rec.Code, rec.Body.String())
+		}
+		if got.Limits.Unread != "no answer in 50ms" || len(got.Limits.Broken) != 0 {
+			t.Errorf("%s: %+v", resource, got.Limits)
+		}
+	}
+}
+
 // The rules are the API server's LimitRanger's, defaults included.
 func TestAPodIsHeldToALimitRangeAsTheAPIServerHoldsIt(t *testing.T) {
 	always := corev1.ContainerRestartPolicyAlways
@@ -161,15 +194,24 @@ func TestAPodIsHeldToALimitRangeAsTheAPIServerHoldsIt(t *testing.T) {
 		"at the minimum":              {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Min: memory("256Mi")})}, spec(asking("app", "256Mi", "256Mi")), nil},
 		"no request, the limit is it": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Min: memory("256Mi")})}, spec(asking("app", "", "256Mi")), nil},
 		"no request at all": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Min: memory("256Mi")})}, spec(asking("app", "", "")),
-			[]string{"app: minimum memory usage per Container is 256Mi. No request is specified"}},
+			[]string{"app: minimum memory usage per Container is 256Mi.  No request is specified"}},
 		"a request by default": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Min: memory("256Mi"), DefaultRequest: memory("256Mi")})}, spec(asking("app", "", "")), nil},
 		"a default that breaks it": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Max: memory("1Gi"), Default: memory("2Gi")})}, spec(asking("app", "64Mi", "")),
 			[]string{"app: maximum memory usage per Container is 1Gi, but limit is 2Gi"}},
 		"another range's default": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Max: memory("1Gi")}), container(corev1.LimitRangeItem{Default: memory("1Gi")})}, spec(asking("app", "64Mi", "")), nil},
 		"no limit under a maximum": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Max: memory("1Gi")})}, spec(asking("app", "64Mi", "")),
-			[]string{"app: maximum memory usage per Container is 1Gi. No limit is specified"}},
+			[]string{"app: maximum memory usage per Container is 1Gi.  No limit is specified"}},
 		"ratio": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{MaxLimitRequestRatio: memory("2")})}, spec(asking("app", "100Mi", "250Mi"), asking("web", "100Mi", "200Mi")),
-			[]string{"app: memory max limit to request ratio per Container is 2, but provided ratio is 2.50"}},
+			[]string{"app: memory max limit to request ratio per Container is 2, but provided ratio is 2.500000"}},
+		"ratio just over": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{MaxLimitRequestRatio: memory("2")})}, spec(asking("app", "511Mi", "1Gi")),
+			[]string{"app: memory max limit to request ratio per Container is 2, but provided ratio is 2.003914"}},
+		"request over the maximum": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Max: memory("1Gi")})}, spec(asking("app", "2Gi", "1Gi")),
+			[]string{"app: maximum memory usage per Container is 1Gi, but request is 2Gi"}},
+		"limit under the minimum": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Min: memory("256Mi")})}, spec(asking("app", "256Mi", "128Mi")),
+			[]string{"app: minimum memory usage per Container is 256Mi, but limit is 128Mi"}},
+		"swap has no request": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Min: corev1.ResourceList{corev1.ResourceSwap: resource.MustParse("1Mi")}})},
+			spec(corev1.Container{Name: "app", Resources: corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceSwap: resource.MustParse("1Gi")}}}),
+			[]string{"app: minimum swap usage per Container is 1Mi.  No request is specified"}},
 		"ratio with no limit": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{MaxLimitRequestRatio: memory("2")})}, spec(asking("app", "100Mi", "")),
 			[]string{"app: memory max limit to request ratio per Container is 2, but no limit is specified or limit is 0"}},
 		"an init container too": {[]*corev1.LimitRange{container(corev1.LimitRangeItem{Min: memory("256Mi")})},
@@ -186,6 +228,11 @@ func TestAPodIsHeldToALimitRangeAsTheAPIServerHoldsIt(t *testing.T) {
 		"what the pod states for itself": {[]*corev1.LimitRange{pod(corev1.LimitRangeItem{Max: memory("1Gi")})},
 			corev1.PodSpec{Containers: []corev1.Container{asking("app", "64Mi", "")}, Resources: &corev1.ResourceRequirements{Limits: memory("2Gi")}},
 			[]string{": maximum memory usage per Pod is 1Gi, but limit is 2Gi"}},
+		"the pod's own request raises its limit": {[]*corev1.LimitRange{pod(corev1.LimitRangeItem{Min: memory("1Gi")})},
+			corev1.PodSpec{Containers: []corev1.Container{asking("app", "256Mi", "512Mi")}, Resources: &corev1.ResourceRequirements{Requests: memory("1Gi")}}, nil},
+		"not where a container has no limit": {[]*corev1.LimitRange{pod(corev1.LimitRangeItem{Min: memory("1Gi")})},
+			corev1.PodSpec{Containers: []corev1.Container{asking("app", "256Mi", "512Mi"), asking("web", "64Mi", "")}, Resources: &corev1.ResourceRequirements{Requests: memory("1Gi")}},
+			[]string{": minimum memory usage per Pod is 1Gi, but limit is 512Mi"}},
 		"a claim's limit is not a pod's": {[]*corev1.LimitRange{limitRange("pvc", corev1.LimitRangeItem{Type: corev1.LimitTypePersistentVolumeClaim, Min: memory("1Ti")})}, spec(asking("app", "1Mi", "")), nil},
 	} {
 		var ranges []corev1.LimitRange

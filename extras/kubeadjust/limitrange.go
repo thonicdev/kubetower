@@ -1,11 +1,13 @@
 package kubeadjust
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"math/big"
 	"net/http"
 	"slices"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -23,6 +25,11 @@ import (
 // the change in it, is held here to the namespace's LimitRanges the way the
 // API server's LimitRanger holds the pod: the defaults first, then the minimum,
 // the maximum and the limit to request ratio, per container and per pod.
+
+// limitsWait is how long the answer to a change waits for this check. The change
+// is made by then: a read that stalls must not make its result unknown to the
+// person who asked for it. A variable so a test need not wait as long.
+var limitsWait = 5 * time.Second
 
 var limitRangesGVR = schema.GroupVersionResource{Version: "v1", Resource: "limitranges"}
 
@@ -47,10 +54,19 @@ type limitCheck struct {
 // checkLimits holds the pods of a workload, with this change made, to the
 // LimitRanges of its namespace. uid is the object the change was made on.
 func (k KubeAdjust) checkLimits(r *http.Request, h extension.Host, cluster, uid string, change rightsizing.Change) limitCheck {
+	ctx, cancel := context.WithTimeout(r.Context(), limitsWait)
+	defer cancel()
+	r = r.WithContext(ctx)
+	why := func(err error) string {
+		if ctx.Err() != nil {
+			return fmt.Sprintf("no answer in %s", limitsWait)
+		}
+		return rightsizing.ShortError(err)
+	}
 	out := limitCheck{Broken: []brokenLimit{}}
 	page, err := h.List(r, cluster, extension.ListQuery{GVR: limitRangesGVR, Namespace: change.Namespace})
 	if err != nil {
-		out.Unread = rightsizing.ShortError(err)
+		out.Unread = why(err)
 		return out
 	}
 	if !page.Complete {
@@ -73,7 +89,7 @@ func (k KubeAdjust) checkLimits(r *http.Request, h extension.Host, cluster, uid 
 	}
 	spec, err := k.template(r, h, cluster, uid, change)
 	if err != nil {
-		out.Unread = rightsizing.ShortError(err)
+		out.Unread = why(err)
 		return out
 	}
 	out.Broken = brokenLimits(ranges, spec)
@@ -146,7 +162,11 @@ func brokenLimits(ranges []corev1.LimitRange, spec corev1.PodSpec) []brokenLimit
 	}
 	for _, c := range all {
 		// A limit with no request is a request of as much, before any LimitRange.
-		c.Resources.Requests = filled(c.Resources.Requests, c.Resources.Limits)
+		// Swap and process counts have a limit only.
+		asLimited := maps.Clone(c.Resources.Limits)
+		delete(asLimited, corev1.ResourceSwap)
+		delete(asLimited, corev1.ResourcePID)
+		c.Resources.Requests = filled(c.Resources.Requests, asLimited)
 		c.Resources.Limits = filled(c.Resources.Limits, nil)
 		for i := range ranges {
 			for _, item := range ranges[i].Spec.Limits {
@@ -195,7 +215,7 @@ func against(item corev1.LimitRangeItem, requests, limits corev1.ResourceList) [
 		limit, limited := limits[name]
 		switch {
 		case !asked:
-			out = append(out, what+". No request is specified")
+			out = append(out, what+".  No request is specified")
 		case least.Cmp(request) > 0:
 			out = append(out, what+", but request is "+text(request))
 		case limited && least.Cmp(limit) > 0:
@@ -208,7 +228,7 @@ func against(item corev1.LimitRangeItem, requests, limits corev1.ResourceList) [
 		limit, limited := limits[name]
 		switch {
 		case !limited:
-			out = append(out, what+". No limit is specified")
+			out = append(out, what+".  No limit is specified")
 		case limit.Cmp(most) > 0:
 			out = append(out, what+", but limit is "+text(limit))
 		case asked && request.Cmp(most) > 0:
@@ -227,7 +247,7 @@ func against(item corev1.LimitRangeItem, requests, limits corev1.ResourceList) [
 			continue
 		}
 		if ratio := new(big.Rat).Quo(exact(limit), exact(request)); ratio.Cmp(exact(item.MaxLimitRequestRatio[name])) > 0 {
-			out = append(out, what+", but provided ratio is "+ratio.FloatString(2))
+			out = append(out, what+", but provided ratio is "+ratio.FloatString(6))
 		}
 	}
 	return out
@@ -273,8 +293,26 @@ func podTotals(spec corev1.PodSpec) (requests, limits corev1.ResourceList) {
 		maps.Copy(limits, spec.Resources.Limits)
 		requests = filled(requests, spec.Resources.Limits)
 		maps.Copy(requests, spec.Resources.Requests)
+		// A request of the pod with no limit of the pod gets one where every
+		// container has a limit: theirs together, or the request where it is more.
+		for name, request := range spec.Resources.Requests {
+			if _, stated := spec.Resources.Limits[name]; !stated && everyContainerLimits(spec, name) {
+				raise(limits, corev1.ResourceList{name: request})
+			}
+		}
 	}
 	return requests, limits
+}
+
+func everyContainerLimits(spec corev1.PodSpec, name corev1.ResourceName) bool {
+	for _, list := range [][]corev1.Container{spec.Containers, spec.InitContainers} {
+		for i := range list {
+			if _, limited := list[i].Resources.Limits[name]; !limited {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func add(to, more corev1.ResourceList) {
