@@ -68,6 +68,7 @@ export * from './api';
 // one guard every link that leaves the console goes through.
 export { forwardLink, type Scheme } from './pages/forwards/address';
 export { externalHref } from './externalHref';
+export { ExternalLink, NEW_TAB } from './components/ExternalLink';
 
 // The five states, drawn. Exported for the same reason the envelope is: an
 // extra's list has to be able to tell `unreachable` from `empty`, or the defect

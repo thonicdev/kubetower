@@ -265,6 +265,14 @@ func (c *ReadCache[V]) Forget(cluster string) {
 	}
 }
 
+// Sweep drops every expired answer now, for a cache whose answers are too
+// large to wait for the next lookup.
+func (c *ReadCache[V]) Sweep() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.sweep()
+}
+
 // Len is how many answers are held.
 func (c *ReadCache[V]) Len() int {
 	c.mu.Lock()

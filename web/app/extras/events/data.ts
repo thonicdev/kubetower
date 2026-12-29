@@ -220,10 +220,10 @@ function said(error: unknown): unknown {
   return new ApiError(error.status, `${problem.message}${detail}`, error.body);
 }
 
-async function read<T>(path: string, signal: AbortSignal | undefined, check: (body: T) => boolean, what: string): Promise<T> {
+async function read<T>(path: string, signal: AbortSignal | undefined, check: (body: T) => boolean, what: string, round = false): Promise<T> {
   let body: T;
   try {
-    body = await request<T>(path, signal === undefined ? {} : { signal });
+    body = await request<T>(path, { ...(signal === undefined ? {} : { signal }), round });
   } catch (error) {
     throw said(error);
   }
@@ -233,8 +233,8 @@ async function read<T>(path: string, signal: AbortSignal | undefined, check: (bo
 
 const isAnswer = (b: Answer) => Array.isArray(b.causes) && Array.isArray(b.changes) && typeof b.tiles?.warnings?.state === 'string';
 
-export function getPage(cluster: string, window: string, signal?: AbortSignal, namespace = ''): Promise<Answer> {
-  return read<Answer>(pagePath(cluster, window, namespace), signal, isAnswer, 'Event Intelligence answered without its tiles, its causes and its changes');
+export function getPage(cluster: string, window: string, signal?: AbortSignal, namespace = '', round = false): Promise<Answer> {
+  return read<Answer>(pagePath(cluster, window, namespace), signal, isAnswer, 'Event Intelligence answered without its tiles, its causes and its changes', round);
 }
 
 export function getObject(cluster: string, kind: string, namespace: string, name: string, window: string, signal?: AbortSignal): Promise<Answer> {

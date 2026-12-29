@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 
 import type { KeyLayer } from './layers';
 import { claimKey, type KeyClaim } from './stack';
@@ -22,7 +22,11 @@ export function useKeyLayer(layer: KeyLayer | number, claim: KeyClaim, active = 
     latest.current = claim;
   });
 
-  useEffect(() => {
+  // A layout effect for the same reason: a dialog that opens after a wait was
+  // on the screen before it had claimed its keys, and Escape closed what is
+  // under it. A Suspense boundary that suspends again releases the claims inside
+  // it, then puts them back in front of their layer. No boundary does so today.
+  useLayoutEffect(() => {
     if (!active) return;
     return claimKey(layer, (event) => latest.current(event));
   }, [layer, active]);

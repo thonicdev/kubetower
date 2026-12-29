@@ -1938,6 +1938,7 @@ export const EXTRA_SCENES = {
     },
   },
   'extra-kubeadjust': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS },
+  'extra-kubeadjust-no-prometheus': { key: 'kubeadjust', answers: { ...KUBEADJUST_ANSWERS, [base('kubeadjust')]: { ...ADJUST_PAGE, window: 'no-prometheus' } } },
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-kubeadjust-apply': { key: 'kubeadjust', answers: KUBEADJUST_APPLY_ANSWERS, at: 'x/kubeadjust?ns=shop' },
   'extra-kubeadjust-unmade': { key: 'kubeadjust', answers: KUBEADJUST_UNMADE_ANSWERS, at: 'x/kubeadjust?ns=shop' },
@@ -2024,6 +2025,12 @@ export const EXTRA_SCENES = {
       ];
     }),
   ),
+  // Both flow UIs set by an address, so each is a link.
+  'extra-netinspect-uis': {
+    key: 'netinspect',
+    answers: { ...NETINSPECT_ANSWERS, [`${base('netinspect')}uis`]: { hubble: { url: 'https://hubble.example.com' }, whisker: { url: 'https://whisker.example.com' } } },
+    at: NETINSPECT_AT.cluster,
+  },
   'extra-netinspect-pod': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.pod },
   'extra-pending': { key: 'pending', answers: PENDING_ANSWERS(EXTRA_CLUSTER) },
   'extra-pending-pod': { key: 'pending', answers: PENDING_ANSWERS(EXTRA_CLUSTER), at: PENDING_POD_AT },

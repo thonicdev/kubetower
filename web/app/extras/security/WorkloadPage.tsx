@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import {
+  ExternalLink,
   Failure,
   HEAD_ROW,
   PageHeader,
@@ -333,21 +334,11 @@ function CveTab({ detail, source }: { detail: Detail; source: Source | undefined
   );
 }
 
-/** Only an http(s) link leaves the console. */
-const safeLink = (raw: string | undefined) => (raw !== undefined && /^https?:\/\//.test(raw) ? raw : undefined);
-
 function CveRow({ c }: { c: Cve }): ReactNode {
-  const link = safeLink(c.link);
   return (
     <tr className={ROW} data-cve-row={c.id} title={c.title}>
       <td className={`${bodyCell(true)} font-mono text-xs`}>
-        {link === undefined ? (
-          c.id
-        ) : (
-          <a href={link} target="_blank" rel="noreferrer" className={`text-accent hover:underline ${focusRing}`}>
-            {c.id}
-          </a>
-        )}
+        <ExternalLink href={c.link}>{c.id}</ExternalLink>
       </td>
       <td className={bodyCell(true)}>
         <SevChip severity={c.severity} />
