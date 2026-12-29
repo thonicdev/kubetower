@@ -9,6 +9,7 @@ export async function touchFaults(controls: Locator): Promise<string[]> {
   return controls.evaluateAll((all) => {
     const faults: string[] = [];
     const ANY = 'button, a[href], input, select, summary, [role="button"], [role="tab"]';
+    const LAYER = '[role="dialog"], [data-object-chrome="drawer"]';
     const on = (one: Element, x: number, y: number): boolean => {
       const hit = document.elementFromPoint(x, y);
       if (hit === null) return false;
@@ -34,8 +35,8 @@ export async function touchFaults(controls: Locator): Promise<string[]> {
       if (!on(one, x, y - reach) || !on(one, x, y + reach)) faults.push(`${name(one)}: under 44 px tall`);
       for (const other of document.querySelectorAll(ANY)) {
         const at = other.getBoundingClientRect();
-        // What a dialog covers takes no press, wherever it stands.
-        if (other.closest('[role="dialog"]') !== one.closest('[role="dialog"]')) continue;
+        // A dialog, and an object's drawer on a phone, cover what is under them: that takes no press.
+        if (other.closest(LAYER) !== one.closest(LAYER)) continue;
         if (other === one || at.width === 0 || at.left > box.right + 12 || at.right < box.left - 12 || at.top > box.bottom + 12 || at.bottom < box.top - 12) continue;
         // All along its edges, so that a corner or an end of a wide one counts;
         // 3 px inside, where a round corner is still its own.
