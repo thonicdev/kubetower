@@ -14,6 +14,7 @@ import {
   copyText,
   focusRing,
   useDeclarePageFacts,
+  RefreshButton,
   btnSecondary,
 } from '@kubetower/ui';
 
@@ -392,15 +393,12 @@ export function Strip({
             `Found as ${data.credential.source}`,
           )}
       {onRefresh === undefined ? null : (
-        <button
-          type="button"
-          onClick={onRefresh}
-          disabled={refreshing === true}
+        <RefreshButton
+          reading={refreshing === true}
+          onRefresh={onRefresh}
           title="Read this again: one more tunnel and one more scan round."
-          className={`ml-auto self-center ${btnSecondary}`}
-        >
-          {refreshing === true ? 'Reading…' : 'Read again'}
-        </button>
+          className="ml-auto self-center"
+        />
       )}
     </section>
   );

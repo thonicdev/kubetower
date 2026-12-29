@@ -222,6 +222,7 @@ export { destructive } from './destructive';
 // console's buttons rather than a second set (`components/buttons.ts`).
 export { btn, btnSecondary, btnPrimary, btnDanger, btnGhost, btnToggle } from './components/buttons';
 export { CloseButton, type CloseButtonProps } from './components/CloseButton';
+export { RefreshButton, type RefreshButtonProps } from './components/RefreshButton';
 export { useMedia } from './components/useWindowFacts';
 
 // The one look of a table, on the argument of the list primitives: an extra's

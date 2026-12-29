@@ -1,0 +1,63 @@
+import { expect, test } from '@playwright/test';
+import { sideways } from './sideways';
+
+/* The button that reads a page again, under a finger, on every extra's page
+ * that has one: as high and as wide as a finger needs, whole on the narrowest
+ * phone, and the same width while it reads. */
+const PAGES = [
+  'argocd',
+  'argocd-app',
+  'certmanager',
+  'events',
+  'kafka-acls',
+  'kafka-cluster',
+  'kafka-group',
+  'kafka-groups',
+  'kafka-topic',
+  'kubeadjust',
+  'kubecron',
+  'netinspect',
+  'pending',
+  'redis-instance',
+  'runtime',
+  'security',
+  'security-workload',
+  'storage',
+].map((page) => `console-extra-${page}`);
+
+/** Wider than this phone whatever the button is: a table of theirs is. */
+const WIDE = ['console-extra-argocd-app', 'console-extra-security', 'console-extra-security-workload'];
+
+// Touch without `isMobile`, as phone.spec does.
+test.use({ hasTouch: true });
+
+for (const scene of [...PAGES, 'console-kubecron-job']) {
+  test(`at 320, Refresh on ${scene} takes a finger and keeps its width while it reads`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 844 });
+    await page.goto(`/?scene=${scene}`);
+    const buttons = page.locator('main [data-refresh]');
+    await expect(buttons.last()).toBeEnabled();
+    // A Kafka cluster reads itself and the view under it.
+    const own = scene.endsWith('kafka-acls') || scene.endsWith('kafka-groups') ? 2 : 1;
+    await expect(buttons).toHaveCount(own);
+    const past = await sideways(page);
+    if (!WIDE.includes(scene)) expect(past).toBe(0);
+    const button = buttons.last();
+    await expect(button).toHaveText('Refresh');
+    await expect(button.locator('svg')).toBeVisible();
+    const rest = await button.boundingBox();
+    expect(Math.round(rest?.width ?? 0)).toBeGreaterThanOrEqual(44);
+    expect(Math.round(rest?.height ?? 0)).toBeGreaterThanOrEqual(44);
+    expect((rest?.x ?? 0) + (rest?.width ?? 0)).toBeLessThanOrEqual(320);
+    // No answer comes any more, so the read stays under way.
+    await page.evaluate(() => {
+      window.fetch = () => new Promise(() => undefined);
+    });
+    await button.click();
+    await expect(button).toHaveAttribute('aria-busy', 'true');
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveText('Refresh');
+    expect((await button.boundingBox())?.width).toBe(rest?.width);
+    expect(await sideways(page)).toBe(past);
+  });
+}
