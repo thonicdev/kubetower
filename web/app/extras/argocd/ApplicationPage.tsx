@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import {
   ApiError,
@@ -220,7 +220,7 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
             ) : (
               <div className="@container">
                 <ResourceList columns={resourceColumns(cluster, healthReported)} rows={rows} />
-                <div className="hidden @xl:block">
+                <div className="hidden @min-[38rem]:block">
                   <DataGrid
                     columns={resourceColumns(cluster, healthReported)}
                     rows={rows}
@@ -274,7 +274,7 @@ function Head({ cluster, app }: { cluster: string; app: ApplicationDetail }): Re
         </span>
         <Word word={app.sync} grades={SYNC} />
         {app.deleting ? <Pill tone="warn">Deleting</Pill> : null}
-        {app.healthMessage === undefined ? null : <span className="text-xs text-muted">{app.healthMessage}</span>}
+        {app.healthMessage === undefined ? null : <span className="min-w-0 text-xs text-muted wrap-anywhere">{app.healthMessage}</span>}
       </div>
       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-muted" data-app-facts="">
         {app.project === undefined ? null : (
@@ -488,11 +488,11 @@ function LastOperation({ op }: { op: Operation }): ReactNode {
           {op.finishedAt === undefined ? '' : `, finished ${moment(op.finishedAt)}`}
         </span>
       </p>
-      {op.message === undefined ? null : <p className="text-sm text-muted">{op.message}</p>}
+      {op.message === undefined ? null : <p className="text-sm text-muted wrap-anywhere">{op.message}</p>}
       {op.results.length === 0 ? null : (
         <ul className="flex flex-col gap-1 text-xs">
           {op.results.map((r, i) => (
-            <li key={`${r.kind}/${r.namespace ?? ''}/${r.name}/${i}`}>
+            <li key={`${r.kind}/${r.namespace ?? ''}/${r.name}/${i}`} className="wrap-anywhere">
               <span className="font-medium">{r.status ?? r.hookPhase}</span>{' '}
               <span className="text-muted">
                 {r.kind} {r.namespace === undefined ? '' : `${r.namespace}/`}
@@ -509,21 +509,30 @@ function LastOperation({ op }: { op: Operation }): ReactNode {
 
 const resourceKey = (r: Resource): string => `${r.group ?? ''}/${r.kind}/${r.namespace ?? ''}/${r.name}`;
 
+/** Under a finger each link of a row takes 44px, drawn as it is: the name's
+ *  reaches up over its kind, the manifest's down into the row's padding, so
+ *  neither covers the other. */
+const FINGER = '[&_a]:relative [&_a]:inline-block pointer-coarse:[&_a]:after:absolute pointer-coarse:[&_a]:after:inset-x-0';
+const FINGER_UP = `${FINGER} pointer-coarse:[&_a]:after:-top-6 pointer-coarse:[&_a]:after:bottom-0`;
+const FINGER_DOWN = `${FINGER} pointer-coarse:[&_a]:after:-top-1.5 pointer-coarse:[&_a]:after:-bottom-5.5`;
+
 /** The table's cells where it has no room for its columns: the name whole on
  *  its own lines, its kind above it and the rest under it. */
 function ResourceList({ columns, rows }: { columns: readonly GridColumn<Resource>[]; rows: readonly Resource[] }): ReactNode {
   const under = columns.filter((c) => c.key !== 'kind' && c.key !== 'name');
   return (
-    <ul aria-label="Resources this Application manages" data-resource-list="" className="flex flex-col divide-y divide-line/50 rounded-lg border border-line @xl:hidden">
+    <ul aria-label="Resources this Application manages" data-resource-list="" className="flex flex-col divide-y divide-line/50 rounded-lg border border-line @min-[38rem]:hidden">
       <Windowed items={rows} more={(button) => <li className="p-2 text-center">{button}</li>}>
         {(page) =>
           page.map((r) => (
-            <li key={resourceKey(r)} className="flex flex-col gap-1 px-3 py-2 text-sm">
+            <li key={resourceKey(r)} className="flex flex-col gap-1 px-3 py-2 text-sm pointer-coarse:py-3">
               <span className="text-xs text-muted wrap-anywhere">{r.kind}</span>
-              <span className="wrap-anywhere">{columns.find((c) => c.key === 'name')?.cell(r)}</span>
+              <span className={`wrap-anywhere ${FINGER_UP}`}>{columns.find((c) => c.key === 'name')?.cell(r)}</span>
               <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
                 {under.map((c) => (
-                  <span key={c.key} className="flex items-center">
+                  <span key={c.key} className={`flex items-center gap-1.5 ${FINGER_DOWN}`}>
+                    {/* A link says what it opens; a word alone does not say of what. */}
+                    {c.key === 'manifest' ? null : <span className="text-xs text-muted">{c.label}</span>}
                     {c.cell(r)}
                   </span>
                 ))}
@@ -536,9 +545,25 @@ function ResourceList({ columns, rows }: { columns: readonly GridColumn<Resource
   );
 }
 
+/** A kind longer than any of the everyday ones goes to a second line between
+ *  two of its words, where the table is narrow. */
+function Kind({ kind }: { kind: string }): ReactNode {
+  if (kind.length <= 24) return <span className="text-muted">{kind}</span>;
+  return (
+    <span className="whitespace-normal text-muted">
+      {kind.split(/(?=[A-Z][a-z])/).map((word, i) => (
+        <Fragment key={i}>
+          {i === 0 ? null : <wbr />}
+          {word}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 function resourceColumns(cluster: string, withHealth: boolean): readonly GridColumn<Resource>[] {
   const columns: GridColumn<Resource>[] = [
-    { key: 'kind', label: 'Kind', measure: (r) => r.kind, cell: (r) => <span className="text-muted">{r.kind}</span> },
+    { key: 'kind', label: 'Kind', measure: (r) => r.kind, cell: (r) => <Kind kind={r.kind} /> },
     {
       key: 'name',
       label: 'Name',

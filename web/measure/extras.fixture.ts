@@ -260,12 +260,14 @@ const argocdApp = (name: string, over: Partial<ApplicationDetail> = {}): Readonl
     ...over,
   } satisfies ApplicationDetail,
 });
-/** Its resources and its server named as long as they get. */
+/** Its resources and its server named as long as they get, and a health message holding a digest. */
 const ARGOCD_LONG_PARTS: Partial<ApplicationDetail> = {
+  healthMessage: `Back-off pulling image "registry.example.com/shop/checkout-api@sha256:${'0a1b2c3d'.repeat(8)}"`,
   destination: { server: 'https://a1b2c3d4e5f60718293a4b5c6d7e8f90.gr7.eu-west-3.clusters.example.com:6443', namespace: 'shop-checkout-preview' },
   resources: [
     { group: 'apps', kind: 'Deployment', namespace: 'shop-checkout-preview', name: ARGOCD_LONG, status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'deployments' },
     { group: 'gateway.example.com', kind: 'BackendTrafficPolicyAttachment', namespace: 'shop-checkout-preview', name: `${ARGOCD_LONG}-retries`, status: 'OutOfSync', health: 'Progressing', requiresPruning: true },
+    { group: 'admissionregistration.k8s.io', kind: 'ValidatingAdmissionPolicyBinding', name: 'storefrontcheckouteuropewestpaymentsreconciliationpreview', status: 'OutOfSync', requiresPruning: true },
     { kind: 'Service', namespace: 'shop-checkout-preview', name: ARGOCD_LONG, status: 'Synced', health: 'Healthy', requiresPruning: false, path: 'services' },
   ],
 };
