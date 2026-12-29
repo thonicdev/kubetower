@@ -51,7 +51,7 @@ export function Lists({ overview, flows, ask, list, go }: { overview: Overview; 
   };
   return (
     <section aria-label="Lists" className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-1">
+      <div className="flex flex-wrap items-center gap-1 pointer-coarse:gap-y-2">
         {tab('pods', 'Pods', overview.pods.total)}
         {tab('policies', 'Policies', overview.policiesTotal)}
         {tab('namespaces', 'Namespaces', overview.namespacesTotal)}

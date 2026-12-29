@@ -15,10 +15,10 @@ const SCENES = [
   'console-pods',
 ];
 
-for (const width of [320, 1280]) {
+for (const width of [320, 390, 1280]) {
   test.describe(`at ${String(width)}`, () => {
     // Touch without `isMobile`, as phone.spec does.
-    test.use({ viewport: { width, height: 844 }, hasTouch: width === 320 });
+    test.use({ viewport: { width, height: 844 }, hasTouch: width < 640 });
     for (const scene of SCENES) {
       test(`the filter box of ${scene}`, async ({ page }) => {
         await page.goto(`/?scene=${scene}`);
@@ -27,8 +27,8 @@ for (const width of [320, 1280]) {
         await field.scrollIntoViewIfNeeded();
         const size = await field.boundingBox();
         // Drawn 32px tall, and 44px to a finger; the lists' box is as tall as the button joined to it.
-        expect(Math.round(size?.height ?? 0)).toBe(width === 320 && scene === 'console-pods' ? 44 : 32);
-        if (width === 320) {
+        expect(Math.round(size?.height ?? 0)).toBe(width < 640 && scene === 'console-pods' ? 44 : 32);
+        if (width < 640) {
           await field.evaluate((e) => e.scrollIntoView({ block: 'center' }));
           expect(await touchFaults(field)).toEqual([]);
         }

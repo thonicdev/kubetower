@@ -40,11 +40,12 @@ export async function touchFaults(controls: Locator): Promise<string[]> {
         if (other.closest(LAYER) !== one.closest(LAYER)) continue;
         if (other === one || at.width === 0 || at.left > box.right + 12 || at.right < box.left - 12 || at.top > box.bottom + 12 || at.bottom < box.top - 12) continue;
         // All along its edges, so that a corner or an end of a wide one counts;
-        // 3 px inside, where a round corner is still its own.
+        // 3 px inside, where a round corner is still its own. Its sides are read
+        // 2 px in: two buttons joined as one share a border of 1.
         const across = Array.from({ length: Math.ceil(at.width / 8) + 1 }, (_, n) => Math.min(at.left + 3 + n * 8, at.right - 3));
         const down = Array.from({ length: Math.ceil(at.height / 8) + 1 }, (_, n) => Math.min(at.top + 3 + n * 8, at.bottom - 3));
-        const edge = [...across.flatMap((px) => [[px, at.top + 1], [px, at.bottom - 1]] as const), ...down.flatMap((py) => [[at.left + 1, py], [at.right - 1, py]] as const)];
-        if (edge.some(([px, py]) => one.contains(document.elementFromPoint(px, py)))) faults.push(`${name(one)}: over ${name(other)}`);
+        const edge = [...across.flatMap((px) => [[px, at.top + 1], [px, at.bottom - 1]] as const), ...down.flatMap((py) => [[at.left + 2, py], [at.right - 2, py]] as const)];
+        if (edge.some(([px, py]) => on(one, px, py))) faults.push(`${name(one)}: over ${name(other)}`);
       }
     }
     return [...new Set(faults)];

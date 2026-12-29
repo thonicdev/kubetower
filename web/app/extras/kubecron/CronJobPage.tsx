@@ -90,7 +90,7 @@ export function CronJobPage(): ReactNode {
         // The whole namespace, on the lines it needs, as the name; on a phone the buttons go under them.
         className="max-sm:flex-wrap [&_[data-header-context]]:overflow-visible [&_[data-header-context]]:whitespace-normal [&_[data-header-context]]:wrap-anywhere"
         actions={
-          <span className="flex flex-wrap items-center gap-1 max-sm:w-full pointer-coarse:gap-y-2">
+          <span className="flex flex-wrap items-center gap-1 max-sm:w-full pointer-coarse:gap-y-3">
         <ObjectVerbs
           cluster={cluster}
           kind="cronjobs"
