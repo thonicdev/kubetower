@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { btnSecondary, externalHref, forwardLink, forwardsQuery, openForward, queryKeys, useCapabilities, type Forward } from '@kubetower/ui';
+import { ExternalLink, btnSecondary, externalHref, forwardLink, forwardsQuery, openForward, queryKeys, useCapabilities, type Forward } from '@kubetower/ui';
 
 import { configuredHref, tunnelSuffix, uisQuery, type FlowUI } from './data';
 
@@ -92,9 +92,9 @@ function FlowUIButton({ kind, label, ui, cluster, namespace }: { kind: 'hubble' 
   if (ui.url !== undefined) {
     if (href === undefined) return null;
     return (
-      <a href={href} target="_blank" rel="noopener noreferrer" data-flow-ui={kind} className={btnSecondary}>
+      <ExternalLink look="button" href={href} data-flow-ui={kind}>
         {label}
-      </a>
+      </ExternalLink>
     );
   }
   if (tunnel === undefined) return null;
@@ -108,21 +108,19 @@ function FlowUIButton({ kind, label, ui, cluster, namespace }: { kind: 'hubble' 
     const to = externalHref(forwardLink(forward, forward.scheme ?? 'http') + tunnelSuffix(kind, namespace));
     if (to !== undefined) {
       return (
-        <a
+        <ExternalLink
+          look="button"
           ref={link}
           href={to}
-          target="_blank"
-          rel="noopener noreferrer"
           data-flow-ui={kind}
           data-flow-ui-open=""
           title={to}
           // Asked again on the way out, so a tunnel closed meanwhile is a
           // button again when the person comes back.
           onClick={() => void client.invalidateQueries({ queryKey: queryKeys.forwards })}
-          className={btnSecondary}
         >
-          {label} ↗
-        </a>
+          {label}
+        </ExternalLink>
       );
     }
   }

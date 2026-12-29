@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
 
-import { btnPrimary, btnSecondary } from '../../components/buttons';
-import { Dialog, dialogFoot } from '../../components/Dialog';
+import { btnPrimary } from '../../components/buttons';
+import { Dialog } from '../../components/Dialog';
+import { DialogFoot } from '../../components/DialogFoot';
 import { focusRingTight } from '../../focus';
 import { KeyLayer } from '../../keyboard/layers';
 import { Refused } from './ArchiveCard';
@@ -109,14 +110,11 @@ export function ClusterWindow({
           ) : null}
         </SettingLine>
         {editable ? (
-          <div className={`flex items-center justify-end gap-2 ${dialogFoot}`}>
-            <button type="button" className={btnSecondary} onClick={onClose}>
-              Cancel
-            </button>
+          <DialogFoot cancel={{ onClick: onClose }}>
             <button type="submit" className={btnPrimary} disabled={!changed || save.isPending}>
               {save.isPending ? 'Saving…' : 'Save'}
             </button>
-          </div>
+          </DialogFoot>
         ) : null}
       </form>
     </Dialog>

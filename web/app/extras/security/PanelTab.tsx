@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { ApiError, HEAD_ROW, Pending, ROW, TABLE, bodyCell, focusRing, headCell, type ExtensionTabProps } from '@kubetower/ui';
+import { ApiError, ExternalLink, HEAD_ROW, Pending, ROW, TABLE, bodyCell, focusRing, headCell, type ExtensionTabProps } from '@kubetower/ui';
 
 import { briefQuery, detailQuery, n, workloadHref, type Brief, type Counts, type Cve, type WorkloadRef } from './data';
 import type { PolicyCounts } from './policyData';
@@ -177,21 +177,11 @@ function WorstCves({ cluster, workload }: { cluster: string; workload: WorkloadR
   );
 }
 
-/** Only an http(s) link leaves the console. */
-const safeLink = (raw: string | undefined) => (raw !== undefined && /^https?:\/\//.test(raw) ? raw : undefined);
-
 function CveRow({ c }: { c: Cve }): ReactNode {
-  const link = safeLink(c.link);
   return (
     <tr className={ROW} data-tab-cve={c.id} title={c.title}>
-      <td className={`${bodyCell(true)} truncate font-mono text-xs`}>
-        {link === undefined ? (
-          c.id
-        ) : (
-          <a href={link} target="_blank" rel="noreferrer" className={`text-accent hover:underline ${focusRing}`}>
-            {c.id}
-          </a>
-        )}
+      <td className={`${bodyCell(true)} font-mono text-xs whitespace-normal`}>
+        <ExternalLink href={c.link}>{c.id}</ExternalLink>
       </td>
       <td className={bodyCell(true)}>
         <SevChip severity={c.severity} />

@@ -1,5 +1,5 @@
 import { useMemo, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
-import { Icon, Mark, TimeBrush, btnSecondary, focusRing, useAsked, type IconName, type Level, type Span } from '@kubetower/ui';
+import { Icon, Mark, TimeBrush, RefreshButton, focusRing, useAsked, type IconName, type Level, type Span } from '@kubetower/ui';
 
 import { ago, type Answer, type Cause, type Change, type ChangeKind, type Tiles as TilesData, type Window } from './data';
 import {
@@ -144,9 +144,7 @@ export function EventsHead({
         <h1 className="text-sm font-medium text-muted">Event Intelligence</h1>
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <WindowPicker window={window} onWindow={onWindow} />
-          <button type="button" className={btnSecondary} onClick={onRead} disabled={reading}>
-            {reading ? 'Reading…' : 'Read again'}
-          </button>
+          <RefreshButton reading={reading} onRefresh={onRead} />
         </div>
       </div>
       <div aria-label="Tiles" role="group" aria-busy={waiting} className="flex flex-col gap-3">

@@ -40,6 +40,7 @@ const seen: Applied = {
   managerName: '',
   pin: { uid: 'u', value: '4' },
   applied: false,
+  limits: { broken: [], unread: '' },
 };
 const BASE = '/x/kind/kubeadjust/workload/deployments/shop/api/resources';
 
@@ -77,6 +78,38 @@ const open = (): void => {
 const dialog = (): HTMLElement => screen.getByRole('dialog');
 
 describe('Apply a suggestion', () => {
+  it('says which limit refuses the new pods, before the change and after it', async () => {
+    const limits = { broken: [{ limitRange: 'team-bounds', container: 'app', says: 'minimum memory usage per Container is 1Gi, but request is 768Mi' }], unread: '' };
+    stub(
+      () => json(200, { ...seen, limits }),
+      () => json(200, { ...seen, applied: true, limits }),
+    );
+    mount();
+    open();
+    const apply = await screen.findByRole('button', { name: 'Apply, restart 3 pods' });
+    const told = (): string => dialog().querySelector('[data-limits]')?.textContent ?? '';
+    expect(told()).toBe(`team-bounds app${limits.broken[0]?.says ?? ''}`);
+    expect(dialog().querySelector('[data-limits] [data-mark="bad"]')).not.toBeNull();
+    fireEvent.click(apply);
+    await screen.findByRole('heading', { name: 'Applied, new pods refused' });
+    expect(told()).toContain('minimum memory usage per Container is 1Gi, but request is 768Mi');
+  });
+
+  it('says that the LimitRanges were not read, and nothing where the change keeps to them', async () => {
+    stub(
+      () => json(200, { ...seen, limits: { broken: [], unread: 'you may not list limitranges' } }),
+      () => json(200, { ...seen, applied: true }),
+    );
+    mount();
+    open();
+    const apply = await screen.findByRole('button', { name: 'Apply, restart 3 pods' });
+    expect(dialog().querySelector('[data-limits]')?.textContent).toBe('Not checked: you may not list limitranges');
+    expect(dialog().querySelector('[data-limits] [data-mark="warn"]')).not.toBeNull();
+    fireEvent.click(apply);
+    await screen.findByRole('heading', { name: 'Applied' });
+    expect(dialog().querySelector('[data-limits]')).toBeNull();
+  });
+
   it('asks for the dry run alone, and draws what it answered before anything is applied', async () => {
     const asked = stub(() => json(200, { ...seen, managedBy: 'Argo CD application', managerName: 'shop-app' }));
     mount();
@@ -104,6 +137,8 @@ describe('Apply a suggestion', () => {
     expect(asked[1]).toEqual({ url: `${BASE}?confirm=confirm`, method: 'POST', body: { command: row.kubectl, pin: seen.pin } });
     expect(within(dialog()).getByRole('link', { name: 'Open Deployment' }).getAttribute('href')).toBe('/c/kind/deployments/shop/api');
     expect(invalidated).not.toHaveBeenCalled();
+    // Done: there is nothing left to cancel.
+    expect(dialog().querySelector('[data-dialog-cancel]')?.textContent).toBe('Close');
     fireEvent.click(within(dialog()).getAllByRole('button', { name: 'Close' })[0] as HTMLElement);
     expect(invalidated).toHaveBeenCalledWith({ queryKey: ['kubeadjust', 'kind'] });
   });

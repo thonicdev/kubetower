@@ -4,7 +4,7 @@ import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { argocd, PAGE_PATH } from './index';
-import { grantManifest, INSTALL_ARGOCD } from './NextSteps';
+import { ARGOCD_DOCS, grantManifest, INSTALL_ARGOCD } from './NextSteps';
 
 // The stubbed `fetch` goes with the test that stubbed it. The extra's own
 // setup file did this for every test before the extras came into the core;
@@ -501,6 +501,7 @@ describe('the Delivery Center', () => {
     expect(within(next).getByRole('heading', { name: 'This page lists Argo CD Applications' })).toBeTruthy();
     expect(next.querySelector('pre')?.textContent).toBe(INSTALL_ARGOCD);
     expect(within(next).getByRole('button', { name: 'Copy the install command' })).toBeTruthy();
+    expect(within(next).getByRole('link', { name: 'Getting Started (opens a new tab)' }).getAttribute('href')).toBe(ARGOCD_DOCS);
   });
 
   it('draws a refused list as Argo CD present and unreadable, with how to grant the read and no retry', async () => {

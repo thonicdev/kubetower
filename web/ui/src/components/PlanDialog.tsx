@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { ActOutcome, ConfirmationPlan } from '../api';
-import { Dialog, dialogFoot } from './Dialog';
+import { Dialog } from './Dialog';
+import { DialogFoot } from './DialogFoot';
 import { btnDanger, btnPrimary, btnSecondary } from './buttons';
 import { focusRing, focusRingTight, focusRoom } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
@@ -499,7 +500,18 @@ export function PlanDialog({
           </p>
         )}
 
-        <div className={`flex gap-2 ${dialogFoot}`}>
+        <DialogFoot
+          cancel={{
+            onClick: close,
+            disabled: locked,
+            // Where the keyboard lands when there is nothing to type: the
+            // dialog's first control otherwise, which on a delete is the
+            // "Force delete" box - a reflex Space would tick it. Cancel is the
+            // way out, and pressing it by reflex does nothing.
+            focus: gesture === undefined || gesture.kind === 'acknowledge',
+          }}
+          start={<Pin facts={facts} />}
+        >
           <button
             type="button"
             // The control that commits, named so a test can find it among the
@@ -531,25 +543,10 @@ export function PlanDialog({
                 `facts.verb`**, which is the wire slug - see the header. */}
             {pending ? 'Working…' : expired ? 'Ask again' : (facts.button ?? 'Apply')}
           </button>
-          <button
-            type="button"
-            // Where the keyboard lands when there is nothing to type: the
-            // dialog's first control
-            // otherwise, which on a delete is the "Force delete" box - a
-            // reflex Space would tick it. Cancel is the way out, and pressing
-            // it by reflex does nothing.
-            {...(gesture === undefined || gesture.kind === 'acknowledge' ? { 'data-dialog-focus': '' } : {})}
-            disabled={locked}
-            onClick={close}
-            className={btnSecondary}
-          >
-            Cancel
-          </button>
-          <Pin facts={facts} />
-        </div>
+        </DialogFoot>
 
         {facts.alternative === undefined || onAlternative === undefined ? null : (
-          <div>
+          <div className="flex justify-end">
             <button
               type="button"
               data-alternative=""
@@ -657,15 +654,7 @@ function Outcome({
         </ul>
       )}
 
-      <div className={`flex flex-wrap gap-2 ${dialogFoot}`}>
-        <button
-          type="button"
-          data-dialog-focus
-          onClick={onClose}
-          className={btnSecondary}
-        >
-          Close
-        </button>
+      <DialogFoot cancel={{ label: 'Close', onClick: onClose, focus: true }}>
         {/* The plan the server offers now that this act is done, where there
             is no next stage to carry it - a drain's cordon over a node holding
             only pods nothing owns. The server's label and
@@ -682,7 +671,7 @@ function Outcome({
             {outcome.alternative.label}
           </button>
         )}
-      </div>
+      </DialogFoot>
     </div>
   );
 }
@@ -777,7 +766,7 @@ function Pin({ facts }: { facts: ConfirmationPlan['facts'] }): ReactNode {
   if (facts.precondition === undefined || facts.precondition === '') return null;
   const said = `Pinned to ${facts.preconditionOn ?? 'resourceVersion'} ${facts.precondition}. An act that somebody else got to first is refused rather than overwritten.`;
   return (
-    <span data-pin="" role="img" aria-label={said} title={said} className="ml-auto self-center text-muted">
+    <span data-pin="" role="img" aria-label={said} title={said} className="text-muted">
       <Icon name="lock" />
     </span>
   );

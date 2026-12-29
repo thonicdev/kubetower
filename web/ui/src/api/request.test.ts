@@ -123,4 +123,18 @@ describe('request', () => {
     expect(mutation.get('X-KubeTower-Request')).toBe('1');
     expect(read.get('X-KubeTower-Request')).toBeNull();
   });
+
+  it('marks a read of the Extra page, and no other', async () => {
+    const seen: RequestInit[] = [];
+    vi.stubGlobal('fetch', (_input: unknown, init: RequestInit) => {
+      seen.push(init);
+      return Promise.resolve(new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+
+    await request('/x/prod/storage/', { round: true });
+    await request('/x/prod/storage/', { round: false });
+    await request('/x/prod/storage/');
+
+    expect(seen.map((init) => new Headers(init.headers).get('X-KubeTower-Round'))).toEqual(['1', null, null]);
+  });
 });

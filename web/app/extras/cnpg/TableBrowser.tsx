@@ -251,7 +251,7 @@ function TableView({
             </table>
           </div>
           {cell === undefined ? null : (
-            <CellDetail column={r.columns[cell.column]} value={r.rows[cell.row]?.[cell.column]} onClose={() => setCell(undefined)} />
+            <CellDetail key={`${String(cell.row)}:${String(cell.column)}`} column={r.columns[cell.column]} value={r.rows[cell.row]?.[cell.column]} onClose={() => setCell(undefined)} />
           )}
         </>
       )}

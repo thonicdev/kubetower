@@ -16,7 +16,7 @@ import { mountApp } from '../../testing/harness';
  * cluster again for up to ten seconds to learn what the probe already knew.
  * These pin the shape: with a fresh red verdict in the clusters list,
  * no overview and no menu are asked for; the page is the warning and Refresh;
- * Refresh says *Checking…*, re-probes this cluster once, and a green answer
+ * Refresh is busy while it re-probes this cluster once, and a green answer
  * takes the page to the dashboard.
  */
 
@@ -50,7 +50,7 @@ interface Scene {
 }
 
 /** The console, with prod down until the probe says otherwise. The probe's
- *  answer is held until the test releases it, so "Checking…" can be seen. */
+ *  answer is held until the test releases it, so the busy button can be seen. */
 function serve(scene: boolean | Scene): Served {
   const {
     recovers = false,
@@ -158,7 +158,7 @@ describe('a cluster the probe found down moments ago', () => {
     expect(asked.filter((one) => one.includes('/nav'))).toEqual([]);
   });
 
-  it('Refresh says Checking…, probes this cluster once, and a green verdict loads the page', async () => {
+  it('Refresh is busy, probes this cluster once, and a green verdict loads the page', async () => {
     const { asked, release } = serve(true);
     mountApp('/c/prod');
     await waitFor(() => {
@@ -168,7 +168,8 @@ describe('a cluster the probe found down moments ago', () => {
     fireEvent.click(refresh());
 
     await waitFor(() => {
-      expect(refresh().textContent).toBe('Checking…');
+      expect(refresh().getAttribute('aria-busy')).toBe('true');
+      expect(refresh().textContent).toBe('Refresh');
     });
     expect(refresh().disabled).toBe(true);
     // A second press while it runs is not a second probe.
@@ -200,7 +201,8 @@ describe('a cluster the probe found down moments ago', () => {
     release();
 
     await waitFor(() => {
-      expect(refresh().textContent).toBe('Refresh');
+      expect(refresh().disabled).toBe(false);
+      expect(refresh().getAttribute('aria-busy')).toBe('false');
     });
     expect(warning()?.textContent).toContain(TIMEOUT);
     expect(asked.filter((one) => one === 'POST /api/c/prod/probe')).toHaveLength(1);
@@ -227,13 +229,15 @@ describe('a cluster the probe found down minutes ago', () => {
     expect(warning()?.textContent).toContain(TIMEOUT);
     // Checked on arrival, with the warning already up.
     await waitFor(() => {
-      expect(refresh().textContent).toBe('Checking…');
+      expect(refresh().getAttribute('aria-busy')).toBe('true');
+      expect(refresh().textContent).toBe('Refresh');
     });
     expect(document.querySelector('#menu [data-group], #menu details, #menu a')).toBeNull();
 
     release();
     await waitFor(() => {
-      expect(refresh().textContent).toBe('Refresh');
+      expect(refresh().disabled).toBe(false);
+      expect(refresh().getAttribute('aria-busy')).toBe('false');
     });
     // Still down: the warning stays, the menu stays away, and nothing was read.
     expect(warning()?.textContent).toContain(TIMEOUT);

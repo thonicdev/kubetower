@@ -438,6 +438,14 @@ describe('editing is preview-then-apply, and nothing else writes', () => {
       resourceVersion: '4821',
       entries: [{ key: 'note', value: 'changed', delete: false }],
     });
+
+    // The way back writes nothing and keeps what was typed.
+    fireEvent.click(document.querySelector('[role="dialog"] [data-dialog-cancel]') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(document.querySelector('[role="dialog"]')).toBeNull();
+    });
+    expect(page().querySelector('textarea')?.value).toBe('changed');
+    expect(posted).toHaveLength(1);
   });
 
   it('disables the control and says which setting refuses, on an object that cannot be edited', async () => {

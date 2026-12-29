@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/thonicdev/kubetower/extension"
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/actions"
 	"github.com/thonicdev/kubetower/internal/api"
@@ -465,6 +466,8 @@ type Server struct {
 	// Host.Usage. See kubeletcache.go. Nil on a Server not built by New, which
 	// then reads every time.
 	kubelets *kubeletCache
+	// pods is the read of a cluster's pods the Extra page's requests share.
+	pods *extension.ReadCache[*sharedPods]
 	// custom is the CRD catalog. Built here rather than passed in: it holds
 	// nothing but a per-cluster cache and a dynamic client, has nothing to
 	// configure, and every page needs it — the navigation cannot draw itself
@@ -619,6 +622,7 @@ func New(opts Options) (*Server, error) {
 		recorder:       opts.Recorder,
 		usageHeld:      map[string]*usageEntry{},
 		kubelets:       newKubeletCache(),
+		pods:           extension.NewReadCache[*sharedPods](sharedPodsEntries, sharedPodsTTL, nil),
 		custom:         catalogue,
 		// Helm needs no catalog: a release is a core Secret, which is the
 		// whole reason this page is core and the other two are extras.
