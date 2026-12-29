@@ -165,7 +165,7 @@ export function StateNotice({ state, reason, onRetry, compact = false, title: he
       className="rounded-lg border border-line bg-panel-2 p-3 text-sm"
     >
       <p className={`font-medium ${tone}`}>{title}</p>
-      {detail === '' ? null : <p className="mt-1 text-muted">{detail}</p>}
+      {detail === '' ? null : <p className="mt-1 wrap-anywhere text-muted">{detail}</p>}
       {reason?.scope !== undefined ? <ScopeLine scope={reason.scope} /> : null}
       {reason?.detail !== undefined ? (
         <p className="mt-1 font-mono text-xs break-words text-muted">{reason.detail}</p>
@@ -215,7 +215,7 @@ function ScopeLine({ scope }: { scope: NonNullable<Reason['scope']> }): ReactNod
   ].filter((part): part is string => part !== null);
 
   if (parts.length === 0) return null;
-  return <p className="mt-1 text-xs text-muted">{parts.join(' · ')}</p>;
+  return <p className="mt-1 text-xs wrap-anywhere text-muted">{parts.join(' · ')}</p>;
 }
 
 /**

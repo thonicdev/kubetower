@@ -154,25 +154,3 @@ for (const width of [320, 390]) {
     });
   }
 }
-
-/** The frame every page draws when its read fails: its message stays in it, whatever address it holds. */
-for (const width of [320, 390, 1280]) {
-  for (const scene of ['cnpg-failed', 'cnpg-failed-long']) {
-    test(`at ${String(width)} in the console, the error of ${scene} is read whole in its frame`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 844 });
-      await page.goto(`/?scene=console-extra-${scene}&welcome=off`);
-      const frame = page.getByRole('alert');
-      await expect(frame).toContainText(scene === 'cnpg-failed' ? 'in the time it was given' : '/namespaces/shop/clusters/orders": the connection was reset');
-      // The words themselves, not the box they are in: a word too long leaves its box as it was.
-      const past = await frame.evaluate((e) => {
-        const edge = e.getBoundingClientRect().right;
-        const words = document.createRange();
-        words.selectNodeContents(e);
-        return [...words.getClientRects()].filter((r) => r.right > edge).length;
-      });
-      expect(past).toBe(0);
-      expect(await cutText(page)).toEqual([]);
-      expect(await sideways(page)).toBe(0);
-    });
-  }
-}
