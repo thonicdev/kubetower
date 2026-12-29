@@ -34,5 +34,14 @@ for (const width of [320, 390]) {
         expect(await sideways(page)).toBe(0);
       });
     }
+
+    test('Try again is small and takes a finger', async ({ page }) => {
+      await page.goto('/?scene=try-again');
+      const buttons = page.getByRole('button', { name: 'Try again' });
+      await expect(buttons).toHaveCount(5);
+      expect(await buttons.evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)))).toEqual([32, 32, 32, 32, 32]);
+      expect(await touchFaults(buttons)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+    });
   });
 }

@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 
 import { ApiError, EnvelopeError, NotJsonError } from '../api';
 import type { Reason, ReasonOnlyState } from '../api';
-import { btnSecondary } from '../components/buttons';
+import { TryAgain } from '../components/TryAgain';
 
 /**
  * The six states, drawn.
@@ -189,12 +189,10 @@ export function StateNotice({ state, reason, onRetry, compact = false, title: he
 
       {/* Bordered, like the console's other small controls. */}
       {retry !== undefined ? (
-        <button type="button" onClick={retry} className={`mt-2 ${btnSecondary}`}>
-          {/* "Not installed" over "Try again" read as a failure to retry.
-              Nothing failed: whether it is installed is read
-              again, the console's Refresh. */}
-          {state === 'absent' ? 'Refresh' : 'Try again'}
-        </button>
+        // "Not installed" over "Try again" read as a failure to retry.
+        // Nothing failed: whether it is installed is read again, the
+        // console's Refresh.
+        <TryAgain onClick={retry} className="mt-2" label={state === 'absent' ? 'Refresh' : 'Try again'} />
       ) : null}
     </div>
   );
@@ -324,9 +322,7 @@ export function Failure({ error, onRetry }: { error: unknown; onRetry?: (() => v
       ) : null}
       {code !== undefined && !refused ? <p className="mt-1 text-xs text-muted">code: {code}</p> : null}
       {onRetry !== undefined ? (
-        <button type="button" onClick={onRetry} className={`mt-2 ${btnSecondary}`}>
-          Try again
-        </button>
+        <TryAgain onClick={onRetry} className="mt-2" />
       ) : null}
     </div>
   );
