@@ -17,6 +17,7 @@ import {
   useDeclarePageFacts,
   useUrlParameter,
   WayBack,
+  ViewChoice,
 } from '@kubetower/ui';
 
 import { askedAs, clusterQuery, listHref, stateQuery, topicHref, type Detail, type State, type Topic } from './data';
@@ -237,21 +238,15 @@ function Topics({ state, old, href }: { state: State; old: boolean; href: (topic
       />
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="flex items-center gap-2">
-          <span role="group" aria-label="Topics as" className="flex gap-1 rounded-lg border border-line p-0.5">
-            {(['map', 'list'] as const).map((k) => (
-              <button
-                key={k}
-                type="button"
-                data-as={k}
-                aria-pressed={listed === (k === 'list')}
-                disabled={k === 'map' && sized.length === 0}
-                onClick={() => draw(k)}
-                className={`rounded-md px-2.5 py-1 text-xs aria-pressed:bg-panel-2 disabled:text-muted ${focusRing}`}
-              >
-                {k === 'map' ? 'Map' : 'List'}
-              </button>
-            ))}
-          </span>
+          <ViewChoice
+            label="Topics as"
+            items={[
+              { key: 'map' as const, label: 'Map', disabled: sized.length === 0 },
+              { key: 'list' as const, label: 'List' },
+            ]}
+            value={listed ? 'list' : 'map'}
+            onPick={draw}
+          />
           {listed ? (
             <button type="button" className={`${btnSecondary} whitespace-nowrap`} onClick={() => setSort(NEXT[order])} data-sort={order}>
               Sort: {order}

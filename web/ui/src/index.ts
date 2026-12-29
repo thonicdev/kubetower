@@ -120,6 +120,7 @@ export {
 export { Breakable } from './components/Breakable';
 export { Remedy, type RemedyProps } from './components/Remedy';
 export { FilterBox, type FilterBoxProps } from './components/FilterBox';
+export { ViewChoice, type ViewChoiceItem } from './components/ViewChoice';
 export { ColumnMenu, type ColumnMenuProps } from './components/ColumnMenu';
 export { TableMenu, type TableMenuProps } from './components/TableMenu';
 export { SelectionBar } from './components/SelectionBar';

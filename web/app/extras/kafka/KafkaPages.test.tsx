@@ -315,9 +315,9 @@ describe('one Kafka cluster', () => {
     const flat = own.filter((t) => (t.bytes ?? 0) === 0);
     expect(document.querySelector('[data-treemap]')?.getAttribute('data-treemap')).toBe(String(own.length - flat.length));
     expect(all('[data-topic-flat]')).toHaveLength(flat.length);
-    fireEvent.click(document.querySelector('[data-as="list"]') as Element);
+    fireEvent.click(document.querySelector('[data-choice="list"]') as Element);
     await waitFor(() => expect(topics()).toHaveLength(own.length));
-    fireEvent.click(document.querySelector('[data-as="map"]') as Element);
+    fireEvent.click(document.querySelector('[data-choice="map"]') as Element);
     await drawn('[data-topic-map]');
   });
 
@@ -481,9 +481,9 @@ describe('one Kafka cluster', () => {
   it('lets go of the sort on the way back to the map', async () => {
     draw('/clusters/shop/events?as=list&sort=size');
     await drawn('[data-topic]');
-    fireEvent.click(document.querySelector('[data-as="map"]') as Element);
+    fireEvent.click(document.querySelector('[data-choice="map"]') as Element);
     await drawn('[data-topic-map]');
-    fireEvent.click(document.querySelector('[data-as="list"]') as Element);
+    fireEvent.click(document.querySelector('[data-choice="list"]') as Element);
     await drawn('[data-topic]');
     expect(topics()[0]).not.toBe('order.confirmed');
   });

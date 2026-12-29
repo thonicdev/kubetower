@@ -467,7 +467,7 @@ describe('the key list and the value view', () => {
     expect(document.querySelector('[data-key="user:1:prefs"]')).toBeNull();
     expect(document.querySelector('[data-key="board"]')).toBeTruthy();
 
-    fireEvent.click(document.querySelector('[data-view="flat"]') as HTMLButtonElement);
+    fireEvent.click(document.querySelector('[data-choice="flat"]') as HTMLButtonElement);
     expect(document.querySelectorAll('[data-folder]')).toHaveLength(0);
     expect(screen.getByText('user:1:prefs')).toBeTruthy();
   });
@@ -488,7 +488,7 @@ describe('the key list and the value view', () => {
     });
     expect(pre.getAttribute('data-string')).toBe('json');
     expect(pre.textContent).toBe('{\n  "user": "ada"\n}');
-    fireEvent.click(document.querySelector('[data-string-view="raw"]') as HTMLButtonElement);
+    fireEvent.click(document.querySelector('[data-choice="raw"]') as HTMLButtonElement);
     expect(document.querySelector('[data-string]')?.textContent).toBe('{"user":"ada"}');
     // The value's copy is in its `⋯` now; the key's name keeps its own button.
     expect(screen.queryByLabelText('Copy the value as shown')).toBeNull();

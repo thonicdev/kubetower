@@ -15,6 +15,7 @@ import {
   focusRing,
   useDeclarePageFacts,
   btnSecondary,
+  ViewChoice,
 } from '@kubetower/ui';
 
 import {
@@ -544,20 +545,15 @@ export function Keys({
         <>
           <div className="flex flex-wrap items-center gap-2 text-2xs">
             <span className="text-muted">{plural(scan.keys.length, 'key')} in this round</span>
-            <span className="flex rounded-sm border border-line" role="group" aria-label="Key list layout">
-              {(['tree', 'flat'] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  aria-pressed={shown === v}
-                  data-view={v}
-                  onClick={() => setView(v)}
-                  className={`px-1.5 py-px ${shown === v ? 'bg-panel-2 text-fg' : 'text-muted'} ${focusRing}`}
-                >
-                  {v}
-                </button>
-              ))}
-            </span>
+            <ViewChoice
+              label="Key list layout"
+              items={[
+                { key: 'tree' as const, label: 'Tree' },
+                { key: 'flat' as const, label: 'Flat' },
+              ]}
+              value={shown}
+              onPick={setView}
+            />
             {shown === 'tree' ? (
               <>
                 <button type="button" onClick={() => setOpen(new Set(folderPaths(tree)))} className={`text-muted hover:text-fg ${focusRing}`}>
@@ -1060,20 +1056,15 @@ function StringValue({ text, raw, binary }: { text: string; raw: string | undefi
           <span className="text-muted">{decoded.lossy === true ? 'not text: bytes that are not UTF-8 are drawn as �' : 'text'}</span>
         ) : (
           <>
-            <span className="flex rounded-sm border border-line" role="group" aria-label="String layout">
-              {(['json', 'raw'] as const).map((v) => (
-                <button
-                  key={v}
-                  type="button"
-                  data-string-view={v}
-                  aria-pressed={(v === 'raw') === stored}
-                  onClick={() => setStored(v === 'raw')}
-                  className={`px-1.5 py-px ${(v === 'raw') === stored ? 'bg-panel-2 text-fg' : 'text-muted'} ${focusRing}`}
-                >
-                  {v === 'raw' ? 'as stored' : decoded.json ? 'JSON, formatted' : 'decoded'}
-                </button>
-              ))}
-            </span>
+            <ViewChoice
+              label="String layout"
+              items={[
+                { key: 'json' as const, label: decoded.json ? 'JSON, formatted' : 'Decoded' },
+                { key: 'raw' as const, label: 'As stored' },
+              ]}
+              value={stored ? 'raw' : 'json'}
+              onPick={(v) => setStored(v === 'raw')}
+            />
             <Mark decoded={decoded} />
           </>
         )}
