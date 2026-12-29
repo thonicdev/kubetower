@@ -1051,7 +1051,7 @@ function StringValue({ text, raw, binary }: { text: string; raw: string | undefi
   const shown = changed && !stored ? decoded.text : text;
   return (
     <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-2 text-2xs">
+      <div className="flex flex-wrap items-center gap-2 text-2xs">
         {!changed ? (
           <span className="text-muted">{decoded.lossy === true ? 'not text: bytes that are not UTF-8 are drawn as �' : 'text'}</span>
         ) : (
