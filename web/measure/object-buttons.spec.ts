@@ -7,7 +7,7 @@ import { touchFaults } from './touch';
  * nor the narrow arrow joined to Shell. */
 const OBJECTS = [
   ['a Pod', 'console-pods-open', ['Logs', 'Shell', 'Shell menu', 'Claude', 'Evict', 'Restart', 'Delete']],
-  ['a Deployment', 'site-drawer', ['Logs', 'Restart', 'Scale', 'Delete']],
+  ['a Deployment', 'site-drawer', ['Claude', 'Restart', 'Scale', 'Delete']],
   ['a CronJob in KubeCron', 'console-kubecron-job', ['Run now', 'Suspend', 'Delete']],
 ] as const;
 
@@ -24,6 +24,13 @@ for (const width of [320, 390]) {
         expect(await buttons.evaluateAll((all) => [...new Set(all.map((e) => Math.round(e.getBoundingClientRect().height)))])).toEqual([32]);
         expect(await buttons.evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent))).toEqual([]);
         expect(await touchFaults(buttons)).toEqual([]);
+        // The panel's own two, at its top right.
+        if (scene !== 'console-kubecron-job') {
+          const top = page.locator('[data-object-chrome="drawer"] [data-page-header]').getByRole('link', { name: 'Open as page' }).or(page.locator('[data-object-chrome="drawer"] [data-page-header]').getByRole('button', { name: 'Close' }));
+          await expect(top).toHaveCount(2);
+          expect(await top.evaluateAll((all) => all.map((e) => [e.getBoundingClientRect().width, e.getBoundingClientRect().height]))).toEqual([[32, 32], [32, 32]]);
+          expect(await touchFaults(top)).toEqual([]);
+        }
         expect(await sideways(page)).toBe(0);
       });
     }

@@ -10,6 +10,11 @@
 export const smallTouch =
   "relative pointer-coarse:min-h-8! pointer-coarse:after:absolute pointer-coarse:after:inset-x-0 pointer-coarse:after:-inset-y-1.75 pointer-coarse:after:content-['']";
 
+/** The same for a square of 32px that holds a glyph alone: its area is past the
+ *  drawing on its sides too. What stands beside it is 12px away where it is
+ *  small as well. */
+export const smallTouchSquare = `${smallTouch} pointer-coarse:size-8! pointer-coarse:after:-inset-x-1.75!`;
+
 /** The same for every button and link standing directly in a row, whoever hands
  *  them over; the row's lines stand 12px apart. */
 export const smallTouchRow =

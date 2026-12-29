@@ -26,6 +26,7 @@ import { Pill } from '../../components/Pill';
 import { useUrlParameter } from '../../components/useUrlParameter';
 import { externalHref, internalHref } from '../../externalHref';
 import { focusRing, focusRingTight } from '../../focus';
+import { smallTouchSquare } from '../../components/smallTouch';
 import { toolbarSquare } from '../../components/toolbar';
 import { Remedy } from '../../components/Remedy';
 import { LogsButton } from '../../dock/LogsButton';
@@ -358,27 +359,26 @@ export function ObjectDetail({ identity, chrome, onClose }: ObjectDetailProps): 
         name={identity.name}
         namespace={namespace}
         actions={
-          <>
-            {chrome === 'drawer' ? (
-              // **The drawer's way to the object's own page.** On the tab being
-              // read, so the page opens on what the drawer showed. A plain link, so
-              // a middle-click opens it in a tab of its own. It carries the address
-              // it was followed from - the list, with this object and tab in its
-              // query - for the page's Back.
+          chrome === 'drawer' ? (
+            // 12px apart under a finger, so that no press of one reaches the other.
+            <span className="flex shrink-0 items-start gap-2 pointer-coarse:gap-3">
+              {/* **The drawer's way to the object's own page.** On the tab being
+                  read, so the page opens on what the drawer showed. A plain link, so
+                  a middle-click opens it in a tab of its own. It carries the address
+                  it was followed from - the list, with this object and tab in its
+                  query - for the page's Back. */}
               <Link
                 to={objectPath(identity) + (active === 'details' ? '' : `?tab=${encodeURIComponent(active)}`)}
                 state={backHere(`${location.pathname}${location.search}`)}
                 aria-label="Open as page"
                 title="Open as page"
-                className={`${toolbarSquare} text-muted hover:text-fg ${focusRing}`}
+                className={`${toolbarSquare} ${smallTouchSquare} text-muted hover:text-fg ${focusRing}`}
               >
                 <Icon name="external" />
               </Link>
-            ) : null}
-            {chrome === 'drawer' && onClose !== undefined ? (
-              <CloseButton onClick={onClose} escape />
-            ) : null}
-          </>
+              {onClose === undefined ? null : <CloseButton size="dialog" onClick={onClose} escape />}
+            </span>
+          ) : undefined
         }
       />
 
