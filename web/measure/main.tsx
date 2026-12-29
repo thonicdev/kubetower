@@ -32,6 +32,7 @@ import { Rail } from '../ui/src/shell/Rail';
 import type { Extension } from '../ui/src/extension';
 import { extras } from '../app/extras';
 import { events as eventsExtra } from '../app/extras/events';
+import { certmanager } from '../app/extras/certmanager';
 import { CertManagerProblem } from '../app/extras/certmanager/data';
 import { ProblemNotice as CertManagerNotice } from '../app/extras/certmanager/parts';
 import { RedisProblem } from '../app/extras/redis/data';
@@ -53,6 +54,7 @@ import { NEXT_RELEASE, WHATS_NEW_RELEASES, whatsNewAnswers, whatsNewFailedAnswer
 import { LONG_ARN, LONG_NAME_ANSWERS } from './clusters.fixture';
 import { CERTIFICATES_PATH, columnsAnswer, columnsAnswers } from './columns.fixture';
 import { EXTRA_CLUSTER, EXTRA_SCENES, ExtraProblem, KUBECRON_JOB, KUBECRON_LONG, type ExtraAnswer } from './extras.fixture';
+import { CERT_SECRET_PATH, CERT_SECRETS_ANSWERS, CERT_SECRETS_EXTRA, CERT_SECRETS_PATH } from './certmanager-secrets.fixture';
 import { STORAGE_OVERVIEW } from './storageinspector.fixture';
 import { EXTRA_BUSY, EXTRA_FINE, EXTRA_PAGE_AT, FAVOURITES_EXTRAS, FAVOURITES_FINE_EXTRAS } from './extrapage.fixture';
 import { LONG_GROUP_ANSWERS, LONG_GROUP_AT, STORAGE_LONG_ANSWERS, FAVOURITES_ANSWERS, FAVOURITES_FINE_ANSWERS, FAVOURITES_AT, API_GROUP_ANSWERS, API_GROUP_AT, CUSTOM_AT, CUSTOM_BUSY_ANSWERS, STORAGE_AT, STORAGE_BUSY_ANSWERS, STORAGE_FINE_ANSWERS, ACCESS_AT, ACCESS_BUSY_ANSWERS, ACCESS_FINE_ANSWERS, CONFIGURATION_AT, CONFIGURATION_BUSY_ANSWERS, CONFIGURATION_FINE_ANSWERS, GROUP_AT, GROUP_BUSY_ANSWERS, GROUP_FINE_ANSWERS, NETWORK_AT, NETWORK_BUSY_ANSWERS, NETWORK_FINE_ANSWERS, NETWORK_STOPPED_ANSWERS } from './group.fixture';
@@ -110,6 +112,7 @@ import {
   shellReads,
   SITE_FAVOURITES,
   underTheSiteMenu,
+  onTheFirstBar,
 } from './site.fixture';
 import { answerLogs, answerTerminals, recordMiss, type LogFixture, type Transcripts } from './sockets';
 import { ARGOCD_POD_CELLS, SETTINGS_EXTRA_ITEMS } from './settings.fixture';
@@ -1928,7 +1931,7 @@ const CONSOLES: Readonly<
   // The Pods list with Security Center on: its column, read once for the list.
   'console-pods-security': {
     at: `/c/${OVERVIEW_CLUSTER}/pods`,
-    answers: withExtraOn(podsAnswers(false), 'security', 'Security Center'),
+    answers: { ...withExtraOn(podsAnswers(false), 'security', 'Security Center'), ...onTheFirstBar(OVERVIEW_ANSWERS) },
     extensions: [security],
     extra: { [`/x/${OVERVIEW_CLUSTER}/security/cells?kind=pods`]: securityPodCells(OVERVIEW_CLUSTER) },
   },
@@ -1949,10 +1952,24 @@ const CONSOLES: Readonly<
     extensions: [argocd],
     extra: { [`/x/${OVERVIEW_CLUSTER}/argocd/column?kind=pods`]: ARGOCD_POD_CELLS },
   },
+  // The Secrets list with Cert Manager's Expires column, and a Secret's page,
+  // for its Certificate tab: `docs/EXTRAS.md`'s two pictures.
+  'console-secrets-certmanager': {
+    at: CERT_SECRETS_PATH,
+    answers: CERT_SECRETS_ANSWERS,
+    extensions: [certmanager],
+    extra: CERT_SECRETS_EXTRA as Readonly<Record<string, ExtraAnswer>>,
+  },
+  'console-secret-certmanager': {
+    at: CERT_SECRET_PATH,
+    answers: CERT_SECRETS_ANSWERS,
+    extensions: [certmanager],
+    extra: CERT_SECRETS_EXTRA as Readonly<Record<string, ExtraAnswer>>,
+  },
   // The Pods list with DNS on: its QPS and SERVFAIL % columns, on CoreDNS's pods only.
   'console-pods-dns': {
     at: `/c/${OVERVIEW_CLUSTER}/pods`,
-    answers: withExtraOn(podsWithCoreDNSAnswers(), 'dns', 'DNS'),
+    answers: { ...withExtraOn(podsWithCoreDNSAnswers(), 'dns', 'DNS'), ...onTheFirstBar(OVERVIEW_ANSWERS) },
     extensions: [dns],
     extra: DNS_ANSWERS(OVERVIEW_CLUSTER),
   },
@@ -2042,7 +2059,7 @@ const CONSOLES: Readonly<
   // The Deployments list with Pod Debugging on: its Pending column.
   'console-deployments-pending': {
     at: DEPLOYMENTS_PATH,
-    answers: withExtraOn(listsAnswers(), 'pending', 'Pod Debugging'),
+    answers: { ...withExtraOn(listsAnswers(), 'pending', 'Pod Debugging'), ...onTheFirstBar(OVERVIEW_ANSWERS) },
     extensions: [pending],
     extra: { [`/x/${OVERVIEW_CLUSTER}/pending/cells?kind=deployments`]: pendingDeploymentCells(OVERVIEW_CLUSTER) },
   },
