@@ -14,6 +14,7 @@ import {
   focusRing,
   formatClock,
   formatInstant,
+  pageTitle,
   useDeclarePageFacts,
   useMedia,
   Windowed,
@@ -198,7 +199,7 @@ export function DeliveryCenter(): ReactNode {
       <div className="relative flex items-start gap-x-3">
         <div className="flex min-w-0 flex-1 flex-col max-sm:[&_h1]:pr-22">
           {counted === undefined ? (
-            <h1 className="text-xl font-medium">Delivery Center</h1>
+            <h1 className={pageTitle}>Delivery Center</h1>
           ) : (
             <ListHead
               title="Delivery Center"

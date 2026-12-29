@@ -14,6 +14,7 @@ import {
   btnSecondary,
   focusRing,
   headCell,
+  pageTitle,
   useDeclarePageFacts,
 } from '@kubetower/ui';
 
@@ -69,7 +70,7 @@ export function Storage(): ReactNode {
       <div className="flex items-start gap-2">
         <div className="min-w-0 flex-1">
           {data === undefined ? (
-            <h1 className="text-xl font-medium">Storage Inspector</h1>
+            <h1 className={pageTitle}>Storage Inspector</h1>
           ) : (
             <ListHead
               title="Storage Inspector"

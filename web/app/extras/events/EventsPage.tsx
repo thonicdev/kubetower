@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { Failure, isRefused, OldAnswer, Pending as Waiting, useDeclarePageFacts } from '@kubetower/ui';
+import { Failure, isRefused, OldAnswer, Pending as Waiting, pageTitle, useDeclarePageFacts } from '@kubetower/ui';
 
 import { DEFAULT_WINDOW, WINDOWS, namespaceQuery, pageQuery, type Answer, type Tiles as TilesData, type Window } from './data';
 import { TILE_KEYS, axisOf, narrow, normalCount, normalSaid, shownTypes, unreadTiles, within, type Filters, type TileKey } from './model';
@@ -117,7 +117,7 @@ export function EventsPage(): ReactNode {
     <div id="events" className="flex flex-col gap-4 p-4" aria-busy={query.isFetching}>
       {answer === undefined ? (
         <>
-          <h1 className="text-sm font-medium text-muted">Event Intelligence</h1>
+          <h1 className={pageTitle}>Event Intelligence</h1>
           {query.isError ? <Failure error={query.error} onRetry={() => void query.refetch()} /> : <Waiting what="the events" />}
         </>
       ) : (

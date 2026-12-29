@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
+import { pageTitle } from '../components/pageTitle';
 import { useAsked } from '../components/useAsked';
 import { focusRing } from '../focus';
 import { Mark, SAID, rank, type Level } from './level';
@@ -81,7 +82,7 @@ export function ListHead({
   return (
     <Head ref={head} className="flex flex-wrap items-center gap-x-3 gap-y-1" data-list-head="">
       {title === undefined ? null : (
-        <h1 tabIndex={-1} className={`min-w-0 text-xl font-medium wrap-anywhere ${focusRing}`}>
+        <h1 tabIndex={-1} className={`${pageTitle} ${focusRing}`}>
           {title}
         </h1>
       )}

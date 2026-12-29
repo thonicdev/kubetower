@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { Failure, Pending, RefreshButton, focusRing, useAsked, useDeclarePageFacts } from '@kubetower/ui';
+import { Failure, Pending, RefreshButton, focusRing, pageTitle, useAsked, useDeclarePageFacts } from '@kubetower/ui';
 
 import { ENGINES, flowsQuery, overviewQuery, problemCode, showIn, type Ask, type Flows, type Overview, type Show } from './data';
 import { foldAskOf } from './fold';
@@ -70,7 +70,7 @@ export function NetInspect(): ReactNode {
     <div id="netinspect" className="flex flex-col gap-4 p-4" aria-busy={query.isFetching || flows.isFetching}>
       <header className="flex flex-col gap-2">
         <div className="flex flex-wrap items-center gap-3">
-          <h1 className="text-xl font-medium">Network Inspector</h1>
+          <h1 className={pageTitle}>Network Inspector</h1>
           <ul className="flex flex-wrap items-center gap-1" aria-label="Policy engines evaluated" data-engines="">
             {ENGINES.map((name) => (
               <li key={name} data-engine={name} className="rounded-sm border border-line px-1.5 py-0.5 text-2xs text-muted">

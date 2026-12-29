@@ -5,6 +5,7 @@ import { MemoryRouter } from 'react-router';
 import { describe, expect, it, vi } from 'vitest';
 
 import { BackArrow, PageHeader } from './PageHeader';
+import { pageTitle } from './pageTitle';
 
 function draw(ui: ReactNode) {
   return render(<MemoryRouter>{ui}</MemoryRouter>);
@@ -14,9 +15,15 @@ describe('PageHeader', () => {
   it('draws the kind, the name and the namespace as three levels', () => {
     draw(<PageHeader kind="Pod" name="api-0" namespace="shop" heading="h1" />);
     const heading = screen.getByRole('heading', { level: 1, name: 'api-0' });
-    expect(heading.className).toContain('font-semibold');
+    // A page of the console: bold, on one line.
+    expect(heading.className).toBe('max-w-full shrink-0 truncate text-lg font-semibold');
     expect(document.querySelector('[data-header-kind]')?.textContent).toBe('Pod');
     expect(document.querySelector('[data-header-context]')?.textContent).toBe('shop');
+  });
+
+  it("gives an extra's page the look of their titles, which breaks rather than be cut", () => {
+    draw(<PageHeader kind="CronJob" name="nightly" heading="h1" extra />);
+    expect(screen.getByRole('heading', { level: 1, name: 'nightly' }).className).toBe(`max-w-full ${pageTitle}`);
   });
 
   it('draws no context line without a namespace, and adds the cluster when given', () => {

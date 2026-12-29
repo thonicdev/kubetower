@@ -16,6 +16,7 @@ import {
   btnToggle,
   focusRing,
   headCell,
+  pageTitle,
   useClusterReadOnly,
   useDeclarePageFacts,
   useUrlParameter,
@@ -85,7 +86,7 @@ export function JVMInspector(): ReactNode {
     <div id="jvm" className="flex flex-col gap-4 p-4" aria-busy={query.isFetching}>
       <header className="flex flex-wrap items-baseline gap-3">
         <h1
-          className="text-lg font-semibold"
+          className={pageTitle}
           title="Probable Java pods, read from their spec. The risk compares the estimated maximum heap with the memory limit; the 75 % line is a heuristic, not a JDK rule."
         >
           Runtime Inspector

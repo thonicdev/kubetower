@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useMemo, type ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { OldAnswer, Pending as Waiting, useDeclarePageFacts } from '@kubetower/ui';
+import { OldAnswer, Pending as Waiting, pageTitle, useDeclarePageFacts } from '@kubetower/ui';
 
 import { DEFAULT_SPAN, SPANS, isRefused, statsQuery, type Span, type Stats } from './data';
 import { EnableMetrics } from './EnableMetrics';
@@ -76,7 +76,7 @@ export function DNSPage(): ReactNode {
   return (
     <div id="dns" className="flex flex-col gap-4 p-4" aria-busy={query.isFetching}>
       <header className="flex flex-wrap items-center gap-3">
-        <h1 className="text-xl font-semibold">DNS</h1>
+        <h1 className={pageTitle}>DNS</h1>
         {stats?.version ? <span className="text-xs text-muted">CoreDNS {stats.version}</span> : null}
         {stats !== undefined && word === null ? (
           <div className="ml-auto">
