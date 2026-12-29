@@ -372,12 +372,11 @@ const CRON_HEATMAP: HeatmapAnswer = {
   unread: [],
 };
 
-/** One CronJob's page: a long name, its schedule and its calendar. */
-export const KUBECRON_JOB = {
-  namespace: 'payments',
-  name: 'invoice-export-to-the-accounting-archive',
+/** One CronJob's page: its name, its schedule and its calendar. */
+const kubecronJob = (namespace: string, name: string) => ({
+  namespace,
+  name,
   answer(cluster: string): Readonly<Record<string, ExtraAnswer>> {
-    const { namespace, name } = KUBECRON_JOB;
     return {
       [`/x/${cluster}/kubecron/cronjobs/${namespace}/${name}`]: {
         cronJob: cron(namespace, name, '0 5 * * 1-5', { ago: 4 * HOUR, ahead: 20 * HOUR }, { runs: 5, failed: 0, avg: 95_000, max: 140_000 }),
@@ -419,7 +418,10 @@ export const KUBECRON_JOB = {
       } satisfies RunAnswer,
     };
   },
-};
+});
+export const KUBECRON_JOB = kubecronJob('payments', 'invoice-export-to-the-accounting-archive');
+/** As long as a CronJob's name may be: 52 characters. */
+export const KUBECRON_LONG = kubecronJob('payments-reconciliation-europe-west', 'nightly-warehouse-reconciliation-export-to-reporting');
 
 export const KUBECRON_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('kubecron')]: CRON_BOARD,

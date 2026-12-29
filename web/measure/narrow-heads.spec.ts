@@ -24,3 +24,22 @@ for (const width of [390, 820, 1280]) {
     expect(await sideways(page)).toBe(0);
   });
 }
+
+for (const width of [320, 390, 640, 820, 1280]) {
+  test(`at ${String(width)}, the longest name of a CronJob and its namespace are read whole, its verbs in sight`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-kubecron-long');
+    const head = page.locator('main [data-page-header]');
+    await expect(page.locator('[data-run]').first()).toBeVisible();
+    await expect(head.getByRole('heading', { level: 1 })).toHaveText(/^.{52}$/);
+    for (const part of [head.getByRole('heading', { level: 1 }), head.locator('[data-header-context]')]) {
+      expect(await part.evaluate((e) => [e.scrollWidth - e.clientWidth, e.scrollHeight - e.clientHeight])).toEqual([0, 0]);
+    }
+    for (const verb of ['Run now', 'Suspend', 'Delete', 'Refresh']) {
+      const box = await head.getByRole('button', { name: verb }).boundingBox();
+      expect(box?.x ?? -1).toBeGreaterThanOrEqual(0);
+      expect((box?.x ?? width) + (box?.width ?? 1)).toBeLessThanOrEqual(width);
+    }
+    expect(await sideways(page)).toBe(0);
+  });
+}
