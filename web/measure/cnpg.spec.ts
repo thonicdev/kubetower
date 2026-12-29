@@ -129,3 +129,28 @@ test('a day of 24 backups is a full plate, and the failure among them is seen', 
   expect(failed?.[0]?.[1]).toBeLessThanOrEqual(5);
   expect(failed?.[1]?.[1]).toBeGreaterThanOrEqual(9);
 });
+
+/** The SQL tab of a table, on its own page and in the window over the cluster's: only a statement's answer scrolls sideways, inside itself. */
+for (const width of [320, 390]) {
+  for (const scene of ['extra-cnpg-sql', 'extra-cnpg-sql-error', 'console-extra-cnpg-cluster']) {
+    test(`at ${String(width)} the SQL tab of ${scene} keeps within the screen`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await page.goto(`/?scene=${scene}&welcome=off`);
+      if (scene.startsWith('console-')) {
+        await page.getByRole('button', { name: 'Connect' }).click();
+        await page.locator('[data-table="public.orders"]').click();
+        await page.locator('[data-open-window]').click();
+      }
+      await page.locator('[data-tab="sql"]').click();
+      const past = () =>
+        page.evaluate(() => [...document.querySelectorAll('[data-window-sql], [data-window-sql] *, [role="tablist"], [role="tablist"] ~ *')].filter((e) => e.closest('table') === null && e.getBoundingClientRect().right > innerWidth).map((e) => e.textContent));
+      await page.locator('[data-statement]').waitFor();
+      expect(await past()).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+      await page.locator('[data-run]').click();
+      await page.locator('[data-sql-result], [data-sql-error]').first().waitFor();
+      expect(await past()).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+    });
+  }
+}

@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState, type ReactNode } from 'react';
+import { Fragment, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import {
   ApiError,
@@ -16,6 +16,8 @@ import {
   Windowed,
   type GridColumn,
   RefreshButton,
+  Tabs,
+  tabPanel,
 } from '@kubetower/ui';
 
 import { RefreshApplication } from './RefreshApplication';
@@ -151,30 +153,16 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
     <>
       <Head cluster={cluster} app={app} />
 
-      <div role="tablist" aria-label="Application views" className="flex gap-1 border-b border-line">
-        {VIEWS.map((v) => (
-          <button
-            key={v.key}
-            type="button"
-            role="tab"
-            aria-selected={view === v.key}
-            data-view={v.key}
-            id={`argocd-tab-${v.key}`}
-            aria-controls={`argocd-panel-${v.key}`}
-            onClick={() => show(v.key)}
-            className={`-mb-px border-b-2 px-3 py-1.5 text-sm ${
-              view === v.key ? 'border-accent text-fg' : 'border-transparent text-muted hover:text-fg'
-            } ${focusRing}`}
-          >
-            {v.label}
-            {v.key === 'resources' ? <span className="ml-1.5 text-xs text-muted tabular-nums">{app.resources.length}</span> : null}
-            {v.key === 'history' ? <span className="ml-1.5 text-xs text-muted tabular-nums">{app.history.length}</span> : null}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        id="argocd"
+        label="Application views"
+        tabs={VIEWS.map((v) => ({ ...v, count: v.key === 'resources' ? app.resources.length : v.key === 'history' ? app.history.length : undefined }))}
+        value={view}
+        onPick={show}
+      />
 
       {view === 'history' ? (
-        <section id="argocd-panel-history" aria-labelledby="argocd-tab-history" role="tabpanel" className="flex flex-col gap-2">
+        <section {...tabPanel('argocd', 'history')} className="flex flex-col gap-2">
           {app.history.length === 0 ? (
             <p className="text-sm text-muted">Argo CD has recorded no deployment of this Application.</p>
           ) : (
@@ -188,7 +176,7 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
           )}
         </section>
       ) : view === 'sync' ? (
-        <section id="argocd-panel-sync" aria-labelledby="argocd-tab-sync" role="tabpanel" className="flex flex-col gap-2">
+        <section {...tabPanel('argocd', 'sync')} className="flex flex-col gap-2">
           {app.operation === undefined ? (
             <p className="text-sm text-muted">Argo CD records no sync of this Application.</p>
           ) : (
@@ -196,7 +184,7 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
           )}
         </section>
       ) : (
-        <div id="argocd-panel-resources" role="tabpanel" aria-labelledby="argocd-tab-resources" className="flex flex-col gap-4 xl:flex-row xl:items-start">
+        <div {...tabPanel('argocd', 'resources')} className="flex flex-col gap-4 xl:flex-row xl:items-start">
           <section aria-labelledby="argocd-resources" className="flex min-w-0 flex-1 flex-col gap-3">
             <h2 id="argocd-resources" className="sr-only">
               Resources
@@ -212,13 +200,20 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
             {app.resources.length === 0 ? (
               <p className="text-sm text-muted">Argo CD reports no resource for this Application.</p>
             ) : (
-              <DataGrid
-                columns={resourceColumns(cluster, healthReported)}
-                rows={rows}
-                rowKey={(r) => `${r.group ?? ''}/${r.kind}/${r.namespace ?? ''}/${r.name}`}
-                label="Resources this Application manages"
-                empty={null}
-              />
+              <div className="@container">
+                <ResourceList columns={resourceColumns(cluster, healthReported)} rows={rows} />
+                <div
+                  className="hidden @min-[39rem]:block" // style-allow: the least a long name and the four columns beside it take, under the 632px of a 1280px screen
+                >
+                  <DataGrid
+                    columns={resourceColumns(cluster, healthReported)}
+                    rows={rows}
+                    rowKey={resourceKey}
+                    label="Resources this Application manages"
+                    empty={null}
+                  />
+                </div>
+              </div>
             )}
           </section>
           <Events events={app.events ?? []} note={app.eventsNote} />
@@ -258,12 +253,12 @@ function Head({ cluster, app }: { cluster: string; app: ApplicationDetail }): Re
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-line bg-panel px-4 py-3" data-app-head="">
       <div className="flex flex-wrap items-center gap-2">
-        <span title={app.healthMessage ?? 'Health'}>
+        <span title={app.healthMessage ?? 'Health'} className="inline-flex">
           <Word word={app.health} grades={HEALTH} />
         </span>
         <Word word={app.sync} grades={SYNC} />
         {app.deleting ? <Pill tone="warn">Deleting</Pill> : null}
-        {app.healthMessage === undefined ? null : <span className="text-xs text-muted">{app.healthMessage}</span>}
+        {app.healthMessage === undefined ? null : <span className="min-w-0 text-xs text-muted wrap-anywhere">{app.healthMessage}</span>}
       </div>
       <p className="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-xs text-muted" data-app-facts="">
         {app.project === undefined ? null : (
@@ -286,7 +281,7 @@ function Head({ cluster, app }: { cluster: string; app: ApplicationDetail }): Re
         )}
         {destination === '' ? null : (
           <>
-            <span className="font-mono">{destination}</span>
+            <span className="min-w-0 font-mono wrap-anywhere">{destination}</span>
             {sep}
           </>
         )}
@@ -428,9 +423,9 @@ function OutOfSyncRow({
         </button>
         <span className="text-xs text-muted">{r.kind}</span>
         {to === undefined ? (
-          <span>{text}</span>
+          <span className="min-w-0 wrap-anywhere">{text}</span>
         ) : (
-          <Link to={`${to}?tab=x.argocd.sync`} className={`text-accent hover:underline ${focusRing}`}>
+          <Link to={`${to}?tab=x.argocd.sync`} className={`min-w-0 text-accent wrap-anywhere hover:underline ${focusRing}`}>
             {text}
           </Link>
         )}
@@ -467,11 +462,11 @@ function LastOperation({ op }: { op: Operation }): ReactNode {
           {op.finishedAt === undefined ? '' : `, finished ${moment(op.finishedAt)}`}
         </span>
       </p>
-      {op.message === undefined ? null : <p className="text-sm text-muted">{op.message}</p>}
+      {op.message === undefined ? null : <p className="text-sm text-muted wrap-anywhere">{op.message}</p>}
       {op.results.length === 0 ? null : (
         <ul className="flex flex-col gap-1 text-xs">
           {op.results.map((r, i) => (
-            <li key={`${r.kind}/${r.namespace ?? ''}/${r.name}/${i}`}>
+            <li key={`${r.kind}/${r.namespace ?? ''}/${r.name}/${i}`} className="wrap-anywhere">
               <span className="font-medium">{r.status ?? r.hookPhase}</span>{' '}
               <span className="text-muted">
                 {r.kind} {r.namespace === undefined ? '' : `${r.namespace}/`}
@@ -486,9 +481,67 @@ function LastOperation({ op }: { op: Operation }): ReactNode {
   );
 }
 
+const resourceKey = (r: Resource): string => `${r.group ?? ''}/${r.kind}/${r.namespace ?? ''}/${r.name}`;
+
+/** Under a finger each link of a row takes 44px, drawn as it is: the name's
+ *  reaches up over its kind, the manifest's down into the row's padding, so
+ *  neither covers the other. */
+const FINGER = '[&_a]:relative [&_a]:inline-block pointer-coarse:[&_a]:after:absolute pointer-coarse:[&_a]:after:inset-x-0';
+const FINGER_UP = `${FINGER} pointer-coarse:[&_a]:after:-top-6 pointer-coarse:[&_a]:after:bottom-0`;
+const FINGER_DOWN = `${FINGER} pointer-coarse:[&_a]:after:-top-1.5 pointer-coarse:[&_a]:after:-bottom-5.5`;
+
+/** The table's cells where it has no room for its columns: the name whole on
+ *  its own lines, its kind above it and the rest under it. */
+function ResourceList({ columns, rows }: { columns: readonly GridColumn<Resource>[]; rows: readonly Resource[] }): ReactNode {
+  const under = columns.filter((c) => c.key !== 'kind' && c.key !== 'name');
+  return (
+    <ul
+      aria-label="Resources this Application manages"
+      data-resource-list=""
+      className="flex flex-col divide-y divide-line/50 rounded-lg border border-line @min-[39rem]:hidden" // style-allow: where the table comes back
+    >
+      <Windowed items={rows} more={(button) => <li className="p-2 text-center">{button}</li>}>
+        {(page) =>
+          page.map((r) => (
+            <li key={resourceKey(r)} className="flex flex-col gap-1 px-3 py-2 text-sm pointer-coarse:py-3">
+              <span className="text-xs text-muted wrap-anywhere">{r.kind}</span>
+              <span className={`wrap-anywhere ${FINGER_UP}`}>{columns.find((c) => c.key === 'name')?.cell(r)}</span>
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {under.map((c) => (
+                  <span key={c.key} className={`flex items-center gap-1.5 ${FINGER_DOWN}`}>
+                    {/* A link says what it opens; a word alone does not say of what. */}
+                    {c.key === 'manifest' ? null : <span className="text-xs text-muted">{c.label}</span>}
+                    {c.cell(r)}
+                  </span>
+                ))}
+              </span>
+            </li>
+          ))
+        }
+      </Windowed>
+    </ul>
+  );
+}
+
+/** A kind longer than any of the everyday ones goes to a second line between
+ *  two of its words, where the table is narrow. */
+function Kind({ kind }: { kind: string }): ReactNode {
+  if (kind.length <= 24) return <span className="text-muted">{kind}</span>;
+  return (
+    <span className="whitespace-normal text-muted">
+      {kind.split(/(?=[A-Z][a-z])/).map((word, i) => (
+        <Fragment key={i}>
+          {i === 0 ? null : <wbr />}
+          {word}
+        </Fragment>
+      ))}
+    </span>
+  );
+}
+
 function resourceColumns(cluster: string, withHealth: boolean): readonly GridColumn<Resource>[] {
   const columns: GridColumn<Resource>[] = [
-    { key: 'kind', label: 'Kind', measure: (r) => r.kind, cell: (r) => <span className="text-muted">{r.kind}</span> },
+    { key: 'kind', label: 'Kind', measure: (r) => r.kind, cell: (r) => <Kind kind={r.kind} /> },
     {
       key: 'name',
       label: 'Name',
@@ -527,7 +580,7 @@ function resourceColumns(cluster: string, withHealth: boolean): readonly GridCol
       label: 'Health',
       measure: (r) => r.health ?? '',
       cell: (r) => (
-        <span title={r.healthMessage}>
+        <span title={r.healthMessage} className="inline-flex">
           <Word word={r.health ?? ''} grades={HEALTH} />
         </span>
       ),

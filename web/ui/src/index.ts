@@ -150,6 +150,7 @@ export { formatInstant, formatClock, shortDuration } from './components/instant'
 // console's object page line up the same.
 export { PageHeader, BackArrow } from './components/PageHeader';
 export { pageTitle } from './components/pageTitle';
+export { Tabs, tabPanel, type TabItem } from './components/Tabs';
 export { WayBack, keepArrival } from './components/WayBack';
 
 // The tile, on the same argument once more: Settings → Extra draws one, and the

@@ -2,10 +2,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CellDetail } from './cells';
+import { TableBrowser } from './TableBrowser';
 import { TablePage, TableWindow, ident } from './TableWindow';
-import type { Rows, StatementAnswer } from './data';
+import type { Rows, StatementAnswer, Tables } from './data';
 
 afterEach(() => {
   cleanup();
@@ -80,7 +82,7 @@ function filterAndSort(): void {
 }
 
 async function openSql(): Promise<HTMLTextAreaElement> {
-  fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
+  fireEvent.click(document.querySelector('[data-tab="sql"]') as Element);
   return waitFor(() => {
     const found = document.querySelector<HTMLTextAreaElement>('[data-statement]');
     expect(found).not.toBeNull();
@@ -107,18 +109,60 @@ describe("a table window's cell", () => {
     expect(copy.getAttribute('aria-label')).toBe('Copied.');
   });
 
-  it('says nothing of a copy once another cell is opened, the same text in it', async () => {
-    vi.stubGlobal('isSecureContext', false);
-    Object.defineProperty(document, 'execCommand', { value: () => true, configurable: true });
-    stub({ ...OK, [`${BASE}/tables/public/orders`]: { body: { ...ROWS, rows: [[{ text: '1' }, { text: 'a' }], [{ text: '2' }, { text: 'a' }]] } } });
-    mount();
-    await waitFor(() => expect(document.querySelector('[data-cell="1:1"]')).not.toBeNull());
+  describe('says nothing of a copy', () => {
+    const TWICE: Pick<Rows, 'rows'> = { rows: [[{ text: '1' }, { text: 'a' }], [{ text: '2' }, { text: 'a' }]] };
     const said = () => document.querySelector('[data-cell-detail] [data-copy-state]')?.getAttribute('aria-label');
-    fireEvent.click(document.querySelector('[data-cell="0:1"]') as Element);
-    fireEvent.click(document.querySelector('[data-cell-detail] [data-copy-state]') as Element);
-    expect(said()).toBe('Copied.');
-    fireEvent.click(document.querySelector('[data-cell="1:1"]') as Element);
-    expect(said()).toBe('Copy');
+    const copied = (): void => {
+      fireEvent.click(document.querySelector('[data-cell-detail] [data-copy-state]') as Element);
+      expect(said()).toBe('Copied.');
+    };
+    /** Copies a cell of the grid in this part of the page, then opens the one under it. */
+    const copyThenOpenTheNext = async (inside: string): Promise<void> => {
+      const cell = (at: string) => document.querySelector(`${inside} [data-cell="${at}"]`) as Element;
+      await waitFor(() => expect(cell('1:1')).not.toBeNull());
+      fireEvent.click(cell('0:1'));
+      copied();
+      fireEvent.click(cell('1:1'));
+    };
+    beforeEach(() => {
+      vi.stubGlobal('isSecureContext', false);
+      Object.defineProperty(document, 'execCommand', { value: () => true, configurable: true });
+      stub({ ...OK, [`${BASE}/tables/public/orders`]: { body: { ...ROWS, ...TWICE } }, [STATEMENT]: { body: { ...ANSWER, ...TWICE } } });
+    });
+
+    it('once another cell of the rows is opened, the same text in it', async () => {
+      mount();
+      await copyThenOpenTheNext('[data-table-panel="rows"]');
+      expect(said()).toBe('Copy');
+    });
+
+    it("once another cell of a statement's answer is opened, the same text in it", async () => {
+      mount();
+      await openSql();
+      fireEvent.click(document.querySelector('[data-run]') as Element);
+      await copyThenOpenTheNext('[data-table-panel="sql"]');
+      expect(said()).toBe('Copy');
+    });
+
+    it("once another cell of the cluster page's table is opened, the same text in it", async () => {
+      const tables: Tables = { database: 'shop', verified: true, schemas: ['public'], complete: true, tables: [{ schema: 'public', name: 'orders', kind: 'table', rows: 2, bytes: 8192 }] };
+      render(
+        <QueryClientProvider client={client()}>
+          <TableBrowser cluster="kind" namespace="db" name="pg" tables={tables} />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(document.querySelector('[data-table="public.orders"]') as Element);
+      await copyThenOpenTheNext('body');
+      expect(said()).toBe('Copy');
+    });
+
+    it('once the cell holds another value', () => {
+      const detail = (text: string) => <CellDetail column={{ name: 'note', type: 'text' }} value={{ text }} onClose={() => undefined} />;
+      const { rerender } = render(detail('a'));
+      copied();
+      rerender(detail('b'));
+      expect(said()).toBe('Copy');
+    });
   });
 });
 
@@ -227,12 +271,12 @@ describe("a table window's SQL tab", () => {
     fireEvent.change(box, { target: { value: 'SELECT status, n FROM public.orders' } });
     fireEvent.click(document.querySelector('[data-run]') as Element);
     await waitFor(() => expect(document.querySelector('[data-sql-result]')).not.toBeNull());
-    fireEvent.click(document.querySelector('[data-table-view="rows"]') as Element);
+    fireEvent.click(document.querySelector('[data-tab="rows"]') as Element);
     expect(document.querySelector('[data-window-rows]')).toBe(rowsPanel);
     expect(document.querySelector('[data-filter]')?.getAttribute('data-filter')).toBe('note starts');
     expect(document.querySelector('[data-sort="id"]')?.closest('th')?.getAttribute('aria-sort')).toBe('ascending');
     expect(document.querySelector('[data-table-panel="sql"]')?.className).toContain('hidden');
-    fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
+    fireEvent.click(document.querySelector('[data-tab="sql"]') as Element);
     expect(document.querySelector<HTMLTextAreaElement>('[data-statement]')?.value).toBe('SELECT status, n FROM public.orders');
     expect(document.querySelectorAll('[data-window-sql] tbody tr')).toHaveLength(3);
     expect(document.querySelector('[data-table-panel="rows"]')?.className).toContain('hidden');
@@ -298,7 +342,7 @@ describe("a table window's SQL tab", () => {
   ])('draws SQL off in one line on %s, and the rows still read', async (_, status, code, message) => {
     stub({ ...OK, [CHECK]: { status, body: { code, message } } });
     mount();
-    fireEvent.click(document.querySelector('[data-table-view="sql"]') as Element);
+    fireEvent.click(document.querySelector('[data-tab="sql"]') as Element);
     const off = await waitFor(() => {
       const found = document.querySelector(`[data-sql-off="${code}"]`);
       expect(found).not.toBeNull();
@@ -308,7 +352,7 @@ describe("a table window's SQL tab", () => {
     expect(off.textContent).toBe(message);
     expect(document.querySelector('[data-statement]')).toBeNull();
     expect(document.querySelector('[data-table-panel="sql"] [data-state]')).toBeNull();
-    fireEvent.click(document.querySelector('[data-table-view="rows"]') as Element);
+    fireEvent.click(document.querySelector('[data-tab="rows"]') as Element);
     await waitFor(() => expect(document.querySelectorAll('[data-window-rows] tbody tr')).toHaveLength(2));
   });
 });

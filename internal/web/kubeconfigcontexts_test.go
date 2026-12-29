@@ -21,7 +21,7 @@ users:
   user: {token: t}
 `
 
-// kubeconfigNames is the list Settings › General shows, one entry a row.
+// kubeconfigNames is the list Settings › Clusters shows, one entry a row.
 func kubeconfigNames(server *Server) string {
 	var out []string
 	for _, c := range (apiSettings{server}).KubeconfigContexts() {
@@ -34,7 +34,7 @@ func kubeconfigNames(server *Server) string {
 	return strings.Join(out, ",")
 }
 
-// Settings › General's list follows the kubeconfig the rail does: a context
+// Settings › Clusters' list follows the kubeconfig the rail does: a context
 // added after the start is listed once the manager has applied it, and a file
 // that cannot be read is a row of its own, never a silent gap.
 func TestTheKubeconfigListFollowsTheManagersKubeconfig(t *testing.T) {

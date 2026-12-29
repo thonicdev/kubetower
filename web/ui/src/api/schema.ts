@@ -512,6 +512,7 @@ export interface paths {
         /**
          * Write the general settings.
          * @description **Not registered where the state directory is not persistent** (`info.statePersistent: false`). The three settings this writes are the archive's, and both the archive and the file they are kept in live in that directory: a retention of seven days on a disk wiped at the next restart is a control that lies. The address then answers what an address that never existed answers - the contract's 404 - rather than a handler that refuses.
+         *     **A write that would delete days of the archive is confirmed first**: a shorter retention, or the archive turned back on over days older than it. Sent without a token it changes nothing and answers 409 `plan_changed` with the plan: how many days go, and which. The same write with that plan's token is saved, unless the days have changed since, which answers 409 again.
          */
         put: operations["saveSettings"];
         post?: never;
@@ -530,7 +531,7 @@ export interface paths {
         };
         /**
          * Every context of every kubeconfig file, file by file.
-         * @description Settings › General's list. Every context each file declares, as read at startup - the list the clusters were built from - in precedence order: the entry in force first, then each entry an earlier file shadows (`shadowed`), discarded whole by the merge. Its state and its place on the rail are `listClusters`' and the rail preferences', joined by the client on `name`. Nothing here writes a kubeconfig. **Local profile only**: under the server profile the files are not a person's own, so the route is not registered there and answers 404.
+         * @description Settings › Clusters's list. Every context each file declares, as read at startup - the list the clusters were built from - in precedence order: the entry in force first, then each entry an earlier file shadows (`shadowed`), discarded whole by the merge. Its state and its place on the rail are `listClusters`' and the rail preferences', joined by the client on `name`. Nothing here writes a kubeconfig. **Local profile only**: under the server profile the files are not a person's own, so the route is not registered there and answers 404.
          */
         get: operations["listKubeconfigContexts"];
         put?: never;
@@ -3115,6 +3116,14 @@ export interface components {
             captureLogs?: boolean;
             /** @description One of `Settings.retentionChoices`. See there for why it is a choice. */
             retentionDays?: number;
+        };
+        /** @description The general write: the members of `SettingsWrite` that change, and the token of the plan where they delete days of the archive. */
+        SettingsSave: {
+            archiveEnabled?: boolean;
+            captureLogs?: boolean;
+            retentionDays?: number;
+            /** @description The plan a 409 of this write carried, once it is agreed to. */
+            token?: string;
         };
         AuditTrail: {
             /**
@@ -6622,7 +6631,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["SettingsWrite"];
+                "application/json": components["schemas"]["SettingsSave"];
             };
         };
         responses: {
@@ -6638,6 +6647,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
+            409: components["responses"]["PlanStale"];
         };
     };
     listKubeconfigContexts: {

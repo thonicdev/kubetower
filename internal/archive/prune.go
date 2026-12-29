@@ -54,8 +54,7 @@ func (a *Archive) Prune() (PruneResult, error) {
 
 	// Keep the current day and the `days` before it: one directory more than
 	// the arithmetic needs, so the retention is a floor of whole 24-hour days.
-	cutoff := now.UTC().AddDate(0, 0, -days).Format(dayLayout)
-	result.Cutoff = cutoff
+	result.Cutoff = cutoffDay(now, days)
 	today := a.day(now)
 
 	existing, err := a.days()
@@ -65,14 +64,8 @@ func (a *Archive) Prune() (PruneResult, error) {
 		a.notePrune(result)
 		return result, err
 	}
-	var expired []string
-	for _, day := range existing {
-		if day >= cutoff || day == today {
-			result.Kept++
-			continue
-		}
-		expired = append(expired, day)
-	}
+	expired := expiredDays(existing, result.Cutoff, today)
+	result.Kept = len(existing) - len(expired)
 	if len(expired) == 0 {
 		// Still lift the size ceiling's suspension, so room made by hand is
 		// used at once; if there is still none, the next line suspends again.
@@ -115,6 +108,61 @@ func (a *Archive) Prune() (PruneResult, error) {
 			len(failures), len(expired), strings.Join(failures, "; "))
 	}
 	return result, nil
+}
+
+// cutoffDay is the oldest day a retention of `days` keeps.
+func cutoffDay(now time.Time, days int) string {
+	return now.UTC().AddDate(0, 0, -days).Format(dayLayout)
+}
+
+// expiredDays is the days before cutoff, never today: what Prune removes, and
+// what Expiring says it would.
+func expiredDays(existing []string, cutoff, today string) []string {
+	var out []string
+	for _, day := range existing {
+		if day < cutoff && day != today {
+			out = append(out, day)
+		}
+	}
+	return out
+}
+
+// Expiring is the days the next prune would delete under next, oldest first,
+// with the bytes they hold: what a person agrees to before next is saved.
+//
+// The days are those of the hour the prune runs at, not of the asking: one
+// saved shortly before midnight UTC is pruned the day after.
+//
+// It is empty where next deletes nothing the settings in force would not have
+// deleted anyway, and while next has the archive off, which stops the prune.
+// It removes nothing.
+func (a *Archive) Expiring(next Settings) (days []string, bytes int64, err error) {
+	next = next.normalised()
+	a.mu.RLock()
+	current, root, forceOff, at := a.settings.normalised(), a.root, a.forceOff, a.nextPrune
+	a.mu.RUnlock()
+	if root == "" || forceOff || !next.Enabled {
+		return nil, 0, nil
+	}
+	if current.Enabled && next.RetentionDays >= current.RetentionDays {
+		return nil, 0, nil
+	}
+	existing, err := a.days()
+	if err != nil {
+		return nil, 0, err
+	}
+	if now := a.now(); at.Before(now) {
+		at = now // not scheduled yet, or due
+	}
+	today := a.day(at)
+	doomed := expiredDays(existing, cutoffDay(at, next.RetentionDays), today)
+	if current.Enabled && len(doomed) == len(expiredDays(existing, cutoffDay(at, current.RetentionDays), today)) {
+		return nil, 0, nil
+	}
+	for _, day := range doomed {
+		bytes += a.dirBytes(a.dayDir(day))
+	}
+	return doomed, bytes, nil
 }
 
 // removeDay is the only path in this package that deletes anything. Two

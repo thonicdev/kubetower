@@ -9,7 +9,7 @@ import { PAGE_ROWS, n, type Counts, type Source, type State } from './data';
  * a thing means is in its `title`.
  */
 
-/** The one tab look of this page: the section tabs and the cluster reports' kinds. */
+/** The look of a cluster report's kind, pressed or not. */
 export const tabLook = (on: boolean): string =>
   `rounded-md px-2 py-0.5 text-xs ${on ? 'bg-panel-2 text-fg ring-1 ring-accent' : 'text-muted hover:bg-panel-2'}`;
 

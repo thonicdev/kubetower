@@ -59,7 +59,7 @@ function mounted(keeps = true, routes: Record<string, StubReply> = {}, at = '/se
   stubFetch({
     '/api/session': session,
     '/api/capabilities': capabilities(keeps),
-    '/api/settings': { body: { info: {} } },
+    '/api/settings': { body: { general: {}, nodeShell: { enabled: false, available: false }, info: {} } },
     '/api/clusters': {
       body: {
         state: 'ok',

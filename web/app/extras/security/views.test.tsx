@@ -89,7 +89,7 @@ describe('the Security Center views', () => {
     mount('x/security?view=rbac');
     await screen.findByText('admin');
     expect(asked).toEqual([`${PAGE}rbac`]);
-    expect(document.querySelector('[data-view="rbac"]')?.getAttribute('aria-pressed')).toBe('true');
+    expect(document.querySelector('[data-tab="rbac"]')?.getAttribute('aria-selected')).toBe('true');
     expect([...document.querySelectorAll('[data-finding]')].map((r) => r.getAttribute('data-finding'))).toEqual([
       'clusterrbacassessmentreports/ClusterRole/admin',
       'rbacassessmentreports/Role/deployer',
@@ -100,7 +100,7 @@ describe('the Security Center views', () => {
     stub({ [`${PAGE}rbac`]: RBAC, [`${PAGE}compliance`]: COMPLIANCE });
     const router = mount('x/security?view=rbac&rr=rbacassessmentreports');
     await screen.findByText('deployer');
-    fireEvent.click(document.querySelector('[data-view="compliance"]')!);
+    fireEvent.click(document.querySelector('[data-tab="compliance"]')!);
     expect(router.state.location.search).toBe('?view=compliance');
     await screen.findByText('NSA Kubernetes Hardening Guidance');
   });

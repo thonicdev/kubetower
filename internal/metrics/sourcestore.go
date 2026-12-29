@@ -1,7 +1,7 @@
 package metrics
 
 // SourceStore is one setting per cluster: the Service a cluster's Prometheus
-// API answers on, chosen by hand in Settings › General where discovery cannot
+// API answers on, chosen by hand in Settings › Clusters where discovery cannot
 // find it, and the small JSON file in the state directory that remembers it.
 //
 // Desktop only. Under the server profile the choice is KT_PROMETHEUS_SERVICE,

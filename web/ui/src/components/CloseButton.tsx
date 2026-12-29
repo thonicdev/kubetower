@@ -52,7 +52,7 @@ export function CloseButton({
   const edge = armed ? 'border-bad bg-bad/15' : 'border-line';
   const box =
     size !== 'inline'
-      ? `${toolbarBase} w-8 ${edge} ${size === 'dialog' ? smallTouchSquare : 'pointer-coarse:size-11'} ${focusRing}`
+      ? `${toolbarBase} w-8 ${edge} ${size === 'dialog' ? `shrink-0 ${smallTouchSquare}` : 'pointer-coarse:size-11'} ${focusRing}`
       : `inline-flex size-6 shrink-0 items-center justify-center rounded-sm pointer-coarse:size-11 ${focusRingTight}${
           armed ? ` border ${edge}` : ''
         }`;

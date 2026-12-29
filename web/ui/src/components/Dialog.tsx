@@ -178,7 +178,7 @@ export function Dialog({
           className={`flex max-h-full w-full flex-col overflow-hidden rounded-xl border bg-panel text-sm ${SIZE[size]} ${TONE[tone]}`}
         >
           <div className="flex shrink-0 items-center justify-between gap-2 px-4 pt-4">
-            <h2 id={titleId} className="text-lg font-medium">
+            <h2 id={titleId} className="min-w-0 text-lg font-medium wrap-anywhere">
               {title}
             </h2>
             {showClose && <CloseButton size="dialog" onClick={onClose} label={closeLabel} escape={takesEscape} />}
