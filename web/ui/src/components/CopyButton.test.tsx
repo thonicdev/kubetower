@@ -102,6 +102,29 @@ describe('step 2: the console reached over plain http on a LAN address', () => {
     });
   });
 
+  it.each([true, false])('gives the focus back to the button, copied or not (%s)', (copied) => {
+    vi.stubGlobal('isSecureContext', false);
+    // A browser gives the focus to what is selected; jsdom does not.
+    withExec(() => {
+      document.querySelector<HTMLTextAreaElement>('body > textarea')?.focus();
+      return copied;
+    });
+
+    const shown = createRef<HTMLSpanElement>();
+    render(
+      <p>
+        <span ref={shown}>10.0.0.1</span>
+        <CopyButton value="10.0.0.1" label="Copy" selectRef={shown} />
+      </p>,
+    );
+    button().focus();
+    fireEvent.click(button());
+
+    expect(document.activeElement).toBe(button());
+    expect(button().dataset['copyState']).toBe(copied ? 'copied' : 'selected');
+    if (!copied) expect(window.getSelection()?.toString()).toBe('10.0.0.1');
+  });
+
   it('leaves no textarea behind when the copy throws', () => {
     vi.stubGlobal('isSecureContext', false);
     withExec(() => {

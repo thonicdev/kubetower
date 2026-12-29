@@ -90,6 +90,8 @@ type applyAnswer struct {
 	ManagerName string                `json:"managerName"`
 	Pin         extension.ResourcePin `json:"pin"`
 	Applied     bool                  `json:"applied"`
+	// Limits is what the namespace's LimitRanges say of the new pods.
+	Limits limitCheck `json:"limits"`
 }
 
 // applyKinds are the kinds a suggestion can be applied to, as the console's
@@ -157,6 +159,7 @@ func (k KubeAdjust) apply(h extension.Host, preview bool) http.Handler {
 		writeJSON(w, http.StatusOK, applyAnswer{
 			Changes: changes(change, done), Restart: done.Restart, Pods: done.Pods,
 			ManagedBy: done.ManagedBy, ManagerName: done.ManagerName, Pin: done.Pin, Applied: !preview,
+			Limits: k.checkLimits(r, h, cluster, done.Pin.UID, change),
 		})
 	})
 }

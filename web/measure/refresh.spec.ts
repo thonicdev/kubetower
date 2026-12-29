@@ -26,7 +26,9 @@ const PAGES = [
   'storage',
 ].map((page) => `console-extra-${page}`);
 
-/** Wider than this phone whatever the button is: a table of theirs is. */
+/** Wider than this phone with or without the button: the Security Center by its
+ *  last view, `Compliance`, an application by its `Last sync` tab in a wider
+ *  font, and a workload by its tabs and its row of severities. */
 const WIDE = ['console-extra-argocd-app', 'console-extra-security', 'console-extra-security-workload'];
 
 // Touch without `isMobile`, as phone.spec does.

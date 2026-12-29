@@ -48,7 +48,7 @@ function List({ d, reread, reading }: { d: Rules; reread: () => void; reading: b
   const marked = d.users.state === 'read' && d.users.complete && d.principals.some((p) => p.rules.some((r) => r.declared));
   const show: Show = raw === 'denied' || (raw === 'undeclared' && marked) ? raw : 'all';
   const again = (
-    <RefreshButton reading={reading} onRefresh={reread} />
+    <RefreshButton reading={reading} onRefresh={reread} title="Read the ACLs again" />
   );
   const notes = (
     <Notes

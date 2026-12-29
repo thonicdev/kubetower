@@ -165,6 +165,46 @@ describe("a CNPG cluster's database", () => {
     expect(document.querySelector('[data-cell-detail]')).toBeNull();
   });
 
+  describe('over plain HTTP, where the page is given no clipboard', () => {
+    const detail = () => document.querySelector('[data-cell-detail]') as Element;
+    const copy = () => detail().querySelector('[data-copy-state]') as HTMLElement;
+
+    async function openCell(at: string): Promise<void> {
+      vi.stubGlobal('isSecureContext', false);
+      expect(navigator.clipboard).toBeUndefined();
+      stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: TABLES }, [`${BASE}/tables/public/orders`]: { body: ROWS } });
+      mount();
+      await openOrders();
+      fireEvent.click(document.querySelector(`[data-cell="${at}"]`) as Element);
+    }
+
+    afterEach(() => {
+      Reflect.deleteProperty(document, 'execCommand');
+    });
+
+    it('copies the value as it was read the other way, and says so', async () => {
+      let written: string | undefined;
+      Object.defineProperty(document, 'execCommand', { value: () => { written = document.querySelector<HTMLTextAreaElement>('body > textarea')?.value; return true; }, configurable: true });
+      await openCell('0:4');
+      fireEvent.click(copy());
+      // As read, not as laid out.
+      expect(written).toBe('{"a":{"b":1}}');
+      expect(copy().getAttribute('aria-label')).toBe('Copied.');
+      // Another value has not been copied.
+      fireEvent.click(document.querySelector('[data-cell="0:0"]') as Element);
+      expect(copy().getAttribute('aria-label')).toBe('Copy');
+    });
+
+    it('selects the value where the browser refuses that too, and says so', async () => {
+      Object.defineProperty(document, 'execCommand', { value: () => false, configurable: true });
+      await openCell('0:1');
+      fireEvent.click(copy());
+      // The value alone, without the mark that says it is cut.
+      expect(window.getSelection()?.toString()).toBe('a'.repeat(512));
+      expect(copy().getAttribute('aria-label')).toMatch(/The text is selected/);
+    });
+  });
+
   it('reads another database the user may open from its own list', async () => {
     const other: Tables = { ...TABLES, database: 'reporting', tables: [{ schema: 'public', name: 'daily', kind: 'table', rows: 10, bytes: 8192 }] };
     stub({ [`${BASE}/stats`]: { body: STATS }, [`${BASE}/tables`]: { body: { ...TABLES, databases: ['shop', 'reporting'] } }, [`${BASE}/tables?db=reporting`]: { body: other } });
