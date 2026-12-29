@@ -2,8 +2,10 @@ import type { Locator } from '@playwright/test';
 
 /** What is wrong with the room a finger has on each of these controls: an area
  *  under 44 px, what is past the drawing included, or one that takes a press
- *  meant for the control beside it. Each control must be on the screen. */
+ *  meant for the control beside it. A control that is off the screen, or under
+ *  something else, is said to be so: its room cannot be read there. */
 export async function touchFaults(controls: Locator): Promise<string[]> {
+  if ((await controls.count()) === 0) throw new Error(`no control to press: ${String(controls)}`);
   return controls.evaluateAll((all) => {
     const faults: string[] = [];
     const ANY = 'button, a[href], input, select, summary, [role="button"], [role="tab"]';
@@ -18,16 +20,29 @@ export async function touchFaults(controls: Locator): Promise<string[]> {
       const box = one.getBoundingClientRect();
       const [x, y] = [box.left + box.width / 2, box.top + box.height / 2];
       // A pixel inside 44 on each side: what a point hits is settled on whole
-      // pixels, and a box may start between two.
+      // pixels, and a box may start between two. So 43 px pass, and 42 do not.
       const reach = 21;
+      if (x - reach < 0 || y - reach < 0 || x + reach >= window.innerWidth || y + reach >= window.innerHeight) {
+        faults.push(`${name(one)}: off the screen`);
+        continue;
+      }
+      if (!on(one, x, y)) {
+        faults.push(`${name(one)}: under something else`);
+        continue;
+      }
       if (!on(one, x - reach, y) || !on(one, x + reach, y)) faults.push(`${name(one)}: under 44 px wide`);
       if (!on(one, x, y - reach) || !on(one, x, y + reach)) faults.push(`${name(one)}: under 44 px tall`);
       for (const other of document.querySelectorAll(ANY)) {
         const at = other.getBoundingClientRect();
+        // What a dialog covers takes no press, wherever it stands.
+        if (other.closest('[role="dialog"]') !== one.closest('[role="dialog"]')) continue;
         if (other === one || at.width === 0 || at.left > box.right + 12 || at.right < box.left - 12 || at.top > box.bottom + 12 || at.bottom < box.top - 12) continue;
-        for (const [px, py] of [[at.left + at.width / 2, at.top + 1], [at.left + at.width / 2, at.bottom - 1], [at.left + 1, at.top + at.height / 2], [at.right - 1, at.top + at.height / 2]] as const) {
-          if (one.contains(document.elementFromPoint(px, py))) faults.push(`${name(one)}: over ${name(other)}`);
-        }
+        // All along its edges, so that a corner or an end of a wide one counts;
+        // 3 px inside, where a round corner is still its own.
+        const across = Array.from({ length: Math.ceil(at.width / 8) + 1 }, (_, n) => Math.min(at.left + 3 + n * 8, at.right - 3));
+        const down = Array.from({ length: Math.ceil(at.height / 8) + 1 }, (_, n) => Math.min(at.top + 3 + n * 8, at.bottom - 3));
+        const edge = [...across.flatMap((px) => [[px, at.top + 1], [px, at.bottom - 1]] as const), ...down.flatMap((py) => [[at.left + 1, py], [at.right - 1, py]] as const)];
+        if (edge.some(([px, py]) => one.contains(document.elementFromPoint(px, py)))) faults.push(`${name(one)}: over ${name(other)}`);
       }
     }
     return [...new Set(faults)];
