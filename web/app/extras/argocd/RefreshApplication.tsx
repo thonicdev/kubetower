@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
-import { Dialog, DialogFoot, KeyLayer, btnPrimary, btnSecondary, request } from '@kubetower/ui';
+import { Dialog, DialogFoot, KeyLayer, btnPrimary, btnSecondary, request, smallTouch } from '@kubetower/ui';
 
 import { said } from './data';
 
@@ -57,7 +57,7 @@ export function RefreshApplication({
         type="button"
         data-argo-refresh-open=""
         disabled={run.status === 'sending'}
-        className={btnSecondary}
+        className={`${btnSecondary} ${smallTouch}`}
         onClick={() => {
           setRun({ status: 'confirming' });
         }}

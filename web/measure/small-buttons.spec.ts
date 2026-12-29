@@ -37,4 +37,13 @@ for (const width of [320, 390]) {
       expect(await sideways(page)).toBe(0);
     });
   }
+
+  test(`at ${String(width)}, the two buttons of an application's page are small and take a finger`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/?scene=console-extra-argocd-app');
+    const row = page.locator('main [data-argo-refresh-open], main [data-refresh]');
+    await expect(row).toHaveCount(2);
+    expect(await row.evaluateAll((all) => all.map((e) => Math.round(e.getBoundingClientRect().height)))).toEqual([32, 32]);
+    expect(await touchFaults(row)).toEqual([]);
+  });
 }
