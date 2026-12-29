@@ -166,6 +166,7 @@ describe('the tab', () => {
     const rows = [...document.querySelectorAll('[data-tab-cve]')].map((r) => r.getAttribute('data-tab-cve'));
     expect(rows[0]).toBe('CVE-2026-1000');
     expect(rows[9]).toBe('CVE-2026-1009');
+    expect(screen.getByRole('link', { name: 'CVE-2026-1000 (opens a new tab)' }).getAttribute('href')).toBe('https://avd.aquasec.com/nvd/cve');
     expect(document.querySelector('[data-counter="critical"] dd')?.textContent).toBe('3');
     expect(document.querySelector('[data-counter="high"] dd')?.textContent).toBe('12');
     expect(document.querySelector('[data-shown]')?.textContent).toBe('10 / 39');

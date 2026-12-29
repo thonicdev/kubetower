@@ -13,7 +13,8 @@ import {
   type ConfirmationPlan,
   type PlanFacts,
 } from '../../api';
-import { Dialog, dialogFoot } from '../../components/Dialog';
+import { Dialog } from '../../components/Dialog';
+import { DialogFoot } from '../../components/DialogFoot';
 import { FindBar, FindButton } from '../../components/FindBar';
 import { findRanges, useFind } from '../../components/useFind';
 import { btnDanger, btnPrimary, btnSecondary } from '../../components/buttons';
@@ -438,7 +439,25 @@ export function ManifestEditor(props: EditProps | CreateProps): ReactNode {
 
           {/* Pinned at the bottom: the document is what the dialog is for, and
               these are the two things done with it. */}
-          <div className="flex flex-wrap items-center gap-2 border-t border-line pt-2">
+          <DialogFoot
+            still
+            cancel={{ onClick: close }}
+            className="border-t border-line pt-2"
+            start={
+              hunks.some((hunk) => hunk.approximate === true) ? (
+                <span data-manifest-changes="" className="text-xs text-muted">
+                  Too many changed lines to count
+                </span>
+              ) : hunks.length === 0 ? null : (
+                <Changes
+                  lines={changedLines(hunks)}
+                  at={current}
+                  count={hunks.length}
+                  onStep={goTo}
+                />
+              )
+            }
+          >
             <button
               type="button"
               onClick={() => review.mutate()}
@@ -448,26 +467,7 @@ export function ManifestEditor(props: EditProps | CreateProps): ReactNode {
             >
               {review.isPending ? 'Reviewing…' : create === undefined ? 'Review changes' : 'Review'}
             </button>
-            <button
-              type="button"
-              onClick={close}
-              className={btnSecondary}
-            >
-              Cancel
-            </button>
-            {hunks.some((hunk) => hunk.approximate === true) ? (
-              <span data-manifest-changes="" className="ml-auto text-xs text-muted">
-                Too many changed lines to count
-              </span>
-            ) : hunks.length > 0 && (
-              <Changes
-                lines={changedLines(hunks)}
-                at={current}
-                count={hunks.length}
-                onStep={goTo}
-              />
-            )}
-          </div>
+          </DialogFoot>
         </div>
       </Dialog>
 
@@ -542,22 +542,18 @@ function createTitle(plan: ConfirmationPlan, fallbackKind: string): string {
  * a plan is (the header says them): above the editor in the keyboard stack, so
  * Escape here answers "keep editing" and never also closes the editor.
  *
- * The act first, as in every dialog's foot, and the keyboard on the way back:
- * a reflex Enter keeps the work.
+ * The keyboard is on the way back: a reflex Enter keeps the work.
  */
 function Discard({ onDiscard, onKeep }: { onDiscard: () => void; onKeep: () => void }): ReactNode {
   return (
     <Dialog title="Discard your changes?" onClose={onKeep} layer={KeyLayer.Confirm} showClose={false}>
       <div className="flex flex-col gap-3 text-xs">
         <p className="text-muted">What was typed in this document is lost; nothing was sent.</p>
-        <div className={`flex gap-2 ${dialogFoot}`}>
+        <DialogFoot cancel={{ label: 'Keep editing', onClick: onKeep, focus: true }}>
           <button type="button" onClick={onDiscard} className={btnDanger}>
             Discard
           </button>
-          <button type="button" data-dialog-focus="" onClick={onKeep} className={btnSecondary}>
-            Keep editing
-          </button>
-        </div>
+        </DialogFoot>
       </div>
     </Dialog>
   );
@@ -566,7 +562,7 @@ function Discard({ onDiscard, onKeep }: { onDiscard: () => void; onKeep: () => v
 /**
  * "N changed lines", then ↑ `k/N` ↓: the count is of lines, the counter of
  * changes, as on a merge request (the header of `manifestChanges.ts` defines
- * both). Pushed to the right end of the foot row, away from the two buttons
+ * both). At the left end of the foot row, away from the two buttons
  * that act on the document.
  */
 function Changes({
@@ -582,7 +578,7 @@ function Changes({
 }): ReactNode {
   const arrow = `inline-flex size-6 items-center justify-center rounded-md border border-line text-muted hover:text-fg pointer-coarse:size-11 ${focusRingTight}`;
   return (
-    <div data-manifest-changes="" className="ml-auto flex items-center gap-2 text-xs text-muted">
+    <div data-manifest-changes="" className="flex items-center gap-2 text-xs text-muted">
       <span>
         {String(lines)} changed {lines === 1 ? 'line' : 'lines'}
       </span>
@@ -748,29 +744,24 @@ function Confirmation({
           </p>
         )}
 
-        {/* The act first and the way back after it, as in every dialog's foot. */}
-        <div className="flex gap-2">
+        {/* Not "Cancel": the editor behind this dialog has a Cancel of its
+            own and they do not do the same thing - one abandons the edit, this
+            one returns to it with everything typed still there. Two controls
+            with one name on screen at once is a control a user has to
+            guess at. */}
+        <DialogFoot cancel={{ label: 'Back', onClick: onCancel }}>
           <button
             type="button"
+            // The document was read before this was asked, so the keyboard is
+            // on the act.
+            data-dialog-focus=""
             onClick={onApply}
             disabled={pending}
             className={btnPrimary}
           >
             {pending ? 'Applying…' : 'Apply'}
           </button>
-          {/* Not "Cancel": the editor behind this dialog has a Cancel of its
-              own and they do not do the same thing - one abandons the edit, this
-              one returns to it with everything typed still there. Two controls
-              with one name on screen at once is a control a user has to
-              guess at. */}
-          <button
-            type="button"
-            onClick={onCancel}
-            className={btnSecondary}
-          >
-            Back
-          </button>
-        </div>
+        </DialogFoot>
       </div>
     </Dialog>
   );

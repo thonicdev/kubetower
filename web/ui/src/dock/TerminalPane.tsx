@@ -666,22 +666,24 @@ function LiveTerminal({ tab }: { tab: Tab }): ReactNode {
           <span id={promptId} className="text-warn">
             Paste {lineCount(held.lines)}? Each line runs in the shell as it arrives.
           </span>
-          <button
-            ref={confirm}
-            type="button"
-            className={btnPrimary}
-            onClick={() => answer(true)}
-          >
-            Paste {lineCount(held.lines)}
-          </button>
-          <button
-            ref={cancel}
-            type="button"
-            className={btnSecondary}
-            onClick={() => answer(false)}
-          >
-            Cancel
-          </button>
+          <span className="ml-auto flex flex-wrap justify-end gap-2">
+            <button
+              ref={cancel}
+              type="button"
+              className={btnSecondary}
+              onClick={() => answer(false)}
+            >
+              Cancel
+            </button>
+            <button
+              ref={confirm}
+              type="button"
+              className={btnPrimary}
+              onClick={() => answer(true)}
+            >
+              Paste {lineCount(held.lines)}
+            </button>
+          </span>
         </div>
       )}
       {hint !== null && (

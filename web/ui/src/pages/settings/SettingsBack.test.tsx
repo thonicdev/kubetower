@@ -19,9 +19,8 @@ import { mountApp, stubFetch, type StubRoutes } from '../../testing/harness';
  */
 
 /**
- * Whether Settings holds Escape: its key layer is claimed in an effect that can
- * run after the Back control is drawn, and the console's own column holds page
- * layers of its own, so neither the control nor the layers on the stack say it.
+ * Whether Settings holds Escape: the console's own column holds page layers of
+ * its own, so the layers on the stack do not say whose they are.
  * `useKeyLayer` is wrapped to count the claims made from SettingsPage's render,
  * once each is registered.
  */

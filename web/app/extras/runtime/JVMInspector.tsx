@@ -11,6 +11,7 @@ import {
   HEAD_ROW,
   ROW,
   bodyCell,
+  RefreshButton,
   btnSecondary,
   btnToggle,
   focusRing,
@@ -89,14 +90,7 @@ export function JVMInspector(): ReactNode {
         >
           Runtime Inspector
         </h1>
-        <button
-          type="button"
-          className={`ml-auto ${btnSecondary}`}
-          disabled={query.isFetching}
-          onClick={() => void query.refetch()}
-        >
-          Refresh
-        </button>
+        <RefreshButton reading={query.isFetching} onRefresh={() => void query.refetch()} className="ml-auto" />
       </header>
       {ns === '' ? null : (
         <p data-jvm-scope={ns} className="flex items-center gap-2 text-xs text-muted">

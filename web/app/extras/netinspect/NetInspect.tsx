@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { useParams, useSearchParams } from 'react-router';
-import { Failure, Pending, btnSecondary, focusRing, useAsked, useDeclarePageFacts } from '@kubetower/ui';
+import { Failure, Pending, RefreshButton, focusRing, useAsked, useDeclarePageFacts } from '@kubetower/ui';
 
 import { ENGINES, flowsQuery, overviewQuery, problemCode, showIn, type Ask, type Flows, type Overview, type Show } from './data';
 import { foldAskOf } from './fold';
@@ -99,12 +99,13 @@ export function NetInspect(): ReactNode {
                 {ask.ns !== '' && !choicesOf(overview).includes(ask.ns) ? <option value={ask.ns}>{ask.ns}</option> : null}
               </select>
             </label>
-            <button type="button" className={btnSecondary} disabled={query.isFetching} onClick={() => {
+            <RefreshButton
+              reading={query.isFetching}
+              onRefresh={() => {
                 void query.refetch();
                 void flows.refetch();
-              }}>
-              {query.isFetching ? 'Reading…' : 'Check again'}
-            </button>
+              }}
+            />
           </div>
         </div>
       </header>

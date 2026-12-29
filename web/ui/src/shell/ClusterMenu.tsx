@@ -2,8 +2,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import { queryKeys, setClusterConnection, setRailHide, type Cluster } from '../api';
-import { btnDanger, btnSecondary } from '../components/buttons';
-import { Dialog, dialogFoot } from '../components/Dialog';
+import { btnDanger } from '../components/buttons';
+import { Dialog } from '../components/Dialog';
+import { DialogFoot } from '../components/DialogFoot';
 import { KeyLayer } from '../keyboard/layers';
 import { MenuPanel, OverflowMenuItem, OverflowMenuSeparator } from '../components/OverflowMenu';
 import { announce } from './announce';
@@ -268,10 +269,7 @@ export function RemoveCluster({
           {failed}
         </p>
       )}
-      <div className={`flex justify-end gap-2 ${dialogFoot}`}>
-        <button ref={close} type="button" className={btnSecondary} onClick={onClose}>
-          {hidden ? 'Close' : 'Cancel'}
-        </button>
+      <DialogFoot cancelRef={close} cancel={{ label: hidden ? 'Close' : 'Cancel', onClick: onClose }}>
         {hidden ? null : (
           <button
             ref={remove}
@@ -294,7 +292,7 @@ export function RemoveCluster({
             Remove
           </button>
         )}
-      </div>
+      </DialogFoot>
     </Dialog>
   );
 }

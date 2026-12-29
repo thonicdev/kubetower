@@ -2,7 +2,7 @@ import type { ExtensionState } from '@kubetower/ui';
 
 import { getOverview, type Overview } from './data';
 
-export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getOverview(cluster, { ns: '', show: '', q: '', offset: 0 }, signal));
+export const home = async (cluster: string, signal: AbortSignal): Promise<ExtensionState> => stateOf(await getOverview(cluster, { ns: '', show: '', q: '', offset: 0 }, signal, true));
 
 /** A cluster without a policy is open, which is a choice and no fault; a plugin that enforces none is said, as on the page. */
 export function stateOf({ cni, complete, notes, cilium, summary, unevaluated }: Pick<Overview, 'cni' | 'complete' | 'notes' | 'cilium' | 'summary' | 'unevaluated'>): ExtensionState {

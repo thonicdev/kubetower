@@ -186,6 +186,8 @@ function execCopy(value: string): boolean {
   area.style.position = 'fixed';
   area.style.top = '-1000px';
   area.style.opacity = '0';
+  // Selecting the textarea takes the focus, and removing it drops it: given back below.
+  const was = document.activeElement;
   document.body.appendChild(area);
   try {
     area.select();
@@ -200,6 +202,7 @@ function execCopy(value: string): boolean {
     // `finally`, so the textarea leaves the document on the throwing path too.
     // One left behind is a focusable, selectable element a keyboard can reach.
     document.body.removeChild(area);
+    if (was instanceof HTMLElement) was.focus({ preventScroll: true });
   }
 }
 

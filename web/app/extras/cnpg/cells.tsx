@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { CloseButton, Pill, btnSecondary } from '@kubetower/ui';
+import { useRef, type ReactNode } from 'react';
+import { CloseButton, CopyButton, Pill } from '@kubetower/ui';
 
 import type { Cell, Rows } from './data';
 import { bytes } from './parts';
@@ -75,6 +75,7 @@ function oneLine(text: string): string {
 /** The value a cell holds in full: JSON laid out, a bytea's first bytes, a
  *  long text whole as far as it was read. */
 export function CellDetail({ column, value, onClose }: { column: { name: string; type: string } | undefined; value: Cell | undefined; onClose: () => void }): ReactNode {
+  const block = useRef<HTMLSpanElement>(null);
   if (column === undefined || value === undefined) return null;
   const text = value.text ?? '';
   let shown = text;
@@ -92,11 +93,10 @@ export function CellDetail({ column, value, onClose }: { column: { name: string;
         <Pill neutral="muted">{column.type}</Pill>
         {value.cut === true ? <Pill tone="warn" title="Read up to 512 characters">cut</Pill> : null}
         {value.bytes !== undefined ? <Pill neutral="muted">{bytes(value.bytes)}</Pill> : null}
-        <span className="ml-auto flex gap-1">
+        <span className="ml-auto flex items-center gap-1">
           {value.null === true || value.bytes !== undefined ? null : (
-            <button type="button" className={btnSecondary} onClick={() => void navigator.clipboard.writeText(text)}>
-              Copy
-            </button>
+            // Keyed on the value, as the callers key this on the cell: what is said of one is not left on the next.
+            <CopyButton key={text} value={text} label="Copy" selectRef={block} />
           )}
           <CloseButton onClick={onClose} label="Close the value" />
         </span>
@@ -107,7 +107,7 @@ export function CellDetail({ column, value, onClose }: { column: { name: string;
         <pre className="font-mono break-all whitespace-pre-wrap">{value.hex ?? ''}</pre>
       ) : (
         <pre className="max-h-64 overflow-auto font-mono break-words whitespace-pre-wrap">
-          {shown}
+          <span ref={block}>{shown}</span>
           {value.cut === true ? '…' : ''}
         </pre>
       )}

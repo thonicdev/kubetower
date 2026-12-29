@@ -88,6 +88,15 @@ describe("the Node.js tab's inspector", () => {
     expect((screen.getByRole('button', { name: 'Diagnostic report' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
+  it('opens nothing when the confirmation is cancelled', async () => {
+    const asked = stub({ [`POST ${BASE}`]: { body: closed } });
+    mount(pane);
+    fireEvent.click(await screen.findByRole('button', { name: 'Open inspector' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(asked.filter((a) => a.call !== `POST ${BASE}`)).toEqual([]);
+  });
+
   it('says in one line that no Node.js process was found', async () => {
     stub({
       [`POST ${BASE}`]: { body: closed },

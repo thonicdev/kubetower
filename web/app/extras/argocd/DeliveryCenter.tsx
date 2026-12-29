@@ -4,6 +4,7 @@ import { useParams, useSearchParams } from 'react-router';
 import {
   Breakable,
   DataGrid,
+  ExternalLink,
   Failure,
   ListHead,
   ListView,
@@ -21,13 +22,14 @@ import {
   type ListPart,
   type TileFact,
   type TileTone,
+  RefreshButton,
   btnSecondary,
   btnToggle,
 } from '@kubetower/ui';
 
 import type { Destination } from './application';
 import { APPLICATION_KIND, deliveryQuery, type Application, type Delivery, type Refusal } from './data';
-import { ExternalArrow, ExternalLink } from './ExternalLink';
+import { ExternalArrow } from './ExternalArrow';
 import { GitToCluster, healthLevel, joinedOf } from './figures';
 import { ProjectsAndSets } from './ProjectsAndSets';
 import { fluxQuery, type Flux, type FluxObject } from './flux';
@@ -212,21 +214,15 @@ export function DeliveryCenter(): ReactNode {
           )}
           <Summary apps={argoApps} at={delivery.dataUpdatedAt} />
         </div>
-        <button
-          type="button"
-          onClick={() => {
+        <RefreshButton
+          reading={fetching}
+          onRefresh={() => {
             void delivery.refetch();
             void flux.refetch();
             if (delivery.data !== undefined && refusal === undefined) void report.refetch();
           }}
-          disabled={fetching}
-          className={`${btnSecondary} max-sm:absolute max-sm:top-0 max-sm:right-0`}
-        >
-          <svg aria-hidden="true" viewBox="0 0 16 16" className={`h-3.5 w-3.5 ${fetching ? 'animate-spin' : ''}`} fill="none" stroke="currentColor" strokeWidth="1.5">
-            <path d="M13.5 8a5.5 5.5 0 1 1-1.6-3.9M13.5 2.5v3h-3" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          {fetching ? 'Reading…' : 'Refresh'}
-        </button>
+          className="max-sm:absolute max-sm:top-0 max-sm:right-0"
+        />
       </div>
 
       {unknown !== undefined && unknown.state !== 'ok' && unknown.state !== 'empty' ? (
@@ -795,7 +791,7 @@ const fluxSingle = (uiUrl: string | undefined): readonly GridColumn<FluxObject>[
 function FluxLink({ uiUrl, row }: { uiUrl: string; row: FluxObject }): ReactNode {
   const href = fluxLink(uiUrl, row.kind, row.namespace, row.name);
   return href === undefined ? null : (
-    <ExternalLink href={href} label={`Open ${row.name} in Flux`}>
+    <ExternalLink className="text-xs" href={href} label={`Open ${row.name} in Flux`}>
       Open in Flux
     </ExternalLink>
   );

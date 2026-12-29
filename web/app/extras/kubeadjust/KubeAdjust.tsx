@@ -1,7 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useRef, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { CloseButton, CopyButton, Failure, NoMetrics, Pending, focusRing, useDeclarePageFacts, btnSecondary } from '@kubetower/ui';
+import { CloseButton, CopyButton, ExternalLink, Failure, NoMetrics, Pending, focusRing, useDeclarePageFacts, RefreshButton } from '@kubetower/ui';
 
 import { categoryIn, pageQuery, viewOf, type Ask, type Headline as HeadlineData, type Page, type View } from './data';
 import { NodeWorkloadsView } from './NodeFilter';
@@ -117,9 +117,9 @@ function PrometheusBanner(): ReactNode {
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <strong className="text-sm font-semibold text-warn">Recommendations are not reliable without Prometheus</strong>
         <span className="text-muted">With no usage history, every suggestion rests on a single sample per pod: no P95, no bursts, no trend.</span>
-        <a href={PROMETHEUS_DOCS} target="_blank" rel="noreferrer" className={`ml-auto text-accent underline ${focusRing}`}>
+        <ExternalLink href={PROMETHEUS_DOCS} className="ml-auto">
           How to install it
-        </a>
+        </ExternalLink>
       </div>
       <div className="flex min-w-0 items-center gap-2">
         <code ref={block} data-install="" className="min-w-0 flex-1 rounded-md border border-line bg-panel-2 px-1.5 py-1 font-mono text-2xs whitespace-pre-wrap [overflow-wrap:anywhere] select-all">
@@ -132,7 +132,7 @@ function PrometheusBanner(): ReactNode {
 }
 
 /**
- * The tabs, the counts, the namespace menu and "Check again" - outside every
+ * The tabs, the counts, the namespace menu and "Refresh" - outside every
  * panel, which is a fix and not a layout: a menu inside a box that clips
  * opens behind the page.
  */
@@ -219,15 +219,7 @@ function Toolbar({
               ))}
             </select>
           </label>
-          <button
-            type="button"
-            onClick={onRefresh}
-            disabled={fetching}
-            title="Read this cluster's requests, limits and usage again"
-            className={btnSecondary}
-          >
-            {fetching ? 'Reading…' : 'Check again'}
-          </button>
+          <RefreshButton reading={fetching} onRefresh={onRefresh} title="Read this cluster's requests, limits and usage again" />
         </div>
       </div>
     </header>

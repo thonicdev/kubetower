@@ -30,8 +30,8 @@ export const btnSecondary = `${btn} border-line text-muted hover:text-fg`;
  *  an accent border with no fill already means "this is the one you are on"
  *  across the console - the CPU tab, the active container, the current span -
  *  so a primary drawn the same way read as a choice already made rather than
- *  as the act the dialog is for. Placed first in a dialog's foot, before the
- *  way back. */
+ *  as the act the dialog is for. Last in a dialog's foot, after the way
+ *  back (`DialogFoot`). */
 export const btnPrimary = `${btn} border-accent bg-accent text-fg hover:bg-accent/80`;
 
 /** One button of a set where one, or several, are pressed: a measurement, a
