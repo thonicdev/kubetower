@@ -5,7 +5,7 @@ import { createMemoryRouter, MemoryRouter, Route, RouterProvider, Routes } from 
 
 import '../app/theme.css';
 
-import type { Cell, Column, EnvVar, PodContainer } from '../ui/src/api';
+import { ApiError, type Cell, type Column, type EnvVar, type PodContainer } from '../ui/src/api';
 import { ListHead } from '../ui/src/figures/ListHead';
 import { DataGrid, type GridColumn } from '../ui/src/components/DataGrid';
 import { Dialog } from '../ui/src/components/Dialog';
@@ -24,6 +24,7 @@ import { ObjectDetail } from '../ui/src/pages/object/ObjectDetail';
 import { ResourceCell } from '../ui/src/pages/resources/ResourceCell';
 import { createQueryClient } from '../ui/src/query/client';
 import { buildRoutes } from '../ui/src/router/routes';
+import { Failure, StateNotice } from '../ui/src/state/StateNotice';
 import { ShellProvider } from '../ui/src/shell/ShellContext';
 import { Menu } from '../ui/src/shell/Menu';
 import { Rail } from '../ui/src/shell/Rail';
@@ -31,6 +32,12 @@ import { Rail } from '../ui/src/shell/Rail';
 import type { Extension } from '../ui/src/extension';
 import { extras } from '../app/extras';
 import { events as eventsExtra } from '../app/extras/events';
+import { CertManagerProblem } from '../app/extras/certmanager/data';
+import { ProblemNotice as CertManagerNotice } from '../app/extras/certmanager/parts';
+import { RedisProblem } from '../app/extras/redis/data';
+import { ProblemNotice as RedisNotice } from '../app/extras/redis/parts';
+import { StorageProblem } from '../app/extras/storage/data';
+import { ProblemNotice as StorageNotice } from '../app/extras/storage/parts';
 import { dns } from '../app/extras/dns';
 import { pending } from '../app/extras/pending';
 import { security } from '../app/extras/security';
@@ -1243,6 +1250,17 @@ function Scene(): ReactNode {
       return <div data-scene="dialog-long" className="h-screen"><LongDialogScene /></div>;
     case 'dialog-typed':
       return <div data-scene="dialog-typed" className="h-screen"><TypedDialogScene /></div>;
+    // Every frame with a button to read again: the console's two, then the three extras' own.
+    case 'try-again':
+      return (
+        <div data-scene="try-again" className="flex flex-col gap-4 p-4">
+          <Failure error={new ApiError(503, 'the metrics API did not answer', { code: 'unavailable' })} onRetry={() => undefined} />
+          <StateNotice state="unreachable" reason={{ code: 'timeout', message: 'the cluster did not answer in time', retryable: true }} onRetry={() => undefined} />
+          <RedisNotice error={new RedisProblem(502, 'unreachable', 'failure', 'the instance did not answer in time')} onRetry={() => undefined} />
+          <StorageNotice error={new StorageProblem(502, 'read_failed', 'the volumes could not be read', undefined, undefined)} onRetry={() => undefined} />
+          <CertManagerNotice error={new CertManagerProblem(502, 'read_failed', 'the certificates could not be read', undefined, undefined)} onRetry={() => undefined} />
+        </div>
+      );
     case 'list-controls':
       return <ControlsScene />;
     case 'arm-pod':

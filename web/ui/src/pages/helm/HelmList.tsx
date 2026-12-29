@@ -266,6 +266,7 @@ export function HelmList(): ReactNode {
                 onChange={setSearch}
                 label="Filter Helm releases"
                 placeholder="search all columns"
+                short="search"
               >
                 {/* Not before the list answers, when nothing is known either
                     way; inert, and saying why, where no column is offered. */}

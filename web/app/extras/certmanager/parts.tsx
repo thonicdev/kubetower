@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Failure, btnSecondary, ink, type Level } from '@kubetower/ui';
+import { Failure, TryAgain, ink, type Level } from '@kubetower/ui';
 
 import { CertManagerProblem, plural, type Band, type Certificate } from './data';
 
@@ -136,9 +136,7 @@ export function ProblemNotice({ error, onRetry }: { error: unknown; onRetry?: ()
       <p className={`font-medium ${refused ? 'text-warn' : 'text-bad'}`}>{refused ? 'Refused' : 'Could not read'}</p>
       <p title={error.detail}>{error.message}</p>
       {onRetry === undefined || refused ? null : (
-        <button type="button" onClick={onRetry} className={`self-start ${btnSecondary}`}>
-          Try again
-        </button>
+        <TryAgain onClick={onRetry} className="self-start" />
       )}
     </div>
   );

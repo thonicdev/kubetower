@@ -14,6 +14,7 @@ import { MenuScrim } from '../../components/MenuScrim';
 import { PlanDialog } from '../../components/PlanDialog';
 import { useDockIfPresent } from '../../dock/DockContext';
 import { btn } from '../../components/buttons';
+import { smallTouch } from '../../components/smallTouch';
 import { ImageRef } from '../../components/ImageRef';
 import { debugOn, debugTargets, probablyNoShell, type DebugChoice } from '../../debug/debug';
 import { DebugForm } from '../../debug/DebugForm';
@@ -338,7 +339,7 @@ export function Terminals({
   if (!offersExec && !offersNodeShell && !offersAssistant) return null;
 
   return (
-    <div className="flex flex-wrap items-center gap-1" role="group" aria-label="Terminals">
+    <div className="flex flex-wrap items-center gap-1 pointer-coarse:gap-y-3" role="group" aria-label="Terminals">
       {offersExec ? (
         /*
           The Shell control, and under it the question of which container.
@@ -404,7 +405,7 @@ export function Terminals({
               // answered for must not draw the accent frame under the pointer,
               // which is a click it refuses. Square on its right: the menu
               // control is joined to it.
-              className={`${btn} ${offersDebug ? 'rounded-r-none' : ''} border-line text-muted ${watching}`}
+              className={`${btn} ${smallTouch} ${offersDebug ? 'rounded-r-none' : ''} border-line text-muted ${watching}`}
             >
               <Icon name="terminal" />
               Shell
@@ -432,7 +433,7 @@ export function Terminals({
                   setDebugging(false);
                   setPicking((was) => !was);
                 }}
-                className={`${btn} -ml-px rounded-l-none border-line !px-0 text-muted ${watching}`}
+                className={`${btn} ${smallTouch} -ml-px rounded-l-none border-line !px-0 text-muted ${watching}`}
               >
                 <Icon name="chevron" className="size-3 rotate-90" />
               </button>
@@ -522,7 +523,7 @@ export function Terminals({
               setDebugging((was) => !was);
             }}
             title={debugAt.refused ?? `Start a debug container in ${identity.name}`}
-            className={`${btn} border-line text-muted ${watching}`}
+            className={`${btn} ${smallTouch} border-line text-muted ${watching}`}
           >
             <Icon name="debug" />
             Debug
@@ -552,7 +553,7 @@ export function Terminals({
           onClick={() => review.mutate({ cluster: identity.cluster, node: identity.name })}
           title={`Open a shell on ${identity.name}`}
           // The third watching control, alongside Logs and Shell.
-          className={`${btn} border-line text-muted ${watching}`}
+          className={`${btn} ${smallTouch} border-line text-muted ${watching}`}
         >
           <Icon name="node" />
           {review.isPending ? 'Checking…' : 'Node shell'}
@@ -649,7 +650,7 @@ export function Terminals({
           // `text-xs` tall (`h-lh`), which is exactly what the word gives its
           // neighbors, so the button is their height whichever of them are
           // present - and it follows the type scale rather than a pinned figure.
-          className={`${btn} border-line text-muted hover:border-claude hover:bg-panel-2 disabled:hover:border-line disabled:hover:bg-transparent`}
+          className={`${btn} ${smallTouch} border-line text-muted hover:border-claude hover:bg-panel-2 disabled:hover:border-line disabled:hover:bg-transparent`}
         >
           <span data-line-box="" className="flex h-lh items-center">
             <Icon name="claude" />

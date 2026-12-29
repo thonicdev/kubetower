@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Failure, Pending, btnSecondary } from '@kubetower/ui';
+import { Failure, Pending, btnSecondary, FilterBox } from '@kubetower/ui';
 
 import { InspectProblem, NO_JDK_TITLE, blocksJcmd, threadDump, type Deadlock, type JavaThread, type ThreadDump as Dump, type ThreadState, asksSignal, type Reach } from './data';
 import { SignalConfirm } from './Signal';
@@ -233,14 +233,13 @@ export function DumpView({ dump }: { dump: Dump }): ReactNode {
             {dump.pid === undefined ? null : <> · pid {dump.pid}</>}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            <input
-              type="search"
-              data-jvm-thread-filter=""
-              aria-label="Filter the threads by name or frame"
-              placeholder="Filter by name or frame…"
-              className="w-64 rounded border border-line bg-panel px-2 py-1 text-xs text-fg"
+            <FilterBox
+              name="threads"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              label="Filter the threads by name or frame"
+              placeholder="Filter by name or frame…"
+              field={{ 'data-jvm-thread-filter': '' }}
+              onChange={setQuery}
             />
             {only === null ? null : (
               <button type="button" className="text-2xs text-accent hover:underline" onClick={() => setOnly(null)}>

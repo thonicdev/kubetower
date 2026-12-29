@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Link } from 'react-router';
-import { CopyButton, Failure, Pill, Tile, focusRing, btnSecondary } from '@kubetower/ui';
+import { CopyButton, Failure, Pill, Tile, TryAgain, focusRing, btnSecondary } from '@kubetower/ui';
 
 import {
   EVIDENCE_WORDS,
@@ -96,13 +96,7 @@ export function ProblemNotice({ error, onRetry, compact = false }: { error: unkn
       <p>{error.message}</p>
       {error.detail === undefined ? null : <p className="text-xs text-muted">{error.detail}</p>}
       {onRetry === undefined || error.kind === 'absent' ? null : (
-        <button
-          type="button"
-          onClick={onRetry}
-          className={`self-start ${btnSecondary}`}
-        >
-          Try again
-        </button>
+        <TryAgain onClick={onRetry} className="self-start" />
       )}
     </div>
   );
@@ -160,14 +154,7 @@ export function Probe({ backend, state, onProbe }: { backend: Backend; state: Pr
   return (
     <span data-probed={stateOf(backend, state)} className="flex flex-col gap-1">
       <ProblemNotice error={state.error} compact />
-      <button
-        type="button"
-        data-probe=""
-        onClick={onProbe}
-        className={`self-start ${btnSecondary}`}
-      >
-        Try again
-      </button>
+      <TryAgain onClick={onProbe} className="self-start" />
     </span>
   );
 }
