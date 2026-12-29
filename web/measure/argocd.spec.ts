@@ -120,3 +120,28 @@ for (const width of [320, 390, 820, 1280]) {
     expect(context.pages()).toHaveLength(1);
   });
 }
+
+/** One application: its resources and the address of its server are read whole, and the page scrolls one way. */
+for (const width of [320, 390, 640, 820, 1280]) {
+  for (const scene of ['extra-argocd-app', 'extra-argocd-app-long']) {
+    test(`at ${String(width)} in the console, ${scene} says its resources and its server whole`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=console-${scene}&welcome=off`);
+      const names = page.locator('#argocd-panel-resources :is([data-resource-list] li, tbody tr):visible');
+      await expect(names).toHaveCount(scene === 'extra-argocd-app' ? 2 : 3);
+      // One of the two forms, and as a table from a desktop's width.
+      await expect(page.locator('#argocd-panel-resources table:visible')).toHaveCount(width >= 820 ? 1 : 0);
+      for (const row of await names.allInnerTexts()) expect(row).toMatch(/Synced|Out ?Of ?Sync/i);
+      expect(await cutText(page)).toEqual([]);
+      expect(await sideways(page)).toBe(0);
+      const past = await page.evaluate(() => {
+        const head = document.querySelector('[data-app-head]') as Element;
+        const edge = head.getBoundingClientRect().right;
+        const out = [...head.querySelectorAll('*')].filter((e) => e.getBoundingClientRect().right > edge).map((e) => e.textContent);
+        const boxes = [...document.querySelectorAll('main *')].filter((e) => e.clientWidth > 0 && e.scrollWidth > e.clientWidth && /auto|scroll|hidden/.test(getComputedStyle(e).overflowX) && !e.matches('.sr-only')).map((e) => (e.textContent ?? '').slice(0, 60));
+        return { out, boxes };
+      });
+      expect(past).toEqual({ out: [], boxes: [] });
+    });
+  }
+}

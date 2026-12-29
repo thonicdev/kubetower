@@ -218,13 +218,18 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
             {app.resources.length === 0 ? (
               <p className="text-sm text-muted">Argo CD reports no resource for this Application.</p>
             ) : (
-              <DataGrid
-                columns={resourceColumns(cluster, healthReported)}
-                rows={rows}
-                rowKey={(r) => `${r.group ?? ''}/${r.kind}/${r.namespace ?? ''}/${r.name}`}
-                label="Resources this Application manages"
-                empty={null}
-              />
+              <div className="@container">
+                <ResourceList columns={resourceColumns(cluster, healthReported)} rows={rows} />
+                <div className="hidden @xl:block">
+                  <DataGrid
+                    columns={resourceColumns(cluster, healthReported)}
+                    rows={rows}
+                    rowKey={resourceKey}
+                    label="Resources this Application manages"
+                    empty={null}
+                  />
+                </div>
+              </div>
             )}
           </section>
           <Events events={app.events ?? []} note={app.eventsNote} />
@@ -292,7 +297,7 @@ function Head({ cluster, app }: { cluster: string; app: ApplicationDetail }): Re
         )}
         {destination === '' ? null : (
           <>
-            <span className="font-mono">{destination}</span>
+            <span className="min-w-0 font-mono wrap-anywhere">{destination}</span>
             {sep}
           </>
         )}
@@ -444,9 +449,9 @@ function OutOfSyncRow({
         </button>
         <span className="text-xs text-muted">{r.kind}</span>
         {to === undefined ? (
-          <span>{text}</span>
+          <span className="min-w-0 wrap-anywhere">{text}</span>
         ) : (
-          <Link to={`${to}?tab=x.argocd.sync`} className={`text-accent hover:underline ${focusRing}`}>
+          <Link to={`${to}?tab=x.argocd.sync`} className={`min-w-0 text-accent wrap-anywhere hover:underline ${focusRing}`}>
             {text}
           </Link>
         )}
@@ -499,6 +504,35 @@ function LastOperation({ op }: { op: Operation }): ReactNode {
         </ul>
       )}
     </section>
+  );
+}
+
+const resourceKey = (r: Resource): string => `${r.group ?? ''}/${r.kind}/${r.namespace ?? ''}/${r.name}`;
+
+/** The table's cells where it has no room for its columns: the name whole on
+ *  its own lines, its kind above it and the rest under it. */
+function ResourceList({ columns, rows }: { columns: readonly GridColumn<Resource>[]; rows: readonly Resource[] }): ReactNode {
+  const under = columns.filter((c) => c.key !== 'kind' && c.key !== 'name');
+  return (
+    <ul aria-label="Resources this Application manages" data-resource-list="" className="flex flex-col divide-y divide-line/50 rounded-lg border border-line @xl:hidden">
+      <Windowed items={rows} more={(button) => <li className="p-2 text-center">{button}</li>}>
+        {(page) =>
+          page.map((r) => (
+            <li key={resourceKey(r)} className="flex flex-col gap-1 px-3 py-2 text-sm">
+              <span className="text-xs text-muted wrap-anywhere">{r.kind}</span>
+              <span className="wrap-anywhere">{columns.find((c) => c.key === 'name')?.cell(r)}</span>
+              <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                {under.map((c) => (
+                  <span key={c.key} className="flex items-center">
+                    {c.cell(r)}
+                  </span>
+                ))}
+              </span>
+            </li>
+          ))
+        }
+      </Windowed>
+    </ul>
   );
 }
 
