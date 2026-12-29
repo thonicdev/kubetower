@@ -220,7 +220,7 @@ function Detail({ cluster, app }: { cluster: string; app: ApplicationDetail }): 
             ) : (
               <div className="@container">
                 <ResourceList columns={resourceColumns(cluster, healthReported)} rows={rows} />
-                <div className="hidden @min-[38rem]:block">
+                <div className="hidden @min-[39rem]:block">
                   <DataGrid
                     columns={resourceColumns(cluster, healthReported)}
                     rows={rows}
@@ -521,7 +521,7 @@ const FINGER_DOWN = `${FINGER} pointer-coarse:[&_a]:after:-top-1.5 pointer-coars
 function ResourceList({ columns, rows }: { columns: readonly GridColumn<Resource>[]; rows: readonly Resource[] }): ReactNode {
   const under = columns.filter((c) => c.key !== 'kind' && c.key !== 'name');
   return (
-    <ul aria-label="Resources this Application manages" data-resource-list="" className="flex flex-col divide-y divide-line/50 rounded-lg border border-line @min-[38rem]:hidden">
+    <ul aria-label="Resources this Application manages" data-resource-list="" className="flex flex-col divide-y divide-line/50 rounded-lg border border-line @min-[39rem]:hidden">
       <Windowed items={rows} more={(button) => <li className="p-2 text-center">{button}</li>}>
         {(page) =>
           page.map((r) => (
