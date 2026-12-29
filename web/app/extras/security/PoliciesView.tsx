@@ -187,7 +187,7 @@ function Namespaces({ overview, ns, onPick }: { overview: PolicyOverview; ns: st
   return (
     <section aria-label="Namespaces" className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel px-3.5 py-3">
       <h2 className="text-sm font-semibold">Namespaces</h2>
-      <ul className="flex max-h-60 flex-col gap-0.5 overflow-y-auto" data-policy-namespaces="">
+      <ul className="flex max-h-60 max-sm:max-h-110 flex-col gap-0.5 overflow-y-auto" data-policy-namespaces="">
         {overview.namespaces.map((x) => (
           <li key={x.namespace}>
             <button
@@ -196,11 +196,11 @@ function Namespaces({ overview, ns, onPick }: { overview: PolicyOverview; ns: st
               aria-pressed={ns === x.namespace}
               onClick={() => onPick(x.namespace)}
               title={`${x.namespace}\n${policyHint(x.counts)}`}
-              className={`flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-xs ${ns === x.namespace ? 'bg-panel-2 ring-1 ring-accent' : 'hover:bg-panel-2'} ${focusRing}`}
+              className={`flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-xs max-sm:flex-wrap max-sm:gap-y-0.5 ${ns === x.namespace ? 'bg-panel-2 ring-1 ring-accent' : 'hover:bg-panel-2'} ${focusRing}`}
             >
-              <span className="w-56 shrink-0 truncate">{x.namespace}</span>
+              <span className="max-sm:w-full max-sm:wrap-anywhere sm:w-56 sm:shrink-0 sm:truncate">{x.namespace}</span>
               <PolicyBar counts={x.counts} scale={scaleOf(policyTotal(x.counts), max)} />
-              <span className="w-28">
+              <span className="w-28 max-sm:w-auto max-sm:min-w-16">
                 <OutcomeCounts counts={x.counts} />
               </span>
               <span className="w-10 text-right text-muted tabular-nums" title={`${n(x.resources)} resources`}>

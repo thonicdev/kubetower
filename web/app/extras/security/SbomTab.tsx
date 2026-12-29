@@ -226,9 +226,9 @@ function Licenses({ licenses, total, picked, onPick }: { licenses: readonly Tall
               aria-pressed={picked === l.name}
               onClick={() => onPick(l.name)}
               title={`${l.name === '' ? 'No license named' : l.name}: ${n(l.count)} of ${n(total)}`}
-              className={`flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-xs ${picked === l.name ? 'bg-panel-2 ring-1 ring-accent' : 'hover:bg-panel-2'} ${focusRing}`}
+              className={`flex w-full items-center gap-2 rounded px-1.5 py-0.5 text-left text-xs max-sm:flex-wrap max-sm:gap-y-0.5 ${picked === l.name ? 'bg-panel-2 ring-1 ring-accent' : 'hover:bg-panel-2'} ${focusRing}`}
             >
-              <span className="w-56 shrink-0 truncate">{l.name === '' ? '—' : l.name}</span>
+              <span className="max-sm:w-full max-sm:wrap-anywhere sm:w-56 sm:shrink-0 sm:truncate">{l.name === '' ? '—' : l.name}</span>
               <span className="flex h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-white/5">
                 <span className="h-full bg-accent" style={{ width: `${String((l.count / max) * 100)}%` }} />
               </span>

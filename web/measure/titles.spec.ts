@@ -33,10 +33,6 @@ const PAGES = [
 
 const SCENES = [...PAGES, 'console-kubecron-job', 'console-kubecron-log', 'extra-cnpg-table-page', 'custom-extras-narrowed'];
 
-/** Wider than the narrowest phone whatever their title is: Security Center by
- *  its views, a workload by its tabs and severities. */
-const WIDE = /^console-extra-security/;
-
 const SHARED = { size: '18px', weight: '500', muted: false, cut: false };
 
 async function look(page: Page): Promise<typeof SHARED> {
@@ -56,7 +52,7 @@ for (const width of [320, 1280]) {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/?scene=${scene}`);
       expect(await look(page)).toEqual(SHARED);
-      if (width !== 320 || !WIDE.test(scene)) expect(await sideways(page)).toBe(0);
+      expect(await sideways(page)).toBe(0);
     });
   }
 }
