@@ -87,6 +87,27 @@ async function openSql(): Promise<HTMLTextAreaElement> {
   });
 }
 
+describe("a table window's cell", () => {
+  it('is copied over plain HTTP, where the page is given no clipboard, and says so', async () => {
+    vi.stubGlobal('isSecureContext', false);
+    expect(navigator.clipboard).toBeUndefined();
+    let written: string | undefined;
+    Object.defineProperty(document, 'execCommand', { value: () => { written = document.querySelector<HTMLTextAreaElement>('body > textarea')?.value; return true; }, configurable: true });
+    stub(OK);
+    mount();
+    fireEvent.click(await waitFor(() => {
+      const found = document.querySelector('[data-cell="0:1"]');
+      expect(found).not.toBeNull();
+      return found as Element;
+    }));
+    const copy = document.querySelector('[data-cell-detail] [data-copy-state]') as HTMLElement;
+    fireEvent.click(copy);
+    expect(written).toBe('a');
+    expect(copy.getAttribute('aria-label')).toBe('Copied.');
+    Reflect.deleteProperty(document, 'execCommand');
+  });
+});
+
 describe("a table window's SQL tab", () => {
   it('asks nothing of the statement route until the SQL tab opens, then checks with a GET', async () => {
     stub(OK);
