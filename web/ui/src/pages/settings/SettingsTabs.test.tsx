@@ -256,9 +256,9 @@ describe('an old address of Settings', () => {
       go[ABOVE]?.();
       await act(() => new Promise((done) => setTimeout(done, 50)));
       expect(shown).not.toHaveBeenCalled();
-      // Asked for again, the columns are brought again.
-      await router.navigate('/settings/general');
-      await router.navigate('/settings/columns');
+      // Asked for again, on the page still open, the columns are brought again.
+      await act(() => router.navigate('/settings/general'));
+      await act(() => router.navigate('/settings/general#columns'));
       await waitFor(() => {
         expect(shown).toHaveBeenCalledWith('columns');
       });
@@ -280,26 +280,20 @@ describe('an old address of Settings', () => {
     });
   });
 
-  it('does not bring the columns again where the card is drawn anew, a second after they were read', async () => {
-    vi.useFakeTimers({ shouldAdvanceTime: true });
-    try {
-      serve();
-      const { router } = mountApp('/settings/columns');
-      await columnsRead();
-      await vi.advanceTimersByTimeAsync(2_000);
-      shown.mockClear();
-      // Left and come back to, by the same entry of the history.
-      await router.navigate('/settings/audit');
-      await waitFor(() => {
-        expect(document.querySelector('[data-columns-kind="pods"]')).toBeNull();
-      });
-      await router.navigate(-1);
-      await columnsRead();
-      await vi.advanceTimersByTimeAsync(2_000);
-      expect(shown).not.toHaveBeenCalled();
-    } finally {
-      vi.useRealTimers();
-    }
+  it('brings the columns again on the way back to them', async () => {
+    serve();
+    const { router } = mountApp('/settings/columns');
+    await columnsRead();
+    fireEvent(document.body, new MouseEvent('pointerdown', { bubbles: true }));
+    await router.navigate('/settings/audit');
+    await waitFor(() => {
+      expect(document.querySelector('[data-columns-kind="pods"]')).toBeNull();
+    });
+    shown.mockClear();
+    await router.navigate(-1);
+    await waitFor(() => {
+      expect(shown).toHaveBeenCalledWith('columns');
+    });
   });
 
   it('leaves the page alone while a read fails each time', async () => {
