@@ -92,7 +92,7 @@ function List({ d }: { d: Rules }): ReactNode {
         picked={show === 'all' ? '' : show}
         onPick={setShow}
         parts={[
-          { key: 'denied', level: 'off', label: 'Denied', count: rules('denied') },
+          { key: 'denied', icon: 'lock', label: 'Denied', count: rules('denied') },
           ...(marked ? [{ key: 'undeclared', level: 'warn' as const, label: 'Not declared', count: rules('undeclared') }] : []),
         ]}
       />

@@ -26,7 +26,7 @@ let client: QueryClient;
 let router: ReturnType<typeof createMemoryRouter>;
 
 /** Draws the page at `path`, its routes answered from `answers`; a Response is
- *  answered as it is. */
+ *  answered as it is, and a promise once it is kept. */
 function draw(path: string, answers: Readonly<Record<string, unknown>> = kafkaAnswers('demo')): Asked[] {
   const asked: Asked[] = [];
   vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) => {
@@ -34,6 +34,7 @@ function draw(path: string, answers: Readonly<Record<string, unknown>> = kafkaAn
     asked.push({ method: init?.method ?? 'GET', path: url, body: typeof init?.body === 'string' ? init.body : undefined });
     const answer = answers[url];
     if (answer instanceof Response) return Promise.resolve(answer.clone());
+    if (answer instanceof Promise) return answer.then(json);
     return Promise.resolve(answer === undefined ? json({ code: 'not_found', message: 'nothing here' }, 404) : json(answer));
   });
   router = createMemoryRouter(
@@ -598,6 +599,45 @@ describe('one Kafka cluster', () => {
     await waitFor(() => expect(asked).toHaveLength(2));
     await waitFor(() => expect(refresh().disabled).toBe(false));
     expect(asked.map((a) => a.path).sort()).toEqual([`${EVENTS}/acls`, `${EVENTS}/brokers`]);
+  });
+
+  it('does not read a tab that was closed for the topics, which have no read of their own', async () => {
+    const asked = draw('/clusters/shop/events?tab=groups');
+    await drawn('[data-group]');
+    fireEvent.click(document.querySelector('[data-tab="topics"]') as Element);
+    await drawn('[data-topic]');
+    const refresh = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' });
+    await waitFor(() => expect(refresh().disabled).toBe(false));
+    asked.length = 0;
+    fireEvent.click(refresh());
+    await waitFor(() => expect(asked).not.toHaveLength(0));
+    await waitFor(() => expect(refresh().disabled).toBe(false));
+    expect(asked.map((a) => a.path)).toEqual([`${EVENTS}/brokers`]);
+  });
+
+  it.each([
+    ['cluster', '/clusters/shop/events?tab=groups', `${EVENTS}/brokers`],
+    ['topic', '/clusters/shop/events/topics/invoice.created?tab=groups', `${EVENTS}/topic`],
+  ])('keeps the Refresh of a %s busy until its tab is read too', async (_, path, page) => {
+    const answers: Record<string, unknown> = { ...kafkaAnswers('demo') };
+    const groups = answers[`${EVENTS}/groups`];
+    const asked = draw(path, answers);
+    await drawn('[data-group]');
+    const refresh = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' });
+    await waitFor(() => expect(refresh().disabled).toBe(false));
+    let keep: (v: unknown) => void = () => undefined;
+    answers[`${EVENTS}/groups`] = new Promise((done) => (keep = done));
+    asked.length = 0;
+    fireEvent.click(refresh());
+    await waitFor(() => expect(asked).toHaveLength(2));
+    await waitFor(() => expect(client.isFetching()).toBe(1));
+    expect(asked.map((a) => a.path)).toContain(page);
+    expect(refresh().disabled).toBe(true);
+    await act(async () => {
+      keep(groups);
+      await Promise.resolve();
+    });
+    await waitFor(() => expect(refresh().disabled).toBe(false));
   });
 
   it.each([
@@ -1170,6 +1210,21 @@ describe('a cluster whose listeners ask for credentials', () => {
     fireEvent.change(pick() as Element, { target: { value: 'nightly-export' } });
     await drawn('[data-topic]');
     expect(bodies(asked)).toEqual(['{"user":"nightly-export"}']);
+  });
+
+  it('is who the page and its open tab are read again as', async () => {
+    const asked = draw('/clusters/shop/events?tab=groups&user=nightly-export', kafkaLockedAnswers('demo', 3));
+    await drawn('[data-group]');
+    const refresh = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' });
+    await waitFor(() => expect(refresh().disabled).toBe(false));
+    asked.length = 0;
+    fireEvent.click(refresh());
+    await waitFor(() => expect(asked).toHaveLength(2));
+    await waitFor(() => expect(refresh().disabled).toBe(false));
+    expect(asked.map((a) => [a.path, a.body]).sort()).toEqual([
+      [`${EVENTS}/brokers`, '{"user":"nightly-export"}'],
+      [`${EVENTS}/groups`, '{"user":"nightly-export"}'],
+    ]);
   });
 
   it('names the Secret that was refused, and leaves another to be picked', async () => {
