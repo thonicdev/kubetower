@@ -554,14 +554,14 @@ export function Keys({
               onPick={setView}
             />
             {shown === 'tree' ? (
-              <>
+              <span className="flex shrink-0 gap-2 whitespace-nowrap" data-folds="">
                 <button type="button" onClick={() => setOpen(new Set(folderPaths(tree)))} className={`text-muted hover:text-fg ${focusRing}`}>
                   expand all
                 </button>
                 <button type="button" onClick={() => setOpen(new Set())} className={`text-muted hover:text-fg ${focusRing}`}>
                   collapse all
                 </button>
-              </>
+              </span>
             ) : null}
             <span className="flex-1" />
             <Exports
