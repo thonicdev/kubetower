@@ -78,7 +78,6 @@ describe('the way back of a Kafka page', () => {
   it.each(pages)('gives back what %s was opened from, with its filter', async (_, path) => {
     draw('?q=event');
     await act(() => router.navigate(`/c/demo/x/kafka${path}`));
-    // The answer brings a head of its own, and its arrow with it.
     await drawn('[aria-busy="false"]:is([data-kafka-cluster], [data-kafka-topic], [data-kafka-group])');
     fireEvent.click(await back());
     await waitFor(() => expect(here()).toBe('/c/demo/x/kafka?q=event'));
@@ -94,6 +93,15 @@ describe('the way back of a Kafka page', () => {
     expect(screen.getAllByRole('link', { name: 'Back' })).toHaveLength(1);
     await drawn('[aria-busy="false"]');
     expect(screen.getAllByRole('link', { name: 'Back' })).toHaveLength(1);
+  });
+
+  it('keeps the keyboard when the answer of a cluster comes', async () => {
+    draw('/clusters/shop/events');
+    const arrow = screen.getByRole('link', { name: 'Back' });
+    expect(document.querySelector('[data-health]')).toBeNull();
+    arrow.focus();
+    await drawn('[data-health]');
+    expect(document.activeElement).toBe(arrow);
   });
 
   it('goes from one group to the one before, whose own way back is still the list', async () => {
