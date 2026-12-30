@@ -344,6 +344,7 @@ export const pendingDeploymentCells = (cluster: string): Readonly<Record<string,
 const SCALERS: Readonly<Record<string, Scaler>> = {
   coming: { state: 'coming', by: 'cluster-autoscaler', at: at(MINUTE), targets: [{ name: 'node-pool-b', from: 3, to: 4, max: 10 }] },
   karpenter: { state: 'coming', by: 'Karpenter', at: at(MINUTE), targets: [{ name: 'general-7xk2p' }] },
+  chosen: { state: 'chosen', by: 'Karpenter', at: at(MINUTE), targets: [{ name: 'node-pool-b5' }] },
   many: {
     state: 'no', by: 'Karpenter', at: at(MINUTE),
     reasons: [
