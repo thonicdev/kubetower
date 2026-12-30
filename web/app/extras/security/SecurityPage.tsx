@@ -1,5 +1,5 @@
 import { keepPreviousData, useIsFetching, useQuery, useQueryClient } from '@tanstack/react-query';
-import { memo, useMemo, useState, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import {
   Failure,
@@ -19,6 +19,10 @@ import {
   Tabs,
   tabPanel,
   FilterBox,
+  PhoneList,
+  PhoneRow,
+  usePhone,
+  Breakable,
 } from '@kubetower/ui';
 
 import {
@@ -45,7 +49,7 @@ import { ComplianceView } from './ComplianceView';
 import { PoliciesView } from './PoliciesView';
 import { policiesQuery } from './policyData';
 import { Install } from './Install';
-import { Pager, SEV, SevBar, SevCounts, SourcePills, hint, scaleOf } from './parts';
+import { Pager, SEV, SevBar, SevCounts, SevLine, SourcePills, hint, scaleOf } from './parts';
 import { ComponentsCell, SignatureCell, supplySources } from './SbomCells';
 
 /**
@@ -353,7 +357,9 @@ function BarRow({
         pressed ? 'bg-panel-2 ring-1 ring-accent' : 'hover:bg-panel-2'
       } ${focusRing}`}
     >
-      <span className="max-sm:w-full max-sm:wrap-anywhere sm:w-56 sm:shrink-0 sm:truncate" title={label}>{label}</span>
+      <span className="max-sm:w-full max-sm:wrap-anywhere sm:w-56 sm:shrink-0 sm:truncate" title={label}>
+        <Breakable text={label} />
+      </span>
       <SevBar counts={counts} scale={scale} />
       <span className="flex gap-1.5 tabular-nums max-sm:min-w-12 max-sm:justify-end">
         <span className={counts.critical === 0 ? 'text-muted/50' : SEV.critical.text}>{n(counts.critical)}</span>
@@ -403,6 +409,8 @@ function ConfigCell({ audited, checks, failed }: { audited: boolean; checks: Cou
 
 /** The table, one page at a time; remounted (page 1) whenever a filter moves. */
 function WorkloadTable({ rows, cluster, read }: { rows: readonly Workload[]; cluster: string; read: string }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const [at, setAt] = useState(0);
   const { rows: shown, page, pages } = useMemo(() => pageOf(rows, at), [rows, at]);
   const max = useMemo(() => Math.max(0, ...shown.map((w) => severity(w.counts))), [shown]);
@@ -414,42 +422,133 @@ function WorkloadTable({ rows, cluster, read }: { rows: readonly Workload[]; clu
       {/* The table's own width decides which columns show: a narrow one drops
           the namespace, the image and the scan's age, which the workload's
           title still carries, and narrows the severity bar. */}
-      <div className="@container min-w-0 overflow-x-auto">
-        <table className={`${TABLE} w-full`} data-workloads="">
-          <thead>
-            <tr className={HEAD_ROW}>
-              <th className={`${headCell()} ${WIDE} w-28`}>Namespace</th>
-              <th className={headCell()}>Workload</th>
-              <th className={`${headCell()} ${WIDER}`}>Image</th>
-              <th className={`${headCell()} w-28 @6xl:w-40`}>Severity</th>
-              <th className={`${headCell()} w-40 text-right`} title="Critical · High · Medium · Low">
-                C · H · M · L
-              </th>
-              <th className={`${headCell()} w-16`}>Config</th>
-              <th className={`${headCell()} w-16`}>Secrets</th>
-              <th className={`${headCell()} w-20`}>Exposed</th>
-              <th className={`${headCell()} ${ROOM} w-20`}>Signature</th>
-              <th className={`${headCell()} ${ROOM} w-24 text-right`}>Components</th>
-              <th className={`${headCell()} ${WIDE} w-16 text-right`}>Scan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((w) => (
-              <WorkloadRow
-                key={`${w.namespace}/${w.kind}/${w.name}`}
-                w={w}
-                cluster={cluster}
-                read={read}
-                max={max}
-                checks={config.data?.[configKey(w)]}
-                checksFailed={config.isError}
-              />
-            ))}
-          </tbody>
-        </table>
+      <div ref={listRef} className="min-w-0">
+        {phone ? (
+          <WorkloadList rows={shown} cluster={cluster} read={read} max={max} config={config.data} configFailed={config.isError} />
+        ) : (
+          <div className="@container min-w-0 overflow-x-auto">
+            <table className={`${TABLE} w-full`} data-workloads="">
+              <thead>
+                <tr className={HEAD_ROW}>
+                  <th className={`${headCell()} ${WIDE} w-28`}>Namespace</th>
+                  <th className={headCell()}>Workload</th>
+                  <th className={`${headCell()} ${WIDER}`}>Image</th>
+                  <th className={`${headCell()} w-28 @6xl:w-40`}>Severity</th>
+                  <th className={`${headCell()} w-40 text-right`} title="Critical · High · Medium · Low">
+                    C · H · M · L
+                  </th>
+                  <th className={`${headCell()} w-16`}>Config</th>
+                  <th className={`${headCell()} w-16`}>Secrets</th>
+                  <th className={`${headCell()} w-20`}>Exposed</th>
+                  <th className={`${headCell()} ${ROOM} w-20`}>Signature</th>
+                  <th className={`${headCell()} ${ROOM} w-24 text-right`}>Components</th>
+                  <th className={`${headCell()} ${WIDE} w-16 text-right`}>Scan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((w) => (
+                  <WorkloadRow
+                    key={`${w.namespace}/${w.kind}/${w.name}`}
+                    w={w}
+                    cluster={cluster}
+                    read={read}
+                    max={max}
+                    checks={config.data?.[configKey(w)]}
+                    checksFailed={config.isError}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
       <Pager page={page} pages={pages} count={rows.length} onPage={setAt} />
     </>
+  );
+}
+
+/** The workloads on a phone. */
+function WorkloadList({
+  rows,
+  cluster,
+  read,
+  max,
+  config,
+  configFailed,
+}: {
+  rows: readonly Workload[];
+  cluster: string;
+  read: string;
+  max: number;
+  config: Readonly<Record<string, Counts | null>> | undefined;
+  configFailed: boolean;
+}): ReactNode {
+  return (
+    <PhoneList label="Workloads" bare>
+      {rows.map((w) => (
+        <PhoneRow
+          bare
+          key={`${w.namespace}/${w.kind}/${w.name}`}
+          rowKey={`${w.namespace}/${w.kind}/${w.name}`}
+          data-workload-row={`${w.namespace}/${w.kind}/${w.name}`}
+          name={
+            <Link to={workloadHref(cluster, w)} title={w.images.join('\n')} className={`text-accent hover:underline ${focusRing}`}>
+              <span className="text-muted">{w.kind}/</span>
+              <wbr />
+              {w.name}
+            </Link>
+          }
+          end={
+            w.exposed ? (
+              <span data-exposed="" className="rounded-full border border-warn/50 px-1.5 text-2xs text-warn" title={w.exposure}>
+                Exposed
+              </span>
+            ) : null
+          }
+        >
+          {w.scanned === undefined ? (
+            <span data-unscanned="" className="text-muted" title="No vulnerability report covers this workload">
+              Not scanned
+            </span>
+          ) : total(w.counts) === 0 ? (
+            <span data-clean="" className="text-ok">
+              Clean
+            </span>
+          ) : (
+            <SevLine counts={w.counts} scale={scaleOf(severity(w.counts), max)} />
+          )}
+          <span className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 text-muted">
+            <span className="min-w-0 wrap-anywhere">{w.namespace}</span>
+            <span>
+              Config <ConfigCell audited={w.config !== null} checks={config?.[configKey(w)]} failed={configFailed} />
+            </span>
+            <span>
+              Secrets <SecretsCell secrets={w.secrets} />
+            </span>
+            {w.signature?.verdict === undefined ? null : (
+              <span>
+                Signature <SignatureCell signature={w.signature} />
+              </span>
+            )}
+            {w.scanned === undefined ? null : (
+              <span className="ml-auto" title={w.scanned}>
+                {ago(w.scanned, read)}
+              </span>
+            )}
+          </span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
+function SecretsCell({ secrets }: { secrets: number | null }): ReactNode {
+  return secrets === null ? (
+    <span className="text-muted" title="No exposed-secret report">
+      —
+    </span>
+  ) : (
+    <span className={secrets > 0 ? 'text-bad' : 'text-muted'}>{n(secrets)}</span>
   );
 }
 
@@ -482,7 +581,7 @@ const WorkloadRow = memo(function WorkloadRow({
   const sum = total(w.counts);
   const first = w.images[0] ?? '';
   return (
-    <tr data-workload-row={`${w.namespace}/${w.kind}/${w.name}`} className={`${ROW} cursor-pointer hover:bg-panel-2`} onClick={() => void navigate(href)}>
+    <tr data-row-key={`${w.namespace}/${w.kind}/${w.name}`} data-workload-row={`${w.namespace}/${w.kind}/${w.name}`} className={`${ROW} cursor-pointer hover:bg-panel-2`} onClick={() => void navigate(href)}>
       <td className={`${bodyCell(true)} ${WIDE} text-muted`}>{w.namespace}</td>
       <td className={`${bodyCell(true)} max-w-44 truncate @3xl:max-w-56 @4xl:max-w-72 @wide:max-w-56 @7xl:max-w-64`}>
         <Link
@@ -522,13 +621,7 @@ const WorkloadRow = memo(function WorkloadRow({
         <ConfigCell audited={w.config !== null} checks={checks} failed={checksFailed} />
       </td>
       <td className={`${bodyCell(true)} text-xs tabular-nums`}>
-        {w.secrets === null ? (
-          <span className="text-muted" title="No exposed-secret report">
-            —
-          </span>
-        ) : (
-          <span className={w.secrets > 0 ? 'text-bad' : 'text-muted'}>{n(w.secrets)}</span>
-        )}
+        <SecretsCell secrets={w.secrets} />
       </td>
       <td className={`${bodyCell(true)} text-xs`}>
         {w.exposed ? (

@@ -72,6 +72,18 @@ export function SevCounts({ counts }: { counts: Counts }): ReactNode {
   );
 }
 
+/** The bar and its counts on one line, for a list with no column of each. */
+export function SevLine({ counts, scale }: { counts: Counts; scale: number }): ReactNode {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <SevBar counts={counts} scale={scale} />
+      <span className="max-w-full shrink-0 [&>span]:flex-wrap [&>span]:justify-end">
+        <SevCounts counts={counts} />
+      </span>
+    </span>
+  );
+}
+
 /** A severity as a small outlined chip. */
 export function SevChip({ severity }: { severity: string }): ReactNode {
   const l = levelOf(severity);

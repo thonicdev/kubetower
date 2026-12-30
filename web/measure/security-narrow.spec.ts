@@ -5,10 +5,10 @@ import { sideways } from './sideways';
  * their names whole and their counts in sight, and a workload's name is read whole over its buttons. */
 const PAGES = [
   { scene: 'security', ready: '[data-namespaces] button', lists: ['[data-namespaces]', '[data-images]'] },
-  { scene: 'security-rbac', ready: 'main table', lists: [] },
+  { scene: 'security-rbac', ready: '[data-finding]', lists: [] },
   { scene: 'security-policies', ready: '[data-policy-namespaces] button', lists: ['[data-policy-namespaces]'] },
   { scene: 'security-compliance', ready: '[role="tabpanel"]', lists: [] },
-  { scene: 'security-workload', ready: '[data-cves]', lists: [] },
+  { scene: 'security-workload', ready: '[data-cve-row]', lists: [] },
   { scene: 'security-sbom', ready: '[data-licenses] button', lists: ['[data-licenses]'] },
 ] as const;
 

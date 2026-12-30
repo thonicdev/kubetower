@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { Failure, HEAD_ROW, ROW, TABLE, bodyCell, focusRing, headCell } from '@kubetower/ui';
+import { Failure, HEAD_ROW, ROW, TABLE, bodyCell, focusRing, headCell, PhoneList, PhoneRow, usePhone, Breakable } from '@kubetower/ui';
 
 import { ago, findingsQuery, n, pageOf, total, type Counts, type FindingRow, type Source } from './data';
-import { Pager, SevBar, SevCounts, scaleOf, sourceLabel, sourceState, tabLook } from './parts';
+import { Pager, SevBar, SevCounts, SevLine, scaleOf, sourceLabel, sourceState, tabLook } from './parts';
 
 const severity = (c: Counts) => c.critical + c.high + c.medium + c.low;
 
@@ -104,7 +104,53 @@ function KindChip({ source, count, pressed, onPress }: { source: Source; count: 
 /** Where the image and the scan's age have no column, they are under the object. */
 const ROOM = 'hidden @wide:table-cell';
 
+/** The reports on a phone. */
+function FindingList({ rows, max, read }: { rows: readonly FindingRow[]; max: number; read: string }): ReactNode {
+  return (
+    <PhoneList label="Reports" bare>
+      {rows.map((r, i) => (
+        <PhoneRow
+          bare
+          key={`${r.source}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`}
+          rowKey={`${r.source}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`}
+          data-finding={`${r.source}/${r.kind}/${r.name}`}
+          name={
+            <>
+              {r.kind === '' ? null : (
+                <>
+                  <span className="text-muted">{r.kind}/</span>
+                  <wbr />
+                </>
+              )}
+              {r.namespace === undefined || r.namespace === '' ? null : (
+                <>
+                  <span className="text-muted">{r.namespace}/</span>
+                  <wbr />
+                </>
+              )}
+              <Breakable text={r.name} />
+            </>
+          }
+        >
+          {total(r.counts) === 0 ? (
+            <span data-clean="" className="text-ok">
+              Clean
+            </span>
+          ) : (
+            <SevLine counts={r.counts} scale={scaleOf(severity(r.counts), max)} />
+          )}
+          <span className="wrap-anywhere text-muted">
+            <Breakable text={[sourceLabel(r.source), r.image, r.scanned === undefined ? undefined : ago(r.scanned, read)].filter((x) => x !== undefined && x !== '').join(' · ')} />
+          </span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
 function FindingTable({ rows, read }: { rows: readonly FindingRow[]; read: string }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const [at, setAt] = useState(0);
   const { rows: shown, page, pages } = useMemo(() => pageOf(rows, at), [rows, at]);
   const max = useMemo(() => Math.max(0, ...shown.map((r) => severity(r.counts))), [shown]);
@@ -112,58 +158,64 @@ function FindingTable({ rows, read }: { rows: readonly FindingRow[]; read: strin
   if (rows.length === 0) return <p className="text-xs text-muted" data-none="">None</p>;
   return (
     <>
-      <div className="@container min-w-0 overflow-x-auto">
-        <table className={`${TABLE} w-full`} data-findings="">
-          <thead>
-            <tr className={HEAD_ROW}>
-              <th className={`${headCell()} w-28`}>Report</th>
-              <th className={headCell()}>Object</th>
-              {images ? <th className={`${headCell()} ${ROOM}`}>Image</th> : null}
-              <th className={`${headCell()} w-40`}>Severity</th>
-              <th className={`${headCell()} w-40 text-right`} title="Critical · High · Medium · Low">
-                C · H · M · L
-              </th>
-              <th className={`${headCell()} ${ROOM} w-16 text-right`}>Scan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {shown.map((r, i) => (
-              <tr key={`${r.source}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} className={ROW} data-finding={`${r.source}/${r.kind}/${r.name}`}>
-                <td className={`${bodyCell(true)} text-xs text-muted`}>{sourceLabel(r.source)}</td>
-                <td className={`${bodyCell(true)} max-w-72 truncate @wide:max-w-96`} title={[r.kind, r.namespace, r.name].filter((x) => x !== undefined && x !== '').join('/')}>
-                  {r.kind === '' ? null : <span className="text-muted">{r.kind}/</span>}
-                  {r.namespace === undefined || r.namespace === '' ? null : <span className="text-muted">{r.namespace}/</span>}
-                  {r.name}
-                  {(r.image === undefined || r.image === '') && r.scanned === undefined ? null : (
-                    <span data-under="" className="block truncate text-2xs text-muted @wide:hidden">
-                      {[r.image, r.scanned === undefined ? undefined : ago(r.scanned, read)].filter((x) => x !== undefined && x !== '').join(' · ')}
-                    </span>
-                  )}
-                </td>
-                {images ? (
-                  <td className={`${bodyCell(true)} ${ROOM} max-w-72 truncate text-xs`} title={r.image}>
-                    {r.image ?? ''}
-                  </td>
-                ) : null}
-                <td className={bodyCell(true)}>
-                  {total(r.counts) === 0 ? (
-                    <span data-clean="" className="text-xs text-ok">
-                      Clean
-                    </span>
-                  ) : (
-                    <SevBar counts={r.counts} scale={scaleOf(severity(r.counts), max)} />
-                  )}
-                </td>
-                <td className={`${bodyCell(true)} text-right text-xs`}>
-                  <SevCounts counts={r.counts} />
-                </td>
-                <td className={`${bodyCell(true)} ${ROOM} text-right text-xs text-muted tabular-nums`} title={r.scanned}>
-                  {r.scanned === undefined ? '—' : ago(r.scanned, read)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div ref={listRef} className="min-w-0">
+        {phone ? (
+          <FindingList rows={shown} max={max} read={read} />
+        ) : (
+          <div className="@container min-w-0 overflow-x-auto">
+            <table className={`${TABLE} w-full`} data-findings="">
+              <thead>
+                <tr className={HEAD_ROW}>
+                  <th className={`${headCell()} w-28`}>Report</th>
+                  <th className={headCell()}>Object</th>
+                  {images ? <th className={`${headCell()} ${ROOM}`}>Image</th> : null}
+                  <th className={`${headCell()} w-40`}>Severity</th>
+                  <th className={`${headCell()} w-40 text-right`} title="Critical · High · Medium · Low">
+                    C · H · M · L
+                  </th>
+                  <th className={`${headCell()} ${ROOM} w-16 text-right`}>Scan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {shown.map((r, i) => (
+                  <tr key={`${r.source}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} data-row-key={`${r.source}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} className={ROW} data-finding={`${r.source}/${r.kind}/${r.name}`}>
+                    <td className={`${bodyCell(true)} text-xs text-muted`}>{sourceLabel(r.source)}</td>
+                    <td className={`${bodyCell(true)} max-w-72 truncate @wide:max-w-96`} title={[r.kind, r.namespace, r.name].filter((x) => x !== undefined && x !== '').join('/')}>
+                      {r.kind === '' ? null : <span className="text-muted">{r.kind}/</span>}
+                      {r.namespace === undefined || r.namespace === '' ? null : <span className="text-muted">{r.namespace}/</span>}
+                      {r.name}
+                      {(r.image === undefined || r.image === '') && r.scanned === undefined ? null : (
+                        <span data-under="" className="block truncate text-2xs text-muted @wide:hidden">
+                          {[r.image, r.scanned === undefined ? undefined : ago(r.scanned, read)].filter((x) => x !== undefined && x !== '').join(' · ')}
+                        </span>
+                      )}
+                    </td>
+                    {images ? (
+                      <td className={`${bodyCell(true)} ${ROOM} max-w-72 truncate text-xs`} title={r.image}>
+                        {r.image ?? ''}
+                      </td>
+                    ) : null}
+                    <td className={bodyCell(true)}>
+                      {total(r.counts) === 0 ? (
+                        <span data-clean="" className="text-xs text-ok">
+                          Clean
+                        </span>
+                      ) : (
+                        <SevBar counts={r.counts} scale={scaleOf(severity(r.counts), max)} />
+                      )}
+                    </td>
+                    <td className={`${bodyCell(true)} text-right text-xs`}>
+                      <SevCounts counts={r.counts} />
+                    </td>
+                    <td className={`${bodyCell(true)} ${ROOM} text-right text-xs text-muted tabular-nums`} title={r.scanned}>
+                      {r.scanned === undefined ? '—' : ago(r.scanned, read)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
       <Pager page={page} pages={pages} count={rows.length} onPage={setAt} />
     </>

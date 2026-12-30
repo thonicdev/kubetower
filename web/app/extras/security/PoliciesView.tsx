@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { WayBack, Failure, HEAD_ROW, PageHeader, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, useUrlParameter, FilterBox } from '@kubetower/ui';
+import { WayBack, Failure, HEAD_ROW, PageHeader, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, useUrlParameter, FilterBox, PhoneList, PhoneRow, usePhone, Breakable } from '@kubetower/ui';
 
 import { n, pageOf, workloadHref } from './data';
 import { Pager, SEV, SevChip, SourcePills } from './parts';
@@ -230,7 +230,41 @@ function ModeChip({ mode }: { mode: string }): ReactNode {
   return <span className={`rounded-full border px-1.5 text-2xs ${lets ? 'border-warn/50 text-warn' : 'border-line text-muted'}`}>{mode}</span>;
 }
 
+/** The policies on a phone. */
+function PolicyList({ rows }: { rows: readonly PolicyRow[] }): ReactNode {
+  return (
+    <PhoneList label="Policies" bare>
+      {rows.map((p) => (
+        <PhoneRow
+          bare
+          key={`${p.engine}/${p.name}`}
+          rowKey={`${p.engine}/${p.name}`}
+          data-policy-row={`${p.engine}/${p.name}`}
+          name={
+            <Link to={`?view=policies&policy=${encodeURIComponent(`${p.engine}/${p.name}`)}`} className={`text-accent hover:underline ${focusRing}`} title={p.kind}>
+              {p.name}
+            </Link>
+          }
+          end={<OutcomeCounts counts={p.counts} />}
+        >
+          <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-muted">
+            <EngineChip engine={p.engine} />
+            <ModeChip mode={p.mode} />
+            {p.severity === undefined || p.severity === '' ? null : <SevChip severity={p.severity} />}
+            {p.category === undefined || p.category === '' ? null : <span>{p.category}</span>}
+            <span className="ml-auto tabular-nums">
+              {n(p.resources)} {p.resources === 1 ? 'resource' : 'resources'}
+            </span>
+          </span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
 function Policies({ rows, total }: { rows: readonly PolicyRow[]; total: number }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const cut = total > rows.length;
   const [at, setAt] = useState(0);
   const { rows: shown, page, pages } = useMemo(() => pageOf(rows, at), [rows, at]);
@@ -246,50 +280,56 @@ function Policies({ rows, total }: { rows: readonly PolicyRow[]; total: number }
         </p>
       ) : (
         <>
-          <div className="min-w-0 overflow-x-auto">
-            <table className={`${TABLE} w-full`} data-policy-table="">
-              <thead>
-                <tr className={HEAD_ROW}>
-                  <th className={`${headCell()} w-24`}>Engine</th>
-                  <th className={headCell()}>Policy</th>
-                  <th className={`${headCell()} w-20`}>Mode</th>
-                  <th className={headCell()}>Category</th>
-                  <th className={`${headCell()} w-24`}>Severity</th>
-                  <th className={`${headCell()} w-28 text-right`} title="Fail · Error · Warn">
-                    F · E · W
-                  </th>
-                  <th className={`${headCell()} w-20 text-right`}>Resources</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((p) => (
-                  <tr key={`${p.engine}/${p.name}`} className={`${ROW} hover:bg-panel-2`} data-policy-row={`${p.engine}/${p.name}`}>
-                    <td className={bodyCell(true)}>
-                      <EngineChip engine={p.engine} />
-                    </td>
-                    <td className={bodyCell(true)}>
-                      <Link to={`?view=policies&policy=${encodeURIComponent(`${p.engine}/${p.name}`)}`} className={`text-accent hover:underline ${focusRing}`} title={p.kind}>
-                        {p.name}
-                      </Link>
-                    </td>
-                    <td className={bodyCell(true)}>
-                      <ModeChip mode={p.mode} />
-                    </td>
-                    <td className={`${bodyCell(true)} text-xs text-muted`}>{p.category ?? ''}</td>
-                    <td className={bodyCell(true)}>{p.severity === undefined || p.severity === '' ? <span className="text-muted">—</span> : <SevChip severity={p.severity} />}</td>
-                    <td className={`${bodyCell(true)} text-xs`}>
-                      <OutcomeCounts counts={p.counts} />
-                    </td>
-                    <td
-                      className={`${bodyCell(true)} text-right text-xs tabular-nums`}
-                      title={p.violations !== undefined && p.listed !== undefined && p.violations > p.listed ? `${n(p.listed)} / ${n(p.violations)} written` : undefined}
-                    >
-                      {n(p.resources)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div ref={listRef} className="min-w-0">
+            {phone ? (
+              <PolicyList rows={shown} />
+            ) : (
+              <div className="min-w-0 overflow-x-auto">
+                <table className={`${TABLE} w-full`} data-policy-table="">
+                  <thead>
+                    <tr className={HEAD_ROW}>
+                      <th className={`${headCell()} w-24`}>Engine</th>
+                      <th className={headCell()}>Policy</th>
+                      <th className={`${headCell()} w-20`}>Mode</th>
+                      <th className={headCell()}>Category</th>
+                      <th className={`${headCell()} w-24`}>Severity</th>
+                      <th className={`${headCell()} w-28 text-right`} title="Fail · Error · Warn">
+                        F · E · W
+                      </th>
+                      <th className={`${headCell()} w-20 text-right`}>Resources</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((p) => (
+                      <tr key={`${p.engine}/${p.name}`} data-row-key={`${p.engine}/${p.name}`} className={`${ROW} hover:bg-panel-2`} data-policy-row={`${p.engine}/${p.name}`}>
+                        <td className={bodyCell(true)}>
+                          <EngineChip engine={p.engine} />
+                        </td>
+                        <td className={`${bodyCell(true)} wrap min-w-48 wrap-anywhere`}>
+                          <Link to={`?view=policies&policy=${encodeURIComponent(`${p.engine}/${p.name}`)}`} className={`text-accent hover:underline ${focusRing}`} title={p.kind}>
+                            {p.name}
+                          </Link>
+                        </td>
+                        <td className={bodyCell(true)}>
+                          <ModeChip mode={p.mode} />
+                        </td>
+                        <td className={`${bodyCell(true)} text-xs text-muted`}>{p.category ?? ''}</td>
+                        <td className={bodyCell(true)}>{p.severity === undefined || p.severity === '' ? <span className="text-muted">—</span> : <SevChip severity={p.severity} />}</td>
+                        <td className={`${bodyCell(true)} text-xs`}>
+                          <OutcomeCounts counts={p.counts} />
+                        </td>
+                        <td
+                          className={`${bodyCell(true)} text-right text-xs tabular-nums`}
+                          title={p.violations !== undefined && p.listed !== undefined && p.violations > p.listed ? `${n(p.listed)} / ${n(p.violations)} written` : undefined}
+                        >
+                          {n(p.resources)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
           <Pager page={page} pages={pages} count={rows.length} onPage={setAt} />
         </>
@@ -298,7 +338,55 @@ function Policies({ rows, total }: { rows: readonly PolicyRow[]; total: number }
   );
 }
 
+/** A resource, and the way to its workload where it has one. */
+function ResourceName({ r, cluster }: { r: PolicyResource; cluster: string }): ReactNode {
+  const name = (
+    <>
+      <span className="text-muted">{r.kind}/</span>
+      <wbr className="sm:hidden" />
+      {r.name}
+    </>
+  );
+  return r.workload === undefined ? (
+    name
+  ) : (
+    <Link to={`${workloadHref(cluster, r.workload)}?tab=policies`} className={`text-accent hover:underline ${focusRing}`} title={`${r.workload.kind}/${r.workload.name}`}>
+      {name}
+    </Link>
+  );
+}
+
+/** The resources on a phone. */
+function ResourceList({ rows, max, cluster }: { rows: readonly PolicyResource[]; max: number; cluster: string }): ReactNode {
+  return (
+    <PhoneList label="Resources" bare>
+      {rows.map((r) => (
+        <PhoneRow
+          bare
+          key={`${r.namespace ?? ''}/${r.kind}/${r.name}`}
+          rowKey={`${r.namespace ?? ''}/${r.kind}/${r.name}`}
+          data-resource-row={`${r.namespace ?? ''}/${r.kind}/${r.name}`}
+          name={<ResourceName r={r} cluster={cluster} />}
+        >
+          <span className="flex items-center gap-3">
+            <PolicyBar counts={r.counts} scale={scaleOf(policyTotal(r.counts), max)} />
+            <OutcomeCounts counts={r.counts} />
+          </span>
+          <span className="flex justify-between gap-3 text-muted">
+            <span className="min-w-0 wrap-anywhere">{r.namespace ?? ''}</span>
+            <span className="shrink-0 tabular-nums">
+              {n(r.policies)} {r.policies === 1 ? 'policy' : 'policies'}
+            </span>
+          </span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
 function Resources({ rows, total, cluster }: { rows: readonly PolicyResource[]; total: number; cluster: string }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const cut = total > rows.length;
   const [at, setAt] = useState(0);
   const { rows: shown, page, pages } = useMemo(() => pageOf(rows, at), [rows, at]);
@@ -315,47 +403,43 @@ function Resources({ rows, total, cluster }: { rows: readonly PolicyResource[]; 
         </p>
       ) : (
         <>
-          <div className="min-w-0 overflow-x-auto">
-            <table className={`${TABLE} w-full`} data-resource-table="">
-              <thead>
-                <tr className={HEAD_ROW}>
-                  <th className={`${headCell()} w-28`}>Namespace</th>
-                  <th className={headCell()}>Resource</th>
-                  <th className={`${headCell()} w-40`}>Results</th>
-                  <th className={`${headCell()} w-28 text-right`} title="Fail · Error · Warn">
-                    F · E · W
-                  </th>
-                  <th className={`${headCell()} w-20 text-right`}>Policies</th>
-                </tr>
-              </thead>
-              <tbody>
-                {shown.map((r) => (
-                  <tr key={`${r.namespace ?? ''}/${r.kind}/${r.name}`} className={ROW} data-resource-row={`${r.namespace ?? ''}/${r.kind}/${r.name}`}>
-                    <td className={`${bodyCell(true)} text-muted`}>{r.namespace ?? ''}</td>
-                    <td className={bodyCell(true)}>
-                      {r.workload === undefined ? (
-                        <>
-                          <span className="text-muted">{r.kind}/</span>
-                          {r.name}
-                        </>
-                      ) : (
-                        <Link to={`${workloadHref(cluster, r.workload)}?tab=policies`} className={`text-accent hover:underline ${focusRing}`} title={`${r.workload.kind}/${r.workload.name}`}>
-                          <span className="text-muted">{r.kind}/</span>
-                          {r.name}
-                        </Link>
-                      )}
-                    </td>
-                    <td className={bodyCell(true)}>
-                      <PolicyBar counts={r.counts} scale={scaleOf(policyTotal(r.counts), max)} />
-                    </td>
-                    <td className={`${bodyCell(true)} text-xs`}>
-                      <OutcomeCounts counts={r.counts} />
-                    </td>
-                    <td className={`${bodyCell(true)} text-right text-xs tabular-nums`}>{n(r.policies)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div ref={listRef} className="min-w-0">
+            {phone ? (
+              <ResourceList rows={shown} max={max} cluster={cluster} />
+            ) : (
+              <div className="min-w-0 overflow-x-auto">
+                <table className={`${TABLE} w-full`} data-resource-table="">
+                  <thead>
+                    <tr className={HEAD_ROW}>
+                      <th className={`${headCell()} w-28`}>Namespace</th>
+                      <th className={headCell()}>Resource</th>
+                      <th className={`${headCell()} w-40`}>Results</th>
+                      <th className={`${headCell()} w-28 text-right`} title="Fail · Error · Warn">
+                        F · E · W
+                      </th>
+                      <th className={`${headCell()} w-20 text-right`}>Policies</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {shown.map((r) => (
+                      <tr key={`${r.namespace ?? ''}/${r.kind}/${r.name}`} data-row-key={`${r.namespace ?? ''}/${r.kind}/${r.name}`} className={ROW} data-resource-row={`${r.namespace ?? ''}/${r.kind}/${r.name}`}>
+                        <td className={`${bodyCell(true)} text-muted`}>{r.namespace ?? ''}</td>
+                        <td className={bodyCell(true)}>
+                          <ResourceName r={r} cluster={cluster} />
+                        </td>
+                        <td className={bodyCell(true)}>
+                          <PolicyBar counts={r.counts} scale={scaleOf(policyTotal(r.counts), max)} />
+                        </td>
+                        <td className={`${bodyCell(true)} text-xs`}>
+                          <OutcomeCounts counts={r.counts} />
+                        </td>
+                        <td className={`${bodyCell(true)} text-right text-xs tabular-nums`}>{n(r.policies)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
           <Pager page={page} pages={pages} count={rows.length} onPage={setAt} />
         </>
@@ -390,12 +474,13 @@ function OnePolicy({ cluster, engine, name, row }: { cluster: string; engine: st
         }
         actions={
           policy === null ? undefined : (
-            <span className="w-28 text-xs">
+            <span className="w-28 text-xs max-sm:w-full">
               <OutcomeCounts counts={policy.counts} />
             </span>
           )
         }
-        className=""
+        // On a phone the counts go under the name, which is read whole.
+        className="max-sm:flex-wrap max-sm:[&_h2]:whitespace-normal max-sm:[&_h2]:wrap-anywhere"
       />
       {query.data === undefined ? (
         query.isError ? (
@@ -410,8 +495,56 @@ function OnePolicy({ cluster, engine, name, row }: { cluster: string; engine: st
   );
 }
 
+function Result({ r }: { r: PolicyResult }): ReactNode {
+  return (
+    <span className={`text-xs ${r.result === 'error' ? SEV.critical.text : r.result === 'fail' ? SEV.high.text : SEV.medium.text}`}>
+      {r.result}
+      {r.audit === true ? <span className="text-muted"> · audit</span> : null}
+    </span>
+  );
+}
+
+/** The results on a phone: named by the policy in a workload, by the resource in a policy. */
+function ResultList({ rows, showPolicy }: { rows: readonly PolicyResult[]; showPolicy: boolean }): ReactNode {
+  return (
+    <PhoneList label="Results" bare>
+      {rows.map((r, i) => (
+        <PhoneRow
+          bare
+          key={`${r.policy}/${r.rule ?? ''}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`}
+          rowKey={`${r.policy}/${r.rule ?? ''}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`}
+          data-policy-result={r.result}
+          name={
+            showPolicy ? (
+              <>
+                <span className="text-muted">{r.engine} · </span>
+                {r.policy}
+              </>
+            ) : (
+              <>
+                <span className="text-muted">{r.kind}/</span>
+                <wbr />
+                <Breakable text={r.name} />
+              </>
+            )
+          }
+          end={<Result r={r} />}
+        >
+          <span className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            {r.severity === undefined || r.severity === '' ? null : <SevChip severity={r.severity} />}
+            <span className="min-w-0 wrap-anywhere">{r.rule ?? '—'}</span>
+            {showPolicy || r.namespace === undefined ? null : <span className="ml-auto wrap-anywhere text-muted">{r.namespace}</span>}
+          </span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
 /** A list of results, 50 at a time: the message is in the row's title. */
 export function PolicyResults({ results, total, showPolicy }: { results: readonly PolicyResult[]; total: number; showPolicy: boolean }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const [at, setAt] = useState(0);
   const { rows, page, pages } = useMemo(() => pageOf(results, at), [results, at]);
   if (results.length === 0) {
@@ -423,46 +556,49 @@ export function PolicyResults({ results, total, showPolicy }: { results: readonl
   }
   return (
     <>
-      <div className="min-w-0 overflow-x-auto">
-        <table className={`${TABLE} w-full`} data-policy-results="">
-          <thead>
-            <tr className={HEAD_ROW}>
-              {showPolicy ? <th className={headCell()}>Policy</th> : null}
-              <th className={headCell()}>Rule</th>
-              <th className={`${headCell()} w-20`}>Result</th>
-              <th className={`${headCell()} w-24`}>Severity</th>
-              {showPolicy ? null : <th className={`${headCell()} w-28`}>Namespace</th>}
-              {showPolicy ? null : <th className={headCell()}>Resource</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r, i) => (
-              <tr key={`${r.policy}/${r.rule ?? ''}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} className={ROW} title={r.message} data-policy-result={r.result}>
-                {showPolicy ? (
-                  <td className={bodyCell(true)}>
-                    <span className="text-muted">{r.engine} · </span>
-                    {r.policy}
-                  </td>
-                ) : null}
-                <td className={`${bodyCell(true)} text-xs`}>{r.rule ?? '—'}</td>
-                <td className={bodyCell(true)}>
-                  <span className={`text-xs ${r.result === 'error' ? SEV.critical.text : r.result === 'fail' ? SEV.high.text : SEV.medium.text}`}>
-                    {r.result}
-                    {r.audit === true ? <span className="text-muted"> · audit</span> : null}
-                  </span>
-                </td>
-                <td className={bodyCell(true)}>{r.severity === undefined || r.severity === '' ? <span className="text-muted">—</span> : <SevChip severity={r.severity} />}</td>
-                {showPolicy ? null : <td className={`${bodyCell(true)} text-muted`}>{r.namespace ?? ''}</td>}
-                {showPolicy ? null : (
-                  <td className={bodyCell(true)}>
-                    <span className="text-muted">{r.kind}/</span>
-                    {r.name}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div ref={listRef} className="min-w-0">
+        {phone ? (
+          <ResultList rows={rows} showPolicy={showPolicy} />
+        ) : (
+          <div className="min-w-0 overflow-x-auto">
+            <table className={`${TABLE} w-full`} data-policy-results="">
+              <thead>
+                <tr className={HEAD_ROW}>
+                  {showPolicy ? <th className={headCell()}>Policy</th> : null}
+                  <th className={headCell()}>Rule</th>
+                  <th className={`${headCell()} w-20`}>Result</th>
+                  <th className={`${headCell()} w-24`}>Severity</th>
+                  {showPolicy ? null : <th className={`${headCell()} w-28`}>Namespace</th>}
+                  {showPolicy ? null : <th className={headCell()}>Resource</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {rows.map((r, i) => (
+                  <tr key={`${r.policy}/${r.rule ?? ''}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} data-row-key={`${r.policy}/${r.rule ?? ''}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} className={ROW} title={r.message} data-policy-result={r.result}>
+                    {showPolicy ? (
+                      <td className={bodyCell(true)}>
+                        <span className="text-muted">{r.engine} · </span>
+                        {r.policy}
+                      </td>
+                    ) : null}
+                    <td className={`${bodyCell(true)} text-xs`}>{r.rule ?? '—'}</td>
+                    <td className={bodyCell(true)}>
+                      <Result r={r} />
+                    </td>
+                    <td className={bodyCell(true)}>{r.severity === undefined || r.severity === '' ? <span className="text-muted">—</span> : <SevChip severity={r.severity} />}</td>
+                    {showPolicy ? null : <td className={`${bodyCell(true)} text-muted`}>{r.namespace ?? ''}</td>}
+                    {showPolicy ? null : (
+                      <td className={bodyCell(true)}>
+                        <span className="text-muted">{r.kind}/</span>
+                        {r.name}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
       <Pager page={page} pages={pages} count={results.length} onPage={setAt} />
       {total > results.length ? (

@@ -1899,6 +1899,28 @@ export const SECURITY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('security')}workload/shop/Deployment/checkout-api/sbom`]: SECURITY_CHECKOUT_SBOM,
 };
 
+/** The same workload where a policy engine answered: its tab lists what the engine found. */
+const SECURITY_JUDGED_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...SECURITY_ANSWERS,
+  [`${base('security')}workload/shop/Deployment/checkout-api`]: {
+    ...withSignature(SECURITY_CHECKOUT),
+    policies: { sources: SECURITY_POLICIES.sources, counts: SECURITY_POLICIES.totals, results: SECURITY_POLICY.results, total: SECURITY_POLICY.results.length },
+  },
+};
+
+/** Four times as many workloads and policies, three in four of them under a longer name. */
+const LONGER = ['', '-preprod-eu-west-3', '-canary', '-staging'];
+const longer = <T extends { name: string }>(all: readonly T[]): T[] => LONGER.flatMap((end) => all.map((x) => ({ ...x, name: x.name + end })));
+const MANY_WORKLOADS = { ...SECURITY_SUPPLIED, total: SECURITY_SUPPLIED.workloads.length * LONGER.length, workloads: longer(SECURITY_SUPPLIED.workloads) };
+/** The config checks are asked for the first page. */
+const MANY_AUDITED = MANY_WORKLOADS.workloads.slice(0, 100).filter((w) => w.config !== null);
+const SECURITY_MANY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...SECURITY_ANSWERS,
+  [base('security')]: MANY_WORKLOADS,
+  [configPath(EXTRA_CLUSTER, MANY_AUDITED)]: Object.fromEntries(MANY_AUDITED.map((w) => [configKey(w), w.config])),
+  [`${base('security')}policies`]: { ...SECURITY_POLICIES, policies: longer(SECURITY_POLICIES.policies), resources: longer(SECURITY_POLICIES.resources) },
+};
+
 /** The Deployment's tab and tile: its brief, its detail for the ten worst
  *  CVEs, and the console's menu saying the extra is on. */
 export const SECURITY_PANEL_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
@@ -2432,6 +2454,11 @@ export const EXTRA_SCENES = {
   'extra-security': { key: 'security', answers: SECURITY_ANSWERS },
   'extra-security-workload': { key: 'security', answers: SECURITY_ANSWERS, at: 'x/security/shop/Deployment/checkout-api' },
   'extra-security-sbom': { key: 'security', answers: SECURITY_ANSWERS, at: 'x/security/shop/Deployment/checkout-api?tab=sbom' },
+  ...Object.fromEntries(
+    ['policies', 'config', 'secrets'].map((tab) => [`extra-security-${tab}-tab`, { key: 'security', answers: SECURITY_JUDGED_ANSWERS, at: `x/security/shop/Deployment/checkout-api?tab=${tab}` }]),
+  ),
+  'extra-security-many': { key: 'security', answers: SECURITY_MANY_ANSWERS },
+  'extra-security-policies-many': { key: 'security', answers: SECURITY_MANY_ANSWERS, at: 'x/security?view=policies' },
   'extra-security-rbac': { key: 'security', answers: SECURITY_ANSWERS, at: 'x/security?view=rbac' },
   'extra-security-policies': { key: 'security', answers: SECURITY_ANSWERS, at: 'x/security?view=policies' },
   'extra-security-policy': { key: 'security', answers: SECURITY_ANSWERS, at: 'x/security?view=policies&policy=kyverno%2Frequire-run-as-nonroot' },

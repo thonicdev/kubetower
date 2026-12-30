@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
-import { Failure, HEAD_ROW, Pending, ROW, TABLE, bodyCell, focusRing, headCell } from '@kubetower/ui';
+import { Failure, HEAD_ROW, Pending, ROW, TABLE, bodyCell, focusRing, headCell, PhoneList, PhoneRow, usePhone } from '@kubetower/ui';
 
 import { ago, complianceQuery, n, pageOf, type ComplianceReport } from './data';
 import { Pager, SevChip, sourceLabel, sourceState } from './parts';
@@ -58,7 +58,50 @@ export function ComplianceView({ cluster }: { cluster: string }): ReactNode {
   );
 }
 
+/** How many failed: a control nobody can check for you has no number. */
+function Failed({ count }: { count: number | null }): ReactNode {
+  return count === null ? (
+    <span className="text-muted" title="Manual">
+      —
+    </span>
+  ) : (
+    <span className={count > 0 ? 'text-bad' : 'text-ok'}>{n(count)}</span>
+  );
+}
+
+/** The controls on a phone. */
+function ControlList({ rows }: { rows: ComplianceReport['controls'] }): ReactNode {
+  return (
+    <PhoneList label="Controls" bare>
+      {rows.map((c) => (
+        <PhoneRow
+          bare
+          key={c.id}
+          rowKey={c.id}
+          data-control={c.id}
+          name={
+            <>
+              <span className="mr-2 font-mono text-xs text-muted">{c.id}</span>
+              {c.name}
+            </>
+          }
+          end={
+            <>
+              <SevChip severity={c.severity} />
+              <span className="w-6 text-right tabular-nums">
+                <Failed count={c.fail} />
+              </span>
+            </>
+          }
+        />
+      ))}
+    </PhoneList>
+  );
+}
+
 function Standard({ report, all, read }: { report: ComplianceReport; all: boolean; read: string }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const controls = useMemo(() => (all ? report.controls : report.controls.filter((c) => c.fail !== null && c.fail > 0)), [report.controls, all]);
   const [at, setAt] = useState(0);
   const { rows, page, pages } = useMemo(() => pageOf(controls, at), [controls, at]);
@@ -90,37 +133,37 @@ function Standard({ report, all, read }: { report: ComplianceReport; all: boolea
         </p>
       ) : (
         <>
-          <div className="min-w-0 overflow-x-auto">
-            <table className={`${TABLE} w-full`} data-controls="">
-              <thead>
-                <tr className={HEAD_ROW}>
-                  <th className={`${headCell()} w-20`}>ID</th>
-                  <th className={headCell()}>Control</th>
-                  <th className={`${headCell()} w-24`}>Severity</th>
-                  <th className={`${headCell()} w-16 text-right`}>Failed</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((c) => (
-                  <tr key={c.id} className={ROW} data-control={c.id}>
-                    <td className={`${bodyCell(true)} font-mono text-xs text-muted`}>{c.id}</td>
-                    <td className={bodyCell(true)}>{c.name}</td>
-                    <td className={bodyCell(true)}>
-                      <SevChip severity={c.severity} />
-                    </td>
-                    <td className={`${bodyCell(true)} text-right text-xs tabular-nums`}>
-                      {c.fail === null ? (
-                        <span className="text-muted" title="Manual">
-                          —
-                        </span>
-                      ) : (
-                        <span className={c.fail > 0 ? 'text-bad' : 'text-ok'}>{n(c.fail)}</span>
-                      )}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div ref={listRef} className="min-w-0">
+            {phone ? (
+              <ControlList rows={rows} />
+            ) : (
+              <div className="min-w-0 overflow-x-auto">
+                <table className={`${TABLE} w-full`} data-controls="">
+                  <thead>
+                    <tr className={HEAD_ROW}>
+                      <th className={`${headCell()} w-20`}>ID</th>
+                      <th className={headCell()}>Control</th>
+                      <th className={`${headCell()} w-24`}>Severity</th>
+                      <th className={`${headCell()} w-16 text-right`}>Failed</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map((c) => (
+                      <tr key={c.id} data-row-key={c.id} className={ROW} data-control={c.id}>
+                        <td className={`${bodyCell(true)} font-mono text-xs text-muted`}>{c.id}</td>
+                        <td className={bodyCell(true)}>{c.name}</td>
+                        <td className={bodyCell(true)}>
+                          <SevChip severity={c.severity} />
+                        </td>
+                        <td className={`${bodyCell(true)} text-right text-xs tabular-nums`}>
+                          <Failed count={c.fail} />
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
           <Pager page={page} pages={pages} count={controls.length} onPage={setAt} />
           {report.controlsTotal > report.controls.length ? (
