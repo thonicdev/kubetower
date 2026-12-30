@@ -124,7 +124,7 @@ export interface PhoneRowProps {
 
 /** The name's link takes a finger over 44px, past its text and unseen, on every line of it. */
 const NAME_TOUCH =
-  "pointer-coarse:[&_a]:relative pointer-coarse:[&_a]:inline-block pointer-coarse:[&_a]:max-w-full pointer-coarse:[&_a]:after:absolute pointer-coarse:[&_a]:after:top-1/2 pointer-coarse:[&_a]:after:left-1/2 pointer-coarse:[&_a]:after:h-full pointer-coarse:[&_a]:after:min-h-11 pointer-coarse:[&_a]:after:w-[calc(100%+1rem)] pointer-coarse:[&_a]:after:min-w-11 pointer-coarse:[&_a]:after:-translate-1/2 pointer-coarse:[&_a]:after:content-['']";
+  "pointer-coarse:[&_a]:relative pointer-coarse:[&_a]:inline-block pointer-coarse:[&_a]:max-w-full pointer-coarse:[&_a]:after:absolute pointer-coarse:[&_a]:after:top-1/2 pointer-coarse:[&_a]:after:left-1/2 pointer-coarse:[&_a]:after:h-full pointer-coarse:[&_a]:after:min-h-11 pointer-coarse:[&_a]:after:w-[calc(100%+1rem)] pointer-coarse:[&_a]:after:min-w-11 pointer-coarse:[&_a]:after:-translate-1/2 pointer-coarse:[&_a]:after:content-['']"; // style-allow: the name's own width and 8px on each side, which no step says
 
 /** A control under the name is over that area, and keeps its own press. */
 const UNDER_TOUCH = 'pointer-coarse:[&_:where(a,button,input,select,textarea):not(.absolute,.sr-only)]:relative';
