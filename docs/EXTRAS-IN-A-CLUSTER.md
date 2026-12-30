@@ -226,6 +226,7 @@ the node findings resting on a total are withheld, and the page says so.
 |---|---|---|
 | Pods, Events, PVCs, ResourceQuotas | for the person | to the namespaces where they may `list` them |
 | Nodes, PersistentVolumes, StorageClasses | for the person | `list` cluster-wide |
+| The `cluster-autoscaler-status` ConfigMap and Karpenter's NodePools, only when no autoscaler spoke of the pod | for the person | `list configmaps` and `list nodepools` (`karpenter.sh`) cluster-wide: without them, the page says it could not tell |
 | The requests already placed on each node | for the person | counted from the pods they may list: a node's free room may be overstated, and the page says so |
 
 Nothing is read with the console's rights.

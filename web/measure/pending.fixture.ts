@@ -1,4 +1,4 @@
-import type { Brief, Category, Failure, Fit, NodeBar, PageAnswer, PodView, Preemption, Row, WorkloadView } from '../app/extras/pending/data';
+import type { Brief, Category, Failure, Fit, NodeBar, PageAnswer, PodView, Preemption, Row, WorkloadView, Scaler } from '../app/extras/pending/data';
 
 /**
  * Pending's fake cluster, for its preview pictures (`extras.fixture.ts` names
@@ -250,6 +250,7 @@ const POD: PodView = {
     { type: 'Normal', reason: 'NotTriggerScaleUp', message: "pod didn't trigger scale-up: 1 max node group size reached", first: at(40 * MINUTE), last: at(3 * MINUTE), count: 14, source: 'cluster-autoscaler' },
   ],
   eventsRead: READ, eventsCapped: false,
+  scaler: { state: 'no', by: 'cluster-autoscaler', at: at(3 * MINUTE), reasons: [{ groups: 1, text: 'max node group size reached' }] },
 };
 
 export const PENDING_ANSWERS = (cluster: string): Readonly<Record<string, unknown>> => ({
@@ -338,3 +339,29 @@ export const pendingDeploymentCells = (cluster: string): Readonly<Record<string,
     href: `/c/${cluster}/deployments/shop-prod/storefront-web?tab=x.pending.workload`,
   },
 });
+
+/** What an autoscaler said of the pod, each state of it. The reasons are Karpenter's own words (`extras/pending/scaler_test.go`). */
+const SCALERS: Readonly<Record<string, Scaler>> = {
+  coming: { state: 'coming', by: 'cluster-autoscaler', at: at(MINUTE), targets: [{ name: 'node-pool-b', from: 3, to: 4, max: 10 }] },
+  karpenter: { state: 'coming', by: 'Karpenter', at: at(MINUTE), targets: [{ name: 'general-7xk2p' }] },
+  many: {
+    state: 'no', by: 'Karpenter', at: at(MINUTE),
+    reasons: [
+      { pool: 'memory-optimized', text: 'all available instance types exceed limits for nodepool' },
+      { pool: 'general', text: 'no instance type has enough resources' },
+      { pool: 'batch-preprod-customer-notifications-eu-west-3', text: 'did not tolerate taint (taint=workload.example.com/customer-notifications=batch:NoSchedule)' },
+      { pool: 'general-arm64', text: 'incompatible requirements, key kubernetes.io/arch, kubernetes.io/arch In [amd64] not in kubernetes.io/arch In [arm64]' },
+      { pool: 'gpu', text: 'did not tolerate taint (taint=dedicated=gpu:NoSchedule)' },
+      { pool: 'windows', text: 'incompatible requirements, key kubernetes.io/os, kubernetes.io/os In [linux] not in kubernetes.io/os In [windows]' },
+    ],
+  },
+  silent: { state: 'silent', by: 'cluster-autoscaler' },
+  absent: { state: 'absent' },
+  unread: { state: 'unread' },
+};
+
+/** The pod view's answers with each of them. */
+export const PENDING_SCALER_ANSWERS = (cluster: string): Readonly<Record<string, Readonly<Record<string, unknown>>>> =>
+  Object.fromEntries(
+    Object.entries(SCALERS).map(([name, scaler]) => [name, { [`${base(cluster)}pod/shop/${POD_ROW.name}`]: { ...POD, events: POD.events.slice(0, 2), scaler } satisfies PodView }]),
+  );

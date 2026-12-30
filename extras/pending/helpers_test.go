@@ -13,6 +13,7 @@ import (
 
 	"go.uber.org/goleak"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -39,6 +40,8 @@ type fakeHost struct {
 	// denied refuses the person a resource; unreviewable cannot ask.
 	denied       map[string]bool
 	unreviewable map[string]bool
+	// missing is a resource this cluster does not serve.
+	missing map[string]bool
 	// allowed narrows the person to these namespaces: an all-namespaces list
 	// comes back incomplete, with a Note.
 	allowed []string
@@ -47,7 +50,7 @@ type fakeHost struct {
 }
 
 func newHost(t *testing.T) *fakeHost {
-	return &fakeHost{t: t, objects: map[string][]unstructured.Unstructured{}, denied: map[string]bool{}, unreviewable: map[string]bool{}}
+	return &fakeHost{t: t, objects: map[string][]unstructured.Unstructured{}, denied: map[string]bool{}, unreviewable: map[string]bool{}, missing: map[string]bool{}}
 }
 
 func (h *fakeHost) add(resourceName string, objs ...any) {
@@ -164,8 +167,11 @@ func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (exten
 	if h.unreviewable[q.GVR.Resource] {
 		return extension.Page{}, errors.Join(extension.ErrUnreviewable, errors.New("no review"))
 	}
+	if h.missing[q.GVR.Resource] {
+		return extension.Page{}, apierrors.NewNotFound(q.GVR.GroupResource(), "")
+	}
 	page := extension.Page{Complete: true}
-	if len(h.allowed) > 0 && q.Namespace == "" && q.GVR.Resource != "nodes" && q.GVR.Resource != "persistentvolumes" && q.GVR.Resource != "storageclasses" {
+	if len(h.allowed) > 0 && q.Namespace == "" && q.GVR.Resource != "nodes" && q.GVR.Resource != "persistentvolumes" && q.GVR.Resource != "storageclasses" && q.GVR.Resource != "nodepools" {
 		page.Complete, page.Note = false, "Shown only from the namespaces you may list."
 	}
 	for i := range h.objects[q.GVR.Resource] {
