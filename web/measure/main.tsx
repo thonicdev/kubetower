@@ -91,6 +91,7 @@ import {
 import { DNS_ANSWERS, DNS_NO_PROMETHEUS_ANSWERS } from './dns.fixture';
 import { pendingDeploymentCells } from './pending.fixture';
 import { RBAC_CASES } from './rbac.fixture';
+import { HELM_LIST_SCENES } from './helm-list.fixture';
 import { STORAGE_ANSWERS } from './storage.fixture';
 import { securityPodCells } from './security.fixture';
 import {
@@ -1544,6 +1545,7 @@ const CONSOLES: Readonly<
       },
     ]),
   ),
+  ...HELM_LIST_SCENES,
   'console-bars-one': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_ONE_ANSWERS },
   'console-bars-three': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_THREE_ANSWERS },
   // The metrics of Settings › Clusters: `settings-monitoring-<case>` on the

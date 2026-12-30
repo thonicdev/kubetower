@@ -115,6 +115,12 @@ export interface GridColumn<T> {
    */
   width?: number | null;
   /**
+   * On a phone, this cell on a line of its own under the row's values, whole,
+   * where it returns something: the row grows for it. Elsewhere, and where it
+   * returns `null`, the cell is among the values, cut to one line as they are.
+   */
+  phoneLine?: (row: T) => ReactNode;
+  /**
    * What this column costs when its value arrives late, in pixels.
    *
    * Declared by the column and read on every render, including the first, when
@@ -667,26 +673,42 @@ const COARSE_ROW = 44;
  * A phone row's values: every column but the carrier, its label then its
  * value, in the columns' order, on two lines at most so that every row is as
  * tall as the row window counts. What does not fit is in the drawer, a tap away.
+ * A value a column gives a line of its own (`phoneLine`) is whole under them.
  * A press passes through them: to the tick where its 44px area reaches under
  * them, to the row everywhere else.
  */
 function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<T>[]; carrier: GridColumn<T>; row: T }): ReactNode {
+  const others = columns.filter((column) => column !== carrier);
+  const lines = others.flatMap((column) => {
+    const line = column.phoneLine?.(row) ?? null;
+    return line === null ? [] : [{ column, line }];
+  });
   return (
-    <span data-phone-rest="" className="pointer-events-none relative mt-1 flex h-11.5 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
-      {columns
-        .filter((column) => column !== carrier)
-        .map((column) => (
-          <span key={column.key} data-phone-field={column.key} className="inline-flex h-5.5 max-w-full min-w-0 items-center gap-1">
-            <span className="shrink-0 whitespace-nowrap text-muted">{column.label}</span>
-            {/* Read, not pressed: a control in a value (a namespace's Show
-                only) is too small for a finger here, so a tap goes to the row
-                and opens it; the wide table and the drawer keep the control. */}
-            <span inert className="min-w-0 truncate">
-              {column.cell(row)}
+    <>
+      <span data-phone-rest="" className="pointer-events-none relative mt-1 flex h-11.5 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
+        {others
+          .filter((column) => !lines.some((one) => one.column === column))
+          .map((column) => (
+            <span key={column.key} data-phone-field={column.key} className="inline-flex h-5.5 max-w-full min-w-0 items-center gap-1">
+              <span className="shrink-0 whitespace-nowrap text-muted">{column.label}</span>
+              {/* Read, not pressed: a control in a value (a namespace's Show
+                  only) is too small for a finger here, so a tap goes to the row
+                  and opens it; the wide table and the drawer keep the control. */}
+              <span inert className="min-w-0 truncate">
+                {column.cell(row)}
+              </span>
             </span>
+          ))}
+      </span>
+      {lines.map(({ column, line }) => (
+        <span key={column.key} data-phone-line={column.key} className="pointer-events-none relative mt-0.5 mb-2 flex items-baseline gap-1 text-xs">
+          <span className="shrink-0 whitespace-nowrap text-muted">{column.label}</span>
+          <span className="min-w-0 wrap-anywhere">
+            {line}
           </span>
-        ))}
-    </span>
+        </span>
+      ))}
+    </>
   );
 }
 
