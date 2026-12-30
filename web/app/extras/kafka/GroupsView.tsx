@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { FilterBox, ListHead, Pending, Pill, Windowed, btnSecondary, focusRingInside, useUrlParameter } from '@kubetower/ui';
+import { FilterBox, ListHead, Pending, Pill, Windowed, btnSecondary, focusRingInside, smallTouch, useUrlParameter } from '@kubetower/ui';
 
 import { groupHref, groupsQuery, type Group, type Groups } from './data';
 import { Bar, DASH, count } from './parts';
@@ -92,8 +92,8 @@ function List({ d, href }: { d: Groups; href: (id: string) => string }): ReactNo
         parts={PARTS.map((q) => ({ ...q, count: d.groups.filter((g) => showsGroup(g, q.key)).length }))}
       />
       {notes}
-      <div className="flex items-center justify-between gap-2 max-sm:flex-wrap">
-        <button type="button" className={`${btnSecondary} shrink-0 whitespace-nowrap`} aria-pressed={sort === 'name'} onClick={() => setSort(sort === 'name' ? '' : 'name')} data-sort="">
+      <div className="flex items-center justify-between gap-2 max-sm:flex-wrap pointer-coarse:gap-y-3">
+        <button type="button" className={`${btnSecondary} ${smallTouch} shrink-0 whitespace-nowrap`} aria-pressed={sort === 'name'} onClick={() => setSort(sort === 'name' ? '' : 'name')} data-sort="">
           Sort: {sort === 'name' ? 'name' : 'lag'}
         </button>
         <FilterBox name="group" value={filter} onChange={setFilter} label="Filter the groups by name" placeholder="Group" />

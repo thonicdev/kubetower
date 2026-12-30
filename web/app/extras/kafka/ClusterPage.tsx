@@ -17,6 +17,7 @@ import {
   rank,
   trail,
   useDeclarePageFacts,
+  smallTouch,
   useUrlParameter,
   WayBack,
   Tabs,
@@ -248,7 +249,7 @@ function Topics({ state, old, href }: { state: State; old: boolean; href: (topic
         onPick={setShow}
         parts={PARTS.map((q) => ({ ...q, count: counts[q.key], floor: totals.unread > 0 && (q.key === 'under' || q.key === 'offline') }))}
       />
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pointer-coarse:gap-y-3">
         <span className="flex items-center gap-2">
           <ViewChoice
             label="Topics as"
@@ -260,7 +261,7 @@ function Topics({ state, old, href }: { state: State; old: boolean; href: (topic
             onPick={draw}
           />
           {listed ? (
-            <button type="button" className={`${btnSecondary} whitespace-nowrap`} onClick={() => setSort(NEXT[order])} data-sort={order}>
+            <button type="button" className={`${btnSecondary} ${smallTouch} whitespace-nowrap`} onClick={() => setSort(NEXT[order])} data-sort={order}>
               Sort: {order}
             </button>
           ) : null}

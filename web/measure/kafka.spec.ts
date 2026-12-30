@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { sideways } from './sideways';
+import { touchFaults } from './touch';
 import { brokenWords, cutText } from './words';
 
 /* The consumer groups and the ACLs of Kafka Explorer stay in the narrowest phones. */
@@ -160,3 +161,22 @@ for (const [width, side] of [[320, 'left'], [390, 'left'], [1280, 'right']] as c
     expect(away).toBeLessThan(1);
   });
 }
+
+test.describe('under a finger', () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390]) {
+    for (const scene of ['kafka-topics', 'kafka-groups', 'kafka-groups-unread', 'kafka-topic-groups']) {
+      test(`at ${String(width)}, the sort of ${scene} is as low as the search, and each takes its own press`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`/?scene=console-extra-${scene}&welcome=off`);
+        const sort = page.locator('main [data-sort]');
+        const field = page.locator('main [data-filter-box] input');
+        await sort.evaluate((e) => e.scrollIntoView({ block: 'center' }));
+        expect(await Promise.all([sort, field].map((one) => one.evaluate((e) => Math.round(e.getBoundingClientRect().height))))).toEqual([32, 32]);
+        expect(await touchFaults(sort)).toEqual([]);
+        expect(await touchFaults(field)).toEqual([]);
+        expect(await touchFaults(page.locator('main [data-list-head] button'))).toEqual([]);
+      });
+    }
+  }
+});
