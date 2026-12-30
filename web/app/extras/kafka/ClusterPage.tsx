@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link, useLocation, useParams, useSearchParams } from 'react-router';
 import {
   FilterBox,
@@ -37,65 +37,77 @@ export function ClusterPage(): ReactNode {
   const { cluster = '', namespace = '', name = '' } = useParams<{ cluster: string; namespace: string; name: string }>();
   useDeclarePageFacts(trail({ label: 'Kafka Explorer', to: listHref(cluster) }, { label: namespace }, { label: name }));
   const query = useQuery(clusterQuery(cluster, namespace, name));
+  const d = query.data;
+  const [picked, setPicked] = useUrlParameter('user');
+  const user = d === undefined ? null : askedAs(d, picked);
+  const state = useQuery({ ...stateQuery(cluster, namespace, name, user ?? ''), enabled: user !== null });
   return (
     <div className="flex flex-col gap-3 p-4" data-kafka-cluster="" aria-busy={query.isFetching}>
-      {query.data !== undefined ? (
-        <View detail={query.data} cluster={cluster} stale={<Stale query={query} />} />
+      {/* On a phone the name keeps the drawing's line, and what is said of the cluster has the width under it. */}
+      <header className={`flex items-start gap-2.5 ${d === undefined ? '' : 'max-sm:flex-wrap'}`}>
+        {/* Here for both, so that the answer does not take it from a person who has just reached it. */}
+        <WayBack fallback={listHref(cluster)} />
+        {d !== undefined ? (
+          <Facts detail={d} state={state} user={user} onPick={setPicked} />
+        ) : (
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
+            <h1 className={pageTitle}>{name}</h1>
+            <span className="wrap-anywhere">{namespace}</span>
+          </div>
+        )}
+      </header>
+      {d !== undefined ? (
+        <Read detail={d} state={state} user={user} cluster={cluster} stale={<Stale query={query} />} />
+      ) : query.isError ? (
+        <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (
-        <>
-          <header className="flex items-start gap-2.5">
-            <WayBack fallback={listHref(cluster)} />
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
-              <h1 className={pageTitle}>{name}</h1>
-              <span className="wrap-anywhere">{namespace}</span>
-            </div>
-          </header>
-          {query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this Kafka cluster" />}
-        </>
+        <Pending what="this Kafka cluster" />
       )}
     </div>
   );
 }
 
-function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; stale: ReactNode }): ReactNode {
+/** What the header says beside the way back: the cluster's drawing, its name, how it is, and as whom it is read. */
+function Facts({ detail: d, state, user, onPick }: { detail: Detail; state: UseQueryResult<State>; user: string | null; onPick: (user: string) => void }): ReactNode {
   const s = d.cluster;
   const level = clusterLevel(s);
-  const [picked, setPicked] = useUrlParameter('user');
-  const user = askedAs(d, picked);
-  const state = useQuery({ ...stateQuery(cluster, s.namespace, s.name, user ?? ''), enabled: user !== null });
   const used = user === null || user === '' ? d.listener?.name : (state.data?.via.listener ?? d.users.find((u) => u.name === user)?.listener);
   return (
     <>
-      {/* On a phone the name keeps the drawing's line, and what is said of the cluster has the width under it. */}
-      <header className="flex items-start gap-2.5 max-sm:flex-wrap">
-        <WayBack fallback={listHref(cluster)} />
-        <Tower plates={plates(s, state.data?.brokers)} old={state.isError} />
-        <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 self-center text-xs text-muted max-sm:contents">
-          <div className="contents max-sm:block max-sm:min-w-0 max-sm:grow max-sm:basis-16 max-sm:self-center">
-            <h1 className={pageTitle}>{s.name}</h1>
-            <span className="wrap-anywhere">{s.namespace}</span>
-          </div>
-          <div className="contents max-sm:order-last max-sm:flex max-sm:basis-full max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-3 max-sm:gap-y-0.5" data-cluster-facts="">
-            <span className={level === 'ok' ? undefined : 'font-semibold text-fg'} title={s.reason} data-health={s.health}>
-              {level === 'ok' ? null : (
-                <span className="mr-1.5 inline-block align-middle">
-                  <Mark level={level} size={12} />
-                </span>
-              )}
-              {HEALTH_LABEL[s.health]}
-            </span>
-            {s.version === undefined ? null : <span>Kafka {s.version}</span>}
-            <div className="contents max-sm:flex max-sm:basis-full max-sm:flex-col max-sm:gap-y-0.5">
-              {s.listeners.map((l) => (
-                <ListenerWords key={l.name} listener={l} used={l.name === used} />
-              ))}
-            </div>
-            {state.data === undefined ? null : <ViaPill via={state.data.via} />}
-            <UserPick users={d.users} value={user ?? ''} open={d.listener} onPick={setPicked} />
-          </div>
+      <Tower plates={plates(s, state.data?.brokers)} old={state.isError} />
+      <div className="flex min-w-0 flex-1 flex-wrap items-baseline gap-x-3 gap-y-0.5 self-center text-xs text-muted max-sm:contents">
+        <div className="contents max-sm:block max-sm:min-w-0 max-sm:grow max-sm:basis-16 max-sm:self-center">
+          <h1 className={pageTitle}>{s.name}</h1>
+          <span className="wrap-anywhere">{s.namespace}</span>
         </div>
-        <RefreshButton reading={state.isFetching} onRefresh={() => void state.refetch()} disabled={user === null} className="ml-auto" />
-      </header>
+        <div className="contents max-sm:order-last max-sm:flex max-sm:basis-full max-sm:flex-wrap max-sm:items-baseline max-sm:gap-x-3 max-sm:gap-y-0.5" data-cluster-facts="">
+          <span className={level === 'ok' ? undefined : 'font-semibold text-fg'} title={s.reason} data-health={s.health}>
+            {level === 'ok' ? null : (
+              <span className="mr-1.5 inline-block align-middle">
+                <Mark level={level} size={12} />
+              </span>
+            )}
+            {HEALTH_LABEL[s.health]}
+          </span>
+          {s.version === undefined ? null : <span>Kafka {s.version}</span>}
+          <div className="contents max-sm:flex max-sm:basis-full max-sm:flex-col max-sm:gap-y-0.5">
+            {s.listeners.map((l) => (
+              <ListenerWords key={l.name} listener={l} used={l.name === used} />
+            ))}
+          </div>
+          {state.data === undefined ? null : <ViaPill via={state.data.via} />}
+          <UserPick users={d.users} value={user ?? ''} open={d.listener} onPick={onPick} />
+        </div>
+      </div>
+      <RefreshButton reading={state.isFetching} onRefresh={() => void state.refetch()} disabled={user === null} className="ml-auto" />
+    </>
+  );
+}
+
+function Read({ detail: d, state, user, cluster, stale }: { detail: Detail; state: UseQueryResult<State>; user: string | null; cluster: string; stale: ReactNode }): ReactNode {
+  const s = d.cluster;
+  return (
+    <>
       {stale}
       <Stale query={state} />
       <Notes notes={[s.reason, ...s.warnings, cutNote(s), noteOf('Node pools', d.pools), noteOf('Pods', d.nodeRead), noteOf('KafkaUsers', d.userRead)]} />
