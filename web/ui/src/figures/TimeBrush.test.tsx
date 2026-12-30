@@ -39,14 +39,31 @@ describe('TimeBrush', () => {
 
   it('says a press before it moves a handle, and when it ends', () => {
     const said: string[] = [];
-    render(<TimeBrush bins={[1, 1, 1, 1]} span={[0, 4]} onSpan={() => said.push('moved')} onHold={(on) => said.push(on ? 'held' : 'let go')} say={String} label="Time" ticks={[]} />);
+    render(<TimeBrush bins={[1, 1, 1, 1]} span={[0, 4]} onSpan={() => said.push('moved')} onHold={(on, by) => said.push(`${on ? 'held' : 'let go'} by a ${by}`)} say={String} label="Time" ticks={[]} />);
     const strip = screen.getAllByRole('slider')[0]?.parentElement as HTMLElement;
     strip.setPointerCapture = vi.fn();
     fireEvent.pointerDown(strip);
     fireEvent.pointerUp(strip);
     fireEvent.pointerDown(strip);
     fireEvent.pointerCancel(strip);
-    expect(said).toEqual(['held', 'moved', 'let go', 'held', 'moved', 'let go']);
+    expect(said).toEqual(['held by a press', 'moved', 'let go by a press', 'held by a press', 'moved', 'let go by a press']);
+  });
+
+  it('says a key before it moves a handle, and when the handle is left', () => {
+    const said: string[] = [];
+    render(<TimeBrush bins={[1, 1, 1, 1]} span={[0, 4]} onSpan={() => said.push('moved')} onHold={(on, by) => said.push(`${on ? 'held' : 'let go'} by a ${by}`)} say={String} label="Time" ticks={[]} />);
+    const handle = screen.getAllByRole('slider')[0] as HTMLElement;
+    const strip = handle.parentElement as HTMLElement;
+    strip.setPointerCapture = vi.fn();
+    fireEvent.keyDown(handle, { key: 'ArrowRight' });
+    fireEvent.keyDown(handle, { key: 'Tab' });
+    fireEvent.blur(handle);
+    expect(said.splice(0)).toEqual(['held by a key', 'moved', 'let go by a key']);
+    // The keyboard taken by a press on the strip: the press holds.
+    fireEvent.pointerDown(strip);
+    fireEvent.blur(handle);
+    fireEvent.pointerUp(strip);
+    expect(said).toEqual(['held by a press', 'moved', 'let go by a press']);
   });
 
   it('says where each handle is', () => {

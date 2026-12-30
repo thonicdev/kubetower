@@ -1,4 +1,7 @@
 import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
+
+import { scrollParent } from '../components/useRowWindow';
 
 export type Span = readonly [from: number, to: number];
 
@@ -6,6 +9,9 @@ export type Span = readonly [from: number, to: number];
  * A strip of time one drags a window over: columns for how much happened, two
  * handles for where one looks. A press on the strip moves the nearer handle, a
  * handle is a slider for the keyboard, and the whole strip is no filter.
+ *
+ * A key leaves the strip where it is on the screen: what grows above it is
+ * scrolled past.
  */
 export function TimeBrush({
   bins,
@@ -21,8 +27,8 @@ export function TimeBrush({
   bins: readonly number[];
   span: Span;
   onSpan: (next: Span) => void;
-  /** A press began, before it moves anything, or ended. */
-  onHold?: ((on: boolean) => void) | undefined;
+  /** A press began, before it moves anything, or ended; or a key is about to move a handle, until the handle is left. */
+  onHold?: ((on: boolean, by: 'press' | 'key') => void) | undefined;
   /** A bin's time, for the handle's value and the columns' hover. */
   say: (bin: number) => string;
   label: string;
@@ -43,7 +49,7 @@ export function TimeBrush({
   };
   const down = (e: PointerEvent<HTMLDivElement>) => {
     const bin = binAt(e);
-    onHold?.(true);
+    onHold?.(true, 'press');
     held.current = Math.abs(bin - from) <= Math.abs(bin - to) ? 0 : 1;
     e.currentTarget.setPointerCapture(e.pointerId);
     put(held.current, bin);
@@ -53,14 +59,22 @@ export function TimeBrush({
   };
   const up = () => {
     held.current = null;
-    onHold?.(false);
+    onHold?.(false, 'press');
   };
   const key = (which: 0 | 1) => (e: KeyboardEvent) => {
     const at = which === 0 ? from : to;
     const next = { ArrowLeft: at - 1, ArrowDown: at - 1, ArrowRight: at + 1, ArrowUp: at + 1, PageDown: at - 5, PageUp: at + 5, Home: 0, End: n }[e.key];
     if (next === undefined) return;
     e.preventDefault();
-    put(which, next);
+    onHold?.(true, 'key');
+    const top = box.current?.getBoundingClientRect().top ?? 0;
+    flushSync(() => put(which, next));
+    const moved = (box.current?.getBoundingClientRect().top ?? 0) - top;
+    if (moved !== 0) (scrollParent(box.current) ?? document.documentElement).scrollTop += moved;
+  };
+  // A press elsewhere on the strip takes the keyboard from the handle, and holds by itself.
+  const leave = () => {
+    if (held.current === null) onHold?.(false, 'key');
   };
   const pct = (bin: number) => `${String((bin / n) * 100)}%`;
   return (
@@ -89,6 +103,7 @@ export function TimeBrush({
             aria-valuenow={which === 0 ? from : to}
             aria-valuetext={say(which === 0 ? from : to)}
             onKeyDown={key(which)}
+            onBlur={leave}
             className="absolute top-1/2 h-8 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-sm border border-accent bg-panel-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             style={{ left: pct(which === 0 ? from : to) }}
           />

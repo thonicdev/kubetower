@@ -43,9 +43,17 @@ function Board({
   const normals = useMemo(() => normalSaid(within(narrowed, axis, [from, to])), [narrowed, axis, from, to]);
   const highlight = useHighlight();
   // The changes stand above the chart: while it is pressed they keep their height, or it would leave the finger.
+  // From one key to the next they may only grow, which the chart scrolls past, so that none of them is cut.
+  // What is under them keeps its height too: a page that got shorter would bring the chart down. And the
+  // browser does not hold the page by one of the changes, which it would follow as they change places.
   const panel = useRef<HTMLElement>(null);
-  const onHold = (on: boolean) => {
-    if (panel.current !== null) panel.current.style.height = on ? `${String(panel.current.offsetHeight)}px` : '';
+  const under = useRef<HTMLDivElement>(null);
+  const onHold = (on: boolean, by: 'press' | 'key') => {
+    if (under.current !== null) under.current.style.minHeight = on ? `${String(under.current.offsetHeight)}px` : '';
+    if (panel.current === null) return;
+    const { offsetHeight, style } = panel.current;
+    style[by === 'press' ? 'height' : 'minHeight'] = on ? `${String(offsetHeight)}px` : '';
+    style.setProperty('overflow-anchor', on ? 'none' : '');
   };
   return (
     <div data-events="" className="flex flex-col gap-4">
@@ -54,17 +62,19 @@ function Board({
       <Controls answer={answer} filters={filters} onFilters={onFilters} />
       <Sources answer={answer} />
       <Correlations answer={answer} causes={causes} seen={seen} axis={axis} highlight={highlight} panel={panel} />
-      <Timeline
-        answer={answer}
-        causes={causes}
-        seen={seen}
-        highlight={highlight}
-        clock={{ axis, span, onSpan, onHold }}
-        old={query.isError}
-        normal={filters.type === '' ? { on: normal, count: normals, any: normalCount(narrowed) > 0, onToggle: () => setNormal(!normal) } : undefined}
-        scope={filters.namespace === '' ? undefined : { namespace: filters.namespace, tiles: tilesOf, sources }}
-      />
-      <Causes cluster={cluster} answer={answer} causes={seen} highlight={highlight} hidden={normal || filters.type !== '' ? 0 : normalCount(narrowed)} />
+      <div ref={under} className="flex flex-col gap-4">
+        <Timeline
+          answer={answer}
+          causes={causes}
+          seen={seen}
+          highlight={highlight}
+          clock={{ axis, span, onSpan, onHold }}
+          old={query.isError}
+          normal={filters.type === '' ? { on: normal, count: normals, any: normalCount(narrowed) > 0, onToggle: () => setNormal(!normal) } : undefined}
+          scope={filters.namespace === '' ? undefined : { namespace: filters.namespace, tiles: tilesOf, sources }}
+        />
+        <Causes cluster={cluster} answer={answer} causes={seen} highlight={highlight} hidden={normal || filters.type !== '' ? 0 : normalCount(narrowed)} />
+      </div>
     </div>
   );
 }

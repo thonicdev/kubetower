@@ -551,6 +551,77 @@ for (const scene of ['extra-events', 'extra-events-nodes']) {
   }
 }
 
+/* Scrolled to the chart: the browser held the page by a change that went to
+   another place, and a page that got shorter brought the chart down. */
+test.describe('scrolled to the chart, it stays under what holds it', () => {
+  test.use({ hasTouch: true });
+  for (const by of ['the mouse', 'a finger'] as const) {
+    test(`${by}, at 390px`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 900 });
+      await page.goto('/?scene=console-extra-events-nodes');
+      const handle = page.getByRole('slider', { name: 'Time: to' });
+      await handle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const brush = page.locator('[data-brush]');
+      const top = () => brush.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+      const box = await handle.boundingBox();
+      const strip = await brush.locator('> div').first().boundingBox();
+      if (box === null || strip === null) throw new Error('no chart');
+      const before = await top();
+      const from = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const cdp = await page.context().newCDPSession(page);
+      const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] });
+      if (by === 'a finger') await finger('touchStart', from);
+      else {
+        await page.mouse.move(from, y);
+        await page.mouse.down();
+      }
+      const tops = new Set<number>();
+      for (let i = 1; i <= 20; i++) {
+        const x = from + ((strip.x + 1 - from) * i) / 20;
+        await (by === 'a finger' ? finger('touchMove', x) : page.mouse.move(x, y));
+        tops.add(await top());
+      }
+      // Few events are left: it did move.
+      expect(Number((await brush.getAttribute('data-brush'))?.split('-')[1])).toBeLessThan(3);
+      expect([...tops]).toEqual([before]);
+      await (by === 'a finger' ? finger('touchEnd') : page.mouse.up());
+    });
+  }
+});
+
+/* A key may bring longer lines into the panel, or take them away: neither moves
+   the chart between two presses, nor do the rows under it that leave the page,
+   and the handle left, the panel has its height. */
+for (const scene of ['extra-events', 'extra-events-nodes', 'extra-events-long', 'console-extra-events-nodes']) {
+  for (const width of [320, 390]) {
+    test(`the chart stays still under the keys in ${scene}, at ${String(width)}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=${scene}`);
+      await page.waitForSelector('[data-brush]');
+      const top = () => page.locator('[data-brush]').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+      const height = () => page.locator('[data-correlations]').evaluate((el) => el.getBoundingClientRect().height);
+      const whole = await height();
+      for (const [name, there, back] of [['Time: to', 'ArrowLeft', 'End'], ['Time: from', 'ArrowRight', 'Home']] as const) {
+        const handle = page.getByRole('slider', { name });
+        await handle.focus();
+        await handle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        const before = await top();
+        const tops: number[] = [];
+        for (let i = 0; i < 39; i++) {
+          await page.keyboard.press(there);
+          tops.push(await top());
+        }
+        await page.keyboard.press(back);
+        tops.push(await top());
+        expect([...new Set(tops)], name).toEqual([before]);
+        await handle.blur();
+        expect(await height(), `${name}, left`).toBe(whole);
+      }
+    });
+  }
+}
+
 /* Let go, the panel of the changes grows for the lines a part of the time brings
    first: held to its height, it cut the last of them. */
 for (const width of [320, 390]) {
