@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"regexp"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -241,5 +242,88 @@ func TestOnlyAFailedZoneQueryIsAFailureNotAnEmptyList(t *testing.T) {
 	empty.rules[0].rows = ""
 	if none := readDNS(t, empty, DNSSpan15m, dnsPods); none.ZonesFailed != "" || len(none.Zones) != 0 {
 		t.Errorf("no zones is not a failure: %+v, %q", none.Zones, none.ZonesFailed)
+	}
+}
+
+// What the cache keeps of a read is the zones kept, not every zone there was:
+// its bound is a count, and holds only if the count is what the heap holds.
+func TestTheCacheHoldsNoMoreThanItCountsWithManyZones(t *testing.T) {
+	const zones = 2000
+	cache := NewDNSCache(nil)
+	held := func() int64 {
+		runtime.GC()
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return int64(m.HeapAlloc)
+	}
+	before := held()
+	for i := range DNSCacheEntries {
+		prom := withZones(zones, func(i int) string { return strconv.Itoa(zones - i) })
+		if _, err := cache.Read(t.Context(), prom, "prod", DNSSpan15m, fmt.Sprintf("dns-%d", i), dnsPods); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := held() - before
+	if cache.Len() != DNSCacheEntries {
+		t.Fatalf("%d reads kept, want %d", cache.Len(), DNSCacheEntries)
+	}
+	if got > DNSCacheBytes {
+		t.Errorf("%d reads hold %d bytes, over the bound of %d", cache.Len(), got, DNSCacheBytes)
+	}
+	t.Logf("%d reads of %d zones hold %d bytes", cache.Len(), zones, got)
+	runtime.KeepAlive(cache)
+}
+
+// A zone with no answers has no share, rather than 0 %; one with no figure is
+// not a zone; and one seen first by the second query is nobody's figures.
+func TestAZoneKeepsOnlyItsOwnFigures(t *testing.T) {
+	prom := &dnsProm{rules: []dnsRule{
+		{`sum by (zone) (rate(`, strings.Join([]string{
+			vec(`"zone":"a.example."`, "9"), vec(`"zone":"silent.example."`, "5"), vec(`"zone":"nan.example."`, "NaN")}, ",")},
+		{`label_replace(`, strings.Join([]string{
+			vec(`"kt":"answers","zone":"a.example.","rcode":"NOERROR"`, "9"),
+			vec(`"kt":"answers","zone":"new.example.","rcode":"SERVFAIL"`, "9"),
+			vec(`"kt":"p99","zone":"new.example."`, "3"),
+			vec(`"kt":"p99","zone":"silent.example."`, "0.004")}, ",")},
+	}}
+	got := readDNS(t, prom, DNSSpan15m, dnsPods)
+	want := []DNSZone{{Zone: "a.example.", QPS: 9, HasShares: true}, {Zone: "silent.example.", QPS: 5, P99: 0.004, HasLatency: true}}
+	if !slices.Equal(got.Zones, want) || got.ZonesLeftOut != 0 {
+		t.Errorf("zones\n got %+v, %d left out\nwant %+v", got.Zones, got.ZonesLeftOut, want)
+	}
+}
+
+// crowdProm counts how many queries are asked at once.
+type crowdProm struct {
+	*dnsProm
+	now, most atomic.Int64
+}
+
+func (p *crowdProm) enter() func() {
+	n := p.now.Add(1)
+	for most := p.most.Load(); n > most && !p.most.CompareAndSwap(most, n); most = p.most.Load() {
+	}
+	return func() { p.now.Add(-1) }
+}
+
+func (p *crowdProm) Query(ctx context.Context, cluster, promQL string) ([]byte, error) {
+	defer p.enter()()
+	return p.dnsProm.Query(ctx, cluster, promQL)
+}
+
+func (p *crowdProm) QueryRange(ctx context.Context, cluster, promQL string, start, end time.Time, step time.Duration) ([]byte, error) {
+	defer p.enter()()
+	return p.dnsProm.QueryRange(ctx, cluster, promQL, start, end, step)
+}
+
+// The two queries of the zones hold one place among those in flight. Each query
+// lasts long enough for a fifth to be seen beside the four.
+func TestTheZonesTakeOnePlaceAmongTheQueriesInFlight(t *testing.T) {
+	prom := &crowdProm{dnsProm: healthyDNS()}
+	prom.delay = 20 * time.Millisecond
+	readDNS(t, prom, DNSSpan15m, dnsPods)
+	if most := prom.most.Load(); most != dnsParallel {
+		t.Errorf("%d queries at once, want %d", most, dnsParallel)
 	}
 }

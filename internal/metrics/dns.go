@@ -252,11 +252,11 @@ func dnsZoneLoadQuery(sel, rw string) dnsQuery {
 // (TestZonesOnARealPrometheus, whose comment has the command), over 15 minutes:
 //
 //	                         time    samples  at once
-//	load of every zone       28 ms    38 400    3 212
-//	figures of the 50 kept   23 ms    31 200    1 902
-//	answers by code, per pod 56 ms    48 000    4 012
-//	p99 per pod              95 ms    76 800    6 413
-//	p99 over the span       165 ms 2 803 200  262 473
+//	load of every zone       24 ms    38 400    3 212
+//	figures of the 50 kept   45 ms    31 200    1 902
+//	answers by code, per pod 73 ms    48 000    4 012
+//	p99 per pod             103 ms    76 800    6 413
+//	p99 over the span       715 ms 4 684 800  390 473
 func dnsZoneFiguresQuery(sel, rw string, zones []DNSZone, all bool) dnsQuery {
 	if !all {
 		names := make([]string, len(zones))
@@ -808,7 +808,8 @@ func busiestZones(rows []row) (zones []DNSZone, leftOut int) {
 		return zones[i].Zone < zones[j].Zone
 	})
 	kept := min(len(zones), DNSMaxZones)
-	return zones[:kept:kept], len(zones) - kept
+	// A copy: a slice of zones would keep every one of them in the cache.
+	return slices.Clone(zones[:kept]), len(zones) - kept
 }
 
 // zoneFigures adds dnsZoneFiguresQuery's answer to its zones. A zone that is

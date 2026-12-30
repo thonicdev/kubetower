@@ -30,6 +30,11 @@ func TestZonesOnARealPrometheus(t *testing.T) {
 	if image == "" {
 		t.Skip("set KT_DNS_PROMETHEUS to a Prometheus image to run this")
 	}
+	if exec.Command("docker", "image", "inspect", image).Run() != nil {
+		if out, err := exec.Command("docker", "pull", image).CombinedOutput(); err != nil {
+			t.Skipf("%s is not here and could not be pulled: %v\n%s", image, err, out)
+		}
+	}
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o755); err != nil {
 		t.Fatal(err)
@@ -44,22 +49,33 @@ func TestZonesOnARealPrometheus(t *testing.T) {
 	write("prometheus.yml", []byte("global: {}\n"))
 
 	docker := func(args ...string) string {
-		out, err := exec.Command("docker", args...).CombinedOutput()
+		var stderr bytes.Buffer
+		cmd := exec.Command("docker", args...)
+		cmd.Stderr = &stderr
+		out, err := cmd.Output()
 		if err != nil {
-			t.Fatalf("docker %s: %v\n%s", args[0], err, out)
+			t.Fatalf("docker %s: %v\n%s", args[0], err, stderr.String())
 		}
 		return strings.TrimSpace(string(out))
 	}
-	id := docker("run", "-d", "--rm", "--memory=1g", "--memory-swap=1g", "-p", "127.0.0.1::9090", "-v", dir+":/in:ro",
+	// The name is known before the container is, so it is removed whatever fails;
+	// where the test itself is killed, it ends after ten minutes.
+	name := fmt.Sprintf("kt-dns-zones-%d-%d", os.Getpid(), time.Now().UnixNano())
+	t.Cleanup(func() {
+		if out, err := exec.Command("docker", "rm", "-f", name).CombinedOutput(); err != nil && !strings.Contains(string(out), "No such container") {
+			t.Errorf("the container %s may be left behind: %v\n%s", name, err, out)
+		}
+	})
+	docker("run", "-d", "--rm", "--name", name, "--memory=1g", "--memory-swap=1g", "-p", "127.0.0.1::9090", "-v", dir+":/in:ro",
 		"--entrypoint", "/bin/sh", image, "-c", "promtool tsdb create-blocks-from openmetrics /in/samples.om /prometheus && "+
-			"exec prometheus --config.file=/in/prometheus.yml --storage.tsdb.path=/prometheus")
-	t.Cleanup(func() { _ = exec.Command("docker", "rm", "-f", id).Run() })
-	prom := &realProm{base: "http://" + docker("port", id, "9090/tcp")}
+			"exec timeout 600 prometheus --config.file=/in/prometheus.yml --storage.tsdb.path=/prometheus")
+	prom := &realProm{base: "http://" + docker("port", name, "9090/tcp")}
 	for ready := time.Now().Add(time.Minute); ; time.Sleep(500 * time.Millisecond) {
 		if _, err := prom.Query(t.Context(), "", "vector(1)"); err == nil {
 			break
 		} else if time.Now().After(ready) {
-			t.Fatalf("Prometheus is not ready: %v\n%s", err, docker("logs", id))
+			logs, _ := exec.Command("docker", "logs", name).CombinedOutput()
+			t.Fatalf("Prometheus is not ready: %v\n%s", err, logs)
 		}
 	}
 	prom.costs = nil
@@ -95,8 +111,11 @@ func TestZonesOnARealPrometheus(t *testing.T) {
 	}
 }
 
+// zonesBefore covers the 15 minutes read and the rate window of its first point.
+const zonesBefore = 1200
+
 // zoneSamples is CoreDNS's metrics for n zones on two pods, a sample every 15 s
-// from ten minutes before now to an hour after, in OpenMetrics.
+// from zonesBefore seconds before now to an hour after, in OpenMetrics.
 func zoneSamples(n int, now time.Time) []byte {
 	buckets := []string{"0.00025", "0.0005", "0.001", "0.002", "0.004", "0.008", "0.016", "0.032", "0.064", "0.128",
 		"0.256", "0.512", "1.024", "2.048", "4.096", "+Inf"}
@@ -115,9 +134,9 @@ func zoneSamples(n int, now time.Time) []byte {
 		for zone := range n {
 			for pod := range 2 {
 				series(func(labels string, share float64) {
-					for at := -600; at <= 3600; at += 15 {
+					for at := -zonesBefore; at <= 3600; at += 15 {
 						fmt.Fprintf(&out, "%s%s{namespace=\"kube-system\",instance=\"10.244.0.%d:9153\",server=\"dns://:53\",zone=\"z%03d.example.internal.\",%s} %g %d\n",
-							name, suffix, 10+pod, zone, labels, float64(perSecond(zone)*(at+600))*share, now.Unix()+int64(at))
+							name, suffix, 10+pod, zone, labels, float64(perSecond(zone)*(at+zonesBefore))*share, now.Unix()+int64(at))
 					}
 				})
 			}
