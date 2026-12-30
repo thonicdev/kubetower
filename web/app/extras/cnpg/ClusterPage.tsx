@@ -30,76 +30,85 @@ export function ClusterPage(): ReactNode {
   const { cluster = '', namespace = '', name = '' } = useParams<{ cluster: string; namespace: string; name: string }>();
   useDeclarePageFacts(trail({ label: 'Postgres (CNPG)', to: `/c/${encodeURIComponent(cluster)}/${PAGE_PATH}` }, { label: namespace }, { label: name }));
   const query = useQuery(clusterQuery(cluster, namespace, name));
-  const back = <WayBack fallback={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} />;
   return (
     <div className="flex flex-col gap-3 p-4" data-cnpg-cluster="" aria-busy={query.isFetching}>
       <OldAnswer query={query} />
+      <header className={HEAD}>
+        {/* Here for both, so that the answer does not take it from a person who has just reached it. */}
+        <WayBack fallback={`/c/${encodeURIComponent(cluster)}/${PAGE_PATH}`} />
+        {query.data !== undefined ? (
+          <ClusterFacts detail={query.data} old={query.isError} />
+        ) : (
+          <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
+            <h1 className={pageTitle}>{name}</h1>
+            <span className="wrap-anywhere">{namespace}</span>
+          </div>
+        )}
+      </header>
       {query.data !== undefined ? (
-        <ClusterView detail={query.data} cluster={cluster} back={back} old={query.isError} />
+        <ClusterBody detail={query.data} cluster={cluster} old={query.isError} />
+      ) : query.isError ? (
+        <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (
-        <>
-          <header className="flex items-start gap-2.5">
-            {back}
-            <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
-              <h1 className={pageTitle}>{name}</h1>
-              <span className="wrap-anywhere">{namespace}</span>
-            </div>
-          </header>
-          {query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this Postgres cluster" />}
-        </>
+        <Pending what="this Postgres cluster" />
       )}
     </div>
   );
 }
 
+export const HEAD = 'flex items-start gap-2.5';
 const SECTION = 'flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel p-3';
 const HEADING = 'text-sm font-medium';
 
-export function ClusterView({
+/** What a cluster's header says beside the way back: its drawing, its name, and how it is. */
+export function ClusterFacts({ detail: d, compact = false, old = false }: { detail: Detail; compact?: boolean; old?: boolean }): ReactNode {
+  const s = d.summary;
+  const version = major(s.image);
+  return (
+    <>
+      <Tower plates={plates(s, d.members)} old={old} />
+      <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 self-center text-xs text-muted">
+        <h1 className={compact ? 'min-w-0 text-base font-medium wrap-anywhere text-fg' : pageTitle}>{s.name}</h1>
+        <span className="wrap-anywhere">{s.namespace}</span>
+        <span className={s.health === 'healthy' ? undefined : 'font-semibold text-fg'} title={s.phase} data-health={s.health}>
+          {s.health === 'healthy' ? null : (
+            <span className="mr-1.5 inline-block align-middle">
+              <Mark level={healthLevel(s)} size={12} />
+            </span>
+          )}
+          {HEALTH_LABEL[s.health]}
+        </span>
+        {s.health === 'healthy' ? null : <span className="wrap-anywhere">{s.phase}</span>}
+        <span className="text-fg tabular-nums" title={`${String(s.ready)} of ${String(s.expected)} instances ready`}>{`${String(s.ready)}/${String(s.expected)} ready`}</span>
+        {version === undefined ? null : <span>PostgreSQL {version}</span>}
+        {d.writeService === undefined ? null : <span className="wrap-anywhere">write {d.writeService}</span>}
+        {d.readService === undefined ? null : <span className="wrap-anywhere">read {d.readService}</span>}
+      </div>
+    </>
+  );
+}
+
+/** What is read of a cluster, under its header. */
+export function ClusterBody({
   detail: d,
   cluster,
   highlight,
   compact = false,
-  back,
   old = false,
 }: {
   detail: Detail;
   cluster: string;
   highlight?: string | undefined;
   compact?: boolean;
-  /** The way back to the list, before the title: on the page only. */
-  back?: ReactNode;
   /** From an answer whose refresh failed. */
   old?: boolean;
 }): ReactNode {
   const s = d.summary;
   const now = Date.parse(d.now);
-  const version = major(s.image);
   const [lagOn, setLagOn] = useState(false);
   const lag = useQuery({ ...lagQuery(cluster, s.namespace, s.name), enabled: lagOn });
   return (
     <>
-      <header className="flex items-start gap-2.5">
-        {back}
-        <Tower plates={plates(s, d.members)} old={old} />
-        <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5 self-center text-xs text-muted">
-          <h1 className={compact ? 'min-w-0 text-base font-medium wrap-anywhere text-fg' : pageTitle}>{s.name}</h1>
-          <span className="wrap-anywhere">{s.namespace}</span>
-          <span className={s.health === 'healthy' ? undefined : 'font-semibold text-fg'} title={s.phase} data-health={s.health}>
-            {s.health === 'healthy' ? null : (
-              <span className="mr-1.5 inline-block align-middle">
-                <Mark level={healthLevel(s)} size={12} />
-              </span>
-            )}
-            {HEALTH_LABEL[s.health]}
-          </span>
-          {s.health === 'healthy' ? null : <span className="wrap-anywhere">{s.phase}</span>}
-          <span className="text-fg tabular-nums" title={`${String(s.ready)} of ${String(s.expected)} instances ready`}>{`${String(s.ready)}/${String(s.expected)} ready`}</span>
-          {version === undefined ? null : <span>PostgreSQL {version}</span>}
-          {d.writeService === undefined ? null : <span className="wrap-anywhere">write {d.writeService}</span>}
-          {d.readService === undefined ? null : <span className="wrap-anywhere">read {d.readService}</span>}
-        </div>
-      </header>
       {s.phaseReason !== undefined && s.phaseReason !== '' ? <p className="text-sm">{s.phaseReason}</p> : null}
 
       <section className="@container overflow-hidden rounded-lg border border-line bg-panel" aria-label="Instances" data-lag={!lagOn ? undefined : lag.isError ? 'failed' : lag.data !== undefined ? 'read' : 'reading'}>
