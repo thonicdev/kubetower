@@ -23,6 +23,13 @@ import { CARD, SettingLine } from './SettingLine';
 /** The place of the card on General: where `/settings/columns` leads. */
 export const COLUMNS_HASH = '#columns';
 
+/** The keys that move a page, or what has the keyboard in it. */
+const MOVING_KEYS: ReadonlySet<string> = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End', ' ', 'Tab']);
+
+/** What says that a person is at work on the page: the wheel, a finger that
+ *  moves, a press - the scrollbar's too - and a key that moves the page. */
+const ACTS = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const;
+
 /**
  * Settings › General's Columns (#283): every kind whose columns were changed,
  * one layout for every cluster, with a way to its list, a reset, and the whole
@@ -108,25 +115,30 @@ export function ColumnsCard({ cluster }: { cluster?: string | undefined }): Reac
     onSettled: refresh,
   });
 
-  // Opened at the columns: the card is brought on the screen, and again as what
-  // is above and in it is read. A second after the last read it is left alone.
+  // Opened at the columns, by the address or by Back: the card is brought on
+  // the screen, and again each time something of the page is read for the first
+  // time, until a person is at work on the page. A read made again, as while an
+  // update downloads, does not count, nor does one that fails each time.
   const card = useRef<HTMLElement>(null);
-  const asked = useLocation().hash === COLUMNS_HASH;
-  const pending = preferences.isPending;
-  const reading = useIsFetching() > 0;
-  const brought = useRef(false);
+  const { hash, key: entry } = useLocation();
+  const asked = hash === COLUMNS_HASH;
+  const reading = useIsFetching({ predicate: ({ state }) => state.dataUpdateCount + state.errorUpdateCount === 0 });
+  const left = useRef(false);
   useEffect(() => {
-    if (!asked) brought.current = false;
-    if (!asked || brought.current) return undefined;
-    card.current?.scrollIntoView({ block: 'nearest' });
-    if (pending || reading) return undefined;
-    const settled = setTimeout(() => {
-      brought.current = true;
-    }, 1000);
-    return () => {
-      clearTimeout(settled);
+    left.current = false;
+    if (!asked) return undefined;
+    const leave = (event: Event): void => {
+      if (event instanceof KeyboardEvent && !MOVING_KEYS.has(event.key)) return;
+      left.current = true;
     };
-  }, [asked, pending, reading]);
+    for (const act of ACTS) window.addEventListener(act, leave, { capture: true, passive: true });
+    return () => {
+      for (const act of ACTS) window.removeEventListener(act, leave, { capture: true });
+    };
+  }, [asked, entry]);
+  useEffect(() => {
+    if (asked && !left.current) card.current?.scrollIntoView({ block: 'nearest' });
+  }, [asked, entry, reading]);
 
   return (
     <section ref={card} data-settings="columns" className={CARD}>
@@ -173,7 +185,7 @@ export function ColumnsCard({ cluster }: { cluster?: string | undefined }): Reac
         </p>
       )}
 
-      {pending ? (
+      {preferences.isPending ? (
         <p role="status" className="py-1.5 text-sm text-muted">
           …
         </p>
