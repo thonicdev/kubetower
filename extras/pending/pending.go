@@ -30,8 +30,8 @@
 //     before it exists, so it is never Pending; the refusal is a FailedCreate
 //     event on its owner, read with one field selector.
 //   - **Whether a node is coming**: what cluster-autoscaler or Karpenter said
-//     last in the pod's own events (scaler.go). Where neither spoke, whether
-//     one runs here, so that "no autoscaler" is never read as "refused".
+//     last in the pod's own events (scaler.go). Where neither spoke, which
+//     one runs here, so that silence is never read as a refusal.
 //
 // # Who sees what
 //

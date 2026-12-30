@@ -11,7 +11,7 @@ const WORD: Readonly<Record<Scaler['state'], { word: string; level: Level }>> = 
   chosen: { word: 'Node chosen', level: 'busy' },
   no: { word: 'No new node', level: 'warn' },
   silent: { word: 'New node not decided', level: 'unknown' },
-  absent: { word: 'No autoscaler', level: 'off' },
+  absent: { word: 'No autoscaler seen', level: 'off' },
   unread: { word: 'Autoscaler not read', level: 'unknown' },
 };
 

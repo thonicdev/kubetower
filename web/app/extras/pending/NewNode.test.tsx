@@ -26,8 +26,8 @@ describe('whether a node is coming for a pending pod', () => {
     expect(said({ state: 'silent', by: 'Karpenter' })).toBe('New node not decidedKarpenter');
   });
 
-  it('tells a cluster without an autoscaler from one that could not be read, and both from a refusal', () => {
-    expect(said({ state: 'absent' })).toBe('No autoscaler');
+  it('tells a cluster where none was seen from one that could not be read', () => {
+    expect(said({ state: 'absent' })).toBe('No autoscaler seen');
     expect(said({ state: 'unread' })).toBe('Autoscaler not read');
   });
 

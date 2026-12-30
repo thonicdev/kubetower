@@ -30,9 +30,11 @@ const (
 	ScalerNo = "no"
 	// ScalerSilent: an autoscaler runs and has said nothing of this pod.
 	ScalerSilent = "silent"
-	// ScalerAbsent: no autoscaler was seen in this cluster.
+	// ScalerAbsent: no autoscaler was seen, which is not that there is none: a
+	// status may have another name, and a managed cluster may run its
+	// autoscaler out of sight.
 	ScalerAbsent = "absent"
-	// ScalerUnread: whether there is one could not be read.
+	// ScalerUnread: what was said, or which one runs, could not be read.
 	ScalerUnread = "unread"
 )
 
@@ -70,6 +72,9 @@ type ScalerReason struct {
 }
 
 const (
+	// combinedPrefix is what the event recorder puts before the message of an
+	// object that had many different ones: the last of them follows.
+	combinedPrefix     = "(combined from similar events): "
 	triggeredPrefix    = "pod triggered scale-up: "
 	notTriggeredPrefix = "pod didn't trigger scale-up:"
 	nominatedPrefix    = "Pod should schedule on: "
@@ -95,11 +100,17 @@ func scalerOf(events []Event) (Scaler, bool) {
 
 // scaler is the pod's own answer, or which autoscaler runs where none spoke.
 func (p Pending) scaler(r *http.Request, h extension.Host, cluster string, v *PodView) (*Scaler, error) {
+	if v.EventsCapped { // the last word may be among those left out
+		return &Scaler{State: ScalerUnread}, nil
+	}
 	if s, ok := scalerOf(v.Events); ok {
 		return &s, nil
 	}
 	if v.EventsRead.State != "read" {
 		return &Scaler{State: ScalerUnread}, nil
+	}
+	if c := v.Row.Categories; len(c) == 1 && c[0] == CatVolumes {
+		return nil, nil // it waits for its volume, and no autoscaler spoke of a node
 	}
 	s, err := presence(r, h, cluster, v.Read)
 	if err != nil {
@@ -111,6 +122,7 @@ func (p Pending) scaler(r *http.Request, h extension.Host, cluster string, v *Po
 // decisionOf reads one event. Karpenter's FailedScheduling has the reason of
 // the scheduler's own, so its text decides and not the reason alone.
 func decisionOf(reason, message string) (Scaler, bool) {
+	message = strings.TrimPrefix(message, combinedPrefix)
 	switch {
 	case reason == "TriggeredScaleUp" && strings.HasPrefix(message, triggeredPrefix):
 		return Scaler{State: ScalerComing, By: clusterAutoscaler, Targets: groupsOf(message[len(triggeredPrefix):])}, true
@@ -185,52 +197,94 @@ func nominated(s string) Scaler {
 	return d
 }
 
+// Karpenter joins the reasons of its NodePools with "; ", and so the reasons
+// of one of them: only the texts it is known to write tell the two apart.
 var (
-	// poolAfter is how Karpenter names the NodePool since it wraps its errors
-	// with their values: after the reason.
-	poolAfter = regexp.MustCompile(` \((?:[^()]*, )?NodePool=([^,()\s]+)[^()]*\)(?:; |$)`)
-	// poolBefore is the text before that: the NodePool, then the reason.
-	poolBefore = regexp.MustCompile(`(?:^|; )incompatible with nodepool "([^"]+)", (?:daemonset overhead=\{[^}]*\}, )?`)
+	// poolAfter is how it names the NodePool since it wraps its errors with
+	// their values: after the reason.
+	poolAfter = regexp.MustCompile(`^(.*) \((?:[^()]*, )?NodePool=([^,()\s]+)[^()]*\)$`)
+	// poolBefore is the older texts, where the NodePool comes first.
+	poolBefore = []*regexp.Regexp{
+		regexp.MustCompile(`^(?P<text>all available instance types exceed limits for nodepool):? "(?P<pool>[^"]+)"$`),
+		regexp.MustCompile(`^incompatible with nodepool "(?P<pool>[^"]+)", daemonset overhead=\{[^{}]*\}, (?P<text>.+)$`),
+		regexp.MustCompile(`^compatible with nodepool "(?P<pool>[^"]+)" but (?P<text>failed to add pod while adhering to reservation fallback policy, .+)$`),
+		regexp.MustCompile(`^pod didn’t schedule because NodePool "(?P<pool>[^"]+)" (?P<text>couldn’t meet minValues requirements, .+)$`),
+	}
+	// sameReason is how a reason that lists several things goes on: another
+	// taint, another requirement.
+	sameReason = regexp.MustCompile(`^(?:did not tolerate |key |label ")`)
 )
 
-func poolReasons(s string) []ScalerReason {
-	if before := poolBefore.FindAllStringSubmatchIndex(s, -1); len(before) > 0 && before[0][0] == 0 {
-		out := make([]ScalerReason, 0, len(before))
-		for i, at := range before {
-			end := len(s)
-			if i+1 < len(before) {
-				end = before[i+1][0]
-			}
-			out = append(out, ScalerReason{Pool: s[at[2]:at[3]], Text: shorter(s[at[1]:end])})
+func namedBefore(s string) (ScalerReason, bool) {
+	for _, re := range poolBefore {
+		if m := re.FindStringSubmatch(s); m != nil {
+			return ScalerReason{Pool: m[re.SubexpIndex("pool")], Text: m[re.SubexpIndex("text")]}, true
 		}
-		return out
 	}
+	return ScalerReason{}, false
+}
+
+// poolReasons gives each reason to its NodePool. A text that is not known for
+// sure is given whole, and to none.
+func poolReasons(s string) []ScalerReason {
+	unsure := []ScalerReason{{Text: s}}
 	var out []ScalerReason
-	from := 0
-	for _, at := range poolAfter.FindAllStringSubmatchIndex(s, -1) {
-		out = append(out, ScalerReason{Pool: s[at[2]:at[3]], Text: shorter(s[from:at[0]])})
-		from = at[1]
+	var open []string // what comes before the NodePool that a newer text ends with
+	older := false
+	for _, part := range strings.Split(s, "; ") {
+		if reason, ok := namedBefore(part); ok {
+			if !older && len(out)+len(open) > 0 {
+				return unsure
+			}
+			older = true
+			out = append(out, reason)
+			continue
+		}
+		if older || len(open) > 0 {
+			if !sameReason.MatchString(part) {
+				return unsure
+			}
+		}
+		if older {
+			out[len(out)-1].Text += "; " + part
+			continue
+		}
+		if m := poolAfter.FindStringSubmatch(part); m != nil {
+			out = append(out, ScalerReason{Pool: m[2], Text: strings.Join(append(open, m[1]), "; ")})
+			open = nil
+			continue
+		}
+		open = append(open, part)
 	}
-	if from < len(s) { // no NodePool named, or a message the cluster cut
-		out = append(out, ScalerReason{Text: shorter(s[from:])})
+	for i := range out {
+		out[i].Text = withoutRequest(out[i].Text)
+	}
+	if len(open) > 0 { // no NodePool named, or a message the cluster cut
+		out = append(out, ScalerReason{Text: strings.Join(open, "; ")})
 	}
 	return out
 }
 
-// shorter leaves out the requirements and the resources Karpenter ends a
-// reason with: the pod's request is on the page already.
-func shorter(s string) string {
-	for _, mark := range []string{", requirements=", ", resources="} {
-		if i := strings.Index(s, mark); i > 0 {
-			s = s[:i]
-		}
+var (
+	// requestAfter and requestBefore are the pod's requirements and resources
+	// around a reason, in the newer texts and in the older: they are on the
+	// page already.
+	requestAfter  = regexp.MustCompile(`, requirements=.*, resources=(?:min=\{[^{}]*\}, max=)?\{[^{}]*\}`)
+	requestBefore = regexp.MustCompile(`^no instance type satisfied resources \{[^{}]*\} and requirements .* \((no instance type .+)\)$`)
+)
+
+func withoutRequest(s string) string {
+	if m := requestBefore.FindStringSubmatch(s); m != nil {
+		return m[1]
 	}
-	return firstLine(s)
+	return requestAfter.ReplaceAllString(s, "")
 }
 
 var (
 	configMapsGVR = schema.GroupVersionResource{Version: "v1", Resource: "configmaps"}
 	nodePoolsGVR  = schema.GroupVersionResource{Group: "karpenter.sh", Version: "v1", Resource: "nodepools"}
+	// nodePoolsBetaGVR is the same kind before Karpenter 1.0.
+	nodePoolsBetaGVR = schema.GroupVersionResource{Group: "karpenter.sh", Version: "v1beta1", Resource: "nodepools"}
 )
 
 const (
@@ -245,8 +299,7 @@ const (
 )
 
 // presence is which autoscaler runs here, for a pod none spoke of. A read the
-// person may not make is told apart from an empty one: "none" is said only
-// where both were read.
+// person may not make is told apart from one that found none.
 func presence(r *http.Request, h extension.Host, cluster string, now time.Time) (Scaler, error) {
 	unread := false
 	page, err := h.List(r, cluster, extension.ListQuery{GVR: configMapsGVR, FieldSelector: "metadata.name=" + statusMap, Limit: 5})
@@ -258,22 +311,29 @@ func presence(r *http.Request, h extension.Host, cluster string, now time.Time) 
 	default:
 		for i := range page.Items {
 			at, err := time.Parse(statusUpdatedFormat, page.Items[i].GetAnnotations()[statusUpdated])
-			if err != nil || now.Sub(at) < statusStale {
+			switch {
+			case err != nil: // a status, of nobody knows when
+				unread = true
+			case now.Sub(at) < statusStale:
 				return Scaler{State: ScalerSilent, By: clusterAutoscaler}, nil
 			}
 		}
-		unread = !page.Complete
+		unread = unread || !page.Complete
 	}
-	pools, err := h.List(r, cluster, extension.ListQuery{GVR: nodePoolsGVR, Limit: 1})
-	switch {
-	case err != nil && ends(err):
-		return Scaler{}, err
-	case apierrors.IsNotFound(err), errors.Is(err, extension.ErrNotServed):
-		// Karpenter is not installed.
-	case err != nil:
-		unread = true
-	case len(pools.Items) > 0:
-		return Scaler{State: ScalerSilent, By: karpenter}, nil
+	for _, gvr := range []schema.GroupVersionResource{nodePoolsGVR, nodePoolsBetaGVR} {
+		pools, err := h.List(r, cluster, extension.ListQuery{GVR: gvr, Limit: 1})
+		if apierrors.IsNotFound(err) || errors.Is(err, extension.ErrNotServed) {
+			continue // not in this version
+		}
+		switch {
+		case err != nil && ends(err):
+			return Scaler{}, err
+		case err != nil:
+			unread = true
+		case len(pools.Items) > 0:
+			return Scaler{State: ScalerSilent, By: karpenter}, nil
+		}
+		break
 	}
 	if unread {
 		return Scaler{State: ScalerUnread}, nil

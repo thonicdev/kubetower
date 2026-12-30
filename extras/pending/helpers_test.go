@@ -161,13 +161,13 @@ func (h *fakeHost) List(_ *http.Request, _ string, q extension.ListQuery) (exten
 	if h.unknown {
 		return extension.Page{}, errors.Join(extension.ErrUnknownCluster, errors.New("unknown"))
 	}
-	if h.denied[q.GVR.Resource] {
+	if h.denied[q.GVR.Resource] && !h.missing[q.GVR.Resource+"/"+q.GVR.Version] {
 		return extension.Page{}, errors.Join(extension.ErrDenied, errors.New("forbidden"))
 	}
 	if h.unreviewable[q.GVR.Resource] {
 		return extension.Page{}, errors.Join(extension.ErrUnreviewable, errors.New("no review"))
 	}
-	if h.missing[q.GVR.Resource] {
+	if h.missing[q.GVR.Resource] || h.missing[q.GVR.Resource+"/"+q.GVR.Version] {
 		return extension.Page{}, apierrors.NewNotFound(q.GVR.GroupResource(), "")
 	}
 	page := extension.Page{Complete: true}
