@@ -230,6 +230,7 @@ export { RefreshButton, type RefreshButtonProps } from './components/RefreshButt
 export { TryAgain } from './components/TryAgain';
 export { smallTouch, smallTouchRow } from './components/smallTouch';
 export { useMedia } from './components/useWindowFacts';
+export { PhoneList, PhoneRow, usePhone, type PhoneRowProps } from './components/PhoneList';
 
 // The one look of a table, on the argument of the list primitives: an extra's
 // page that draws a table of its own draws it at the lists' size, heading and
