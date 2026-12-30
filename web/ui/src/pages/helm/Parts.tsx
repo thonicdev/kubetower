@@ -54,10 +54,10 @@ export function ReleaseStatus({ release }: { release: HelmRelease }): ReactNode 
         <StatusPill status="could not be read" tone="bad" />
       )}
       {release.note === undefined ? null : (
-        <span className="mt-0.5 block text-2xs text-muted">{release.note}</span>
+        <span className="mt-0.5 block text-2xs wrap-anywhere text-muted">{release.note}</span>
       )}
       {release.reason === undefined ? null : (
-        <span className="mt-0.5 block break-words text-2xs text-muted">
+        <span className="mt-0.5 block text-2xs wrap-anywhere text-muted">
           {release.reason.message}
         </span>
       )}

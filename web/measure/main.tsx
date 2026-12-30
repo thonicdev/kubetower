@@ -93,6 +93,7 @@ import { pendingDeploymentCells } from './pending.fixture';
 import { RBAC_CASES } from './rbac.fixture';
 import { HELM_LIST_SCENES } from './helm-list.fixture';
 import { STORAGE_ANSWERS } from './storage.fixture';
+import { SAID_SCENES } from './said.fixture';
 import { securityPodCells } from './security.fixture';
 import {
   SITE_ASSISTANT_TERMINALS,
@@ -793,7 +794,8 @@ function answerFromFixture(answers: Readonly<Record<string, unknown>>): void {
     if (!url.pathname.startsWith('/api/')) return real(input, init);
     // Decoded, so a key can name a context as the kubeconfig spells it: the
     // console escapes the ARN's `/` and `:` into its address.
-    const body = answers[decodeURIComponent(url.pathname)];
+    const path = decodeURIComponent(url.pathname);
+    const body = answers[`${init?.method ?? 'GET'} ${path}`] ?? answers[path];
     const headers = { 'Content-Type': 'application/json' };
     // A write the console sends on its own (a first icon) is answered as the
     // server does, with no body.
@@ -807,6 +809,7 @@ function answerFromFixture(answers: Readonly<Record<string, unknown>>): void {
         }),
       );
     }
+    if (body instanceof ExtraProblem) return Promise.resolve(new Response(JSON.stringify(body.body), { status: body.status, headers }));
     return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers }));
   };
 }
@@ -1546,6 +1549,7 @@ const CONSOLES: Readonly<
     ]),
   ),
   ...HELM_LIST_SCENES,
+  ...SAID_SCENES,
   'console-bars-one': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_ONE_ANSWERS },
   'console-bars-three': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_THREE_ANSWERS },
   // The metrics of Settings › Clusters: `settings-monitoring-<case>` on the
@@ -1708,27 +1712,33 @@ const CONSOLES: Readonly<
   'settings-kubeconfig-12': { at: '/settings/clusters', answers: kubeconfigAnswers(12) },
   // The same page with the MCP server's switch, off and on (#422).
   // Settings › General with four kinds whose columns were changed, on the
-  // desktop: the three cards.
-  'settings-columns': {
-    at: '/settings/general',
-    answers: {
-      ...KUBECONFIG_ANSWERS,
-      '/api/capabilities': { ...(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>), mode: 'desktop', preferences: true },
-      '/api/settings/mcp': { available: true, enabled: true },
-      '/api/preferences': {
-        state: 'ok',
-        columns: {
-          kinds: {
-            deployments: { cells: [{ column: 'up-to-date', order: 1, visible: false }, { column: 'available', order: 2, visible: false }] },
-            nodes: { cells: [{ column: 'version', order: 1, visible: true, label: 'Kubelet' }], fields: [{ path: '.metadata.labels.zone', label: 'Zone' }, { path: '.spec.podCIDR', label: 'CIDR' }] },
-            persistentvolumeclaims: { cells: [{ column: 'capacity', order: 1, visible: false }] },
-            'verticalpodautoscalercheckpoints.autoscaling.k8s.io': { cells: [{ column: 'mode', order: 1, visible: false }] },
+  // desktop: the three cards, and the same while an update downloads.
+  ...Object.fromEntries(
+    (['idle', 'downloading'] as const).map((step) => [
+      step === 'idle' ? 'settings-columns' : `settings-columns-${step}`,
+      {
+        at: '/settings/general',
+        answers: {
+          ...KUBECONFIG_ANSWERS,
+          ...updateSettings(UPDATE_STEPS[step]),
+          '/api/capabilities': { ...(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>), mode: 'desktop', preferences: true },
+          '/api/settings/mcp': { available: true, enabled: true },
+          '/api/preferences': {
+            state: 'ok',
+            columns: {
+              kinds: {
+                deployments: { cells: [{ column: 'up-to-date', order: 1, visible: false }, { column: 'available', order: 2, visible: false }] },
+                nodes: { cells: [{ column: 'version', order: 1, visible: true, label: 'Kubelet' }], fields: [{ path: '.metadata.labels.zone', label: 'Zone' }, { path: '.spec.podCIDR', label: 'CIDR' }] },
+                persistentvolumeclaims: { cells: [{ column: 'capacity', order: 1, visible: false }] },
+                'verticalpodautoscalercheckpoints.autoscaling.k8s.io': { cells: [{ column: 'mode', order: 1, visible: false }] },
+              },
+            },
+            data: {},
           },
         },
-        data: {},
       },
-    },
-  },
+    ]),
+  ),
   'settings-mcp-off': {
     at: '/settings/general',
     answers: { ...KUBECONFIG_ANSWERS, '/api/settings/mcp': { available: true, enabled: false } },
@@ -1780,6 +1790,13 @@ const CONSOLES: Readonly<
     at: '/settings/about',
     answers: { ...OVERVIEW_ANSWERS, ...whatsNewFailedAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>) },
   },
+  // The banner is on every tab but About, which draws the line itself.
+  ...Object.fromEntries(
+    Object.entries(UPDATE_STEPS).map(([phase, install]) => [
+      `console-banner-${phase}`,
+      { at: '/settings/general', answers: { ...OVERVIEW_ANSWERS, ...updateSettings(install) } },
+    ]),
+  ),
   'console-update-badge': {
     at: `/c/${OVERVIEW_CLUSTER}`,
     answers: { ...OVERVIEW_ANSWERS, ...updateSettings(UPDATE_STEPS.idle) },
