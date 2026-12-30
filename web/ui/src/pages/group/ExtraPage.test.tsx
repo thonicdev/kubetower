@@ -7,7 +7,8 @@ import type { Extension, ExtensionState } from '../../extension';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { setKindsMemory } from '../../shell/kindsMemory';
 import { mountApp, stubFetch, type MountedApp } from '../../testing/harness';
-import { STATE_LIMIT_MS, STATE_STALE_MS } from './extraStates';
+import { STATE_STALE_MS } from './extraStates';
+import { STATE_LIMIT_MS } from './secondRead';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -403,6 +404,54 @@ describe('the page of the extras', () => {
       });
       await wait(STATE_STALE_MS + 1000);
       expect(asked).toHaveLength(5);
+    });
+
+    it('reads again five minutes after its own read a state that was there when the page opened', async () => {
+      const asked: string[] = [];
+      const one = (key: string) =>
+        extra(key, () => {
+          asked.push(key);
+          return Promise.resolve(healthy);
+        });
+      const page = await open([one('one'), one('two')]);
+      await waitFor(() => {
+        expect(fine(page)).toBe(true);
+      });
+      await act(() => app.router.navigate('/c/prod/group/favourites'));
+      await wait(4 * 60_000);
+      // Four minutes old: served as it is, and due a minute later.
+      await act(() => app.router.navigate('/c/prod/group/extra'));
+      await wait(50_000);
+      expect(asked).toEqual(['one', 'two']);
+      await wait(15_000);
+      expect(asked).toEqual(['one', 'two', 'one', 'two']);
+      await wait(STATE_STALE_MS - 30_000);
+      expect(asked).toHaveLength(4);
+      await wait(31_000);
+      expect(asked).toHaveLength(6);
+    });
+
+    it('reads alone the one state that is due, and the others at their own time', async () => {
+      const asked: string[] = [];
+      const one = (key: string) =>
+        extra(key, () => {
+          asked.push(key);
+          return Promise.resolve(healthy);
+        });
+      setKindsMemory({ showUnused: false, favourites: { prod: ['extra:one'] } });
+      await open([one('one'), one('two')], [], '/c/prod/group/favourites');
+      await waitFor(() => {
+        expect(asked).toEqual(['one']);
+      });
+      await wait(3 * 60_000);
+      await act(() => app.router.navigate('/c/prod/group/extra'));
+      await waitFor(() => {
+        expect(asked).toEqual(['one', 'two']);
+      });
+      await wait(2 * 60_000 + 1000);
+      expect(asked).toEqual(['one', 'two', 'one']);
+      await wait(3 * 60_000);
+      expect(asked).toEqual(['one', 'two', 'one', 'two']);
     });
 
     it('says that nothing is in trouble again only once a whole round is fine', async () => {

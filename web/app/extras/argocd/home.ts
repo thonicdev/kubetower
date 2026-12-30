@@ -1,4 +1,4 @@
-import { ApiError, graver, summaryOf, type ExtensionState, type Level, type ListPart } from '@kubetower/ui';
+import { ApiError, graver, secondRead, summaryOf, type ExtensionState, type Level, type ListPart } from '@kubetower/ui';
 
 import { getDelivery, type Refusal } from './data';
 import { getFlux, type FluxObject } from './flux';
@@ -16,6 +16,7 @@ interface Engine {
 
 /** The engines its page draws, by the same setting: one that is absent is not mentioned beside the other. */
 export async function home(cluster: string, signal: AbortSignal): Promise<ExtensionState> {
+  const since = Date.now();
   const { tool } = await getSettings(cluster, signal).catch(() => DEFAULT_SETTINGS);
   const engines: Engine[] = [];
   if (tool !== 'flux') {
@@ -34,11 +35,7 @@ export async function home(cluster: string, signal: AbortSignal): Promise<Extens
   // The ApplicationSets are in the report alone, which lists the cluster again:
   // it is asked for only where the rest is not in red already.
   if (tool === 'flux' || engines[0]?.absent === true || state.level === 'bad') return state;
-  const report = await getReport(cluster, signal).catch((error: unknown) => {
-    if (signal.aborted) throw error;
-    return undefined;
-  });
-  return graver(state, stateOfReport(report));
+  return graver(state, stateOfReport(await secondRead((own) => getReport(cluster, own), since, signal)));
 }
 
 /** What the report adds to the Applications, or nothing. */
