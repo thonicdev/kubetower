@@ -1,6 +1,6 @@
 import { useRef, type ReactNode } from 'react';
 import { Link } from 'react-router';
-import { CopyButton, Pill, Windowed, focusRing, useClusterReadOnly, btnSecondary, TABLE, HEAD_ROW, ROW, headCell, bodyCell } from '@kubetower/ui';
+import { CopyButton, PhoneList, PhoneRow, Pill, Windowed, focusRing, usePhone, useClusterReadOnly, btnSecondary, TABLE, HEAD_ROW, ROW, headCell, bodyCell } from '@kubetower/ui';
 
 import {
   shownSuggestions,
@@ -68,6 +68,7 @@ function Under({ children }: { children: string }): ReactNode {
  */
 export function OverviewView({ cluster, page }: { cluster: string; page: Page }): ReactNode {
   const cards = page.namespaceCards ?? [];
+  const phone = usePhone();
   return (
     <div className="flex flex-col gap-4" data-body="overview">
       <TopFindings rows={page.top ?? []} />
@@ -75,6 +76,8 @@ export function OverviewView({ cluster, page }: { cluster: string; page: Page })
         <h2 className="text-sm font-medium">Namespaces</h2>
         {cards.length === 0 ? (
           <p className="rounded-lg border border-line bg-panel p-4 text-sm text-muted">No namespace in this cluster reported any usage.</p>
+        ) : phone ? (
+          <NamespaceList cluster={cluster} cards={cards} />
         ) : (
           <div className="@container overflow-x-auto rounded-lg border border-line bg-panel">
             <table className={`${TABLE} w-full tabular-nums`}>
@@ -145,6 +148,61 @@ export function OverviewView({ cluster, page }: { cluster: string; page: Page })
           </div>
         )}
       </section>
+    </div>
+  );
+}
+
+/** The same table on a phone. */
+function NamespaceList({ cluster, cards }: { cluster: string; cards: readonly NamespaceCard[] }): ReactNode {
+  return (
+    <PhoneList label="Namespaces">
+      {cards.map((card) => (
+        <PhoneRow
+          key={card.name}
+          data-namespace-card={card.name}
+          data-band={card.band}
+          name={
+            <Link to={{ search: `?ns=${encodeURIComponent(card.name)}` }} aria-label={`${card.name} on ${cluster}`} className={`font-medium text-accent hover:underline ${focusRing}`}>
+              {card.name}
+            </Link>
+          }
+          end={
+            card.findings > 0 && card.worst !== '' ? (
+              <Pill tone={KIND_TONE[card.worst]} neutral="muted">
+                {card.findings} {card.findings === 1 ? 'finding' : 'findings'}
+              </Pill>
+            ) : null
+          }
+        >
+          <div className="flex flex-wrap justify-between gap-x-3">
+            <span data-band-word="" className={BAND_WORD_TEXT[card.band] ?? 'text-muted'}>
+              {bandWord(card)}
+            </span>
+            <span className="text-muted">
+              {card.workloads} workloads · {card.pods} pods
+            </span>
+          </div>
+          <Asked what="CPU" ratio={card.cpuRatio} idle={card.cpuIdle} request={card.cpuRequest} />
+          <Asked what="Memory" ratio={card.memRatio} idle={card.memIdle} request={card.memRequest} />
+          {card.coverage === '' ? null : <span className="text-2xs text-muted">{card.coverage}</span>}
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
+/** One resource of a namespace: requested ÷ used, and what is idle of what is requested. */
+function Asked({ what, ratio, idle, request }: { what: string; ratio: string; idle: string; request: string }): ReactNode {
+  return (
+    <div className="flex items-baseline gap-x-2 tabular-nums">
+      <span className="w-13 shrink-0 text-muted">{what}</span>
+      <span className="w-9 shrink-0">{ratio}</span>
+      <span className="ml-auto text-right text-muted">
+        <span className="whitespace-nowrap">
+          <span className="text-fg">{idle === '' ? '—' : idle}</span> idle
+        </span>{' '}
+        {request === '' ? null : <span className="whitespace-nowrap">of {request}</span>}
+      </span>
     </div>
   );
 }
