@@ -73,11 +73,12 @@ function Under({ children }: { children: string }): ReactNode {
  */
 export function OverviewView({ cluster, page }: { cluster: string; page: Page }): ReactNode {
   const cards = page.namespaceCards ?? [];
-  const phone = usePhone();
+  const list = useRef<HTMLElement>(null);
+  const phone = usePhone(list);
   return (
     <div className="flex flex-col gap-4" data-body="overview">
       <TopFindings rows={page.top ?? []} />
-      <section aria-label="Namespaces" className="flex flex-col gap-2">
+      <section ref={list} aria-label="Namespaces" className="flex flex-col gap-2">
         <h2 className="text-sm font-medium">Namespaces</h2>
         {cards.length === 0 ? (
           <p className="rounded-lg border border-line bg-panel p-4 text-sm text-muted">No namespace in this cluster reported any usage.</p>
@@ -101,7 +102,7 @@ export function OverviewView({ cluster, page }: { cluster: string; page: Page })
               </thead>
               <tbody>
                 {cards.map((card) => (
-                  <tr key={card.name} data-namespace-card={card.name} data-band={card.band} className={`${ROW} last:border-b-0 hover:bg-panel-2`}>
+                  <tr key={card.name} data-row-key={card.name} data-namespace-card={card.name} data-band={card.band} className={`${ROW} last:border-b-0 hover:bg-panel-2`}>
                     <td className={`${bodyCell()} wrap`}>
                       <Link
                         to={{ search: `?ns=${encodeURIComponent(card.name)}` }}
@@ -164,6 +165,7 @@ function NamespaceList({ cluster, cards }: { cluster: string; cards: readonly Na
       {cards.map((card) => (
         <PhoneRow
           key={card.name}
+          rowKey={card.name}
           data-namespace-card={card.name}
           data-band={card.band}
           name={
