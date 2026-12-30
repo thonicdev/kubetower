@@ -24,7 +24,7 @@ import {
   ViewChoice,
 } from '@kubetower/ui';
 
-import { askedAs, clusterQuery, listHref, stateQuery, topicHref, type Detail, type State, type Topic } from './data';
+import { aclsQuery, askedAs, clusterQuery, groupsQuery, listHref, stateQuery, topicHref, useTabRead, type Detail, type State, type Topic } from './data';
 import { AclsView } from './AclsView';
 import { BrokerLines, Brokers, FEW, clusterLevel, plates, topicLevel } from './figures';
 import { GroupsView } from './GroupsView';
@@ -63,6 +63,12 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
   const [picked, setPicked] = useUrlParameter('user');
   const user = askedAs(d, picked);
   const state = useQuery({ ...stateQuery(cluster, s.namespace, s.name, user ?? ''), enabled: user !== null });
+  const [tab] = useUrlParameter('tab');
+  const open = useTabRead((tab === 'acls' ? aclsQuery(cluster, s.namespace, s.name, user ?? '') : groupsQuery(cluster, s.namespace, s.name, undefined, user ?? '')).queryKey);
+  const refresh = () => {
+    void state.refetch();
+    open.again();
+  };
   const used = user === null || user === '' ? d.listener?.name : (state.data?.via.listener ?? d.users.find((u) => u.name === user)?.listener);
   return (
     <>
@@ -94,7 +100,7 @@ function View({ detail: d, cluster, stale }: { detail: Detail; cluster: string; 
             <UserPick users={d.users} value={user ?? ''} open={d.listener} onPick={setPicked} />
           </div>
         </div>
-        <RefreshButton reading={state.isFetching} onRefresh={() => void state.refetch()} disabled={user === null} className="ml-auto" />
+        <RefreshButton reading={state.isFetching || open.reading} onRefresh={refresh} disabled={user === null} className="ml-auto" />
       </header>
       {stale}
       <Stale query={state} />

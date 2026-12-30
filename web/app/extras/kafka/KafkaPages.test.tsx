@@ -57,7 +57,7 @@ function draw(path: string, answers: Readonly<Record<string, unknown>> = kafkaAn
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 const all = (selector: string) => [...document.querySelectorAll(selector)];
 const drawn = (selector: string) => waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
-/** The head of the topics: how many, then each filter. */
+/** The head of a list: how many, then each filter. */
 const counts = () => all('[data-list-head] [data-total], [data-list-head] [data-part]').map((e) => [/(≥ )?\d+/.exec(e.textContent)?.[0].replace(' ', ''), ...(e.hasAttribute('data-part') ? [e.getAttribute('data-part')] : [])].join(' '));
 const topics = () => all('[data-topic]').map((e) => e.getAttribute('data-topic'));
 
@@ -561,17 +561,46 @@ describe('one Kafka cluster', () => {
   });
 
   it.each([
-    ['groups', '[data-group]', 'Read the groups again', `${EVENTS}/groups`],
-    ['acls', '[data-principal]', 'Read the ACLs again', `${EVENTS}/acls`],
-  ])('tells the Refresh of the %s from the page\'s, and it reads them alone', async (tab, row, title, path) => {
-    const asked = draw(`/clusters/shop/events?tab=${tab}`);
+    ['groups', '/clusters/shop/events?tab=groups', '[data-group]', [`${EVENTS}/brokers`, `${EVENTS}/groups`]],
+    ['ACLs', '/clusters/shop/events?tab=acls', '[data-principal]', [`${EVENTS}/acls`, `${EVENTS}/brokers`]],
+    ['topics', '/clusters/shop/events', '[data-topic]', [`${EVENTS}/brokers`]],
+    ['groups of a topic', '/clusters/shop/events/topics/invoice.created?tab=groups', '[data-group]', [`${EVENTS}/groups`, `${EVENTS}/topic`]],
+    ['partitions of a topic', '/clusters/shop/events/topics/invoice.created', '[data-partition]', [`${EVENTS}/topic`]],
+  ])('has one Refresh over the %s, which reads the page and the open tab', async (_, path, row, reads) => {
+    const asked = draw(path);
     await drawn(row);
-    const own = () => screen.getByTitle<HTMLButtonElement>(title);
-    await waitFor(() => expect(own().disabled).toBe(false));
-    expect(screen.getAllByRole('button', { name: 'Refresh' }).map((b) => b.title)).toEqual(['', title]);
+    const refresh = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' });
+    await waitFor(() => expect(refresh().disabled).toBe(false));
     asked.length = 0;
-    fireEvent.click(own());
-    await waitFor(() => expect(asked.map((a) => a.path)).toEqual([path]));
+    fireEvent.click(refresh());
+    await waitFor(() => expect(asked).toHaveLength(reads.length));
+    await waitFor(() => expect(refresh().disabled).toBe(false));
+    expect(asked.map((a) => a.path).sort()).toEqual(reads);
+  });
+
+  it('does not read a tab that was left', async () => {
+    const asked = draw('/clusters/shop/events?tab=groups');
+    await drawn('[data-group]');
+    fireEvent.click(document.querySelector('[data-tab="acls"]') as Element);
+    await drawn('[data-principal]');
+    const refresh = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' });
+    await waitFor(() => expect(refresh().disabled).toBe(false));
+    asked.length = 0;
+    fireEvent.click(refresh());
+    await waitFor(() => expect(asked).toHaveLength(2));
+    await waitFor(() => expect(refresh().disabled).toBe(false));
+    expect(asked.map((a) => a.path).sort()).toEqual([`${EVENTS}/acls`, `${EVENTS}/brokers`]);
+  });
+
+  it.each([
+    ['groups=empty', '?tab=groups&groups=empty', '[data-group]', 'empty', 1],
+    ['rules=denied', '?tab=acls&rules=denied', '[data-rule]', 'denied', 1],
+    ['rules=undeclared', '?tab=acls&rules=undeclared', '[data-rule]', 'undeclared', 1],
+  ])('opens on the filter of an address with %s', async (_, search, row, part, n) => {
+    draw(`/clusters/shop/events${search}`);
+    await drawn(row);
+    expect(all(row)).toHaveLength(n);
+    expect(document.querySelector(`[data-part="${part}"]`)?.getAttribute('aria-pressed')).toBe('true');
   });
 
   it('says when TLS could not be checked, and only then', async () => {
@@ -589,6 +618,8 @@ describe('a refresh that fails', () => {
   it.each([
     ['one Kafka cluster', '/clusters/shop/events?tab=brokers', `${EVENTS}/brokers`, '[data-broker="1"]'],
     ['one topic', '/clusters/shop/events/topics/invoice.created', `${EVENTS}/topic`, '[data-partition="1"]'],
+    ['the groups', '/clusters/shop/events?tab=groups', `${EVENTS}/groups`, '[data-group="billing-service"]'],
+    ['the ACLs', '/clusters/shop/events?tab=acls', `${EVENTS}/acls`, '[data-rule="invoice."]'],
   ])('is said on %s, over what was read before', async (_, path, route, row) => {
     const answers: Record<string, unknown> = { ...kafkaAnswers('demo') };
     draw(path, answers);
@@ -980,7 +1011,7 @@ describe('the consumer groups', () => {
     expect(lag('billing-service')).toContain('+2 ?');
     fireEvent.click(document.querySelector('[data-sort]') as Element);
     await waitFor(() => expect(groups()[0]).toBe('billing-service'));
-    fireEvent.click(document.querySelector('[data-filter="empty"] button') as Element);
+    fireEvent.click(document.querySelector('[data-part="empty"]') as Element);
     await waitFor(() => expect(groups()).toEqual(['nightly-export']));
   });
 
@@ -993,7 +1024,7 @@ describe('the consumer groups', () => {
   it('that were not all read say so, and name the one that was not', async () => {
     draw('/clusters/shop/events?tab=groups', kafkaGroupsUnreadAnswers('demo'));
     await drawn('[data-group]');
-    expect(document.querySelector('[data-filter="all"]')?.textContent).toContain('≥ 6');
+    expect(counts()[0]).toBe('≥6');
     expect(document.querySelector('[data-group="mail-sender"]')?.textContent).toContain('Not read');
     expect(document.querySelector('[data-group="mail-sender"] [data-lag]')?.textContent).toBe('—');
     expect(document.body.textContent).toContain('An ACL may hide some groups');
@@ -1017,7 +1048,8 @@ describe('the consumer groups', () => {
     await drawn('[data-group="word-count"]');
     expect(document.querySelector('[data-group]')?.textContent).toContain('Streams—');
     expect(document.querySelector('[data-group]')?.textContent).not.toContain('0 members');
-    expect(document.querySelector('[data-filter="empty"]')?.textContent).toContain('0');
+    // A group whose members were not read is not one without a member.
+    expect(counts()).toEqual(['1', '1 behind']);
     expect(document.body.textContent).toContain('2 share groups not listed');
     cleanup();
     draw('/clusters/shop/events/group?id=word-count&tab=members', { ...kafkaAnswers('demo'), [`${EVENTS}/group`]: { ...GROUP, group: streams, members: [] } });
@@ -1175,12 +1207,12 @@ describe('the ACLs', () => {
   it('are filtered by what they do, and by a principal or a resource', async () => {
     draw('/clusters/shop/events?tab=acls');
     await drawn('[data-principal]');
-    fireEvent.click(document.querySelector('[data-filter="denied"] button') as Element);
+    fireEvent.click(document.querySelector('[data-part="denied"]') as Element);
     await waitFor(() => expect(rules()).toEqual([['User:CN=nightly-export', ['payment.authorized']]]));
     expect(document.querySelector('[data-rule]')?.textContent).toContain('Denied');
-    fireEvent.click(document.querySelector('[data-filter="undeclared"] button') as Element);
+    fireEvent.click(document.querySelector('[data-part="undeclared"]') as Element);
     await waitFor(() => expect(rules()).toEqual([['User:old-importer', ['stock.level']]]));
-    fireEvent.click(document.querySelector('[data-filter="undeclared"] button') as Element);
+    fireEvent.click(document.querySelector('[data-part="undeclared"]') as Element);
     fireEvent.change(screen.getByLabelText('Filter the rules by principal or resource'), { target: { value: 'ORDER.' } });
     await waitFor(() => expect(rules()).toEqual([['User:CN=billing-service', ['order.confirmed']]]));
     fireEvent.change(screen.getByLabelText('Filter the rules by principal or resource'), { target: { value: 'billing-service' } });
@@ -1193,7 +1225,7 @@ describe('the ACLs', () => {
     expect(document.body.textContent).not.toContain('Not declared');
     expect(document.querySelector('[data-notes]')?.textContent).toContain('KafkaUsers: You may not list');
     expect(document.body.textContent).toContain('Limit reached: 5,010 of 6,320 rules listed');
-    expect(document.querySelector('[data-filter="all"]')?.textContent).toContain('≥ 9');
+    expect(counts()[0]).toBe('≥9');
   });
 
   it('without a rule, without authorization and refused are three answers', async () => {

@@ -36,7 +36,7 @@ for (const width of [320, 350, 360, 375, 390]) {
     test(`at ${String(width)} in the console, the head of ${scene} is short: a line for each listener, the counts together`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/?scene=console-extra-kafka-${scene}&welcome=off`);
-      await page.locator('[data-filter]').first().waitFor();
+      await page.locator('[data-list-head] button').first().waitFor();
       const drawn = await page.evaluate(() => {
         const box = (e: Element | null) => e?.getBoundingClientRect() ?? new DOMRect();
         const facts = document.querySelector('[data-cluster-facts]');
@@ -44,8 +44,8 @@ for (const width of [320, 350, 360, 375, 390]) {
           under: box(facts).top >= box(document.querySelector('[data-kafka-cluster] header svg')).bottom - 1,
           wide: box(facts).width === box(facts?.closest('header') ?? null).width,
           listeners: [...document.querySelectorAll('[data-listener]')].map((e) => e.getClientRects().length === 1 && e.getBoundingClientRect().height < 24),
-          lines: new Set([...document.querySelectorAll('[data-filter]')].map((e) => Math.round(e.getBoundingClientRect().top))).size,
-          cut: [...document.querySelectorAll('[data-filter] span')].filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.textContent),
+          lines: new Set([...document.querySelectorAll('[data-list-head] button')].map((e) => Math.round(e.getBoundingClientRect().top))).size,
+          cut: [...document.querySelectorAll('[data-list-head] button span')].filter((e) => e.scrollWidth > e.clientWidth && e.clientWidth > 0).map((e) => e.textContent),
         };
       });
       const { lines: taken, ...rest } = drawn;
@@ -147,4 +147,16 @@ for (const width of [320, 350, 360, 375, 390]) {
       expect(cut).toEqual([]);
     });
   }
+}
+
+/** The box of the ACLs is alone on its line: from the left on a phone, at the right from 640px. */
+for (const [width, side] of [[320, 'left'], [390, 'left'], [1280, 'right']] as const) {
+  test(`at ${String(width)} the search of the ACLs is at the ${side}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-kafka-acls&welcome=off');
+    const box = page.locator('main [data-filter-box]');
+    await box.waitFor();
+    const away = await box.evaluate((e, edge) => Math.abs(e.getBoundingClientRect()[edge] - (e.parentElement as Element).getBoundingClientRect()[edge]), side);
+    expect(away).toBeLessThan(1);
+  });
 }
