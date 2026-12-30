@@ -26,7 +26,9 @@ afterEach(() => {
 
 const ORIGIN = { from: { path: '/c/prod/pods?q=web', key: 'k1', scroll: 0 } };
 
-function serve(keeps = true): void {
+const IDLE = { supported: true, enabled: false, phase: 'idle', ends: { terminals: 0, forwards: 0 } };
+
+function serve(keeps = true, install: object = IDLE): void {
   stubFetch({
     '/api/session': { body: { identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' } },
     '/api/capabilities': {
@@ -34,6 +36,7 @@ function serve(keeps = true): void {
     },
     '/api/clusters': { body: { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] } },
     '/api/preferences': { body: { columns: { kinds: { pods: { cells: [{ column: 'Age', order: 0, visible: false }] } } } } },
+    '/api/settings/update': { body: install },
     '/api/settings': {
       body: {
         general: { archiveEnabled: false, captureLogs: false, retentionDays: 7 },
@@ -47,7 +50,7 @@ function serve(keeps = true): void {
             state: 'newer',
             latest: '0.1.3',
             checking: false,
-            install: { supported: true, enabled: false, phase: 'idle', ends: { terminals: 0, forwards: 0 } },
+            install,
           },
         },
       },
@@ -156,6 +159,69 @@ describe('an old address of Settings', () => {
       vi.useRealTimers();
     }
   });
+
+  it('leaves the page alone while an update downloads, once the columns are on the screen', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      serve(true, { ...IDLE, phase: 'downloading', done: 1, total: 4 });
+      const answer = globalThis.fetch;
+      let polls = 0;
+      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        if (String(input).startsWith('/api/settings/update')) {
+          polls += 1;
+          // Long enough for the page to be drawn while it is read.
+          await new Promise((done) => setTimeout(done, 100));
+        }
+        return answer(input, init);
+      });
+      mountApp('/settings/columns');
+      await waitFor(() => {
+        expect(document.querySelector('[data-columns-kind="pods"]')).not.toBeNull();
+        expect(shown).toHaveBeenCalledWith('columns');
+        expect(polls).toBeGreaterThan(0);
+      });
+      await vi.advanceTimersByTimeAsync(300);
+      shown.mockClear();
+      const before = polls;
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(polls).toBeGreaterThan(before + 2);
+      expect(shown).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  for (const move of ['wheel', 'touchmove', 'keydown', 'pointerdown']) {
+    it(`leaves the page to the person at the first ${move}, though a read ends late`, async () => {
+      serve();
+      const answer = globalThis.fetch;
+      let read: () => void = () => undefined;
+      const held = new Promise<void>((done) => {
+        read = done;
+      });
+      vi.stubGlobal('fetch', async (input: string, init?: RequestInit) => {
+        if (String(input).startsWith('/api/preferences')) await held;
+        return answer(input, init);
+      });
+      const { router } = mountApp('/settings/columns');
+      await waitFor(() => {
+        expect(shown).toHaveBeenCalledWith('columns');
+      });
+      fireEvent(document.body, new Event(move, { bubbles: true }));
+      shown.mockClear();
+      read();
+      await waitFor(() => {
+        expect(document.querySelector('[data-columns-kind="pods"]')).not.toBeNull();
+      });
+      expect(shown).not.toHaveBeenCalled();
+      // Asked for again, the columns are brought again.
+      await router.navigate('/settings/general');
+      await router.navigate('/settings/columns');
+      await waitFor(() => {
+        expect(shown).toHaveBeenCalledWith('columns');
+      });
+    });
+  }
 });
 
 describe('the tabs', () => {

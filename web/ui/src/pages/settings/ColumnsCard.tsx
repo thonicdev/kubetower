@@ -23,6 +23,9 @@ import { CARD, SettingLine } from './SettingLine';
 /** The place of the card on General: where `/settings/columns` leads. */
 export const COLUMNS_HASH = '#columns';
 
+/** How a person moves a page: the wheel, a finger, a key, or a press on the scrollbar. */
+const MOVES = ['wheel', 'touchmove', 'keydown', 'pointerdown'] as const;
+
 /**
  * Settings › General's Columns (#283): every kind whose columns were changed,
  * one layout for every cluster, with a way to its list, a reset, and the whole
@@ -109,14 +112,28 @@ export function ColumnsCard({ cluster }: { cluster?: string | undefined }): Reac
   });
 
   // Opened at the columns: the card is brought on the screen, and again as what
-  // is above and in it is read. A second after the last read it is left alone.
+  // is above and in it is read. A second after the last first read it is left
+  // alone, and at once where the person moves the page. A read made again, as
+  // while an update downloads, does not count: what it draws is there already.
   const card = useRef<HTMLElement>(null);
   const asked = useLocation().hash === COLUMNS_HASH;
   const pending = preferences.isPending;
-  const reading = useIsFetching() > 0;
+  const reading = useIsFetching({ predicate: (query) => query.state.status === 'pending' }) > 0;
   const brought = useRef(false);
   useEffect(() => {
-    if (!asked) brought.current = false;
+    if (!asked) {
+      brought.current = false;
+      return undefined;
+    }
+    const leave = (): void => {
+      brought.current = true;
+    };
+    for (const act of MOVES) window.addEventListener(act, leave, { capture: true, passive: true });
+    return () => {
+      for (const act of MOVES) window.removeEventListener(act, leave, { capture: true });
+    };
+  }, [asked]);
+  useEffect(() => {
     if (!asked || brought.current) return undefined;
     card.current?.scrollIntoView({ block: 'nearest' });
     if (pending || reading) return undefined;
