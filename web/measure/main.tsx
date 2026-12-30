@@ -92,6 +92,7 @@ import { DNS_ANSWERS, DNS_NO_PROMETHEUS_ANSWERS } from './dns.fixture';
 import { pendingDeploymentCells } from './pending.fixture';
 import { RBAC_CASES } from './rbac.fixture';
 import { STORAGE_ANSWERS } from './storage.fixture';
+import { SAID_SCENES } from './said.fixture';
 import { securityPodCells } from './security.fixture';
 import {
   SITE_ASSISTANT_TERMINALS,
@@ -792,7 +793,8 @@ function answerFromFixture(answers: Readonly<Record<string, unknown>>): void {
     if (!url.pathname.startsWith('/api/')) return real(input, init);
     // Decoded, so a key can name a context as the kubeconfig spells it: the
     // console escapes the ARN's `/` and `:` into its address.
-    const body = answers[decodeURIComponent(url.pathname)];
+    const path = decodeURIComponent(url.pathname);
+    const body = answers[`${init?.method ?? 'GET'} ${path}`] ?? answers[path];
     const headers = { 'Content-Type': 'application/json' };
     // A write the console sends on its own (a first icon) is answered as the
     // server does, with no body.
@@ -806,6 +808,7 @@ function answerFromFixture(answers: Readonly<Record<string, unknown>>): void {
         }),
       );
     }
+    if (body instanceof ExtraProblem) return Promise.resolve(new Response(JSON.stringify(body.body), { status: body.status, headers }));
     return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers }));
   };
 }
@@ -1544,6 +1547,7 @@ const CONSOLES: Readonly<
       },
     ]),
   ),
+  ...SAID_SCENES,
   'console-bars-one': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_ONE_ANSWERS },
   'console-bars-three': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_THREE_ANSWERS },
   // The metrics of Settings › Clusters: `settings-monitoring-<case>` on the

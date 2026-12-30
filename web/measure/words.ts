@@ -1,5 +1,8 @@
 import type { Page } from '@playwright/test';
 
+/** A word of 100 letters with no place to break it. */
+export const LONG_WORD = 'averylongwordwithnoplacetobreak'.repeat(4).slice(0, 100);
+
 /** Letters a word may have and still be asked to be on one line: a longer one may have to break on a phone. */
 const SHORT = 12;
 

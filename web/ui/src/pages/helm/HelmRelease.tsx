@@ -271,7 +271,7 @@ function Detail({
  */
 function Facts({ release }: { release: Release }): ReactNode {
   const rows: { key: string; label: string; value: ReactNode; prose?: boolean }[] = [
-    { key: 'status', label: 'Status', value: <ReleaseStatus release={release} /> },
+    { key: 'status', label: 'Status', value: <ReleaseStatus release={release} />, prose: true },
     { key: 'revision', label: 'Revision', value: release.revision ?? '—' },
     { key: 'namespace', label: 'Namespace', value: release.namespace },
     {
@@ -294,7 +294,7 @@ function Facts({ release }: { release: Release }): ReactNode {
     { key: 'chartVersion', label: 'Chart version', value: release.chartVersion ?? '—' },
     { key: 'appVersion', label: 'App version', value: release.appVersion ?? '—' },
     { key: 'updated', label: 'Last deployed', value: <Updated at={release.updatedAt} age={release.age} /> },
-    // Prose, and on a failed upgrade it is the whole refusal.
+    // Prose as the note under the status is, and on a failed upgrade it is the whole refusal.
     { key: 'description', label: 'Description', value: release.description ?? '—', prose: true },
   ];
 
@@ -304,13 +304,13 @@ function Facts({ release }: { release: Release }): ReactNode {
         <tbody>
           {rows.map((row) => (
             <tr key={row.key} data-fact={row.key} className={ROW}>
-              <th scope="row" className={`${bodyCell()} w-40 text-left font-medium text-muted`}>
+              <th scope="row" className={`${bodyCell()} w-0 text-left font-medium text-muted sm:w-40`}>
                 {row.label}
               </th>
               {/* `.prose` goes on the **cell**, because `white-space` inherits
                   and an `overflow-wrap` on anything inside it is inert. It is a
                   property of the value and never of the label. */}
-              <td className={`${bodyCell()}${row.prose === true ? ' prose' : ''}`}>{row.value}</td>
+              <td className={`${bodyCell()}${row.prose === true ? ' prose wrap-anywhere' : ''}`}>{row.value}</td>
             </tr>
           ))}
         </tbody>
