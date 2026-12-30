@@ -343,7 +343,7 @@ function DayRuns({
                     ].join(' · ')}
                   </span>
                 </td>
-                <td className={`${bodyCell()} @max-xl:ml-auto @max-xl:h-auto`}>
+                <td className={`${bodyCell()} @max-xl:ml-auto @max-xl:h-auto @max-xl:pl-0`}>
                   <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
                 </td>
                 <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
