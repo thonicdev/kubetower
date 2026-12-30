@@ -11,10 +11,8 @@ const PAGES = [
   'argocd/DeliveryCenter.tsx',
   'certmanager/CertManager.tsx',
   'events/timeline.tsx',
-  'kafka/AclsView.tsx',
   'kafka/ClusterPage.tsx',
   'kafka/GroupPage.tsx',
-  'kafka/GroupsView.tsx',
   'kafka/TopicPage.tsx',
   'kubeadjust/KubeAdjust.tsx',
   'kubecron/CronJobPage.tsx',
@@ -28,10 +26,17 @@ const PAGES = [
   'storage/Storage.tsx',
 ];
 
+/** The tabs of a page, which its button reads with it. */
+const TABS = ['kafka/AclsView.tsx', 'kafka/GroupsView.tsx'];
+
 describe("the button that reads an extra's page again", () => {
   it.each(PAGES)('is the shared one in %s', (page) => {
     const text = readFileSync(join(__dirname, page), 'utf8');
     expect(text.match(/<RefreshButton\b/g)).toHaveLength(1);
     expect(text).not.toMatch(/Read again|Check again|'Refresh'/);
+  });
+
+  it.each(TABS)("is the page's, and not one more in %s", (tab) => {
+    expect(readFileSync(join(__dirname, tab), 'utf8')).not.toMatch(/RefreshButton|Read again|Check again|'Refresh'/);
   });
 });
