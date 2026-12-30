@@ -920,6 +920,18 @@ describe('automatic updates (#122, #290)', () => {
     });
   });
 
+  it('ready: the version is the one downloaded, in green, with its file on hover, where a newer one has come out since', async () => {
+    console({ ...ready, version: '0.1.2-rc.1', asset: 'kubetower-0.1.2-rc.1-x86_64.AppImage' });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(banner()?.textContent).toBe('Update ready0.1.2-rc.1Restart now');
+    });
+    const version = banner()?.querySelector<HTMLElement>('[data-pill]');
+    expect(version?.textContent).toBe('0.1.2-rc.1');
+    expect(version?.dataset.tone).toBe('ok');
+    expect(version?.title).toBe('kubetower-0.1.2-rc.1-x86_64.AppImage');
+  });
+
   it('ready with nothing open: Restart now, no tooltip to say', async () => {
     console(ready);
     mountApp('/settings/general');

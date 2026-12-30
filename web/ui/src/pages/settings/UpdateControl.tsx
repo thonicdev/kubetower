@@ -11,13 +11,16 @@ import { needsPerson, PHASES, useUpdateInstall, type UpdateInstall } from './upd
 /**
  * The update's control, in the place it is drawn: the banner atop Settings and
  * Settings › About's update line (#48), never both on one screen. One
- * component, so the two always show the same step:
+ * component, so the two offer the same for a step. The banner has said on its
+ * left that the update is ready and which version it is: `named`, the control
+ * does not say it again.
  *
  *   idle        by hand, Download and restart; automatic, nothing (the
  *               server downloads on its own)
  *   downloading a bar and the megabytes
  *   verifying   Verifying
- *   ready       Ready and the version, Password for a package, Restart now
+ *   ready       Ready and the version unless `named`, Password for a package,
+ *               the reason it was not installed, Restart now
  *   installing  Installing…, then Failed and Retry if the console is not back
  *               within INSTALL_TIMEOUT_MS
  *   failed      the reason, Retry
