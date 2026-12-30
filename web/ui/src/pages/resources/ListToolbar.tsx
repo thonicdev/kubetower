@@ -97,7 +97,7 @@ export function ListToolbar({
 
   return (
     <header className="flex flex-wrap items-center gap-3 border-b border-line px-3 py-2">
-      <h1 className="text-lg font-medium">{title}</h1>
+      <h1 className="text-lg font-medium wrap-anywhere">{title}</h1>
 
       {/*
         The namespace, immediately after the heading and before everything
@@ -283,7 +283,7 @@ export function ListToolbar({
           said where the table is read. The sentence is the server's, built
           from the question and never from the rows. */}
       {page?.accessNote !== undefined ? (
-        <p className="basis-full text-xs text-warn" data-note="access">
+        <p className="basis-full text-xs wrap-anywhere text-warn" data-note="access">
           {page.accessNote}
         </p>
       ) : null}

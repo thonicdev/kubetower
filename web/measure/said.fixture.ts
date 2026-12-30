@@ -3,14 +3,7 @@ import { ExtraProblem } from './extras.fixture';
 import { OVERVIEW_ANSWERS, OVERVIEW_CLUSTER as CLUSTER } from './overview.fixture';
 import { PODS_PATH, podsAnswers } from './pods.fixture';
 import { onTheFirstBar } from './site.fixture';
-
-/**
- * What a page says in a line of its own, outside the two shared error frames:
- * an empty list, the access to ask for, a port, a cluster that is down, a Helm
- * release. `console-said-<where>` says it in ordinary words, and
- * `console-said-<where>-long` with a word of 100 letters. All invented.
- */
-export const LONG_WORD = 'averylongwordwithnoplacetobreak'.repeat(4).slice(0, 100);
+import { LONG_WORD } from './words';
 
 const PODS = `/api/c/${CLUSTER}/r/pods`;
 const POD = 'prometheus-0';
@@ -28,6 +21,12 @@ function clusterIs(state: 'unreachable', code: string, message: string): Readonl
   };
 }
 
+/**
+ * What a page says in a line of its own, outside the two shared error frames:
+ * an empty list, the access to ask for, a port, a cluster that is down, a Helm
+ * release. `console-said-<where>` says it in ordinary words, and
+ * `console-said-<where>-long` with a word of 100 letters. All invented.
+ */
 function scenes(word: string, resource: string): Readonly<Record<string, { at: string; answers: Readonly<Record<string, unknown>> }>> {
   const pods = `/c/${CLUSTER}/pods`;
   const down = clusterIs('unreachable', 'cluster_unreachable', 'The cluster did not answer.');
@@ -39,6 +38,19 @@ function scenes(word: string, resource: string): Readonly<Record<string, { at: s
     filtered: {
       at: `${PODS_PATH}&q=${word}`,
       answers: { ...LISTS, [PODS]: { state: 'ok', data: { ...list.data, rows: [] } } },
+    },
+    // Its access note is said over the list too.
+    narrowed: {
+      at: pods,
+      answers: { ...LISTS, [PODS]: { state: 'ok', data: { ...list.data, rows: [], accessNote: `Only the namespaces you may list are read, ${word} among them.` } } },
+    },
+    namespaced: {
+      at: `${pods}?namespace=${word}`,
+      answers: { ...LISTS, [PODS]: { state: 'ok', data: { ...list.data, rows: [] } } },
+    },
+    kind: {
+      at: pods,
+      answers: { ...LISTS, [PODS]: { state: 'ok', data: { ...list.data, label: resource, rows: [] } } },
     },
     remedy: {
       at: pods,
@@ -88,6 +100,25 @@ function scenes(word: string, resource: string): Readonly<Record<string, { at: s
             { name: 'ledger', namespace: 'payments', state: 'unreadable', reason: { code: 'undecodable', message: `The stored payload of ${word} could not be read.` } },
           ],
         } satisfies Answer<'/api/c/{cluster}/helm'>,
+      },
+    },
+    release: {
+      at: `/c/${CLUSTER}/helm/shop/storefront`,
+      answers: {
+        ...LISTS,
+        [`/api/c/${CLUSTER}/helm/shop/storefront`]: {
+          state: 'ok',
+          data: {
+            release: { name: 'storefront', namespace: 'shop', revision: 41, deployedRevision: 40, status: 'failed', state: 'ok', chart: 'storefront', chartVersion: '1.4.2', appVersion: '4.2.0', age: '4m', description: `Upgrade failed on ${word}.`, note: `Revision 40 is the deployed one, not ${word}.` },
+            revisions: [
+              { revision: 41, status: 'failed', tone: 'bad', chartVersion: '1.4.2', appVersion: '4.2.0', description: 'Upgrade failed' },
+              { revision: 40, status: 'deployed', tone: 'ok', chartVersion: '1.4.1', appVersion: '4.1.0', description: 'Upgrade complete' },
+            ],
+            historyMax: 10,
+            valuesSupplied: true,
+            notesRendered: true,
+          },
+        } satisfies Answer<'/api/c/{cluster}/helm/{namespace}/{name}'>,
       },
     },
   };
