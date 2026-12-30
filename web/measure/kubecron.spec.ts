@@ -85,3 +85,38 @@ for (const [width, lines] of [[320, 3], [390, 2]] as const) {
     expect(drawn.below).toBeGreaterThanOrEqual(-4);
   });
 }
+
+/** The runs of a picked day, with names as long as Kubernetes takes them: read within their section, the log folded or not. */
+for (const width of [320, 390, 768]) {
+  test(`at ${String(width)} in the console, the runs of a day are within their section`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-kubecron&welcome=off');
+    await page.locator('[data-heatmap-weeks]').waitFor();
+    await page.evaluate(() => {
+      const real = window.fetch.bind(window);
+      const run = (id: string, status: string) => ({
+        id, status, namespace: 'payments-reconciliation-europe-west', cronJob: 'nightly-warehouse-reconciliation-export-to-reporting', pod: `pod-${id}`, trigger: 'schedule',
+        startedAt: '2026-12-01T06:33:00Z', exitCode: status === 'failed' ? 137 : 0, retryCount: 0, logSizeBytes: 4096, durationMs: 95_000, maxCpuMillicores: 1200, maxMemoryBytes: 980 * 1048576,
+      });
+      window.fetch = (input, init) =>
+        (input instanceof Request ? input.url : String(input)).includes('/kubecron/days/')
+          ? Promise.resolve(new Response(JSON.stringify({ day: '', runs: [run('run-0', 'succeeded'), run('run-1', 'failed')], partial: [], unread: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+          : real(input, init);
+    });
+    await page.locator('[data-day] button').first().click();
+    const day = page.locator('[data-day-runs]');
+    await expect(day.locator('[data-run]')).toHaveCount(2);
+    const past = () =>
+      day.evaluate((section) => {
+        const edge = section.getBoundingClientRect().right;
+        return [...section.querySelectorAll('*')].filter((one) => one.getClientRects().length > 0 && one.getBoundingClientRect().right > edge + 0.5 && one.closest('pre') === null).map((one) => one.textContent);
+      });
+    const said = day.getByText(/^(succeeded|failed)$/).filter({ visible: true });
+    for (const log of ['folded', 'open']) {
+      if (log === 'open') await day.locator('[data-log-toggle]').first().click();
+      expect(await past(), `log ${log}`).toEqual([]);
+      expect(await said.allTextContents(), `log ${log}`).toEqual(['succeeded', 'failed']);
+      expect(await sideways(page), `log ${log}`).toBe(0);
+    }
+  });
+}

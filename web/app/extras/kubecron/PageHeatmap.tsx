@@ -322,6 +322,10 @@ function DayRuns({
                   >
                     {momentOn(r.startedAt, day)}
                   </button>
+                  {/* A panel this narrow has no room for a third column beside the name. */}
+                  <span data-narrow="status" className="mt-1 block @3xs:hidden">
+                    <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
+                  </span>
                 </td>
                 <td className={`${bodyCell()} min-w-16 whitespace-normal wrap-anywhere`}>
                   <Link
@@ -341,7 +345,7 @@ function DayRuns({
                     ].join(' · ')}
                   </span>
                 </td>
-                <td className={bodyCell()}>
+                <td className={`${bodyCell()} hidden @3xs:table-cell`}>
                   <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
                 </td>
                 <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
