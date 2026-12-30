@@ -1778,6 +1778,13 @@ const CONSOLES: Readonly<
     at: '/settings/about',
     answers: { ...OVERVIEW_ANSWERS, ...whatsNewFailedAnswers(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>) },
   },
+  // The banner is on every tab but About, which draws the line itself.
+  ...Object.fromEntries(
+    Object.entries(UPDATE_STEPS).map(([phase, install]) => [
+      `console-banner-${phase}`,
+      { at: '/settings/general', answers: { ...OVERVIEW_ANSWERS, ...updateSettings(install) } },
+    ]),
+  ),
   'console-update-badge': {
     at: `/c/${OVERVIEW_CLUSTER}`,
     answers: { ...OVERVIEW_ANSWERS, ...updateSettings(UPDATE_STEPS.idle) },

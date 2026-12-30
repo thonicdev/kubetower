@@ -47,3 +47,40 @@ for (const width of [320, 390]) {
     }
   });
 }
+
+/** The banner of the other tabs: it says what it is about on its left at every step, and the version once. */
+for (const width of [320, 390, 1280]) {
+  test(`at ${String(width)}, the update banner is whole and named at every step`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    for (const step of ['idle', 'ready', 'stalled', 'failed', 'manual', 'auto-ready', 'auto-password']) {
+      await page.goto(`/?scene=console-banner-${step}`);
+      const banner = page.locator('[data-update-banner]');
+      await banner.waitFor();
+      const text = (await banner.textContent()) ?? '';
+      expect(text, step).toMatch(/^Update (ready|available)/);
+      expect(text.split('0.1.3').length - 1, step).toBeLessThanOrEqual(step === 'failed' || step === 'manual' ? 2 : 1);
+      const cut = await banner.evaluate((e) => {
+        const edge = e.getBoundingClientRect().right;
+        return [...e.querySelectorAll('*')].filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => c.textContent);
+      });
+      expect(cut, step).toEqual([]);
+      expect(await sideways(page), step).toBe(0);
+    }
+  });
+}
+
+/** Beside the button, the Password pill and its word are on the button's middle line. */
+for (const width of [320, 390, 1280]) {
+  test(`at ${String(width)}, the Password pill and the button share their middle line`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-banner-auto-password');
+    const middle = async (at: string): Promise<number> => {
+      const box = await page.locator(`[data-update-banner] ${at}`).boundingBox();
+      if (box === null) throw new Error(`${at} is not drawn`);
+      return box.y + box.height / 2;
+    };
+    await page.locator('[data-update-banner] [data-update-restart]').waitFor();
+    const button = await middle('[data-update-restart]');
+    for (const at of ['[data-update-password] > *', '[data-update-password] > * > *']) expect(Math.abs((await middle(at)) - button), at).toBeLessThanOrEqual(1);
+  });
+}
