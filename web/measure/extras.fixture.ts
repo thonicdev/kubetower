@@ -707,7 +707,11 @@ const ADJUST_NAMESPACE: AdjustPage = {
 };
 
 const ENDS = ['', '-preprod-eu-west-3', '-canary', '-staging', '-loadtest-2026', '-batch-of-every-customer-notification', '-eu', '-us-east-1'];
-const MANY_CARDS: AdjustPage = { ...ADJUST_PAGE, namespaceCards: ENDS.flatMap((end) => (ADJUST_PAGE.namespaceCards ?? []).map((c) => ({ ...c, name: c.name + end }))) };
+const MANY_CARDS: AdjustPage = { ...ADJUST_PAGE, namespaceCards: [
+  ...(ADJUST_PAGE.namespaceCards ?? []),
+  { name: 'batch', pods: 5, workloads: 3, findings: 0, measured: true, band: 'norequests', worst: '', cpuRatio: 'none set', memRatio: 'none set', cpuRequest: '0m', cpuUsed: '120m', memRequest: '0 KiB', memUsed: '310 MiB', coverage: '4 of 5 containers reported usage', cpuIdle: '', memIdle: '' },
+  ...ENDS.slice(1).flatMap((end) => (ADJUST_PAGE.namespaceCards ?? []).map((c) => ({ ...c, name: c.name + end }))),
+] };
 
 export const KUBEADJUST_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('kubeadjust')]: ADJUST_PAGE,

@@ -48,6 +48,11 @@ function bandWord(card: NamespaceCard): string {
   }
 }
 
+const ratioTitle = (what: string): string => `${what} requested ÷ ${what === 'CPU' ? what : what.toLowerCase()} used, over the containers that reported usage`;
+const IDLE_TITLE = 'Requested and not used, over the containers that reported usage';
+const COVERAGE_TITLE =
+  'The figures beside are over the containers that reported usage. The rest are counted in what this namespace asks for and cannot be counted in what it uses.';
+
 /** Where what a namespace asks for has no column, it is under what is idle. */
 const ROOM = 'hidden @wide:table-cell';
 
@@ -85,12 +90,12 @@ export function OverviewView({ cluster, page }: { cluster: string; page: Page })
                 <tr className={HEAD_ROW}>
                   <th className={headCell()}>Namespace</th>
                   <th className={headCell()} title="How far the requests are from the use, the furthest first">Requests vs use</th>
-                  <th className={`${headCell()} text-right`} title="CPU requested ÷ CPU used, over the containers that reported usage">CPU ratio</th>
+                  <th className={`${headCell()} text-right`} title={ratioTitle('CPU')}>CPU ratio</th>
                   <th className={`${headCell()} ${ROOM} text-right`}>CPU requested</th>
-                  <th className={`${headCell()} text-right`} title="Requested and not used, over the containers that reported usage">CPU idle</th>
-                  <th className={`${headCell()} text-right`} title="Memory requested ÷ memory used, over the containers that reported usage">Memory ratio</th>
+                  <th className={`${headCell()} text-right`} title={IDLE_TITLE}>CPU idle</th>
+                  <th className={`${headCell()} text-right`} title={ratioTitle('Memory')}>Memory ratio</th>
                   <th className={`${headCell()} ${ROOM} text-right`}>Memory requested</th>
-                  <th className={`${headCell()} text-right`} title="Requested and not used, over the containers that reported usage">Memory idle</th>
+                  <th className={`${headCell()} text-right`} title={IDLE_TITLE}>Memory idle</th>
                   <th className={`${headCell()} text-right`}>Findings</th>
                 </tr>
               </thead>
@@ -111,7 +116,7 @@ export function OverviewView({ cluster, page }: { cluster: string; page: Page })
                       {card.coverage === '' ? null : (
                         <span
                           className="block text-2xs text-muted"
-                          title="The figures beside are over the containers that reported usage. The rest are counted in what this namespace asks for and cannot be counted in what it uses."
+                          title={COVERAGE_TITLE}
                         >
                           {card.coverage}
                         </span>
@@ -171,7 +176,9 @@ function NamespaceList({ cluster, cards }: { cluster: string; cards: readonly Na
               <Pill tone={KIND_TONE[card.worst]} neutral="muted">
                 {card.findings} {card.findings === 1 ? 'finding' : 'findings'}
               </Pill>
-            ) : null
+            ) : (
+              <span className="text-muted">0 findings</span>
+            )
           }
         >
           <div className="flex flex-wrap justify-between gap-x-3">
@@ -184,7 +191,11 @@ function NamespaceList({ cluster, cards }: { cluster: string; cards: readonly Na
           </div>
           <Asked what="CPU" ratio={card.cpuRatio} idle={card.cpuIdle} request={card.cpuRequest} />
           <Asked what="Memory" ratio={card.memRatio} idle={card.memIdle} request={card.memRequest} />
-          {card.coverage === '' ? null : <span className="text-2xs text-muted">{card.coverage}</span>}
+          {card.coverage === '' ? null : (
+            <span className="text-2xs text-muted" title={COVERAGE_TITLE}>
+              {card.coverage}
+            </span>
+          )}
         </PhoneRow>
       ))}
     </PhoneList>
@@ -194,11 +205,13 @@ function NamespaceList({ cluster, cards }: { cluster: string; cards: readonly Na
 /** One resource of a namespace: requested ÷ used, and what is idle of what is requested. */
 function Asked({ what, ratio, idle, request }: { what: string; ratio: string; idle: string; request: string }): ReactNode {
   return (
-    <div className="flex items-baseline gap-x-2 tabular-nums">
+    <div data-asked={what} className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
       <span className="w-13 shrink-0 text-muted">{what}</span>
-      <span className="w-9 shrink-0">{ratio}</span>
+      <span data-ratio="" className="min-w-9 shrink-0 whitespace-nowrap" title={ratioTitle(what)}>
+        {ratio}
+      </span>
       <span className="ml-auto text-right text-muted">
-        <span className="whitespace-nowrap">
+        <span className="whitespace-nowrap" title={IDLE_TITLE}>
           <span className="text-fg">{idle === '' ? '—' : idle}</span> idle
         </span>{' '}
         {request === '' ? null : <span className="whitespace-nowrap">of {request}</span>}
