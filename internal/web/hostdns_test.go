@@ -96,11 +96,15 @@ func (s *dnsSeries) answer(promQL string, matrix bool) ([]byte, error) {
 	rows := ""
 	switch {
 	case strings.HasPrefix(promQL, "label_replace("):
-		rows = `{"metric":{"kt":"qps","zone":"cluster.local."},"value":[1,"80"]},` +
-			`{"metric":{"kt":"answers","zone":"cluster.local.","rcode":"SERVFAIL"},"value":[1,"4"]},` +
+		rows = `{"metric":{"kt":"answers","zone":"cluster.local.","rcode":"SERVFAIL"},"value":[1,"4"]},` +
 			`{"metric":{"kt":"answers","zone":"cluster.local.","rcode":"NOERROR"},"value":[1,"76"]},` +
-			`{"metric":{"kt":"p99","zone":"cluster.local."},"value":[1,"0.003"]},` +
-			`{"metric":{"kt":"zones"},"value":[1,"52"]}`
+			`{"metric":{"kt":"p99","zone":"cluster.local."},"value":[1,"0.003"]}`
+	case strings.HasPrefix(promQL, "sum by (zone) (rate("):
+		// 101 zones: the 50 busiest are kept and 51 left out.
+		rows = `{"metric":{"zone":"cluster.local."},"value":[1,"80"]}`
+		for i := range 100 {
+			rows += fmt.Sprintf(`,{"metric":{"zone":"z%03d.example."},"value":[1,"1"]}`, i)
+		}
 	case strings.Contains(promQL, "coredns_build_info"):
 		rows = `{"metric":{"instance":"10.244.0.7:9153","version":"1.12.1"},"value":[1,"1"]},` +
 			`{"metric":{"instance":"10.244.0.8:9153","version":"1.12.1"},"value":[1,"1"]}`
@@ -198,7 +202,7 @@ func TestDNSWindowReadsForAPersonWhoMayListThePods(t *testing.T) {
 		t.Errorf("figures = %+v, series = %+v", got.Now, got.Series.QPS)
 	}
 	want := extension.DNSZone{Zone: "cluster.local.", QPS: 80, ServFail: 0.05, P99: 0.003, HasShares: true, HasLatency: true}
-	if len(got.Zones) != 1 || got.Zones[0] != want || got.ZonesLeftOut != 51 || got.ZonesFailed != "" {
+	if len(got.Zones) != 50 || got.Zones[0] != want || got.ZonesLeftOut != 51 || got.ZonesFailed != "" {
 		t.Errorf("zones = %+v, left out %d", got.Zones, got.ZonesLeftOut)
 	}
 	for _, q := range series.calls() {
