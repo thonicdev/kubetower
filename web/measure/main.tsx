@@ -1714,7 +1714,7 @@ const CONSOLES: Readonly<
         at: '/settings/general',
         answers: {
           ...KUBECONFIG_ANSWERS,
-            ...updateSettings(UPDATE_STEPS[step]),
+          ...updateSettings(UPDATE_STEPS[step]),
           '/api/capabilities': { ...(OVERVIEW_ANSWERS['/api/capabilities'] as Readonly<Record<string, unknown>>), mode: 'desktop', preferences: true },
           '/api/settings/mcp': { available: true, enabled: true },
           '/api/preferences': {
