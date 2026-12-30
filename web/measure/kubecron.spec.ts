@@ -86,7 +86,8 @@ for (const [width, lines] of [[320, 3], [390, 2]] as const) {
   });
 }
 
-/** The runs of a picked day, with names as long as Kubernetes takes them: read within their section, the log folded or not. */
+/** The runs of a picked day, with names as long as Kubernetes takes them: read within their section, the log folded or not.
+ *  On a phone the name has the whole width, under the time and the status. */
 for (const width of [320, 390, 768]) {
   test(`at ${String(width)} in the console, the runs of a day are within their section`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
@@ -118,5 +119,19 @@ for (const width of [320, 390, 768]) {
       expect(await said.allTextContents(), `log ${log}`).toEqual(['succeeded', 'failed']);
       expect(await sideways(page), `log ${log}`).toBe(0);
     }
+    if (width === 768) return;
+    const runs = await day.locator('[data-run]').evaluateAll((all) =>
+      all.map((row) => {
+        const [time, name, status] = [...row.children].map((cell) => cell.getBoundingClientRect());
+        if (time === undefined || name === undefined || status === undefined) throw new Error('no run');
+        const whole = row.getBoundingClientRect();
+        // What is written in the row, not its cells: a cell of a set height lets its words out.
+        const words = document.createRange();
+        words.selectNodeContents(row);
+        const out = Math.max(0, ...[...words.getClientRects()].map((line) => Math.round(line.bottom - whole.bottom)));
+        return { out, oneLine: status.top < time.bottom && time.top < status.bottom, under: name.top >= Math.max(time.bottom, status.bottom) - 1, beside: Math.round(whole.width - name.width), after: Math.round(whole.right - status.right) };
+      }),
+    );
+    expect(runs).toEqual([0, 1].map(() => ({ out: 0, oneLine: true, under: true, beside: 0, after: 0 })));
   });
 }

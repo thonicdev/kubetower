@@ -299,16 +299,18 @@ function DayRuns({
     body = (
       <>
         <OldAnswer query={query} />
-        <table className={`${TABLE} w-full`}>
-          <tbody>
+        {/* A panel with no room for the columns has each run on lines of its own:
+            its time and its status, its name on the whole width, its figures. */}
+        <table className={`${TABLE} w-full @max-xl:block`}>
+          <tbody className="@max-xl:block">
             {runs.map((r) => (
               <tr
                 key={r.id}
                 data-run={r.id}
                 onClick={() => onLog(r.id)}
-                className={`${ROW} cursor-pointer last:border-b-0 hover:bg-panel-2 ${r.id === log ? 'bg-panel-2' : ''}`}
+                className={`${ROW} cursor-pointer @max-xl:flex @max-xl:flex-wrap @max-xl:items-center last:border-b-0 hover:bg-panel-2 ${r.id === log ? 'bg-panel-2' : ''}`}
               >
-                <td className={`${bodyCell()} tabular-nums`}>
+                <td className={`${bodyCell()} tabular-nums @max-xl:h-auto`}>
                   <button
                     type="button"
                     aria-pressed={r.id === log}
@@ -322,12 +324,8 @@ function DayRuns({
                   >
                     {momentOn(r.startedAt, day)}
                   </button>
-                  {/* A panel this narrow has no room for a third column beside the name. */}
-                  <span data-narrow="status" className="mt-1 block @3xs:hidden">
-                    <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
-                  </span>
                 </td>
-                <td className={`${bodyCell()} min-w-16 whitespace-normal wrap-anywhere`}>
+                <td className={`${bodyCell()} min-w-16 whitespace-normal wrap-anywhere @max-xl:order-1 @max-xl:h-auto @max-xl:basis-full @max-xl:pt-0 @max-xl:pb-2`}>
                   <Link
                     to={cronJobPagePath(cluster, r.namespace, r.cronJob)}
                     state={back}
@@ -345,7 +343,7 @@ function DayRuns({
                     ].join(' · ')}
                   </span>
                 </td>
-                <td className={`${bodyCell()} hidden @3xs:table-cell`}>
+                <td className={`${bodyCell()} @max-xl:ml-auto @max-xl:h-auto`}>
                   <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
                 </td>
                 <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
