@@ -79,6 +79,9 @@ for (const width of [320, 390, 1280]) {
           const tops = await folds.getByRole('button').evaluateAll((all) => all.map((one) => [Math.round(one.getBoundingClientRect().top), one.getClientRects().length]));
           expect(tops).toHaveLength(2);
           expect(tops[0]).toEqual(tops[1]);
+          // Side by side, and not one word.
+          const [first, second] = [await folds.getByRole('button').first().boundingBox(), await folds.getByRole('button').last().boundingBox()];
+          expect((second?.x ?? 0) - (first?.x ?? 0) - (first?.width ?? 0)).toBeGreaterThanOrEqual(6);
         }
         if (width === 1280) {
           const off = group.locator('[aria-pressed="false"]').first();
