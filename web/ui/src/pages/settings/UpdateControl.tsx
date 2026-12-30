@@ -11,13 +11,16 @@ import { needsPerson, PHASES, useUpdateInstall, type UpdateInstall } from './upd
 /**
  * The update's control, in the place it is drawn: the banner atop Settings and
  * Settings › About's update line (#48), never both on one screen. One
- * component, so the two always show the same step:
+ * component, so the two offer the same for a step. The banner has said on its
+ * left that the update is ready and which version it is: `named`, the control
+ * does not say it again.
  *
  *   idle        by hand, Download and restart; automatic, nothing (the
  *               server downloads on its own)
  *   downloading a bar and the megabytes
  *   verifying   Verifying
- *   ready       Ready and the version, Password for a package, Restart now
+ *   ready       Ready and the version unless `named`, Password for a package,
+ *               the reason it was not installed, Restart now
  *   installing  Installing…, then Failed and Retry if the console is not back
  *               within INSTALL_TIMEOUT_MS
  *   failed      the reason, Retry
@@ -31,7 +34,7 @@ import { needsPerson, PHASES, useUpdateInstall, type UpdateInstall } from './upd
  * terminals and port-forwards the restart ends in its tooltip. Nothing is
  * drawn where installing is not supported here.
  */
-export function UpdateControl(): ReactNode {
+export function UpdateControl({ named = false }: { named?: boolean }): ReactNode {
   const { latest, install, offered, busy, timedOut, waitAgain, refused, download, downloadAndRestart, restart, openFolder } =
     useUpdateInstall();
   if (install === undefined || !install.supported) return null;
@@ -66,15 +69,17 @@ export function UpdateControl(): ReactNode {
     case 'ready':
       step = (
         <>
-          <span data-update-step="ready">
-            <Pill tone="ok" title={install.asset}>
-              Ready {install.version}
-            </Pill>
-          </span>
+          {named ? null : (
+            <span className="flex" data-update-step="ready">
+              <Pill tone="ok" title={install.asset}>
+                Ready {install.version}
+              </Pill>
+            </span>
+          )}
           {install.password ? (
-            <span data-update-password="">
+            <span className="flex" data-update-password="">
               <Pill tone="warn" title="pkexec">
-                <span className="inline-flex items-center gap-1">
+                <span className="flex items-center gap-1">
                   <Icon name="lock" />
                   Password
                 </span>
@@ -251,27 +256,28 @@ function endsText(install: UpdateInstall): string | undefined {
 
 /** Settings' banner: by hand, while a newer release can be installed or one is
  *  on its way; automatic (#290), once it is ready, failed or not writable.
- *  Ready, the control says it all: Ready and the version, and Restart now. */
+ *  Its left side says the state and the version, its right side what to do. */
 export function UpdateBanner(): ReactNode {
   const { latest, install, offered } = useUpdateInstall();
   if (install === undefined || !install.supported) return null;
   if (!needsPerson(install, offered)) return null;
   if (!PHASES.has(install.phase)) return null;
   const version = install.version ?? latest;
+  const ready = install.phase === 'ready';
   return (
     <section
       aria-label="Update"
       data-update-banner=""
       className="flex flex-wrap items-center gap-3 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm"
     >
-      {install.phase === 'ready' ? null : (
-        <>
-          <span className="font-medium text-fg">Update available</span>
-          {version === undefined ? null : <Pill tone="info">{version}</Pill>}
-        </>
+      <span className="font-medium text-fg">{ready ? 'Update ready' : 'Update available'}</span>
+      {version === undefined ? null : (
+        <Pill tone={ready ? 'ok' : 'info'} {...(ready ? { title: install.asset } : {})}>
+          {version}
+        </Pill>
       )}
       <span className="ml-auto min-w-0 max-w-full">
-        <UpdateControl />
+        <UpdateControl named />
       </span>
     </section>
   );
