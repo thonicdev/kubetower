@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { Failure, GoneNotice, isGoneProblem, Pending as Waiting } from '@kubetower/ui';
 
 import { ago, format, podQuery, type PodView as PodViewData } from './data';
+import { NewNode } from './NewNode';
 import { CategoryChip, Matrix, NodeBars, PreemptionStrip, ReasonBars, SectionNote, Timeline } from './parts';
 
 /**
@@ -67,6 +68,8 @@ export function PodBody({ view }: { view: PodViewData }): ReactNode {
         ) : null}
         {row.preemption === undefined ? null : <PreemptionStrip preemption={row.preemption} />}
       </section>
+
+      {view.scaler === undefined ? null : <NewNode scaler={view.scaler} read={view.read} />}
 
       <section aria-label="What it would take" data-would-take="" className="flex flex-col gap-1.5 rounded-lg border border-accent/40 bg-panel-2 px-3.5 py-3">
         <h3 className="text-sm font-semibold" title="Inferred from the specs and the scheduler's message, not a simulation of the scheduler">

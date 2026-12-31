@@ -765,7 +765,7 @@ func baseName(quotaResource string) string {
 }
 
 func createMessage(msg string) string {
-	msg = strings.TrimPrefix(msg, "(combined from similar events): ")
+	msg = strings.TrimPrefix(msg, combinedPrefix)
 	msg = strings.TrimPrefix(msg, "Error creating: ")
 	return firstLine(msg)
 }
