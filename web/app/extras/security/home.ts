@@ -1,4 +1,4 @@
-import { graver, summaryOf, type ExtensionState } from '@kubetower/ui';
+import { graver, secondRead, summaryOf, type ExtensionState } from '@kubetower/ui';
 
 import { getCluster, getOverview, type Counts, type Findings, type Overview, type Source, type Workload } from './data';
 import { supplySources } from './SbomCells';
@@ -6,13 +6,10 @@ import { supplySources } from './SbomCells';
 /** The page draws the reports of the cluster itself under the workloads: they
  *  are read too, but where the workloads are in red already. */
 export async function home(cluster: string, signal: AbortSignal): Promise<ExtensionState> {
+  const since = Date.now();
   const state = stateOf(await getOverview(cluster, '', signal));
   if (state.level === 'off' || state.level === 'bad') return state;
-  const reports = await getCluster(cluster, signal).catch((error: unknown) => {
-    if (signal.aborted) throw error;
-    return undefined;
-  });
-  return graver(state, stateOfCluster(reports));
+  return graver(state, stateOfCluster(await secondRead((own) => getCluster(cluster, own), since, signal)));
 }
 
 const notRead = (s: Source): boolean => s.state === 'denied' || s.state === 'unreadable' || (s.state === 'read' && !s.complete);
