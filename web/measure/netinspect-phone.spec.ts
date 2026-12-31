@@ -18,8 +18,9 @@ for (const scene of ['extra-netinspect', 'extra-netinspect-many']) {
       press: `[data-list-tab="${tab}"]`,
       grid: '[data-matrix]',
       ...(tab === 'pods' ? { small: 'button' } : tab === 'namespaces' ? { small: '[data-name] button' } : {}),
-      // The table says "1 pods", the list "1 pod"; and a namespace's pods are in each of its fractions.
-      ...(tab === 'policies' ? { without: /^pods$/ } : {}),
+      // The table says "1 pods", the list "1 pod"; a namespace's pods are in each of its fractions, and no default deny is said by nothing.
+      ...(tab === 'policies' ? { without: /^pods$/ } : tab === 'namespaces' ? { without: /^—$/ } : {}),
+      adds: { pods: /^policy$/, policies: /^pod$/, namespaces: /^policy$/, flows: /^(→|flow)$/ }[tab],
       repeats: tab === 'namespaces',
       inert: tab === 'policies' || tab === 'flows',
     });
