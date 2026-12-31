@@ -161,10 +161,8 @@ export { WayBack, keepArrival } from './components/WayBack';
 // action is never inside the open control.
 export {
   Tile,
-  FilterTile,
   TileGrid,
   type TileProps,
-  type FilterTileProps,
   type TileGridProps,
   type TileTone,
 } from './components/Tile';
@@ -244,3 +242,5 @@ export { TABLE, HEAD_ROW, ROW, headCell, bodyCell } from './components/tableLook
 export { watching } from './hover';
 // An object's own address, for a link that opens it (an extension's shortcut to its tab).
 export { objectPath } from './pages/object/address';
+// What an extension's `home` reads after its first answer, within the time it has.
+export { secondRead } from './pages/group/secondRead';

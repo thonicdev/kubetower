@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { useParams } from 'react-router';
 import { Breakable, FilterBox, Pending, Pill, WayBack, Windowed, RefreshButton, pageTitle, trail, useDeclarePageFacts, useUrlParameter, Tabs, tabPanel } from '@kubetower/ui';
 
-import { as, clusterHref, listHref, topicQuery, type Config, type Partition, type TopicDetail } from './data';
+import { as, clusterHref, groupsQuery, listHref, topicQuery, useTabRead, type Config, type Partition, type TopicDetail } from './data';
 import { GroupsView } from './GroupsView';
 import { Messages } from './Messages';
 import { Bar, DASH, ViaPill, bytes, count } from './parts';
@@ -16,6 +16,11 @@ export function TopicPage(): ReactNode {
   const up = as(clusterHref(cluster, namespace, name), user);
   useDeclarePageFacts(trail({ label: 'Kafka Explorer', to: listHref(cluster) }, { label: name, to: up }, { label: topic }));
   const query = useQuery(topicQuery(cluster, namespace, name, topic, user));
+  const groups = useTabRead(groupsQuery(cluster, namespace, name, topic, user).queryKey);
+  const refresh = () => {
+    void query.refetch();
+    groups.again();
+  };
   const d = query.data;
   return (
     <div className="flex flex-col gap-4 p-4" data-kafka-topic="" aria-busy={query.isFetching}>
@@ -33,7 +38,7 @@ export function TopicPage(): ReactNode {
             </span>
           </div>
         </div>
-        <RefreshButton reading={query.isFetching} onRefresh={() => void query.refetch()} />
+        <RefreshButton reading={query.isFetching || groups.reading} onRefresh={refresh} />
       </header>
       <Stale query={query} />
       {d !== undefined ? <View d={d} cluster={cluster} namespace={namespace} name={name} user={user} /> : query.isError ? <Problem error={query.error} onRetry={() => void query.refetch()} /> : <Pending what="this topic" />}
