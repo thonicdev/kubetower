@@ -1,9 +1,10 @@
-import { cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup, waitFor } from '@testing-library/react';
 import type { Extension } from '@kubetower/ui';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { extras } from '.';
 import { mountApp, stubFetch } from '../../ui/src/testing/harness';
+import { argocd as argocdExtra } from './argocd';
 import { home as delivery, stateOf as argocd, stateOfReport, wrongOfFlux } from './argocd/home';
 import { troublesOf } from './argocd/troubles';
 import type { AreaView, View } from './argocd/report';
@@ -29,6 +30,7 @@ import { stateOf as netinspect } from './netinspect/home';
 import type { Overview as Network } from './netinspect/data';
 import { stateOf as redis } from './redis/home';
 import type { Inventory } from './redis/data';
+import { security as securityExtra } from './security';
 import { home as securityHome, stateOf as security, stateOfCluster } from './security/home';
 import type { Overview as Security } from './security/data';
 import { stateOf as storage } from './storage/home';
@@ -197,7 +199,7 @@ it('Postgres says what fails before what is late', () => {
 });
 
 /** The page of the extras, with a healthy one beside `one`, whose first request answers `reply`. */
-async function pageBeside(one: Extension, path: string, reply: { status: number; body: unknown }): Promise<{ said: string; fine: boolean }> {
+async function pageBeside(one: Extension, replies: Parameters<typeof stubFetch>[0], meanwhile: () => Promise<void> = () => Promise.resolve()): Promise<{ said: string; fine: boolean }> {
   const calm: Extension = { key: 'calm', nav: { label: 'Calm', path: 'x/calm' }, routes: [], home: () => Promise.resolve({ level: 'ok', text: '9 healthy' }) };
   const items = [calm, one].map((each) => ({ text: each.nav.label, href: `/c/prod/x/${each.key}` }));
   stubFetch({
@@ -207,9 +209,10 @@ async function pageBeside(one: Extension, path: string, reply: { status: number;
     '/api/c/prod/nav': { body: { state: 'ok', data: { groups: [{ key: 'extra', label: 'Extra', deferred: false, items }] } } },
     '/api/c/prod/nav/occupancy': { body: { state: 'ok', data: { kinds: {} } } },
     '/api/c/prod/namespaces': { body: { state: 'ok', items: [] } },
-    [path]: reply,
+    ...replies,
   });
   mountApp('/c/prod/group/extra', [calm, one]);
+  await meanwhile();
   const tile = await waitFor(() => {
     expect(document.querySelector('[aria-label="Extras"]')?.getAttribute('aria-busy')).toBe('false');
     const found = document.querySelector(`[data-extra-tile="${one.key}"]`);
@@ -236,7 +239,7 @@ describe('Postgres with no list to judge', () => {
     [404, 'kind_unknown', 'Not installed', true],
     [502, 'kind_unresolved', 'Not read', false],
   ] as const)('leaves the page of the extras fine only where it is known to be absent: %i %s', async (status, code, said, fine) => {
-    const page = await pageBeside(postgresExtra, '/x/prod/cnpg/', refusal(status, code));
+    const page = await pageBeside(postgresExtra, { ['/x/prod/cnpg/']: refusal(status, code) });
     expect(page.said).toContain(said);
     expect(page.fine).toBe(fine);
   });
@@ -336,7 +339,7 @@ it('DNS is not known where CoreDNS is there and nothing measures it, and the pag
   expect(dns({ ...empty, namespace: 'kube-system' })).toEqual({ level: 'unknown', text: 'No metrics' });
   expect(dns(empty)).toEqual({ level: 'off', text: 'No CoreDNS' });
   for (const [namespace, said, fine] of [['kube-system', 'No metrics', false], ['', 'No CoreDNS', true]] as const) {
-    const page = await pageBeside(dnsExtra, '/x/prod/dns/stats', { status: 200, body: { ...empty, namespace } });
+    const page = await pageBeside(dnsExtra, { ['/x/prod/dns/stats']: { status: 200, body: { ...empty, namespace } } });
     expect(page.said).toContain(said);
     expect(page.fine).toBe(fine);
     cleanup();
@@ -464,6 +467,101 @@ describe('Security Center over the reports of the cluster itself', () => {
     );
     await expect(securityHome('prod', signal)).rejects.toThrow();
     expect(signal.aborted).toBe(true);
+  });
+});
+
+describe('a second read that never comes', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+  let asked = false;
+  const never = {
+    status: 200,
+    body: {},
+    get after() {
+      asked = true;
+      return new Promise<void>(() => undefined);
+    },
+  };
+  const none = { critical: 0, high: 0, medium: 0, low: 0, unknown: 0 };
+  const overview = (high: number) => ({
+    operator: true,
+    sources: [{ kind: 'vulnerabilityreports', state: 'read', complete: true, reports: 1 }],
+    totals: { ...none, high },
+    exposedCount: 0,
+    secretCount: 0,
+    workloads: [{ scanned: '2026-12-01T00:00:00Z', config: null }],
+    total: 1,
+  });
+  const securityWith = (high: number) => ({ '/x/prod/security/': { status: 200, body: overview(high) }, '/x/prod/security/cluster': never });
+  const argoWith = (of: Partial<Application>, tool = 'argocd') => ({
+    '/x/prod/argocd/settings': { status: 200, body: { tool } },
+    '/x/prod/argocd/': { status: 200, body: { applications: [app(of)], complete: true } },
+    '/x/prod/argocd/report': never,
+  });
+  /** Once `begun` says that a read is under way, lets `ms` go by. */
+  const pass = (ms: number, begun: () => boolean) => async () => {
+    await waitFor(() => {
+      expect(begun()).toBe(true);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
+  it.each([
+    ['Security Center', securityExtra, securityWith(3), '3 high'],
+    ['Security Center, in good health', securityExtra, securityWith(0), 'Cluster reports not read'],
+    ['Delivery Center', argocdExtra, argoWith({ sync: 'OutOfSync' }), '1 out of sync'],
+    ['Delivery Center, in good health', argocdExtra, argoWith({}), 'ApplicationSets not read'],
+  ])('keeps what the first one said: %s', async (_, one, replies, said) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    asked = false;
+    const page = await pageBeside(one, replies, pass(30_000, () => asked));
+    expect(page.said).toContain(said);
+    expect(page.fine).toBe(false);
+  });
+
+  it.each([
+    ['late', never, { sync: 'OutOfSync' }, '1 out of sync'],
+    ['late, Argo CD in good health', never, {}, 'Flux not read'],
+    ['failing', { status: 500, body: {} }, { sync: 'OutOfSync' }, '1 out of sync'],
+    ['refused', { status: 403, body: { code: 'list_forbidden', message: 'no' } }, { sync: 'OutOfSync' }, '1 out of sync'],
+    ['refused, Argo CD in good health', { status: 403, body: { code: 'list_forbidden', message: 'no' } }, {}, 'Flux not read'],
+  ] as const)('keeps what Argo CD said beside a Flux that is %s', async (_, flux, of, said) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    asked = false;
+    const page = await pageBeside(argocdExtra, { ...argoWith(of, 'auto'), '/x/prod/argocd/flux': flux }, pass(30_000, () => asked));
+    expect(page.said).toContain(said);
+    expect(page.fine).toBe(false);
+  });
+
+  it('does not speak of a Flux that is not installed', async () => {
+    const page = await pageBeside(argocdExtra, {
+      ...argoWith({}, 'auto'),
+      '/x/prod/argocd/flux': { status: 200, body: { objects: [], complete: true, absent: 'kind_unknown', message: 'none' } },
+      '/x/prod/argocd/report': { status: 200, body: { setFailing: 0, areas: [] } },
+    });
+    expect(page.said).toContain('1 synced');
+    expect(page.fine).toBe(true);
+  });
+
+  it.each([
+    ['Security Center', securityExtra, securityWith(3), '/x/prod/security/', '3 high'],
+    ['Delivery Center', argocdExtra, argoWith({ sync: 'OutOfSync' }), '/x/prod/argocd/', '1 out of sync'],
+  ] as const)('counts the time the first one took: %s', async (_, one, replies, first, said) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    asked = false;
+    let begun = false;
+    const slow = {
+      ...(replies as Record<string, { status: number; body: unknown }>)[first],
+      get after() {
+        begun = true;
+        return new Promise<void>((done) => setTimeout(done, 5_000));
+      },
+    };
+    const page = await pageBeside(one, { ...replies, [first]: slow }, pass(31_000, () => begun));
+    expect(asked).toBe(true);
+    expect(page.said).toContain(said);
   });
 });
 
