@@ -4,7 +4,7 @@ import { touchFaults } from './touch';
 
 test.use({ hasTouch: true });
 
-for (const scene of ['extra-kubeadjust', 'extra-kubeadjust-many']) phoneList({ scene, rows: '[data-namespace-card]', small: '[data-name] a' });
+for (const scene of ['extra-kubeadjust', 'extra-kubeadjust-many']) phoneList({ scene, rows: '[data-namespace-card]', small: '[data-name] a', adds: /^(of|finding)$/ });
 
 /** "none set" is a word for a figure: as low as one. */
 for (const width of [320, 390]) {

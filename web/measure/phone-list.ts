@@ -15,8 +15,8 @@ export interface PhoneListScene {
   small?: string;
   /** Words of the table the list leaves out, on purpose. */
   without?: RegExp;
-  /** A known fault: turned to its side the list is wholly in sight, and turned back its row is lost under the list before it. */
-  lost?: boolean;
+  /** Words of the list that neither the row nor the heads of the table have, on purpose. */
+  adds?: RegExp;
   /** What the table has and the list leaves out, on purpose. */
   apart?: string;
   /** The table says a value several times, which the list may say once. */
@@ -25,18 +25,19 @@ export interface PhoneListScene {
   inert?: boolean;
 }
 
-/** What each row says, word by word: a dash says there is nothing. A word is
+/** What each row says, word by word: a dash too, which says that nothing is known. A word is
  *  one element's own text, whole over the places where it may break; an image
- *  is its whole reference, wherever its line cuts it. */
-const words = (page: Page, at: string, apart = '[data-none]'): Promise<string[][]> =>
-  page.locator(at).evaluateAll((all, left) =>
+ *  is its whole reference, wherever its line cuts it. `hidden` reads the columns
+ *  the table has no room for, too. */
+const words = (page: Page, at: string, apart = '[data-none]', hidden = false): Promise<string[][]> =>
+  page.locator(at).evaluateAll((all, [left, unseen]) =>
     all.map((row) =>
       [row, ...row.querySelectorAll('*')]
-        .filter((e) => e.checkVisibility() && e.closest(left) === null && e.parentElement?.closest('[data-image]') == null)
+        .filter((e) => (unseen || e.checkVisibility()) && e.closest(left) === null && e.parentElement?.closest('[data-image]') == null)
         .flatMap((e) => (e.getAttribute('data-image') ?? [...e.childNodes].map((n) => (n.nodeType === Node.TEXT_NODE ? (n.textContent ?? '') : n.nodeName === 'WBR' ? '' : ' ')).join('')).toLowerCase().split(/[\s·,]+/))
-        .filter((w) => w !== '' && w !== '—'),
+        .filter((w) => w !== ''),
     ),
-    apart,
+    [apart, hidden] as const,
   );
 
 /** The words of `row` that `list` does not have, or not as many times. */
@@ -49,6 +50,27 @@ function missing(row: readonly string[], list: readonly string[], without?: RegE
   });
 }
 
+/** Where each row leads. */
+const links = (page: Page, at: string): Promise<string[][]> => page.locator(at).evaluateAll((all) => all.map((row) => [...row.querySelectorAll('a[href]')].map((a) => a.getAttribute('href') ?? '')));
+
+/** The figures of `at` drawn on more than one line, as they are read. */
+export const brokenFigures = (page: Page, at: string): Promise<string[]> =>
+  page.locator(at).evaluateAll((all) =>
+    all.flatMap((row) => {
+      const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+      const broken: string[] = [];
+      for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+        for (const figure of (node.nodeValue ?? '').matchAll(/(?<!\S)\d[\d,]*(\.\d+)?(?!\S)/g)) {
+          const range = document.createRange();
+          range.setStart(node, figure.index);
+          range.setEnd(node, figure.index + figure[0].length);
+          if (new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1) broken.push(`${figure[0]} of ${row.getAttribute('data-row-key') ?? ''}`);
+        }
+      }
+      return broken;
+    }),
+  );
+
 /** The rows' own keys, which find a row again when the phone is turned. */
 const keys = (page: Page, at: string): Promise<(string | null)[]> => page.locator(at).evaluateAll((all) => all.map((e) => e.getAttribute('data-row-key')));
 
@@ -60,7 +82,7 @@ const boxes = (page: Page, grid = '[data-no-grid]'): Promise<string[]> =>
   );
 
 /** On a phone the table is a list with every row of it, whole; on a desktop it is the table. */
-export function phoneList({ scene, rows, press, grid, small, without, apart, lost = false, repeats = false, inert = false }: PhoneListScene): void {
+export function phoneList({ scene, rows, press, grid, small, without, adds, apart, repeats = false, inert = false }: PhoneListScene): void {
   const open = async (page: Page, width: number): Promise<void> => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/?scene=console-${scene}&welcome=off`);
@@ -72,6 +94,9 @@ export function phoneList({ scene, rows, press, grid, small, without, apart, los
     test(`at ${String(width)}, ${scene} ${press ?? ''} lists ${rows} with nothing cut or scrolled sideways`, async ({ page }) => {
       await open(page, 1280);
       const table = await words(page, `main table ${rows}`, apart);
+      const heads = (await words(page, `main table:has(${rows}) thead`, undefined, true)).flat();
+      const to = await links(page, `main table ${rows}`);
+      const known = await words(page, `main table ${rows}`, apart, true);
       const drawn = table.length;
       const own = await keys(page, `main table ${rows}`);
       expect(own).not.toContain(null);
@@ -83,6 +108,10 @@ export function phoneList({ scene, rows, press, grid, small, without, apart, los
       expect(await keys(page, `main [data-phone-list] ${rows}`)).toEqual(own);
       const list = await words(page, `main [data-phone-list] ${rows}`);
       expect(table.map((row, i) => missing(row, list[i] ?? [], without, repeats)).filter((left) => left.length > 0)).toEqual([]);
+      // A value the table does not say: an unknown drawn as a zero is one.
+      expect(list.map((row, i) => missing(row, [...(known[i] ?? []), ...heads], adds, repeats)).filter((left) => left.length > 0)).toEqual([]);
+      expect(await links(page, `main [data-phone-list] ${rows}`)).toEqual(to);
+      expect(await brokenFigures(page, `main [data-phone-list] ${rows}`)).toEqual([]);
       expect(await boxes(page, grid)).toEqual([]);
       expect(await cutText(page)).toEqual([]);
       expect(await sideways(page)).toBe(0);
@@ -109,17 +138,19 @@ export function phoneList({ scene, rows, press, grid, small, without, apart, los
     );
     expect(past).toEqual([]);
   });
-  /** Turns the phone and back: each time the row that `held` names is there, once and in sight. The page notes the row being read once it has stood still. */
-  const turned = async (page: Page, focused: boolean, held: () => Promise<string>, then: (row: Locator) => Promise<void>): Promise<void> => {
-    for (const [width, height, kind] of [[844, 390, 'tr'], [390, 844, 'li']] as const) {
+  const UPRIGHT = [390, 844, 'li'] as const;
+  const ASIDE = [844, 390, 'tr'] as const;
+  type Way = typeof UPRIGHT | typeof ASIDE;
+  /** Turns the phone each way: each time the row that `held` names is there, once and in sight. The page notes the row being read once it has stood still. */
+  const turned = async (page: Page, ways: readonly Way[], held: (was: string) => Promise<string>, then: (row: Locator) => Promise<void>): Promise<void> => {
+    let key = '';
+    for (const [width, height, kind] of ways) {
       await page.waitForTimeout(300);
-      const key = await held();
+      key = await held(key);
       await page.setViewportSize({ width, height });
       const row = page.locator(`main ${kind}${rows}[data-row-key=${JSON.stringify(key)}]`);
       await expect(row).toHaveCount(1);
-      // Asked for, so that the list leaves `lost` the day its row is kept.
-      if (lost && !focused && kind === 'li') await expect(row).not.toBeInViewport();
-      else await expect(row).toBeInViewport();
+      await expect(row).toBeInViewport();
       await then(row);
     }
   };
@@ -133,29 +164,35 @@ export function phoneList({ scene, rows, press, grid, small, without, apart, los
       e.querySelector<HTMLElement>('a[href], button')?.focus({ preventScroll: true });
       return e.getAttribute('data-row-key') ?? '';
     });
-    await turned(page, true, () => Promise.resolve(key), async (row) => {
+    await turned(page, [ASIDE, UPRIGHT], () => Promise.resolve(key), async (row) => {
       expect(await row.evaluate((e) => e.contains(document.activeElement))).toBe(true);
     });
   });
-  test(`${scene} ${press ?? ''} ${rows} on a phone that is turned keeps the row being read in sight, with no focus`, async ({ page }) => {
-    await open(page, 390);
-    const row = page.locator(`main li${rows}`).last();
-    const top = await row.evaluate((e) => {
-      e.scrollIntoView({ block: 'center' });
-      return e.closest('[data-phone-list]')?.getBoundingClientRect().top ?? 0;
+  /** The row at the middle of the window, or the last one over it; at the top of the page, the one that the turn before kept. */
+  const middle = (page: Page, was: string): Promise<string> =>
+    page.evaluate(([at, kept]) => {
+      if (kept !== '' && [...document.querySelectorAll('*')].every((e) => e.scrollTop === 0)) return kept;
+      const all = [...document.querySelectorAll(`main :is(li, tr)${at}`)];
+      return (all.find((e) => e.getBoundingClientRect().bottom >= window.innerHeight / 2) ?? all.at(-1))?.getAttribute('data-row-key') ?? '';
+    }, [rows, was] as const);
+  const unfocused = async (page: Page): Promise<void> => {
+    // A tab that was pressed may have it still.
+    expect(await page.evaluate(() => document.activeElement?.closest('[data-row-key]') ?? null)).toBeNull();
+  };
+  for (const [from, start, ways] of [
+    ['upright, at its last row', UPRIGHT, [ASIDE, UPRIGHT]],
+    ['on its side, at the head of the list', ASIDE, [UPRIGHT, ASIDE]],
+  ] as const) {
+    test(`${scene} ${press ?? ''} ${rows} on a phone turned from ${from}, keeps the row being read in sight, with no focus`, async ({ page }) => {
+      await open(page, 390);
+      const [width, height, kind] = start;
+      await page.setViewportSize({ width, height });
+      const all = page.locator(`main ${kind}${rows}`);
+      if (start === UPRIGHT) await all.last().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+      else await all.first().evaluate((e) => (e.closest('table') ?? e).scrollIntoView({ block: 'start' }));
+      await turned(page, ways, (was) => middle(page, was), () => unfocused(page));
     });
-    test.skip(top >= 0, 'the whole list is in sight: nobody is in the middle of it');
-    // The row at the middle of the window, each time: the last one may stand under it, and a row still in sight is not moved there.
-    const middle = (): Promise<string> =>
-      page.evaluate((at) => {
-        const all = [...document.querySelectorAll(`main :is(li, tr)${at}`)];
-        return (all.find((e) => e.getBoundingClientRect().bottom >= window.innerHeight / 2) ?? all.at(-1))?.getAttribute('data-row-key') ?? '';
-      }, rows);
-    await turned(page, false, middle, async () => {
-      // A tab that was pressed may have it still.
-      expect(await page.evaluate(() => document.activeElement?.closest('[data-row-key]') ?? null)).toBeNull();
-    });
-  });
+  }
   test(`at 1280, ${scene} ${press ?? ''} is a table with ${rows}, inside its frame`, async ({ page }) => {
     await open(page, 1280);
     expect(await page.locator('main [data-phone-list]').count()).toBe(0);

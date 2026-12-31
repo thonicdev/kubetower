@@ -64,7 +64,7 @@ export function SevCounts({ counts }: { counts: Counts }): ReactNode {
   return (
     <span className="flex gap-2 tabular-nums" title={hint(counts)}>
       {(['critical', 'high', 'medium', 'low'] as const).map((l) => (
-        <span key={l} data-count={l} className={`w-8 text-right ${counts[l] === 0 ? 'text-muted/50' : SEV[l].text}`}>
+        <span key={l} data-count={l} className={`min-w-8 text-right ${counts[l] === 0 ? 'text-muted/50' : SEV[l].text}`}>
           {n(counts[l])}
         </span>
       ))}

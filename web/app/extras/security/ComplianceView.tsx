@@ -88,7 +88,7 @@ function ControlList({ rows }: { rows: ComplianceReport['controls'] }): ReactNod
           end={
             <>
               <SevChip severity={c.severity} />
-              <span className="w-6 text-right tabular-nums">
+              <span className="min-w-6 text-right tabular-nums">
                 <Failed count={c.fail} />
               </span>
             </>

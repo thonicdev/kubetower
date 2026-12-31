@@ -86,7 +86,7 @@ export function PolicyBar({ counts, scale = 1 }: { counts: PolicyCounts; scale?:
 /** "3 · 1 · 2": fail, error, warn, each in its color, zero grayed. */
 function OutcomeCounts({ counts }: { counts: PolicyCounts }): ReactNode {
   return (
-    <span className="flex justify-end gap-2 tabular-nums" title={policyHint(counts)}>
+    <span className="flex justify-end gap-x-2 tabular-nums max-sm:flex-wrap" title={policyHint(counts)}>
       <span className={counts.fail === 0 ? 'text-muted/50' : SEV.high.text}>{n(counts.fail)}</span>
       <span className={counts.error === 0 ? 'text-muted/50' : SEV.critical.text}>{n(counts.error)}</span>
       <span className={counts.warn === 0 ? 'text-muted/50' : SEV.medium.text}>{n(counts.warn)}</span>
@@ -576,21 +576,22 @@ export function PolicyResults({ results, total, showPolicy }: { results: readonl
                 {rows.map((r, i) => (
                   <tr key={`${r.policy}/${r.rule ?? ''}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} data-row-key={`${r.policy}/${r.rule ?? ''}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} className={ROW} title={r.message} data-policy-result={r.result}>
                     {showPolicy ? (
-                      <td className={bodyCell(true)}>
+                      <td className={`${bodyCell(true)} wrap`}>
                         <span className="text-muted">{r.engine} · </span>
-                        {r.policy}
+                        <Breakable text={r.policy} />
                       </td>
                     ) : null}
-                    <td className={`${bodyCell(true)} text-xs`}>{r.rule ?? '—'}</td>
+                    <td className={`${bodyCell(true)} wrap text-xs`}>{r.rule === undefined ? '—' : <Breakable text={r.rule} />}</td>
                     <td className={bodyCell(true)}>
                       <Result r={r} />
                     </td>
                     <td className={bodyCell(true)}>{r.severity === undefined || r.severity === '' ? <span className="text-muted">—</span> : <SevChip severity={r.severity} />}</td>
-                    {showPolicy ? null : <td className={`${bodyCell(true)} text-muted`}>{r.namespace ?? ''}</td>}
+                    {showPolicy ? null : <td className={`${bodyCell(true)} wrap text-muted`}>{r.namespace ?? ''}</td>}
                     {showPolicy ? null : (
-                      <td className={bodyCell(true)}>
+                      <td className={`${bodyCell(true)} wrap`}>
                         <span className="text-muted">{r.kind}/</span>
-                        {r.name}
+                        <wbr />
+                        <Breakable text={r.name} />
                       </td>
                     )}
                   </tr>

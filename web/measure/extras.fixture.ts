@@ -1921,6 +1921,34 @@ const SECURITY_MANY_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('security')}policies`]: { ...SECURITY_POLICIES, policies: longer(SECURITY_POLICIES.policies), resources: longer(SECURITY_POLICIES.resources) },
 };
 
+/** Counts of four figures and more, a score of 10.0, and names as long as a cluster gives them. */
+const LARGE = { critical: 1042, high: 12_345, medium: 1234, low: 10_480, unknown: 0 };
+const LONG_NAME = 'kube-prometheus-stack-prometheus-node-exporter';
+const LONG_PATH = `/usr/share/${'example-application/configuration/'.repeat(3)}credentials.json`;
+const LARGE_OUTCOMES = { fail: 1234, error: 1042, warn: 12_345, audit: 0 };
+const LARGE_CONFIG = Object.fromEntries(Object.entries(SECURITY_CONFIG).map(([k, v], i) => [k, i === 0 ? LARGE : v]));
+const first = <T,>(all: readonly T[], with_: (x: T) => T): T[] => all.map((x, i) => (i === 0 ? with_(x) : x));
+const SECURITY_LARGE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...SECURITY_ANSWERS,
+  [base('security')]: { ...SECURITY_SUPPLIED, workloads: first(SECURITY_SUPPLIED.workloads, (w) => ({ ...w, counts: LARGE, secrets: 1042 })) },
+  [SECURITY_CONFIG_PATH]: LARGE_CONFIG,
+  [`${base('security')}rbac`]: { ...SECURITY_RBAC, rows: first(SECURITY_RBAC.rows, (r) => ({ ...r, counts: LARGE })) },
+  [`${base('security')}compliance`]: { ...SECURITY_COMPLIANCE, reports: SECURITY_COMPLIANCE.reports.map((r) => ({ ...r, controls: first(r.controls, (c) => ({ ...c, fail: 1042 })) })) },
+  [`${base('security')}policies`]: {
+    ...SECURITY_POLICIES,
+    policies: first(SECURITY_POLICIES.policies, (p) => ({ ...p, counts: LARGE_OUTCOMES, resources: 14_621 })),
+    resources: first(SECURITY_POLICIES.resources, (r) => ({ ...r, counts: LARGE_OUTCOMES, policies: 1042 })),
+  },
+  [`${base('security')}policies/kyverno/require-run-as-nonroot`]: { ...SECURITY_POLICY, results: first(SECURITY_POLICY.results, (r) => ({ ...r, name: LONG_NAME, namespace: LONG_NAME, rule: `autogen-${LONG_NAME}` })) },
+  [`${base('security')}workload/shop/Deployment/checkout-api`]: {
+    ...withSignature(SECURITY_CHECKOUT),
+    containers: first(SECURITY_CHECKOUT.containers, (c) => ({ ...c, counts: LARGE })),
+    cves: first(SECURITY_CHECKOUT.cves, (c) => ({ ...c, score: 10 })),
+    secrets: first(SECURITY_CHECKOUT.secrets, (s) => ({ ...s, target: LONG_PATH })),
+    policies: { sources: SECURITY_POLICIES.sources, counts: SECURITY_POLICIES.totals, results: first(SECURITY_POLICY.results, (r) => ({ ...r, policy: `require-${LONG_NAME}`, rule: `autogen-${LONG_NAME}` })), total: SECURITY_POLICY.results.length },
+  },
+};
+
 /** The Deployment's tab and tile: its brief, its detail for the ten worst
  *  CVEs, and the console's menu saying the extra is on. */
 export const SECURITY_PANEL_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
@@ -2462,6 +2490,13 @@ export const EXTRA_SCENES = {
   ),
   'extra-security-many': { key: 'security', answers: SECURITY_MANY_ANSWERS },
   'extra-security-policies-many': { key: 'security', answers: SECURITY_MANY_ANSWERS, at: 'x/security?view=policies' },
+  // The same views with large figures and long names.
+  ...Object.fromEntries(
+    Object.entries({ '': '', '-rbac': '?view=rbac', '-policies': '?view=policies', '-policy': '?view=policies&policy=kyverno%2Frequire-run-as-nonroot', '-compliance': '?view=compliance', '-workload': '/shop/Deployment/checkout-api', '-policies-tab': '/shop/Deployment/checkout-api?tab=policies', '-secrets-tab': '/shop/Deployment/checkout-api?tab=secrets' }).map(([view, at]) => [
+      `extra-security-large${view}`,
+      { key: 'security', answers: SECURITY_LARGE_ANSWERS, at: `x/security${at}` },
+    ]),
+  ),
   'extra-security-rbac': { key: 'security', answers: SECURITY_ANSWERS, at: 'x/security?view=rbac' },
   'extra-security-policies': { key: 'security', answers: SECURITY_ANSWERS, at: 'x/security?view=policies' },
   'extra-security-policy': { key: 'security', answers: SECURITY_ANSWERS, at: 'x/security?view=policies&policy=kyverno%2Frequire-run-as-nonroot' },

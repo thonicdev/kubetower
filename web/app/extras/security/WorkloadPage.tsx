@@ -398,7 +398,7 @@ function CveList({ rows }: { rows: readonly Cve[] }): ReactNode {
           end={
             <>
               <SevChip severity={c.severity} />
-              <span className="w-6 text-right tabular-nums">{c.score === undefined ? '—' : c.score.toFixed(1)}</span>
+              <span className="min-w-6 text-right tabular-nums">{c.score === undefined ? '—' : c.score.toFixed(1)}</span>
             </>
           }
         >
@@ -535,15 +535,15 @@ function SecretsTab({ secrets, source }: { secrets: readonly ExposedSecret[]; so
             <tbody>
               {secrets.map((s, i) => (
                 <tr key={`${s.rule}/${s.target}/${String(i)}`} data-row-key={`${s.rule}/${s.target}/${String(i)}`} className={ROW} data-secret={s.rule}>
-                  <td className={`${bodyCell(true)} text-xs`} title={s.title}>
-                    {s.rule}
+                  <td className={`${bodyCell(true)} wrap text-xs`} title={s.title}>
+                    <Breakable text={s.rule} />
                   </td>
                   <td className={`${bodyCell(true)} text-xs text-muted`}>{s.category}</td>
                   <td className={bodyCell(true)}>
                     <SevChip severity={s.severity} />
                   </td>
-                  <td className={`${bodyCell(true)} truncate font-mono text-xs`} title={s.target}>
-                    {s.target}
+                  <td className={`${bodyCell(true)} wrap font-mono text-xs`}>
+                    <Breakable text={s.target} />
                   </td>
                 </tr>
               ))}
