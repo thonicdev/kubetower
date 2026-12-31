@@ -46,6 +46,27 @@ for (const [view, rows, more] of [
   phoneList({ scene: `extra-security-large${view}`, rows, ...more });
 }
 
+/* Four counts of five figures take two lines when the text is large, and stay in their row. */
+for (const [view, rows] of [['', '[data-workload-row]'], ['-rbac', '[data-finding]'], ['-workload', '[data-container]']] as const) {
+  test(`the four counts of extra-security-large${view} stay inside their row with the text twice as large`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.goto(`/?scene=console-extra-security-large${view}&welcome=off`);
+    const list = page.locator(`main li${rows}`);
+    await list.first().waitFor();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '32px';
+    });
+    const out = await list.evaluateAll((all) =>
+      all.flatMap((li) => {
+        const row = li.getBoundingClientRect();
+        return [...li.querySelectorAll('[data-count]')].filter((c) => c.getBoundingClientRect().left < row.left || c.getBoundingClientRect().right > row.right).map((c) => c.textContent);
+      }),
+    );
+    expect(await list.locator('[data-count]').count()).toBeGreaterThanOrEqual(4);
+    expect(out).toEqual([]);
+  });
+}
+
 /** An ellipsis would say that the name goes on; here it is the head of what is read. */
 for (const width of [320, 390]) {
   test(`at ${String(width)} the name of a policy is read whole over its results`, async ({ page }) => {
