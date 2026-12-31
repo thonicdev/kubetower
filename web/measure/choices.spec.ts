@@ -57,7 +57,7 @@ for (const width of [320, 390, 1280]) {
           const under = (one: Element | null): string[] => (one === null ? [] : [...under(one.parentElement), getComputedStyle(one).backgroundColor]);
           const read = (one: Element) => {
             const back = under(one);
-            return { back: over(back).join(), word: over([...back, getComputedStyle(one).color]).join(), contrast: ratio(over([...back, getComputedStyle(one).color]), over(back)), opacity: getComputedStyle(one).opacity };
+            return { back: over(back).join(), word: over([...back, getComputedStyle(one).color]).join(), contrast: ratio(over([...back, getComputedStyle(one).color]), over(back)), opacity: getComputedStyle(one).opacity, line: getComputedStyle(one).textDecorationLine };
           };
           const off = e.querySelector<HTMLButtonElement>('[aria-pressed="false"]')!;
           const [is, not] = [read(e.querySelector('[aria-pressed="true"]')!), read(off)];
@@ -70,7 +70,19 @@ for (const width of [320, 390, 1280]) {
         expect(seen.is.word).not.toBe(seen.not.word);
         expect(seen.not.contrast).toBeGreaterThanOrEqual(4.5);
         expect(seen.is.contrast).toBeGreaterThan(seen.not.contrast * 1.5);
-        expect([seen.not.opacity, seen.cannot.opacity]).toEqual(['1', '0.5']);
+        // One that cannot be made is read as well as one that is off, and is not taken for it.
+        expect(seen.cannot.contrast).toBeGreaterThanOrEqual(4.5);
+        expect([seen.not.opacity, seen.cannot.opacity]).toEqual(['1', '1']);
+        expect([seen.is.line, seen.not.line, seen.cannot.line]).toEqual(['none', 'none', 'line-through']);
+        const folds = page.locator('[data-folds]');
+        if (name === 'Key list layout') {
+          const tops = await folds.getByRole('button').evaluateAll((all) => all.map((one) => [Math.round(one.getBoundingClientRect().top), one.getClientRects().length]));
+          expect(tops).toHaveLength(2);
+          expect(tops[0]).toEqual(tops[1]);
+          // Side by side, and not one word.
+          const [first, second] = [await folds.getByRole('button').first().boundingBox(), await folds.getByRole('button').last().boundingBox()];
+          expect((second?.x ?? 0) - (first?.x ?? 0) - (first?.width ?? 0)).toBeGreaterThanOrEqual(6);
+        }
         if (width === 1280) {
           const off = group.locator('[aria-pressed="false"]').first();
           const word = (): Promise<string> => off.evaluate((e) => getComputedStyle(e).color);

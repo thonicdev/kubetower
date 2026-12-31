@@ -123,7 +123,7 @@ export function Remedy({ state, reason }: RemedyProps): ReactNode {
     <div data-remedy={state} data-box className="mt-2 rounded-md border border-line bg-panel p-3">
       <p className="text-sm text-muted">{sentence}</p>
 
-      {access !== undefined ? <p className="mt-1 font-mono text-xs text-fg">{access}</p> : null}
+      {access !== undefined ? <p className="mt-1 font-mono text-xs wrap-anywhere text-fg">{access}</p> : null}
     </div>
   );
 }

@@ -43,7 +43,7 @@ export function EmptyList({
   if (reason !== undefined) {
     return (
       <div data-empty="server">
-        <p className="text-sm text-muted">{reason.message}</p>
+        <p className="text-sm wrap-anywhere text-muted">{reason.message}</p>
       </div>
     );
   }
@@ -52,7 +52,7 @@ export function EmptyList({
     const what = [filter === '' ? '' : `“${filter}”`, chosen.join(', ')].filter((one) => one !== '');
     return (
       <div data-empty="filtered">
-        <p className="text-sm text-muted">
+        <p className="text-sm wrap-anywhere text-muted">
           No {page.label} matched {what.join(' with ')}.
         </p>
         <button
@@ -72,7 +72,7 @@ export function EmptyList({
   if (page.accessNote !== undefined) {
     return (
       <div data-empty="narrowed">
-        <p className="text-sm text-muted">
+        <p className="text-sm wrap-anywhere text-muted">
           No {page.label} in the namespaces you may list. {page.accessNote}
         </p>
       </div>
@@ -82,7 +82,7 @@ export function EmptyList({
   if (namespace !== '') {
     return (
       <div data-empty="namespaced">
-        <p className="text-sm text-muted">
+        <p className="text-sm wrap-anywhere text-muted">
           No {page.label} in namespace {namespace}.
         </p>
       </div>
@@ -91,7 +91,7 @@ export function EmptyList({
 
   return (
     <div data-empty="kind">
-      <p className="text-sm text-muted">
+      <p className="text-sm wrap-anywhere text-muted">
         No {page.label} on this cluster.
       </p>
     </div>

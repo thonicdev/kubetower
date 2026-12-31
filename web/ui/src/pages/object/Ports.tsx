@@ -325,12 +325,12 @@ function Row({
         // The server's own sentence, drawn rather than paraphrased - a refused
         // forward says whether the cap was reached, whether the cluster refused
         // it, or whether nothing was listening.
-        <span role="alert" className="w-full text-xs text-bad">
+        <span role="alert" className="w-full text-xs wrap-anywhere text-bad">
           {failure}
         </span>
       )}
       {port.forwardable !== true && port.reason?.message !== undefined ? (
-        <span className="w-full text-xs text-muted">{port.reason.message}</span>
+        <span className="w-full text-xs wrap-anywhere text-muted">{port.reason.message}</span>
       ) : null}
     </li>
   );

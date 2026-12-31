@@ -45,7 +45,7 @@ test('a pod is picked by keyboard, and its request laid over the nodes', async (
 
 /** In the console a phone of 320 px leaves a page 264: no word there is in pieces, and no table goes past its box. */
 for (const width of [320, 350, 360, 375, 390]) {
-  for (const scene of ['extra-pending', 'extra-pending-pod', 'extra-pending-nominated']) {
+  for (const scene of ['extra-pending', 'extra-pending-pod', 'extra-pending-nominated', 'extra-pending-scaler-coming', 'extra-pending-scaler-chosen', 'extra-pending-scaler-many']) {
     test(`at ${String(width)} in the console, no word of ${scene} is in pieces`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto(`/?scene=console-${scene}&welcome=off`);

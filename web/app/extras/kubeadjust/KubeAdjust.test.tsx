@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { createMemoryRouter, RouterProvider } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -317,6 +317,52 @@ describe('KubeAdjust', () => {
       expect(card?.cpuRequest).toBeTruthy();
       expect([...at.querySelectorAll('[data-under]')].map((e) => e.textContent)).toEqual([`req. ${String(card?.cpuRequest)}`, `req. ${String(card?.memRequest)}`]);
     }
+  });
+
+  it('lists on a phone every value the table has', async () => {
+    const cards = (page().namespaceCards ?? []).map((c) => (c.name === 'shop' ? { ...c, cpuIdle: '650m', memIdle: '836 MiB', coverage: '2 of 3 containers reported usage' } : c));
+    stub({ [ROUTE]: page({ namespaceCards: cards }) });
+    mount(PAGE_PATH);
+    await screen.findByRole('link', { name: 'shop on docker-desktop' });
+    const text = (e: Element | null | undefined): string => (e?.textContent ?? '').replace(/\s+/g, ' ').trim();
+    const table = [...document.querySelectorAll('tr[data-namespace-card]')].map((row) => {
+      const [name, band, cpu, cpuRequest, cpuIdle, mem, memRequest, memIdle, findings] = [...row.children];
+      const line = (what: string, ratio?: Element, idle?: Element, request?: Element) => `${what}${text(ratio)}${idle?.firstChild?.textContent ?? ''} idle of ${text(request)}`;
+      return {
+        name: text(name?.querySelector('a')),
+        of: text(name?.querySelector('span')),
+        coverage: text(name?.querySelector('[title]')),
+        band: text(band),
+        cpu: line('CPU', cpu, cpuIdle, cpuRequest),
+        memory: line('Memory', mem, memIdle, memRequest),
+        findings: `${text(findings)} findings`,
+      };
+    });
+    cleanup();
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 639.98px)', addEventListener: () => {}, removeEventListener: () => {} }));
+    mount(PAGE_PATH);
+    await screen.findByRole('link', { name: 'shop on docker-desktop' });
+    expect(screen.queryByRole('table')).toBeNull();
+    const list = [...document.querySelectorAll('li[data-namespace-card]')].map((row) => ({
+      name: text(row.querySelector('[data-name]')),
+      of: text(row.querySelector('[data-band-word]')?.nextElementSibling),
+      coverage: text(row.querySelector('[data-asked="Memory"]')?.nextElementSibling),
+      band: text(row.querySelector('[data-band-word]')),
+      cpu: text(row.querySelector('[data-asked="CPU"]')),
+      memory: text(row.querySelector('[data-asked="Memory"]')),
+      findings: text(row.querySelector('[data-name]')?.nextElementSibling),
+    }));
+    expect(list).toEqual(table);
+    expect(list[0]).toEqual({
+      name: 'shop',
+      of: '1 workloads · 3 pods',
+      coverage: '2 of 3 containers reported usage',
+      band: 'far over-requested',
+      cpu: 'CPU×7.4650m idle of 750m',
+      memory: 'Memory×2.1836 MiB idle of 1.50 GiB',
+      findings: '2 findings',
+    });
+    expect(list.map((r) => r.findings)).toEqual(['2 findings', '0 findings', '0 findings']);
   });
 
   it('reads top-down: a headline, the sources in one line, and only what failed spelled out', async () => {
