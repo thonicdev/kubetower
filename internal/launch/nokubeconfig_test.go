@@ -1,12 +1,15 @@
 package launch
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/extras"
+	"github.com/thonicdev/kubetower/internal/health"
 	"github.com/thonicdev/kubetower/internal/hotbars"
 	"github.com/thonicdev/kubetower/internal/statefile"
 	"github.com/thonicdev/kubetower/internal/update"
@@ -115,5 +118,106 @@ func TestTheContainerStillRefusesToStartWithoutAKubeconfig(t *testing.T) {
 				t.Error("the container started with no kubeconfig")
 			}
 		})
+	}
+}
+
+// The same beside a file that stays broken: the cluster taken off the rail is
+// not asked when its file arrives.
+func TestARemovedClusterStaysDisconnectedBesideABrokenFile(t *testing.T) {
+	inAContainer(t, false)
+	home := aHome(t)
+	broken, later := filepath.Join(home, "broken"), filepath.Join(home, "later")
+	t.Setenv(cluster.EnvKubeconfig, broken+string(os.PathListSeparator)+later)
+	if err := os.WriteFile(broken, []byte("contexts: [unclosed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hotbars.New(filepath.Join(home, "state"), nil).Remove("b", []string{"a", "b"}); err != nil {
+		t.Fatal(err)
+	}
+	p, err := openProfile(false)
+	if err != nil {
+		t.Fatalf("openProfile(false): %v", err)
+	}
+	body, err := os.ReadFile(twoContexts(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(later, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := p.clusters.ReloadIfChanged(); !changed || err == nil {
+		t.Fatalf("ReloadIfChanged: changed=%v err=%v, want the change and the broken file said", changed, err)
+	}
+	if !p.clusters.Known("a") || p.clusters.Disconnected("a") || !p.clusters.Disconnected("b") {
+		t.Errorf("contexts %v, a disconnected %v, b disconnected %v: want b alone, off the rail",
+			p.clusters.Contexts(), p.clusters.Disconnected("a"), p.clusters.Disconnected("b"))
+	}
+}
+
+// No cluster yet is ready on a computer alone.
+func TestOnlyAComputerIsReadyWithNoCluster(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		container, inCluster bool
+		ready                bool
+	}{
+		{"a computer", false, false, true},
+		{"a container", true, false, false},
+		{"a cluster", true, true, false},
+		{"a cluster, no container seen", false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			inAContainer(t, tc.container)
+			path := filepath.Join(t.TempDir(), "config")
+			probe := health.New(probeOptions(cluster.NewWaitingManager(path), cluster.Kubeconfig{path}, tc.inCluster))
+			if got := probe.Readiness(context.Background()); got.OK != tc.ready {
+				t.Errorf("ready=%v %q, want %v", got.OK, got.Reason, tc.ready)
+			}
+		})
+	}
+}
+
+// An extras file of the oldest format is converted against the clusters there
+// are, so not before the first ones are known: an extension turned off on every
+// cluster would otherwise be on for good.
+func TestAnOldExtrasFileWaitsForTheFirstClusters(t *testing.T) {
+	inAContainer(t, false)
+	extras.Register(extras.Extra{Key: "alfa", Label: "Alfa page", Summary: "A fixture page.", Needs: "nothing"})
+	t.Cleanup(extras.Reset)
+	t.Setenv(extras.EnvExtras, "")
+	home := aHome(t)
+	const old = `{"enabled":{"alfa":true},"off":{"a":{"alfa":true},"b":{"alfa":true}}}`
+	path := filepath.Join(home, "state", extras.FileName)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(old), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	kubeconfig := filepath.Join(home, ".kube", "config")
+	clusters := cluster.NewWaitingManager(kubeconfig)
+	_, _, _, xtra := openRail(clusters, false)
+	if got, err := os.ReadFile(path); err != nil || string(got) != old {
+		t.Fatalf("the file with no cluster known is %q (%v), want it as it was", got, err)
+	}
+
+	body, err := os.ReadFile(twoContexts(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(kubeconfig), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(kubeconfig, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := clusters.ReloadIfChanged(); !changed || err != nil {
+		t.Fatalf("ReloadIfChanged: changed=%v err=%v", changed, err)
+	}
+	if xtra.Enabled("alfa") {
+		t.Error("an extension turned off on every cluster came on")
+	}
+	if got, err := os.ReadFile(path); err != nil || string(got) == old {
+		t.Errorf("the file was not converted: %q (%v)", got, err)
 	}
 }

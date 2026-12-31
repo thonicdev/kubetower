@@ -638,7 +638,7 @@ func (c apiClusters) Probe(ctx context.Context, name string) (api.Cluster, *api.
 	// it is read now rather than at the next tick of Manager.Watch. A file that
 	// does not parse keeps the previous one, and the probe answers from it.
 	if s.clusters != nil {
-		if _, err := s.clusters.ReloadIfChanged(); err != nil {
+		if changed, err := s.clusters.ReloadIfChanged(); err != nil && !changed {
 			log.Printf("[kubetower] kubeconfig changed and could not be read, the previous one stays: %v", err)
 		}
 	}

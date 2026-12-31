@@ -130,8 +130,8 @@ func (m *Manager) Connect(context string) error {
 	delete(m.disconnected, context)
 	m.mu.Unlock()
 	m.forget(context)
-	_, err := m.ReloadIfChanged()
-	if err != nil {
+	changed, err := m.ReloadIfChanged()
+	if err != nil && !changed {
 		return fmt.Errorf("the kubeconfig changed and could not be read, the previous one stays: %w", err)
 	}
 	return nil

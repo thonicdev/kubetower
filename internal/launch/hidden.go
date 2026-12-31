@@ -33,6 +33,7 @@ func openRail(clusters *cluster.Manager, inCluster bool) (*hotbars.Store, *colum
 	if !inCluster {
 		clusters.OnAdded(func(contexts []string) {
 			disconnectRemoved(clusters, bars, contexts)
+			xtra.ClustersKnown(clusters.Contexts())
 		})
 	}
 	return bars, cols, plates, xtra

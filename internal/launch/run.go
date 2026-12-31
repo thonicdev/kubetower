@@ -1152,20 +1152,21 @@ func startWorkers(ctx context.Context, p *profile, inCluster bool, undo *cleanup
 	// people fixes it. A Kubernetes client failure is four unrelated problems
 	// wearing the same coat; classifying them is the whole value of the package,
 	// and it is also what gives /kt-healthz something to mean.
-	probe := health.New(health.Options{
-		Clusters:   clusters,
-		Metrics:    metricsKind{measure},
-		Kubeconfig: kubeconfig,
-		// No cluster yet is where a computer may start (openClusters).
-		StartsEmpty: !inCluster && !inContainer(),
-		ReadOnly:    readOnly.Has,
-	})
+	options := probeOptions(clusters, kubeconfig, inCluster)
+	options.Metrics, options.ReadOnly = metricsKind{measure}, readOnly.Has
+	probe := health.New(options)
 
 	return &workers{
 		shells:   shells,
 		forwards: forwards, countForwards: countForwards,
 		archives: archives, feeds: feeds, probe: probe,
 	}, nil
+}
+
+// probeOptions is what the health probe asks, and whether no cluster yet is
+// where this console may start: on a computer alone (openClusters).
+func probeOptions(clusters *cluster.Manager, kubeconfig cluster.Kubeconfig, inCluster bool) health.Options {
+	return health.Options{Clusters: clusters, Kubeconfig: kubeconfig, StartsEmpty: !inCluster && !inContainer()}
 }
 
 // openArchive opens the archive where the state directory survives a restart,
@@ -2500,7 +2501,7 @@ func extrasOptions(inCluster bool) []extras.Option {
 	if inCluster {
 		return []extras.Option{extras.InCluster()}
 	}
-	return nil
+	return []extras.Option{extras.AwaitClusters()}
 }
 
 // extrasStartupLine is the start-up line's answer to "which extras are on",

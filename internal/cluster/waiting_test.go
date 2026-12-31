@@ -1,11 +1,15 @@
 package cluster
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 const notAKubeconfig = "contexts: [unclosed\n"
@@ -173,5 +177,195 @@ func TestAWaitingManagerMarksReadOnlyAClusterThatArrivesLater(t *testing.T) {
 	}
 	if got := marks.Unmatched(); !slices.Equal(got, []string{"typo"}) {
 		t.Errorf("unmatched %v, want the typo alone", got)
+	}
+}
+
+// A file that stays broken holds back none of the others: what is written,
+// repaired or edited beside it is followed without a restart. One that has just
+// broken keeps what it gave.
+func TestAFileThatStaysBrokenHoldsBackNoOther(t *testing.T) {
+	const alpha, moved, gamma = "https://alpha.invalid", "https://moved.invalid", "https://gamma.invalid"
+	for _, tc := range []struct {
+		name string
+		// third is the third file at the start, "" for none.
+		third string
+		act   func(t *testing.T, good, third string)
+		want  []string
+		host  string
+	}{
+		{"another broken file is repaired", notAKubeconfig, func(t *testing.T, _, third string) {
+			writeKubeconfigAt(t, third, map[string]string{"gamma": gamma})
+		}, []string{"alpha", "gamma"}, alpha},
+		{"a missing file is written", "", func(t *testing.T, _, third string) {
+			writeKubeconfigAt(t, third, map[string]string{"gamma": gamma})
+		}, []string{"alpha", "gamma"}, alpha},
+		{"a missing file is written broken", "", func(t *testing.T, good, third string) {
+			put(t, third, notAKubeconfig)
+			writeKubeconfigAt(t, good, map[string]string{"alpha": alpha, "beta": alpha})
+		}, []string{"alpha", "beta"}, alpha},
+		{"a context moves to another server", "", func(t *testing.T, good, _ string) {
+			writeKubeconfigAt(t, good, map[string]string{"alpha": moved})
+		}, []string{"alpha"}, moved},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			good, broken, third := filepath.Join(dir, "good"), filepath.Join(dir, "broken"), filepath.Join(dir, "third")
+			writeKubeconfigAt(t, good, map[string]string{"alpha": alpha})
+			put(t, broken, notAKubeconfig)
+			if tc.third != "" {
+				put(t, third, tc.third)
+			}
+			m := NewWaitingManager(good, broken, third)
+			if before, err := m.Client("alpha"); err != nil || before.Config.Host != alpha {
+				t.Fatalf("alpha at the start: %v", err)
+			}
+
+			tc.act(t, good, third)
+			if changed, err := m.ReloadIfChanged(); !changed || err == nil {
+				t.Fatalf("changed=%v err=%v, want the change and the broken file said", changed, err)
+			}
+			if got := m.Contexts(); !slices.Equal(got, tc.want) {
+				t.Errorf("contexts %v, want %v", got, tc.want)
+			}
+			if after, err := m.Client("alpha"); err != nil || after.Config.Host != tc.host {
+				t.Errorf("alpha is not asked at %s: %v", tc.host, err)
+			}
+			files := m.Survey().Files
+			if files[1].Problem == "" || files[2].Read() != slices.Contains(tc.want, "gamma") {
+				t.Errorf("surveyed %+v", files)
+			}
+			if changed, err := m.ReloadIfChanged(); changed || err != nil {
+				t.Errorf("nothing changed since: changed=%v err=%v", changed, err)
+			}
+		})
+	}
+}
+
+// A context added to a file, then taken out of it, beside one that stays
+// broken; then the file breaks too, and what it gave stays.
+func TestAnEditBesideABrokenFileIsFollowedUntilTheFileBreaksToo(t *testing.T) {
+	const server = "https://alpha.invalid"
+	dir := t.TempDir()
+	good, broken, third := filepath.Join(dir, "good"), filepath.Join(dir, "broken"), filepath.Join(dir, "third")
+	writeKubeconfigAt(t, good, map[string]string{"alpha": server})
+	put(t, broken, notAKubeconfig)
+	m := NewWaitingManager(good, broken, third)
+	var added []string
+	m.OnAdded(func(names []string) { added = append(added, names...) })
+
+	for _, want := range [][]string{{"alpha", "beta"}, {"alpha"}, {"alpha", "beta"}} {
+		servers := map[string]string{}
+		for _, name := range want {
+			servers[name] = server
+		}
+		writeKubeconfigAt(t, good, servers)
+		if changed, err := m.ReloadIfChanged(); !changed || err == nil {
+			t.Fatalf("changed=%v err=%v", changed, err)
+		}
+		if got := m.Contexts(); !slices.Equal(got, want) {
+			t.Fatalf("contexts %v, want %v", got, want)
+		}
+	}
+	if !slices.Equal(added, []string{"beta", "beta"}) {
+		t.Errorf("told of %v, want beta each time it came", added)
+	}
+
+	put(t, good, notAKubeconfig)
+	writeKubeconfigAt(t, third, map[string]string{"gamma": server})
+	if changed, err := m.ReloadIfChanged(); changed || err == nil {
+		t.Fatalf("a file that has just broken: changed=%v err=%v", changed, err)
+	}
+	if got := m.Contexts(); !slices.Equal(got, []string{"alpha", "beta"}) {
+		t.Errorf("contexts %v, want what the file gave", got)
+	}
+	// The same with the file gone, and none left that reads.
+	if err := errors.Join(os.Remove(good), os.Remove(third)); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := m.ReloadIfChanged(); changed || err == nil {
+		t.Fatalf("no file reads any more: changed=%v err=%v", changed, err)
+	}
+	if got := m.Contexts(); !slices.Equal(got, []string{"alpha", "beta"}) {
+		t.Errorf("contexts %v, want what the file gave", got)
+	}
+}
+
+// A file cut short while the others are merged is read again, beside a broken
+// one too: the merge applied is that of the bytes recorded.
+func TestAFileCutShortBesideABrokenOneIsReadAgain(t *testing.T) {
+	dir := t.TempDir()
+	good, broken := filepath.Join(dir, "good"), filepath.Join(dir, "broken")
+	writeKubeconfigAt(t, good, map[string]string{"alpha": "https://alpha.invalid"})
+	put(t, broken, notAKubeconfig)
+	m := NewWaitingManager(good, broken)
+	writeKubeconfigAt(t, good, map[string]string{"alpha": "https://alpha.invalid", "beta": "https://beta.invalid"})
+	whole, err := os.ReadFile(good)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reads := 0
+	m.betweenReads = func() {
+		reads++
+		switch reads {
+		case 2: // The first is the merge of every file, which the broken one ends.
+			put(t, good, "")
+		case 3:
+			put(t, good, string(whole))
+		}
+	}
+	if changed, err := m.ReloadIfChanged(); !changed || err == nil || reads != 4 {
+		t.Fatalf("changed=%v err=%v after %d reads", changed, err, reads)
+	}
+	if got := m.Contexts(); !slices.Equal(got, []string{"alpha", "beta"}) {
+		t.Errorf("contexts %v, want alpha and beta", got)
+	}
+}
+
+// The log says that the previous kubeconfig stays only when one does.
+func TestTheLogSaysWhetherThePreviousKubeconfigStays(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		start string
+		want  string
+	}{
+		{"none before", "", "kubeconfig changed: only the files that read are used, 0 context(s): "},
+		{"one before", "apiVersion: v1\nkind: Config\nclusters: [{name: a, cluster: {server: 'https://a.invalid'}}]\ncontexts: [{name: a, context: {cluster: a}}]\n",
+			"kubeconfig changed and could not be read, the previous one stays: "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config")
+			if tc.start != "" {
+				put(t, path, tc.start)
+			}
+			m := NewWaitingManager(path)
+			put(t, path, notAKubeconfig)
+			ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
+			defer stop()
+			var said []string
+			m.Watch(ctx, time.Millisecond, func(format string, args ...any) {
+				said = append(said, fmt.Sprintf(format, args...))
+				stop()
+			})
+			if len(said) == 0 || !strings.HasPrefix(said[0], tc.want) {
+				t.Errorf("logged %q, want %q…", said, tc.want)
+			}
+		})
+	}
+}
+
+// Connect on a cluster beside a broken file says no failure: what was read is
+// what the cluster is asked with.
+func TestConnectBesideABrokenFileTakesTheEdit(t *testing.T) {
+	dir := t.TempDir()
+	good, broken := filepath.Join(dir, "good"), filepath.Join(dir, "broken")
+	writeKubeconfigAt(t, good, map[string]string{"alpha": "https://alpha.invalid"})
+	put(t, broken, notAKubeconfig)
+	m := NewWaitingManager(good, broken)
+	writeKubeconfigAt(t, good, map[string]string{"alpha": "https://moved.invalid"})
+	if err := m.Connect("alpha"); err != nil {
+		t.Fatalf("Connect: %v", err)
+	}
+	if c, err := m.Client("alpha"); err != nil || c.Config.Host != "https://moved.invalid" {
+		t.Errorf("alpha is not asked at its new server: %v", err)
 	}
 }

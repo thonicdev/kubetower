@@ -189,7 +189,8 @@ func NewWaitingManager(paths ...string) *Manager {
 		clients:    map[clientKey]*Client{},
 		limiters:   map[string]flowcontrol.RateLimiter{},
 	}
-	m.apply(m.readable())
+	read, _, _ := m.readable()
+	m.apply(read)
 	return m
 }
 
