@@ -242,7 +242,7 @@ function PolicyList({ rows }: { rows: readonly PolicyRow[] }): ReactNode {
           data-policy-row={`${p.engine}/${p.name}`}
           name={
             <Link to={`?view=policies&policy=${encodeURIComponent(`${p.engine}/${p.name}`)}`} className={`text-accent hover:underline ${focusRing}`} title={p.kind}>
-              {p.name}
+              <Breakable text={p.name} />
             </Link>
           }
           end={<OutcomeCounts counts={p.counts} />}
@@ -518,7 +518,7 @@ function ResultList({ rows, showPolicy }: { rows: readonly PolicyResult[]; showP
             showPolicy ? (
               <>
                 <span className="text-muted">{r.engine} · </span>
-                {r.policy}
+                <Breakable text={r.policy} />
               </>
             ) : (
               <>

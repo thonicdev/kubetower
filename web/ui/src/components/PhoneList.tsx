@@ -132,11 +132,12 @@ const UNDER_TOUCH = 'pointer-coarse:[&_:where(a,button,input,select,textarea):no
 export function PhoneRow({ rowKey, name, end, children, bare = false, ...data }: PhoneRowProps): ReactNode {
   return (
     <li {...data} data-row-key={rowKey} className={`flex min-w-0 flex-col gap-1 py-2 text-xs wrap-anywhere ${UNDER_TOUCH} ${bare ? '' : 'px-3'}`}>
-      <div className="flex items-start justify-between gap-3">
-        <span className={`min-w-0 text-sm ${NAME_TOUCH}`} data-name="">
+      {/* The name keeps 5rem at least: with less, what ends the row goes under it. */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <span className={`min-w-0 flex-1 basis-20 text-sm ${NAME_TOUCH}`} data-name="">
           {name}
         </span>
-        {end === undefined || end === null ? null : <span className="flex shrink-0 items-center gap-2 pt-0.5">{end}</span>}
+        {end === undefined || end === null ? null : <span className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 pt-0.5">{end}</span>}
       </div>
       {children}
     </li>

@@ -424,7 +424,10 @@ function WorkloadTable({ rows, cluster, read }: { rows: readonly Workload[]; clu
           title still carries, and narrows the severity bar. */}
       <div ref={listRef} className="min-w-0">
         {phone ? (
-          <WorkloadList rows={shown} cluster={cluster} read={read} max={max} config={config.data} configFailed={config.isError} />
+          // The room between the filter above and the first name, which each take a finger over 44px.
+          <div className="pointer-coarse:pt-1">
+            <WorkloadList rows={shown} cluster={cluster} read={read} max={max} config={config.data} configFailed={config.isError} />
+          </div>
         ) : (
           <div className="@container min-w-0 overflow-x-auto">
             <table className={`${TABLE} w-full`} data-workloads="">
