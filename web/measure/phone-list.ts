@@ -131,11 +131,9 @@ export function phoneList({ scene, rows, press, grid, small, without, repeats = 
   });
   test(`${scene} ${press ?? ''} ${rows} on a phone that is turned keeps the row being read in sight, with no focus`, async ({ page }) => {
     await open(page, 390);
-    const row = page.locator(`main li${rows}`).last();
-    const top = await row.evaluate((e) => {
-      e.scrollIntoView({ block: 'center' });
-      return e.closest('[data-phone-list]')?.getBoundingClientRect().top ?? 0;
-    });
+    await page.locator(`main li${rows}`).last().evaluate((e) => e.scrollIntoView({ block: 'center' }));
+    // The first row's: a page may have a list for each of its groups.
+    const top = await page.locator(`main li${rows}`).first().evaluate((e) => e.getBoundingClientRect().top);
     test.skip(top >= 0, 'the whole list is in sight: nobody is in the middle of it');
     // The row at the middle of the window: the last one may stand under it.
     const key = await page.evaluate((at) => {

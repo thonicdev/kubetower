@@ -179,9 +179,10 @@ function VersionBadge({ parts }: { parts: ImageParts }): ReactNode {
  * `repository:version ⧉` on one line where it fits. Where it does not, the
  * version and the copy wrap under it as one group, and the repository keeps
  * the whole line, cut in its middle only if it is still too long. The whole
- * reference is the line's hover, and the copy copies it exactly.
+ * reference is the line's hover, and the copy copies it exactly. `inRow` keeps
+ * the line as low as its text under a finger, the copy's 44px unseen around it.
  */
-export function ImageLine({ image, of }: { image: string | undefined; of?: string | undefined }): ReactNode {
+export function ImageLine({ image, of, inRow = false }: { image: string | undefined; of?: string | undefined; inRow?: boolean }): ReactNode {
   const parts = imageParts(image);
   if (parts.full === '') return null;
   const separator = parts.tag === '' && parts.digest !== '' ? '@' : ':';
@@ -194,11 +195,11 @@ export function ImageLine({ image, of }: { image: string | undefined; of?: strin
           {separator}
         </span>
       </span>
-      <span className="flex max-w-full min-w-0 flex-[0_1_auto] items-center gap-1">
+      <span data-image-end="" className="flex max-w-full min-w-0 flex-[0_1_auto] items-center gap-1">
         <VersionBadge parts={parts} />
         <span className="shrink-0 whitespace-nowrap">
           <VersionTip parts={parts} />
-          <CopyButton value={parts.full} label={copyLabel(parts, of)} />
+          <CopyButton value={parts.full} label={copyLabel(parts, of)} inRow={inRow} />
         </span>
       </span>
     </div>

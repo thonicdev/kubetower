@@ -1421,6 +1421,14 @@ const JVM_INVENTORY: JvmInventory = {
   ],
 };
 
+/** The same pods in six namespaces, one of them under a long name. */
+const MANY_JVM: JvmInventory = {
+  ...JVM_INVENTORY,
+  pods: ['', '-preprod-eu-west-3', '-canary', '-staging', '-loadtest-2026', '-batch'].flatMap((end) =>
+    JVM_INVENTORY.pods.map((p) => ({ ...p, namespace: p.namespace + end, name: p.name.replace('billing', 'billing-reconciliation-worker') })),
+  ),
+};
+
 export const JVM_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('runtime')]: JVM_INVENTORY,
 };
@@ -2015,6 +2023,7 @@ export const EXTRA_SCENES = {
   'extra-redis-odd': { key: 'redis', answers: { [`${base('redis')}?ns=shop`]: REDIS_ODD }, at: 'x/redis?ns=shop' },
   'extra-redis-instance': { key: 'redis', answers: REDIS_INSTANCE_ANSWERS, at: 'x/redis/shop/cart-redis-master/6379' },
   'extra-runtime': { key: 'runtime', answers: JVM_ANSWERS },
+  'extra-runtime-many': { key: 'runtime', answers: { [base('runtime')]: MANY_JVM } },
   'extra-netinspect': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.cluster },
   // 120 namespaces: as this version's server sends them, and folded at 40 as before.
   'extra-netinspect-many': { key: 'netinspect', answers: NETINSPECT_MANY_ANSWERS, at: 'x/netinspect' },
