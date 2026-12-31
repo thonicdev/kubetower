@@ -143,6 +143,9 @@ test('at 390, a row with nothing but its line has no empty room', async ({ page 
   const row = page.locator('#panel tbody tr[data-rowid="shop/storefront"]');
   await row.waitFor();
   expect(await row.locator('[data-phone-rest]').count()).toBe(0);
-  expect(await row.evaluate((tr) => tr.getBoundingClientRect().height)).toBeLessThan(100);
+  // Right under the name, however many lines the note takes: the two lines of values are 46px.
+  const above = await row.evaluate((tr) => (tr.querySelector('[data-phone-line]') as Element).getBoundingClientRect().top - tr.getBoundingClientRect().top);
+  expect(above).toBeGreaterThan(20);
+  expect(above).toBeLessThan(60);
   await expect(page.locator('#panel tbody tr[data-rowid="shop/catalog"] [data-phone-rest]')).toContainText('deployed');
 });
