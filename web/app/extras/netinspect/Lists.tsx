@@ -172,7 +172,7 @@ function Pods({ overview, ask, go }: { overview: Overview; ask: Ask; go: Go }): 
 
 /** The pods on a phone, each with its workload. */
 function PodList({ rows, cluster, go }: { rows: Overview['pods']['rows']; cluster: string; go: Go }): ReactNode {
-  const ask = `relative text-accent underline after:absolute after:-inset-y-3.5 ${focusRing}`;
+  const ask = `relative text-accent underline pointer-coarse:after:absolute pointer-coarse:after:-inset-y-3.5 ${focusRing}`;
   return (
     <PhoneList label="Pods">
       {rows.map((row) => {
@@ -201,10 +201,10 @@ function PodList({ rows, cluster, go }: { rows: Overview['pods']['rows']; cluste
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1 pointer-coarse:pb-2.5">
               <IsolationChips isolatedIn={row.in} isolatedOut={row.out} hostNetwork={row.hostNetwork} />
               <span className="ml-auto inline-flex gap-7 pr-1.5">
-                <button type="button" className={`${ask} after:-inset-x-2`} onClick={() => go({ from: id })} title="Ask the verdict from this pod">
+                <button type="button" className={`${ask} pointer-coarse:after:-inset-x-2`} onClick={() => go({ from: id })} title="Ask the verdict from this pod">
                   from
                 </button>
-                <button type="button" className={`${ask} after:-inset-x-4.5`} onClick={() => go({ to: id })} title="Ask the verdict to this pod">
+                <button type="button" className={`${ask} pointer-coarse:after:-inset-x-4.5`} onClick={() => go({ to: id })} title="Ask the verdict to this pod">
                   to
                 </button>
               </span>
@@ -271,7 +271,8 @@ function NamespaceList({ rows, go }: { rows: Overview['namespaces']; go: Go }): 
           rowKey={n.name}
           data-namespace={n.name}
           name={
-            <button type="button" className={`text-left text-accent hover:underline ${focusRing}`} onClick={() => go({ ns: n.name, list: '', show: '', offset: '', node: '' })}>
+            // The room of a finger, unseen: 44px each way at least.
+            <button type="button" className={`relative text-left text-accent hover:underline pointer-coarse:after:absolute pointer-coarse:after:top-1/2 pointer-coarse:after:left-1/2 pointer-coarse:after:h-full pointer-coarse:after:min-h-11 pointer-coarse:after:w-full pointer-coarse:after:min-w-11 pointer-coarse:after:-translate-1/2 ${focusRing}`} onClick={() => go({ ns: n.name, list: '', show: '', offset: '', node: '' })}>
               {n.name}
             </button>
           }
@@ -501,7 +502,7 @@ function Namespaces({ overview, onlyDeny, go }: { overview: Overview; onlyDeny: 
 function Fraction({ part, whole }: { part: number; whole: number }): ReactNode {
   const pct = whole === 0 ? 0 : Math.round((part / whole) * 100);
   return (
-    <span className="inline-flex items-center gap-1.5" title={`${String(pct)}%`}>
+    <span className="inline-flex items-center gap-1.5 max-sm:max-w-full max-sm:flex-wrap" title={`${String(pct)}%`}>
       <svg viewBox="0 0 100 4" preserveAspectRatio="none" className="h-1 w-12" aria-hidden="true">
         <rect width="100" height="4" rx="2" fill="var(--color-line)" />
         <rect width={pct} height="4" rx="2" fill="var(--color-ok)" />
