@@ -327,14 +327,15 @@ function DayRuns({
                     {momentOn(r.startedAt, day)}
                   </button>
                 </td>
-                <td role="cell" className={`${bodyCell()} min-w-16 whitespace-normal wrap-anywhere max-sm:@max-xl:order-1 max-sm:@max-xl:h-auto max-sm:@max-xl:basis-full max-sm:@max-xl:pt-0 max-sm:@max-xl:pb-2`}>
-                  {/* On a phone a finger has 44px, down over the figures: the time above is the log's. */}
+                <td role="cell" className={`${bodyCell()} min-w-16 whitespace-normal wrap-anywhere max-sm:@max-xl:order-1 max-sm:@max-xl:h-auto max-sm:@max-xl:basis-full max-sm:@max-xl:pt-0 max-sm:@max-xl:pb-2 max-sm:@max-xl:pointer-coarse:min-h-11`}>
+                  {/* On a phone a finger has 44px, down over the figures: the time above is the log's.
+                      A run with no figures yet keeps that height, so that the next one's time is its own. */}
                   <span className="relative block w-fit">
                     <Link
                       to={cronJobPagePath(cluster, r.namespace, r.cronJob)}
                       state={back}
                       onClick={(e) => e.stopPropagation()}
-                      className={`font-mono text-xs hover:underline ${focusRing} max-sm:@max-xl:after:absolute max-sm:@max-xl:after:inset-x-0 max-sm:@max-xl:after:top-0 max-sm:@max-xl:after:h-full max-sm:@max-xl:after:min-h-11 max-sm:@max-xl:after:content-['']`}
+                      className={`font-mono text-xs hover:underline ${focusRing} max-sm:@max-xl:pointer-coarse:after:absolute max-sm:@max-xl:pointer-coarse:after:inset-x-0 max-sm:@max-xl:pointer-coarse:after:top-0 max-sm:@max-xl:pointer-coarse:after:h-full max-sm:@max-xl:pointer-coarse:after:min-h-11 max-sm:@max-xl:pointer-coarse:after:content-['']`}
                     >
                       {r.namespace}/{r.cronJob}
                     </Link>

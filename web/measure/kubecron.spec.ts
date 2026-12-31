@@ -86,25 +86,26 @@ for (const [width, lines] of [[320, 3], [390, 2]] as const) {
   });
 }
 
-/** A page of KubeCron with one day picked, two runs in it under the names given. */
-async function pickedDay(page: Page, width: number, namespace: string, cronJob: string) {
+/** A page of KubeCron with one day picked, its runs in it under the names given: none of the figures of one still going. */
+async function pickedDay(page: Page, width: number, namespace: string, cronJob: string, states: readonly string[] = ['succeeded', 'failed']) {
   await page.setViewportSize({ width, height: 900 });
   await page.goto('/?scene=console-extra-kubecron&welcome=off');
   await page.locator('[data-heatmap-weeks]').waitFor();
-  await page.evaluate((names) => {
+  await page.evaluate(({ states, ...names }) => {
     const real = window.fetch.bind(window);
     const run = (id: string, status: string) => ({
       id, status, ...names, pod: `pod-${id}`, trigger: 'schedule',
-      startedAt: '2026-12-01T06:33:00Z', exitCode: status === 'failed' ? 137 : 0, retryCount: 0, logSizeBytes: 4096, durationMs: 95_000, maxCpuMillicores: 1200, maxMemoryBytes: 980 * 1048576,
+      startedAt: '2026-12-01T06:33:00Z', retryCount: 0,
+      ...(status === 'running' ? {} : { exitCode: status === 'failed' ? 137 : 0, logSizeBytes: 4096, durationMs: 95_000, maxCpuMillicores: 1200, maxMemoryBytes: 980 * 1048576 }),
     });
     window.fetch = (input, init) =>
       (input instanceof Request ? input.url : String(input)).includes('/kubecron/days/')
-        ? Promise.resolve(new Response(JSON.stringify({ day: '', runs: [run('run-0', 'succeeded'), run('run-1', 'failed')], partial: [], unread: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        ? Promise.resolve(new Response(JSON.stringify({ day: '', runs: states.map((status, i) => run(`run-${String(i)}`, status)), partial: [], unread: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
         : real(input, init);
-  }, { namespace, cronJob });
+  }, { namespace, cronJob, states });
   await page.locator('[data-day] button').first().click();
   const day = page.locator('[data-day-runs]');
-  await expect(day.locator('[data-run]')).toHaveCount(2);
+  await expect(day.locator('[data-run]')).toHaveCount(states.length);
   return day;
 }
 
@@ -128,6 +129,9 @@ for (const width of [320, 390, 640, 768, 1024, 1280]) {
       const status = day.getByText(/^(succeeded|failed)$/).filter({ visible: true });
       for (const log of ['folded', 'open']) {
         if (log === 'open') await day.locator('[data-log-toggle]').first().click();
+        await page.mouse.move(0, 0);
+        const colors = () => day.locator('[data-run]').evaluateAll((all) => new Set(all.map((row) => getComputedStyle(row).backgroundColor)).size);
+        await expect.poll(colors, `log ${log}, the run whose log is open has its color`).toBe(log === 'open' ? 2 : 1);
         expect(await past(), `log ${log}`).toEqual([]);
         expect(await status.allTextContents(), `log ${log}`).toEqual(['succeeded', 'failed']);
         expect(await sideways(page), `log ${log}`).toBe(0);
@@ -144,7 +148,9 @@ for (const width of [320, 390, 640, 768, 1024, 1280]) {
             words.selectNodeContents(row);
             const out = Math.max(0, ...[...words.getClientRects()].map((line) => Math.round(line.bottom - whole.bottom)));
             const columns = name.left >= time.right - 1 && state.left >= name.right - 1 && Math.abs(name.top - time.top) < 1 && Math.abs(state.top - time.top) < 1;
-            const lines = state.top < time.bottom && time.top < state.bottom && name.top >= Math.max(time.bottom, state.bottom) - 1 && Math.abs(whole.width - name.width) < 1 && Math.abs(whole.right - state.right) < 1;
+            const lines = state.top < time.bottom && time.top < state.bottom && name.top >= Math.max(time.bottom, state.bottom) - 1 && Math.abs(whole.width - name.width) < 1 && Math.abs(whole.right - state.right) < 1
+              // The first line is as high as its words, not as a row of the table.
+              && name.top - whole.top < 34;
             return { out, as: columns ? 'columns' : lines ? 'lines' : 'neither' };
           }),
         );
@@ -154,24 +160,42 @@ for (const width of [320, 390, 640, 768, 1024, 1280]) {
   }
 }
 
-/** The name leads to the CronJob, what is around it to the log: 44px for a finger, none of them the time's nor the next run's. */
-for (const width of [320, 390]) {
-  test(`at ${String(width)} in the console, the name of a run has 44px for a finger`, async ({ page }) => {
-    const day = await pickedDay(page, width, 'payments', 'invoice-export');
-    await day.evaluate((el) => el.scrollIntoView({ block: 'center' }));
-    const runs = await day.locator('[data-run]').evaluateAll((all) =>
-      all.map((row) => {
-        const link = row.querySelector('a') as HTMLElement;
-        const button = row.querySelector('button') as HTMLElement;
-        const [name, time, whole] = [link, button, row].map((el) => el.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
-        const has = (el: HTMLElement, from: number, to: number) => Array.from({ length: Math.round(to - from) }, (_, i) => document.elementFromPoint(name.left + 4, from + i + 0.5)).filter((at) => at === el).length;
-        return { finger: has(link, whole.top, whole.bottom), next: has(link, whole.bottom + 1, whole.bottom + 20), time: has(button, time.top, time.bottom) >= Math.floor(time.height) - 1 };
-      }),
-    );
-    for (const run of runs) {
-      expect(run.finger).toBeGreaterThanOrEqual(44);
-      expect(run.next).toBe(0);
-      expect(run.time).toBe(true);
+/** The name leads to the CronJob, what is around it to the log: 44px for a finger, within the run's own lines
+ *  whatever its state and its neighbor's: one still going has no figures under its name. */
+const STATES = ['running', 'succeeded', 'running', 'running', 'failed', 'succeeded'] as const;
+test.describe('on a phone in the console', () => {
+  test.use({ hasTouch: true });
+  for (const width of [320, 390, 600]) {
+    for (const text of [16, 20, 24]) {
+      test(`at ${String(width)}, text at ${String(text)}px, the name of a run has 44px for a finger, none of them the next run's`, async ({ page }) => {
+        const day = await pickedDay(page, width, 'payments', 'invoice-export', STATES);
+        await page.addStyleTag({ content: `html { font-size: ${String(text)}px !important }` });
+        for (const [i, state] of STATES.entries()) {
+          const run = await day.locator(`[data-run="run-${String(i)}"]`).evaluate((row) => {
+            row.scrollIntoView({ block: 'center' });
+            const whole = row.getBoundingClientRect();
+            const of = (el: Element) => el.getBoundingClientRect();
+            const at = (x: number) => Array.from({ length: Math.round(whole.height) }, (_, y) => document.elementFromPoint(x, whole.top + y + 0.5));
+            const link = row.querySelector('a') as HTMLElement;
+            const button = row.querySelector('button') as HTMLElement;
+            const time = at(of(button).left + of(button).width / 2);
+            return {
+              finger: at(of(link).left + 4).filter((el) => el === link).length,
+              time: time.filter((el) => el === button).length >= Math.floor(of(button).height) - 1,
+              others: [...time, ...at(of(link).left + 4)].filter((el) => el?.matches('a, button') === true && !row.contains(el)).length,
+            };
+          });
+          expect(run, `${String(i)}, ${state}`).toMatchObject({ time: true, others: 0 });
+          expect(run.finger, `${String(i)}, ${state}`).toBeGreaterThanOrEqual(44);
+        }
+        // The upper part of the time of the run under one still going, by a finger.
+        const time = await day.locator('[data-log-toggle="run-1"]').evaluate((el) => {
+          el.scrollIntoView({ block: 'center' });
+          return el.getBoundingClientRect().toJSON() as { x: number; y: number; width: number; height: number };
+        });
+        await page.touchscreen.tap(time.x + time.width / 2, time.y + time.height / 4);
+        await expect(day.locator('[data-log-toggle="run-1"]')).toHaveAttribute('aria-pressed', 'true');
+      });
     }
-  });
-}
+  }
+});
