@@ -655,12 +655,15 @@ export const PHONE_ROOM = 640;
  * A phone row's height, for the row window: the name's line under a 12px top
  * (room for its 44px targets), then two lines of values, each as tall as a
  * status pill, the row's border
- * and a pixel to spare for a font's half pixel, so the cell's height decides. Every row whose name
- * fits one line is this tall; a longer name stays whole and its row grows,
- * which the row window absorbs: its spacers count this height, and the rows it
- * draws are laid out after them.
+ * and a pixel to spare for a font's half pixel, so the cell's height decides.
+ * Every row is this tall but one with a value on a line of its own
+ * (`GridColumn.phoneLine`), which grows by it: the row window is told of those
+ * and counts what each measures.
  */
 export const PHONE_ROW = 87;
+/** What a line of its own adds to a phone row, a status over one line of text,
+ *  for the row window until the row has been drawn and read. */
+const PHONE_LINE = 50;
 /** A phone row's name: the one line `PHONE_ROW` holds above the values, cut
  *  with an ellipsis where it is longer; the drawer, a tap away, has it whole. */
 const PHONE_NAME = 'line-clamp-1 break-all';
@@ -671,9 +674,10 @@ const COARSE_ROW = 44;
 
 /**
  * A phone row's values: every column but the carrier, its label then its
- * value, in the columns' order, on two lines at most so that every row is as
- * tall as the row window counts. What does not fit is in the drawer, a tap away.
- * A value a column gives a line of its own (`phoneLine`) is whole under them.
+ * value, in the columns' order, on two lines at most. What does not fit is in
+ * the drawer, a tap away. A value a column gives a line of its own
+ * (`phoneLine`) is whole under them, and the row grows by it; the two lines are
+ * not kept where every value has its own.
  * A press passes through them: to the tick where its 44px area reaches under
  * them, to the row everywhere else.
  */
@@ -683,12 +687,12 @@ function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<
     const line = column.phoneLine?.(row) ?? null;
     return line === null ? [] : [{ column, line }];
   });
+  const values = others.filter((column) => !lines.some((one) => one.column === column));
   return (
     <>
-      <span data-phone-rest="" className="pointer-events-none relative mt-1 flex h-11.5 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
-        {others
-          .filter((column) => !lines.some((one) => one.column === column))
-          .map((column) => (
+      {values.length === 0 && lines.length > 0 ? null : (
+        <span data-phone-rest="" className="pointer-events-none relative mt-1 flex h-11.5 flex-wrap content-start gap-x-3 gap-y-0.5 overflow-hidden text-xs">
+          {values.map((column) => (
             <span key={column.key} data-phone-field={column.key} className="inline-flex h-5.5 max-w-full min-w-0 items-center gap-1">
               <span className="shrink-0 whitespace-nowrap text-muted">{column.label}</span>
               {/* Read, not pressed: a control in a value (a namespace's Show
@@ -699,7 +703,8 @@ function PhoneRest<T>({ columns, carrier, row }: { columns: readonly GridColumn<
               </span>
             </span>
           ))}
-      </span>
+        </span>
+      )}
       {lines.map(({ column, line }) => (
         <span key={column.key} data-phone-line={column.key} className="pointer-events-none relative mt-0.5 mb-2 flex items-baseline gap-1 text-xs">
           <span className="shrink-0 whitespace-nowrap text-muted">{column.label}</span>
@@ -983,15 +988,31 @@ export function DataGrid<T>({
       ? holding.map((id) => rows.findIndex((row) => rowKey(row) === id))
       : [];
   const keyboardRef = useKeyboardKept(bodyRef, rows, rowKey);
-  const spans = useRowWindow(bodyRef, rows.length, rowHeight, pinned);
+  // Only a phone list with a column that may take a line of its own has rows of
+  // more than one height; every other list counts them all alike.
+  const lined = phone ? columns.filter((column) => column.phoneLine !== undefined) : [];
+  const hasLine = (at: number): boolean => lined.some((column) => (column.phoneLine?.(rows[at] as T) ?? null) !== null);
+  const { spans, heightOf } = useRowWindow(
+    bodyRef,
+    rows.length,
+    rowHeight,
+    pinned,
+    lined.length === 0
+      ? undefined
+      : {
+          // Under another key once its line comes or goes: it is another height.
+          key: (at) => `${hasLine(at) ? 'line' : 'plain'} ${rowKey(rows[at] as T)}`,
+          guess: (at) => (hasLine(at) ? PHONE_ROW + PHONE_LINE : PHONE_ROW),
+        },
+  );
   const entries: ({ row: T } | { gap: number; key: string })[] = [];
   let walked = 0;
   for (const span of spans) {
-    if (span.from > walked) entries.push({ gap: span.from - walked, key: `gap-${String(walked)}` });
+    if (span.from > walked) entries.push({ gap: heightOf(walked, span.from), key: `gap-${String(walked)}` });
     for (let at = span.from; at < span.to; at += 1) entries.push({ row: rows[at] as T });
     walked = span.to;
   }
-  if (walked < rows.length) entries.push({ gap: rows.length - walked, key: `gap-${String(walked)}` });
+  if (walked < rows.length) entries.push({ gap: heightOf(walked, rows.length), key: `gap-${String(walked)}` });
   const sizingRef = useRef<{
     key: string;
     startX: number;
@@ -1211,7 +1232,7 @@ export function DataGrid<T>({
               if ('gap' in entry) {
                 return (
                   <tr key={entry.key} aria-hidden="true" data-spacer="">
-                    <td colSpan={span} className="p-0" style={{ height: entry.gap * rowHeight }} />
+                    <td colSpan={span} className="p-0" style={{ height: entry.gap }} />
                   </tr>
                 );
               }
