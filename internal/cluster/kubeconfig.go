@@ -23,6 +23,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -186,6 +187,28 @@ type KubeconfigFile struct {
 
 // Read reports whether this file contributed to the merge.
 func (f KubeconfigFile) Read() bool { return !f.Absent && f.Problem == "" }
+
+// yamlLine is a YAML parser's line, and its words where they quote nothing.
+var yamlLine = regexp.MustCompile(`yaml: (line \d+)(: (?:[a-z ,-]|':')+$)?`)
+
+// Why is Problem in words a page may show: the line and what the parser
+// expected there, or "" for a file that reads. Problem itself stays in the
+// log: a parser can quote the file, down to a password or the whole of it, so
+// only words known to quote nothing pass.
+func (f KubeconfigFile) Why() string {
+	if f.Problem == "" {
+		return ""
+	}
+	for _, known := range []string{"permission denied", "is a directory"} {
+		if strings.HasSuffix(f.Problem, known) {
+			return known
+		}
+	}
+	if at := yamlLine.FindStringSubmatch(f.Problem); at != nil {
+		return at[1] + at[2]
+	}
+	return "not a kubeconfig"
+}
 
 // KubeconfigShadow is one name that more than one file declares, and therefore
 // one entry an operator cannot see.

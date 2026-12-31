@@ -502,8 +502,13 @@ type Store struct {
 	// before it replaces the file, or refuses. Nil once kept.
 	perCluster []byte
 
-	// clusters is what the kubeconfig held when this store was opened, in its
-	// order: a file in a per-cluster format gives each setting kept once the
+	// awaits is the AwaitClusters option. waiting says the file is in a
+	// per-cluster format, read with no cluster known: it is converted, and any
+	// change taken, once ClustersKnown says which there are.
+	awaits, waiting bool
+
+	// clusters is what the kubeconfig held when this store was opened, or the
+	// first it held since (ClustersKnown), in its order: a file in a per-cluster format gives each setting kept once the
 	// value of the first of them that set one (migrate).
 	clusters []string
 }
@@ -517,6 +522,29 @@ type Option func(*Store)
 // and refuses every write about it (ErrNotInValues). Every switch is the
 // deployment's then, and none can be moved in Settings.
 func InCluster() Option { return func(s *Store) { s.inCluster = true } }
+
+// AwaitClusters is for a console that may start before its kubeconfig lists a
+// cluster: a file in a per-cluster format is left as it is until ClustersKnown,
+// since the conversion is made once and rests on the clusters there are.
+func AwaitClusters() Option { return func(s *Store) { s.awaits = true } }
+
+// ClustersKnown gives the clusters to a store opened with none, and converts
+// the file that waited for them. Nothing after the first ones.
+func (s *Store) ClustersKnown(clusters []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.clusters) > 0 || len(clusters) == 0 {
+		return
+	}
+	s.clusters = clusters
+	if !s.waiting {
+		return
+	}
+	s.waiting = false
+	if err := s.load(); err != nil {
+		s.say.Log("cannot read %s: %v", s.path, err)
+	}
+}
 
 // New opens the store in dir, which may be empty, and reads KT_EXTRAS.
 //
@@ -655,6 +683,7 @@ func (s *Store) load() error {
 		s.unread = unreadFor(err)
 		return err
 	}
+	s.waiting = false
 	s.seen, s.seenAs = raw, as
 	var doc stored
 	if err := json.Unmarshal(raw, &doc); err != nil {
@@ -719,7 +748,7 @@ func (s *Store) rereadLocked() {
 		s.seenAs = as
 		return
 	}
-	s.aside, s.perCluster = nil, nil
+	s.aside, s.perCluster, s.waiting = nil, nil, false
 	var doc stored
 	if err := json.Unmarshal(raw, &doc); err != nil || doc.Format > formatGlobal {
 		s.seen, s.seenAs, s.aside = raw, as, raw
@@ -743,7 +772,20 @@ func (s *Store) rereadLocked() {
 // On Windows a file another program holds open can often be neither read nor
 // renamed: the change is refused, and the first one after the program lets go
 // reads the file.
+//
+// A file that waits for the clusters (AwaitClusters) refuses the change too:
+// the write would make its conversion without them.
 func (s *Store) prepareLocked() error {
+	if err := s.readyLocked(); err != nil {
+		return err
+	}
+	if s.waiting {
+		return fmt.Errorf("%w: it is converted once the kubeconfig lists a cluster", ErrFileUnread)
+	}
+	return nil
+}
+
+func (s *Store) readyLocked() error {
 	if !s.unread {
 		s.rereadLocked()
 	}
@@ -1079,6 +1121,12 @@ func (s *Store) migrate(doc stored, original []byte) {
 	// the current format, which is never converted again.
 	var err error
 	kept, keptAs := worthKeeping(original), ""
+	if kept && s.awaits && len(s.clusters) == 0 {
+		s.waiting = true
+		s.say.Log("%s is in a per-cluster format: it is converted once the kubeconfig lists a cluster, and left "+
+			"as it is until then", s.path)
+		return
+	}
 	if kept {
 		if keptAs, err = s.keepPerCluster(original); err != nil {
 			s.perCluster = original

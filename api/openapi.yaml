@@ -4153,6 +4153,10 @@ components:
         # session is not something one installs - and not a failure: nothing was
         # refused, and an `aws sso login` would make one.
         - no_session
+        # On `GET /api/clusters`, with `state: empty`: not one of the kubeconfig
+        # files is there. The files are in `detail`, one per line. Files that are
+        # there and name no context are `empty_scope`.
+        - no_kubeconfig
 
     Scope:
       type: object

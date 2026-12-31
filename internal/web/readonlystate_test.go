@@ -50,7 +50,7 @@ users:
 // layer given and the markings that matched nothing given.
 func readOnlyServer(t *testing.T, terminal Terminals, unmatched []string) *Server {
 	t.Helper()
-	opts := Options{Clusters: prodManager(t), ReadOnlyUnmatched: unmatched,
+	opts := Options{Clusters: prodManager(t), ReadOnlyUnmatched: func() []string { return unmatched },
 		ReadOnly: func(name string) bool { return name == "prod" }}
 	if terminal != nil {
 		opts.Terminal = terminal
