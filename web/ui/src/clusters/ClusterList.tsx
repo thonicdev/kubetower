@@ -4,7 +4,7 @@ import type { MouseEvent, ReactNode } from 'react';
 
 import { capabilitiesQuery, useClusters, type Capabilities, type Cluster, type State } from '../api';
 import { ListView } from '../state/Result';
-import { StateNotice } from '../state/StateNotice';
+import { NoClusters, whyNone } from './NoClusters';
 import { focusRing } from '../focus';
 import { arrange, stateDotClass, stateWord } from '../shell/clusterState';
 import { BADGE } from './badge';
@@ -78,6 +78,7 @@ export function ClusterList(): ReactNode {
   const shell = capabilities.data?.localShell === true;
 
   const items = clusters.data?.state === 'ok' ? arrange(clusters.data.items) : [];
+  const none = whyNone(clusters.data);
   const reachable = items.filter((cluster) => cluster.state === 'ok');
   // `pending` is the ordinary state of every cluster at start-up: not asked
   // yet, which is neither reachable nor down.
@@ -156,39 +157,31 @@ export function ClusterList(): ReactNode {
         </p>
       )}
 
-      <ListView
-        query={clusters}
-        what="clusters"
-        empty={
-          <StateNotice
-            state="empty"
-            reason={{
-              code: 'empty_scope',
-              message: 'The configuration was read and it names no clusters.',
-            }}
-          />
-        }
-      >
-        {(listed) => (
-          // `grid-cols-1` below `sm` rather than the implicit column: an
-          // implicit track is as wide as its widest card's one-line content,
-          // so an 89-character ARN pushed the page sideways at 500px. Every
-          // `grid-cols-N` is `minmax(0, 1fr)`, which lets `ClusterName` cut.
-          <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-            {arrange(listed).map((cluster) => (
-              <li key={cluster.name} className="min-w-0">
-                <Card
-                  cluster={cluster}
-                  read={reads.get(cluster.name)}
-                  shell={shell}
-                  notices={notices.byCluster.get(cluster.name) ?? NO_NOTICES}
-                />
-              </li>
-            ))}
-            <SSOCardItems cards={sso} container={container} />
-          </ul>
-        )}
-      </ListView>
+      {none?.state === 'unreadable' ? (
+        <NoClusters why={none} />
+      ) : (
+        <ListView query={clusters} what="clusters" empty={none === undefined ? undefined : <NoClusters why={none} />}>
+          {(listed) => (
+            // `grid-cols-1` below `sm` rather than the implicit column: an
+            // implicit track is as wide as its widest card's one-line content,
+            // so an 89-character ARN pushed the page sideways at 500px. Every
+            // `grid-cols-N` is `minmax(0, 1fr)`, which lets `ClusterName` cut.
+            <ul className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {arrange(listed).map((cluster) => (
+                <li key={cluster.name} className="min-w-0">
+                  <Card
+                    cluster={cluster}
+                    read={reads.get(cluster.name)}
+                    shell={shell}
+                    notices={notices.byCluster.get(cluster.name) ?? NO_NOTICES}
+                  />
+                </li>
+              ))}
+              <SSOCardItems cards={sso} container={container} />
+            </ul>
+          )}
+        </ListView>
+      )}
       {inGrid || !listSettled || sso.kind === 'hidden' || sso.kind === 'waiting' ? null : (
         <ul data-sso-grid="" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <SSOCardItems cards={sso} container={container} />

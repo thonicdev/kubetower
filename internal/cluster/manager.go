@@ -87,6 +87,8 @@ type Manager struct {
 	disconnected map[string]chan struct{}
 	gone         map[string]chan struct{}
 	forgetters   []func(context string)
+	// onAdded is told the contexts a reload brought (reload.go).
+	onAdded func(contexts []string)
 }
 
 // clientKey is what a cached client is filed under: the context, and whether it
@@ -172,6 +174,23 @@ func NewManager(paths ...string) (*Manager, error) {
 		return nil, err
 	}
 	return m, nil
+}
+
+// NewWaitingManager is NewManager for a console that opens whatever the files
+// hold: one that is missing or does not parse gives no context instead of an
+// error, and Watch picks it up once it reads. The files that do read are used.
+//
+// Survey tells which file is absent and which does not read. A caller that
+// drops that difference draws a broken kubeconfig as an empty one.
+func NewWaitingManager(paths ...string) *Manager {
+	m := &Manager{
+		kubeconfig: Kubeconfig(paths),
+		awsHome:    defaultAWSHome(),
+		clients:    map[clientKey]*Client{},
+		limiters:   map[string]flowcontrol.RateLimiter{},
+	}
+	m.apply(m.readable())
+	return m
 }
 
 // Reload re-reads the kubeconfig from disk and applies it, whatever it holds.

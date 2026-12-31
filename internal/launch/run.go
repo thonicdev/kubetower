@@ -1156,7 +1156,9 @@ func startWorkers(ctx context.Context, p *profile, inCluster bool, undo *cleanup
 		Clusters:   clusters,
 		Metrics:    metricsKind{measure},
 		Kubeconfig: kubeconfig,
-		ReadOnly:   readOnly.Has,
+		// No cluster yet is where a computer may start (openClusters).
+		StartsEmpty: !inCluster && !inContainer(),
+		ReadOnly:    readOnly.Has,
 	})
 
 	return &workers{
@@ -1367,13 +1369,9 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers, mcpAud
 			Installer: setupInstaller(p.installer),
 			OpenWork:  openWorkOf(w),
 			// The kubeconfig files, in precedence order, as they were read at
-			// **startup** and not as they are now.
-			//
-			// That is a decision rather than a shortcut. Every client in this
-			// process, every URL and the whole rail were built from this merge;
-			// a page that re-read the files would describe a kubeconfig nothing
-			// is using and report a shadow as resolved while the rail still
-			// showed the winner. The page says a change needs a restart.
+			// startup: what the pages show where the manager holds no file.
+			// Elsewhere they read the manager's own survey, which follows an
+			// edit (web.Server.kubeconfigNow).
 			//
 			// Handed over as the survey itself rather than copied into a shape
 			// of internal/web's own: it is already a struct of plain facts, and
@@ -1414,8 +1412,8 @@ func consoleOptions(bundle fs.FS, inCluster bool, p *profile, w *workers, mcpAud
 		// from the environment inside internal/web, so there is exactly one
 		// reading of KT_READONLY_CLUSTERS in this process and four users of it.
 		ReadOnly: readOnly.Has,
-		// And the entries that named no context, for the page.
-		ReadOnlyUnmatched: readOnly.Unmatched(),
+		// And the entries that name no context, for the page.
+		ReadOnlyUnmatched: readOnly.Unmatched,
 		// The same gate the terminal and the forwards were handed.
 		Access: gate,
 	}
@@ -2555,6 +2553,10 @@ func extrasSummary(store *extras.Store, profile extras.Profile) string {
 	return strings.Join(on, ", ")
 }
 
+// inContainer is cluster.InContainer, a variable so that a test can hold both
+// answers of openClusters: the image runs these tests in a container.
+var inContainer = cluster.InContainer
+
 // openClusters is the cluster manager, the kubeconfig list it was built from,
 // and that list's survey.
 //
@@ -2630,7 +2632,7 @@ func openClusters(inCluster bool) (cluster.Kubeconfig, cluster.KubeconfigSurvey,
 	if err != nil {
 		// **Say what was on disk, and in the container say what to do about it.**
 		//
-		// Refusing here is right: a kubeconfig that could not be read must never be
+		// Refusing is right in the container: a kubeconfig that could not be read must never be
 		// drawn as an installation with no clusters in it (`.env.example` spends a
 		// paragraph on the empty bind mount that produces it). But a refusal saying
 		// only `Config not found: /home/kubetower/.kube/config` — a file the operator
@@ -2643,7 +2645,7 @@ func openClusters(inCluster bool) (cluster.Kubeconfig, cluster.KubeconfigSurvey,
 		// cannot write, because it does not know it is in a container.
 		if why := cluster.WhyNothing(kubeconfig, scans); why != "" {
 			log.Printf("[kubetower] %s", why)
-			if cluster.InContainer() {
+			if inContainer() {
 				// Said for any runtime, because `docker run -v` and Podman mount
 				// it too; compose.dev.yaml is the one this repository ships.
 				log.Printf("[kubetower] that directory is the container side of the kubeconfig " +
@@ -2652,7 +2654,15 @@ func openClusters(inCluster bool) (cluster.Kubeconfig, cluster.KubeconfigSurvey,
 					"docs/DEVELOPMENT.md, \"The packaged back end\"")
 			}
 		}
-		return nil, cluster.KubeconfigSurvey{}, nil, err
+		if inContainer() {
+			return nil, cluster.KubeconfigSurvey{}, nil, err
+		}
+		// On a computer the console opens all the same: a person who has just
+		// installed it has no kubeconfig yet, and a program that ends at once
+		// shows them nothing. Each file keeps its state, absent or not
+		// readable, and Watch picks it up when it reads.
+		log.Printf("[kubetower] starting with the kubeconfig files that read: %v", err)
+		clusters = cluster.NewWaitingManager(kubeconfig...)
 	}
 
 	// What was read, what was skipped, and what the merge hid. Surveyed once and

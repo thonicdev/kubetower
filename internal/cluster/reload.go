@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"time"
 
+	"k8s.io/client-go/tools/clientcmd"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
 
@@ -118,6 +119,29 @@ func (m *Manager) read() (kubeconfigRead, error) {
 	}
 }
 
+// readable is the merge of the files that read, each file recorded as it was
+// found. A file that changes meanwhile differs from what is recorded here, so
+// the next ReloadIfChanged reads it again.
+func (m *Manager) readable() kubeconfigRead {
+	files := readFiles(m.kubeconfig)
+	var good Kubeconfig
+	for i, file := range files {
+		if file.absent || file.problem != "" {
+			continue
+		}
+		if _, err := clientcmd.Load(file.data); err == nil {
+			good = append(good, m.kubeconfig[i])
+		}
+	}
+	raw := clientcmdapi.NewConfig()
+	if len(good) > 0 {
+		if merged, err := good.Load(); err == nil {
+			raw = merged
+		}
+	}
+	return kubeconfigRead{files: files, raw: raw}
+}
+
 // halfway reports whether a read looks like a save caught halfway: a file that
 // held something and is now empty or gone (an editor that renames the
 // original away before writing the new one, #153), or a kubeconfig that had
@@ -151,7 +175,8 @@ func sameContext(a, b *clientcmdapi.Config, name string) bool {
 // read, and reports whether it applied it.
 //
 // A file saved but not changed is not a reload. A file that does not parse or
-// cannot be read is an error, and the previous kubeconfig stays. A read that
+// cannot be read is an error, and the previous kubeconfig stays where it had a
+// context. A read that
 // looks caught halfway through a save (halfway) is held back, silently, until
 // it has lasted settleFor: the write that follows replaces it first.
 func (m *Manager) ReloadIfChanged() (bool, error) {
@@ -181,6 +206,12 @@ func (m *Manager) ReloadIfChanged() (bool, error) {
 		return false, nil
 	}
 	if err != nil {
+		if previous == nil || len(previous.Contexts) == 0 {
+			// Nothing to keep: what the files are now is recorded, so a broken
+			// file that was deleted reads as absent and not as broken.
+			m.apply(m.readable())
+			m.added(previous)
+		}
 		return false, err
 	}
 	if halfway(last, previous, read) {
@@ -199,7 +230,35 @@ func (m *Manager) ReloadIfChanged() (bool, error) {
 		m.beforeApply()
 	}
 	m.apply(read)
+	m.added(previous)
 	return true, nil
+}
+
+// OnAdded registers what is called with the contexts a reload brought, sorted.
+// Registered at start-up, before Watch.
+func (m *Manager) OnAdded(f func(contexts []string)) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.onAdded = f
+}
+
+// added calls OnAdded's function with the contexts previous did not hold.
+func (m *Manager) added(previous *clientcmdapi.Config) {
+	m.mu.RLock()
+	f := m.onAdded
+	m.mu.RUnlock()
+	if f == nil {
+		return
+	}
+	var names []string
+	for _, name := range m.Contexts() {
+		if previous == nil || previous.Contexts[name] == nil {
+			names = append(names, name)
+		}
+	}
+	if len(names) > 0 {
+		f(names)
+	}
 }
 
 func (m *Manager) clock() time.Time {

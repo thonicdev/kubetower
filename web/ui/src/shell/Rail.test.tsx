@@ -173,8 +173,9 @@ describe('the rail keeps a tile for every cluster, whatever its state', () => {
 
     // A rail with no tiles is a machine with no clusters configured. This is not
     // that, and the difference is the whole reason the envelope exists.
-    const notice = await screen.findAllByText('Could not be read');
-    expect(notice.length).toBeGreaterThan(0);
+    await waitFor(() => {
+      expect(document.querySelector('#rail [role="status"]')?.getAttribute('aria-label')).toBe('Kubeconfig not readable');
+    });
     expect(tiles()).toHaveLength(0);
   });
 

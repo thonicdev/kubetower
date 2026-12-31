@@ -22,6 +22,7 @@ import { bodyCell, headCell, HEAD_ROW, PAD, ROW, TABLE } from '../../components/
 import { useMedia } from '../../components/useWindowFacts';
 import { announce } from '../../shell/announce';
 import { clusterBadgeClass, isDisconnected, stateSentence, stateWord } from '../../shell/clusterState';
+import { WhyLines, whyNone } from '../../clusters/NoClusters';
 import { ClusterWindow } from './ClusterWindow';
 import { useMetricsSource, type MetricsSource } from './data';
 import { ExtraSwitch } from './extraParts';
@@ -90,7 +91,8 @@ export function ClustersTab(): ReactNode {
       cluster: context.shadowed === true || context.unreadable === true ? undefined : byName.get(context.name),
     })) ?? listed.map((cluster) => ({ key: cluster.name, name: cluster.name, cluster }));
   // A list that could not be read is not an empty one.
-  const unlisted = clusters.data?.state !== 'ok' && clusters.data?.state !== 'empty';
+  const none = whyNone(clusters.data);
+  const unlisted = clusters.data?.state !== 'ok' && none === undefined;
   const inWindow = entries.find((one) => one.key === opened);
   const row = (entry: Entry): RowProps => ({
     entry,
@@ -107,7 +109,7 @@ export function ClustersTab(): ReactNode {
   return (
     <section data-kubeconfig={failed ? 'failed' : read === undefined ? 'none' : 'ok'} className={`${CARD} text-sm`}>
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 pb-1">
-        <h2 className="text-base font-medium">{read === undefined ? 'Clusters' : 'Kubeconfig'}</h2>
+        <h2 className="text-base font-medium">{files ? 'Kubeconfig' : 'Clusters'}</h2>
         {searchable ? (
           // The whole line on a phone.
           <FilterBox
@@ -158,9 +160,15 @@ export function ClustersTab(): ReactNode {
         </table>
       )}
       {shown.length === 0 && !(unlisted && entries.length === 0) ? (
-        <p data-kubeconfig-none="" className="px-2 py-2 text-muted">
-          {needle.trim() === '' ? 'No cluster' : read === undefined ? 'No cluster matches.' : 'No context matches.'}
-        </p>
+        <div data-kubeconfig-none="" className="px-2 py-2 text-muted">
+          {needle.trim() !== '' ? (
+            read === undefined ? 'No cluster matches.' : 'No context matches.'
+          ) : files && none !== undefined ? (
+            <WhyLines why={none} />
+          ) : (
+            'No cluster'
+          )}
+        </div>
       ) : null}
       {inWindow === undefined ? null : (
         <ClusterWindow

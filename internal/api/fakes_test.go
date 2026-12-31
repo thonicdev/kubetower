@@ -95,6 +95,8 @@ func (fakeClusters) Known(name string) bool {
 	return name == testCluster || name == "staging" || name == guardedCluster
 }
 
+func (fakeClusters) WhyNone() *Reason { return nil }
+
 // List is three clusters, and between them they carry **every member the
 // contract declares** — which is what TestTheClusterListCarriesEveryMemberTheContractDeclares
 // asserts against `api/openapi.yaml`. A fake that filled only the three required

@@ -94,6 +94,7 @@ import { RBAC_CASES } from './rbac.fixture';
 import { HELM_LIST_SCENES } from './helm-list.fixture';
 import { STORAGE_ANSWERS } from './storage.fixture';
 import { SAID_SCENES } from './said.fixture';
+import { NO_KUBECONFIG_SCENES } from './nokubeconfig.fixture';
 import { securityPodCells } from './security.fixture';
 import {
   SITE_ASSISTANT_TERMINALS,
@@ -1550,6 +1551,8 @@ const CONSOLES: Readonly<
   ),
   ...HELM_LIST_SCENES,
   ...SAID_SCENES,
+  // A console with no cluster: no kubeconfig, one that does not read, one with no context.
+  ...NO_KUBECONFIG_SCENES,
   'console-bars-one': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_ONE_ANSWERS },
   'console-bars-three': { at: `/c/${OVERVIEW_CLUSTER}`, answers: BARS_THREE_ANSWERS },
   // The metrics of Settings › Clusters: `settings-monitoring-<case>` on the

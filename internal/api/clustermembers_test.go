@@ -1,10 +1,12 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strings"
 	"testing"
 )
 
@@ -103,6 +105,38 @@ func TestTheClusterListCarriesEveryMemberTheContractDeclares(t *testing.T) {
 			t.Errorf("the response carries Cluster.%s and the contract does not declare it; "+
 				"this is how `group` survived a contract that had removed it", member)
 		}
+	}
+}
+
+// noClusters is a console with no kubeconfig.
+type noClusters struct{ fakeClusters }
+
+func (noClusters) List(context.Context) ([]Cluster, *Failure) { return nil, nil }
+
+func (noClusters) WhyNone() *Reason {
+	why := Because(CodeNoKubeconfig, "There is no kubeconfig.").WithDetail("/home/user/.kube/config")
+	return &why
+}
+
+// An empty cluster list says why it is empty, with a code the contract holds.
+func TestAnEmptyClusterListSaysWhy(t *testing.T) {
+	mux := http.NewServeMux()
+	New(Deps{Clusters: noClusters{}}).Mount(mux)
+	recorder := httptest.NewRecorder()
+	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/clusters", nil))
+
+	const want = `{"state":"empty","reason":{"code":"no_kubeconfig","message":"There is no kubeconfig.",` +
+		`"detail":"/home/user/.kube/config"},"items":[]}`
+	if got := strings.TrimSpace(recorder.Body.String()); got != want {
+		t.Errorf("GET /api/clusters answered %s, want %s", got, want)
+	}
+	check := &validator{root: loadSpec(t)}
+	envelope, err := check.resolve("#/components/schemas/ClusterListEnvelope")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if problems := validateJSON(check, envelope, recorder.Body.Bytes(), "clusters"); len(problems) > 0 {
+		t.Errorf("not in the contract: %v", problems)
 	}
 }
 
