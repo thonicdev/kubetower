@@ -1,8 +1,6 @@
 import { createContext, useContext, useRef, type MouseEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
-import { focusRing } from '../focus';
-
 /**
  * # The tile: one thing, at a glance, in a grid of its kind.
  *
@@ -67,15 +65,6 @@ const BAR: Readonly<Record<TileTone, string>> = {
   off: 'border-l-line',
 };
 
-/** The count's color on a filter tile, by the same tone. */
-const COUNT: Readonly<Record<TileTone, string>> = {
-  ok: 'text-ok',
-  warn: 'text-warn',
-  bad: 'text-bad',
-  info: 'text-accent',
-  off: 'text-muted',
-};
-
 /** `data-*` attributes, passed to the tile's root element: what tests and the
  *  browser smoke select a tile by. */
 export type TileData = { readonly [key: `data-${string}`]: string | undefined };
@@ -93,12 +82,6 @@ const STRETCH =
 const CONTROLS = 'a, button, input, select, textarea, label, [role="switch"]';
 
 const SHELL = 'relative flex flex-col rounded-lg border border-l-3 border-line bg-panel';
-
-/** A filter tile's width: sized by its content, never under 7rem nor over
- *  12rem, and never grown to fill the row - a lone filter on a wide screen
- *  stays a tile, not a bar. On a phone its content alone, so two or three
- *  are on a line. */
-const FILTER_WIDTH = 'min-w-28 max-w-48 shrink-0 grow-0 max-sm:min-w-0';
 
 export interface TileProps extends TileData {
   /** The thing's name. One line; the whole of it on hover. */
@@ -235,68 +218,6 @@ export function Tile({
   );
 }
 
-export interface FilterTileProps extends TileData {
-  /** How many, drawn large. A string where the count is not a number yet. */
-  count: number | string;
-  /** What is counted: one or two words, drawn small and upper-case. */
-  label: string;
-  /** The status, as the left bar and the count's color. */
-  tone?: TileTone | undefined;
-  /** Whether this filter is the one applied (`aria-pressed`). */
-  pressed?: boolean | undefined;
-  /** What pressing it does. None: the tile is a reading, not a control. */
-  onClick?: (() => void) | undefined;
-  /** The hover sentence: what pressing it shows. */
-  hint?: string | undefined;
-}
-
-/**
- * The compact variant: a count and a word, for a row of filters over a list
- * ("3 Degraded"). Same shell and tone as `Tile`; a toggle button with
- * `aria-pressed` when it filters, a plain reading when it does not.
- */
-export function FilterTile({ count, label, tone, pressed, onClick, hint, ...data }: FilterTileProps): ReactNode {
-  const Root = useContext(InGrid) ? 'li' : 'div';
-  const body = (
-    <>
-      <span
-        className={`text-lg leading-tight font-semibold tabular-nums ${tone === undefined ? 'text-fg' : COUNT[tone]}`}
-      >
-        {count}
-      </span>
-      {/* A space for the accessible name ("3 Degraded"); a flex box draws none. */}{' '}
-      <span className="truncate text-2xs tracking-wide text-muted uppercase">{label}</span>
-    </>
-  );
-  const bar = tone === undefined ? '' : BAR[tone];
-  const hover = hint === undefined ? {} : { title: hint };
-
-  if (onClick === undefined) {
-    return (
-      <Root {...data} data-tile="" data-tone={tone ?? 'none'} className={`${SHELL} ${FILTER_WIDTH} px-2.5 py-1.5 ${bar}`}
-        {...hover}
-      >
-        {body}
-      </Root>
-    );
-  }
-  return (
-    <Root {...data} data-tile="" data-tone={tone ?? 'none'} className={`flex ${FILTER_WIDTH}`}>
-      <button
-        type="button"
-        aria-pressed={pressed === true}
-        onClick={onClick}
-        className={`${SHELL} w-full min-w-0 cursor-pointer px-2.5 py-1.5 text-left transition-colors hover:bg-panel-2 ${focusRing} ${bar} ${
-          pressed === true ? 'bg-panel-2 ring-1 ring-accent' : ''
-        }`}
-        {...hover}
-      >
-        {body}
-      </button>
-    </Root>
-  );
-}
-
 export interface TileGridProps {
   children: ReactNode;
   /** The list's accessible name, where the heading above it does not give one. */
@@ -304,21 +225,14 @@ export interface TileGridProps {
   /** `start` keeps each tile at its own height, so one that grows (a folded tile
    *  opened) does not stretch its neighbors in the row; `stretch` is the default. */
   align?: 'stretch' | 'start';
-  /** `regular` for `Tile`s (1 to 4 columns with the width); `compact` for a row
-   *  of `FilterTile`s (a wrapping row of content-sized tiles, 7 to 12rem,
-   *  that never stretch to fill it). */
-  density?: 'regular' | 'compact';
 }
 
-/** A grid of tiles, as a list: each `Tile` or `FilterTile` in it is an item. */
-export function TileGrid({ children, label, density = 'regular', align = 'stretch' }: TileGridProps): ReactNode {
-  const columns =
-    density === 'compact'
-      ? 'flex flex-wrap gap-2 max-sm:gap-1.5'
-      : `grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4${align === 'start' ? ' items-start' : ''}`;
+/** A grid of tiles, as a list: each `Tile` in it is an item. */
+export function TileGrid({ children, label, align = 'stretch' }: TileGridProps): ReactNode {
+  const columns = `grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4${align === 'start' ? ' items-start' : ''}`;
   return (
     <InGrid.Provider value={true}>
-      <ul className={columns} data-tile-grid={density} {...(label === undefined ? {} : { 'aria-label': label })}>
+      <ul className={columns} data-tile-grid="" {...(label === undefined ? {} : { 'aria-label': label })}>
         {children}
       </ul>
     </InGrid.Provider>

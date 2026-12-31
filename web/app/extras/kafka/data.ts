@@ -1,4 +1,4 @@
-import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
+import { infiniteQueryOptions, queryOptions, useIsFetching, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { ApiError, EnvelopeError, NotJsonError, request } from '@kubetower/ui';
 
 /**
@@ -466,6 +466,15 @@ export function aclsQuery(cluster: string, namespace: string, name: string, user
       read<Rules>(`${at(cluster, namespace, name)}/acls`, signal, (b) => Array.isArray(b.principals) && typeof b.configured === 'boolean', 'its ACLs', body(user)),
     ...ONCE,
   });
+}
+
+/** The read of a page's open tab, for the one Refresh of the page: whether it
+ *  is under way, and how to ask for it again. A tab that is not open is not
+ *  read, whatever was kept of it. */
+export function useTabRead(queryKey: QueryKey): { reading: boolean; again: () => void } {
+  const client = useQueryClient();
+  const open = { queryKey, exact: true, type: 'active' } as const;
+  return { reading: useIsFetching(open) > 0, again: () => void client.refetchQueries(open) };
 }
 
 /** The messages asked for, page after page; `run` counts how often they were,

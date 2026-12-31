@@ -421,7 +421,10 @@ const CELLS: readonly HelmCell[] = [
     'Status',
     (release) => (release.state === 'ok' ? release.status : 'could not be read'),
     (release) => <ReleaseStatus release={release} />,
-    { wrap: 'message' },
+    {
+      wrap: 'message',
+      phoneLine: (release) => (release.note === undefined && release.reason === undefined ? null : <ReleaseStatus release={release} />),
+    },
   ),
   cellOf(
     'Chart',
