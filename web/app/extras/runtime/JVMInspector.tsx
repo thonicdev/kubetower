@@ -334,10 +334,12 @@ const podId = (pod: Pod) => `${pod.namespace}/${pod.name}`;
 /** A group's name where it is heard alone: two namespaces may each have the same workload. */
 const groupName = (g: Group) => (g.sub === '' ? g.title : `${g.title}, ${g.sub}`);
 
-/** With a text so large that the list is under 12rem wide, the risk goes under
- *  the pod's name, on as many lines as it takes. At 320px and the usual size it is 14rem. */
+/** With large letters the risk goes under the pod's name, and JVM under its
+ *  owner, before either breaks a word; a version is whole, on two lines as tall as its letters. With
+ *  every size as large, the list is under 12rem wide (14rem at 320px and the
+ *  usual size) and the image is lower, so its copy is clear of JVM. */
 const LARGE_TEXT =
-  '@max-[12rem]:[&_:has(>[data-name],>[data-jvm-open])]:flex-wrap @max-[12rem]:[&_[data-name]+span]:max-w-full @max-[12rem]:[&_[data-pill]]:whitespace-normal @max-[12rem]:[&_:has(>[data-image-line])]:pt-4 @max-[12rem]:[&_[data-image-end]]:mr-0'; // style-allow: between the list's 14rem at 320px and its 7rem with the text twice as large, no step
+  '[&_:has(>[data-name],>[data-jvm-open])]:flex-wrap [&_[data-name]]:grow [&_[data-name]]:basis-[8ch] [&_[data-name]+span]:max-w-full [&_[data-pill]]:whitespace-normal [&_[data-image-version]]:leading-[calc(16/11)] [&_[data-image-version]]:break-all [&_[data-image-version]]:whitespace-normal @max-[12rem]:[&_:has(>[data-image-line])]:pt-4 @max-[12rem]:[&_[data-image-end]>:last-child]:mr-0'; // style-allow: a room counted in letters, and a list's width no step says
 
 /** The same groups on a phone: each with its worst risk, and one entry per Java container. */
 function GroupList({
@@ -391,7 +393,7 @@ function GroupList({
                   end={<RiskPill c={c} />}
                 >
                   <span className="flex items-start justify-between gap-3">
-                    <span className="flex min-w-0 flex-wrap gap-x-2">
+                    <span className="flex min-w-0 grow basis-[11ch] flex-wrap gap-x-2"> {/* style-allow: the longest kind, so it is not cut */}
                       <span className="min-w-0 wrap-anywhere text-muted">{ownerOrNamespace(pod, grouping)}</span>
                       <span className="min-w-0 wrap-anywhere">{c.name}</span>
                       <Notes c={c} />
@@ -400,7 +402,7 @@ function GroupList({
                       type="button"
                       data-jvm-open=""
                       aria-pressed={open === podId(pod)}
-                      className={`relative shrink-0 rounded-full border border-line bg-white/5 px-2 py-0.5 text-2xs font-semibold text-muted aria-pressed:border-accent aria-pressed:text-fg after:absolute after:-inset-3 hover:text-fg ${focusRing}`}
+                      className={`relative ml-auto shrink-0 rounded-full border border-line bg-white/5 px-2 py-0.5 text-2xs font-semibold text-muted aria-pressed:border-accent aria-pressed:text-fg after:absolute after:-inset-3 hover:text-fg ${focusRing}`}
                       title={`Open the JVM tab of ${pod.name} beside the list`}
                       onClick={() => onOpen(podId(pod))}
                     >
@@ -411,7 +413,7 @@ function GroupList({
                       Its area is over the memory's bar, which takes no press. Where a version has no room
                       beside the two, they go under it, and it stays whole. With a large text
                       the line has no 64px to give: the image is lower instead (`LARGE_TEXT`). */}
-                  <div className="[&_[data-image-end]]:relative [&_[data-image-end]]:z-1 [&_[data-image-end]]:mr-16 [&_[data-image-end]]:flex-wrap">
+                  <div className="[&_[data-image-end]]:flex-wrap [&_[data-image-end]>:last-child]:relative [&_[data-image-end]>:last-child]:z-1 [&_[data-image-end]>:last-child]:mr-16">
                     <ImageLine image={c.image} of={c.name} inRow />
                   </div>
                   <div className="pt-1">

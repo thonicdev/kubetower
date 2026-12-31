@@ -176,7 +176,7 @@ function VersionBadge({ parts }: { parts: ImageParts }): ReactNode {
 
 /** Under a finger, the version's tip in a row: the copy's own size and area, and 24px between the two. */
 const TIP_IN_ROW =
-  'pointer-coarse:[&_[data-detail-tip]]:mr-6 pointer-coarse:[&_[data-detail-tip]_button]:min-w-5 pointer-coarse:[&_[data-detail-tip]_button]:after:-inset-[13px]'; // style-allow: 12px past a 20px button bordered 1px, as the copy's own (COARSE_IN_ROW)
+  'pointer-coarse:[&_[data-detail-tip]]:mr-[24px] pointer-coarse:[&_[data-detail-tip]_button]:min-w-[20px] pointer-coarse:[&_[data-detail-tip]_button]:after:-inset-x-[13px] pointer-coarse:[&_[data-detail-tip]_button]:after:-inset-y-[15px]'; // style-allow: a finger's 44px, whatever the text's size: 12px each side of a 20px button bordered 1px, 14px over and under its 17px
 
 /**
  * A container's image on a line of its own (#136), the repository readable:

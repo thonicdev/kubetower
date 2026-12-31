@@ -60,11 +60,15 @@ for (const width of [320, 390]) {
 
 for (const scene of SCENES)
   for (const width of [320, 390]) {
-    test(`at ${String(width)} with the text twice as large, ${scene} cuts nothing of its list`, async ({ page }) => {
+    for (const larger of ['every size', 'the letters'])
+    test(`at ${String(width)} with ${larger} twice as large, ${scene} cuts nothing of its list`, async ({ page }) => {
       await openPage(page, scene, width);
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '32px';
-      });
+      // The browser's own size scales the room; the letters have theirs in pixels.
+      await page.evaluate((all) => {
+        const root = document.documentElement;
+        for (const name of all ? ['font-size'] : ['--text-2xs', '--text-xs', '--text-sm', '--text-base', '--text-lg', '--text-xl'])
+          root.style.setProperty(name, `${String(2 * parseFloat(getComputedStyle(root).getPropertyValue(name)))}px`);
+      }, larger === 'every size');
       const cut = await page.locator('main section[data-jvm-group]').evaluateAll((groups) =>
         groups.flatMap((group) => {
           const edge = group.getBoundingClientRect();
@@ -73,14 +77,15 @@ for (const scene of SCENES)
           return drawn
             .filter((e) => {
               const at = e.getBoundingClientRect();
-              return at.right > edge.right + 1 || at.left < edge.left - 1 || (e.matches('[data-pill]') && e.scrollWidth > e.clientWidth);
+              return at.right > edge.right + 1 || at.left < edge.left - 1 || (e.matches('[data-pill], [data-image-version]') && (e.scrollWidth > e.clientWidth || e.scrollHeight > e.clientHeight));
             })
             .map((e) => (e.textContent ?? '').slice(0, 40));
         }),
       );
       expect(cut).toEqual([]);
-      const names = await page.locator('main [data-phone-list] [data-name]').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().width / 32));
-      expect(Math.min(...names)).toBeGreaterThan(3);
+      // No name is broken every two letters: its line has room for seven.
+      const names = await page.locator('main [data-phone-list] [data-name]').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().width / parseFloat(getComputedStyle(e).fontSize)));
+      expect(Math.min(...names)).toBeGreaterThan(3.5);
       for (const control of (await page.locator('main [data-phone-list] :is([data-jvm-open], [data-copy-state], [data-detail-tip] button)').all()).slice(0, 9)) {
         await control.evaluate((e) => e.scrollIntoView({ block: 'center' }));
         expect(await touchFaults(control)).toEqual([]);
