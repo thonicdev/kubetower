@@ -17,6 +17,7 @@ import {
   rank,
   trail,
   useDeclarePageFacts,
+  smallTouch,
   useUrlParameter,
   WayBack,
   Tabs,
@@ -24,7 +25,7 @@ import {
   ViewChoice,
 } from '@kubetower/ui';
 
-import { askedAs, clusterQuery, listHref, stateQuery, topicHref, type Detail, type State, type Topic } from './data';
+import { aclsQuery, askedAs, clusterQuery, groupsQuery, listHref, stateQuery, topicHref, useTabRead, type Detail, type State, type Topic } from './data';
 import { AclsView } from './AclsView';
 import { BrokerLines, Brokers, FEW, clusterLevel, plates, topicLevel } from './figures';
 import { GroupsView } from './GroupsView';
@@ -48,7 +49,7 @@ export function ClusterPage(): ReactNode {
         {/* Here for both, so that the answer does not take it from a person who has just reached it. */}
         <WayBack fallback={listHref(cluster)} />
         {d !== undefined ? (
-          <Facts detail={d} state={state} user={user} onPick={setPicked} />
+          <Facts cluster={cluster} detail={d} state={state} user={user} onPick={setPicked} />
         ) : (
           <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 text-xs text-muted">
             <h1 className={pageTitle}>{name}</h1>
@@ -68,9 +69,15 @@ export function ClusterPage(): ReactNode {
 }
 
 /** What the header says beside the way back: the cluster's drawing, its name, how it is, and as whom it is read. */
-function Facts({ detail: d, state, user, onPick }: { detail: Detail; state: UseQueryResult<State>; user: string | null; onPick: (user: string) => void }): ReactNode {
+function Facts({ cluster, detail: d, state, user, onPick }: { cluster: string; detail: Detail; state: UseQueryResult<State>; user: string | null; onPick: (user: string) => void }): ReactNode {
   const s = d.cluster;
   const level = clusterLevel(s);
+  const [tab] = useUrlParameter('tab');
+  const open = useTabRead((tab === 'acls' ? aclsQuery(cluster, s.namespace, s.name, user ?? '') : groupsQuery(cluster, s.namespace, s.name, undefined, user ?? '')).queryKey);
+  const refresh = () => {
+    void state.refetch();
+    open.again();
+  };
   const used = user === null || user === '' ? d.listener?.name : (state.data?.via.listener ?? d.users.find((u) => u.name === user)?.listener);
   return (
     <>
@@ -99,7 +106,7 @@ function Facts({ detail: d, state, user, onPick }: { detail: Detail; state: UseQ
           <UserPick users={d.users} value={user ?? ''} open={d.listener} onPick={onPick} />
         </div>
       </div>
-      <RefreshButton reading={state.isFetching} onRefresh={() => void state.refetch()} disabled={user === null} className="ml-auto" />
+      <RefreshButton reading={state.isFetching || open.reading} onRefresh={refresh} disabled={user === null} className="ml-auto" />
     </>
   );
 }
@@ -254,7 +261,7 @@ function Topics({ state, old, href }: { state: State; old: boolean; href: (topic
         onPick={setShow}
         parts={PARTS.map((q) => ({ ...q, count: counts[q.key], floor: totals.unread > 0 && (q.key === 'under' || q.key === 'offline') }))}
       />
-      <div className="flex flex-wrap items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 pointer-coarse:gap-y-3">
         <span className="flex items-center gap-2">
           <ViewChoice
             label="Topics as"
@@ -266,7 +273,7 @@ function Topics({ state, old, href }: { state: State; old: boolean; href: (topic
             onPick={draw}
           />
           {listed ? (
-            <button type="button" className={`${btnSecondary} whitespace-nowrap`} onClick={() => setSort(NEXT[order])} data-sort={order}>
+            <button type="button" className={`${btnSecondary} ${smallTouch} whitespace-nowrap`} onClick={() => setSort(NEXT[order])} data-sort={order}>
               Sort: {order}
             </button>
           ) : null}

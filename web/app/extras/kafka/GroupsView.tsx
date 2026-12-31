@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
-import { FilterBox, FilterTile, Pending, Pill, TileGrid, Windowed, btnSecondary, RefreshButton, focusRingInside, useUrlParameter } from '@kubetower/ui';
+import { FilterBox, ListHead, Pending, Pill, Windowed, btnSecondary, focusRingInside, smallTouch, useUrlParameter } from '@kubetower/ui';
 
 import { groupHref, groupsQuery, type Group, type Groups } from './data';
 import { Bar, DASH, count } from './parts';
@@ -15,7 +15,7 @@ export function GroupsView({ cluster, namespace, name, topic, user }: { cluster:
     <>
       <Stale query={query} />
       {query.data !== undefined ? (
-        <List d={query.data} href={(id) => groupHref(cluster, namespace, name, id, user)} reread={() => void query.refetch()} reading={query.isFetching} />
+        <List d={query.data} href={(id) => groupHref(cluster, namespace, name, id, user)} />
       ) : query.isError ? (
         <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (
@@ -41,7 +41,13 @@ export function showsGroup(g: Group, f: Show): boolean {
   }
 }
 
-function List({ d, href, reread, reading }: { d: Groups; href: (id: string) => string; reread: () => void; reading: boolean }): ReactNode {
+const PARTS = [
+  { key: 'behind', level: 'warn', label: 'Behind' },
+  { key: 'empty', level: 'off', label: 'No member' },
+  { key: 'unread', level: 'unknown', label: 'Not read' },
+] as const;
+
+function List({ d, href }: { d: Groups; href: (id: string) => string }): ReactNode {
   const [raw, setShow] = useUrlParameter('groups');
   const [filter, setFilter] = useUrlParameter('group');
   const [sort, setSort] = useUrlParameter('groupsort');
@@ -50,20 +56,6 @@ function List({ d, href, reread, reading }: { d: Groups; href: (id: string) => s
   const list = d.groups.filter((g) => showsGroup(g, show) && g.id.toLowerCase().includes(wanted));
   if (sort !== 'name') list.sort((a, b) => (b.lag ?? -1) - (a.lag ?? -1));
   const largest = Math.max(0, ...list.map((g) => g.lag ?? 0));
-  const tile = (f: Show, label: string, tone: 'warn' | undefined) => {
-    const n = d.groups.filter((g) => showsGroup(g, f)).length;
-    return (
-      <FilterTile
-        key={f}
-        data-filter={f}
-        count={`${d.complete ? '' : '≥ '}${String(n)}`}
-        label={label}
-        tone={n === 0 ? undefined : tone}
-        pressed={show === f}
-        onClick={() => setShow(f === 'all' || f === show ? '' : f)}
-      />
-    );
-  };
   const blind = d.groups.filter((g) => g.unseen.length > 0).length;
   const notes = (
     <Notes
@@ -78,38 +70,32 @@ function List({ d, href, reread, reading }: { d: Groups; href: (id: string) => s
       ]}
     />
   );
-  const again = (
-    <RefreshButton reading={reading} onRefresh={reread} title="Read the groups again" />
-  );
   if (d.groups.length === 0) {
     return (
       <>
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm" data-empty={d.complete ? 'none' : 'unknown'}>
-            {d.complete ? 'No consumer group.' : 'The consumer groups could not all be read.'}
-          </p>
-          {again}
-        </div>
+        <p className="text-sm" data-empty={d.complete ? 'none' : 'unknown'}>
+          {d.complete ? 'No consumer group.' : 'The consumer groups could not all be read.'}
+        </p>
         {notes}
       </>
     );
   }
   return (
     <>
-      <TileGrid density="compact" label="Filter the groups">
-        {tile('all', 'Groups', undefined)}
-        {tile('behind', 'Behind', 'warn')}
-        {tile('empty', 'No member', undefined)}
-        {d.groups.some((g) => g.unread !== undefined) ? tile('unread', 'Not read', 'warn') : null}
-      </TileGrid>
+      <ListHead
+        total={d.groups.length}
+        floor={!d.complete}
+        noun="groups"
+        one="group"
+        picked={show === 'all' ? '' : show}
+        onPick={setShow}
+        parts={PARTS.map((q) => ({ ...q, count: d.groups.filter((g) => showsGroup(g, q.key)).length }))}
+      />
       {notes}
-      <div className="flex items-center justify-between gap-2 max-sm:flex-wrap">
-        <span className="flex shrink-0 items-center gap-2">
-          <button type="button" className={`${btnSecondary} shrink-0 whitespace-nowrap`} aria-pressed={sort === 'name'} onClick={() => setSort(sort === 'name' ? '' : 'name')} data-sort="">
-            Sort: {sort === 'name' ? 'name' : 'lag'}
-          </button>
-          {again}
-        </span>
+      <div className="flex items-center justify-between gap-2 max-sm:flex-wrap pointer-coarse:gap-y-3">
+        <button type="button" className={`${btnSecondary} ${smallTouch} shrink-0 whitespace-nowrap`} aria-pressed={sort === 'name'} onClick={() => setSort(sort === 'name' ? '' : 'name')} data-sort="">
+          Sort: {sort === 'name' ? 'name' : 'lag'}
+        </button>
         <FilterBox name="group" value={filter} onChange={setFilter} label="Filter the groups by name" placeholder="Group" />
       </div>
       {list.length === 0 ? (

@@ -35,9 +35,7 @@ for (const width of [320, 390]) for (const scene of [...PAGES, 'console-kubecron
     await page.goto(`/?scene=${scene}`);
     const buttons = page.locator('main [data-refresh]');
     await expect(buttons.last()).toBeEnabled();
-    // A Kafka cluster reads itself and the view under it.
-    const own = scene.endsWith('kafka-acls') || scene.endsWith('kafka-groups') ? 2 : 1;
-    await expect(buttons).toHaveCount(own);
+    await expect(buttons).toHaveCount(1);
     expect(await sideways(page)).toBe(0);
     const button = buttons.last();
     await expect(button).toHaveText('Refresh');
