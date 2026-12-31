@@ -299,16 +299,20 @@ function DayRuns({
     body = (
       <>
         <OldAnswer query={query} />
-        <table className={`${TABLE} w-full`}>
-          <tbody>
+        {/* A phone has each run on lines of its own: its time and its status, its
+            name on the whole width, its figures. Still a table to a screen reader,
+            which the roles say: the browser forgets it with the display. */}
+        <table role="table" className={`${TABLE} w-full max-sm:@max-xl:block`}>
+          <tbody role="rowgroup" className="max-sm:@max-xl:block">
             {runs.map((r) => (
               <tr
                 key={r.id}
+                role="row"
                 data-run={r.id}
                 onClick={() => onLog(r.id)}
-                className={`${ROW} cursor-pointer last:border-b-0 hover:bg-panel-2 ${r.id === log ? 'bg-panel-2' : ''}`}
+                className={`${ROW} cursor-pointer max-sm:@max-xl:flex max-sm:@max-xl:flex-wrap max-sm:@max-xl:items-center last:border-b-0 hover:bg-panel-2 ${r.id === log ? 'bg-panel-2' : ''}`}
               >
-                <td className={`${bodyCell()} tabular-nums`}>
+                <td role="cell" className={`${bodyCell()} tabular-nums max-sm:@max-xl:h-auto`}>
                   <button
                     type="button"
                     aria-pressed={r.id === log}
@@ -323,15 +327,19 @@ function DayRuns({
                     {momentOn(r.startedAt, day)}
                   </button>
                 </td>
-                <td className={`${bodyCell()} min-w-16 whitespace-normal wrap-anywhere`}>
-                  <Link
-                    to={cronJobPagePath(cluster, r.namespace, r.cronJob)}
-                    state={back}
-                    onClick={(e) => e.stopPropagation()}
-                    className={`font-mono text-xs hover:underline ${focusRing}`}
-                  >
-                    {r.namespace}/{r.cronJob}
-                  </Link>
+                <td role="cell" className={`${bodyCell()} min-w-16 whitespace-normal wrap-anywhere max-sm:@max-xl:order-1 max-sm:@max-xl:h-auto max-sm:@max-xl:basis-full max-sm:@max-xl:pt-0 max-sm:@max-xl:pb-2 max-sm:@max-xl:pointer-coarse:min-h-11`}>
+                  {/* On a phone a finger has 44px, down over the figures: the time above is the log's.
+                      A run with no figures yet keeps that height, so that the next one's time is its own. */}
+                  <span className="relative block w-fit">
+                    <Link
+                      to={cronJobPagePath(cluster, r.namespace, r.cronJob)}
+                      state={back}
+                      onClick={(e) => e.stopPropagation()}
+                      className={`font-mono text-xs hover:underline ${focusRing} max-sm:@max-xl:pointer-coarse:after:absolute max-sm:@max-xl:pointer-coarse:after:inset-x-0 max-sm:@max-xl:pointer-coarse:after:top-0 max-sm:@max-xl:pointer-coarse:after:h-full max-sm:@max-xl:pointer-coarse:after:min-h-11 max-sm:@max-xl:pointer-coarse:after:content-['']`}
+                    >
+                      {r.namespace}/{r.cronJob}
+                    </Link>
+                  </span>
                   <span data-narrow="run" className="block text-2xs text-muted tabular-nums @xl:hidden">
                     {[
                       ...(r.durationMs === undefined ? [] : [duration(r.durationMs)]),
@@ -341,12 +349,12 @@ function DayRuns({
                     ].join(' · ')}
                   </span>
                 </td>
-                <td className={bodyCell()}>
+                <td role="cell" className={`${bodyCell()} max-sm:@max-xl:ml-auto max-sm:@max-xl:h-auto max-sm:@max-xl:pl-0`}>
                   <Pill tone={STATUS_TONE[r.status] ?? ''}>{r.status}</Pill>
                 </td>
-                <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
-                <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{r.exitCode === undefined ? '—' : `exit ${r.exitCode}`}</td>
-                <td className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`} title="Peak CPU · memory">
+                <td role="cell" className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{r.durationMs === undefined ? '—' : duration(r.durationMs)}</td>
+                <td role="cell" className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`}>{r.exitCode === undefined ? '—' : `exit ${r.exitCode}`}</td>
+                <td role="cell" className={`${bodyCell()} hidden text-muted tabular-nums @xl:table-cell`} title="Peak CPU · memory">
                   {r.maxCpuMillicores === undefined ? '' : `${r.maxCpuMillicores}m`}
                   {r.maxMemoryBytes === undefined ? '' : ` · ${bytes(r.maxMemoryBytes)}`}
                 </td>
