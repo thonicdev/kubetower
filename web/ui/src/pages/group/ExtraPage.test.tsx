@@ -7,7 +7,8 @@ import type { Extension, ExtensionState } from '../../extension';
 import { resetKeyboardStack } from '../../keyboard/stack';
 import { setKindsMemory } from '../../shell/kindsMemory';
 import { mountApp, stubFetch, type MountedApp } from '../../testing/harness';
-import { STATE_LIMIT_MS, STATE_STALE_MS } from './extraStates';
+import { STATE_STALE_MS } from './extraStates';
+import { STATE_LIMIT_MS } from './secondRead';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -403,6 +404,78 @@ describe('the page of the extras', () => {
       });
       await wait(STATE_STALE_MS + 1000);
       expect(asked).toHaveLength(5);
+    });
+
+    it('reads again five minutes after its own read a state that was there when the page opened', async () => {
+      const asked: string[] = [];
+      const one = (key: string) =>
+        extra(key, () => {
+          asked.push(key);
+          return Promise.resolve(healthy);
+        });
+      const page = await open([one('one'), one('two')]);
+      await waitFor(() => {
+        expect(fine(page)).toBe(true);
+      });
+      await act(() => app.router.navigate('/c/prod/group/favourites'));
+      await wait(4 * 60_000);
+      // Four minutes old: served as it is, and due a minute later.
+      await act(() => app.router.navigate('/c/prod/group/extra'));
+      await wait(50_000);
+      expect(asked).toEqual(['one', 'two']);
+      await wait(15_000);
+      expect(asked).toEqual(['one', 'two', 'one', 'two']);
+      await wait(STATE_STALE_MS - 30_000);
+      expect(asked).toHaveLength(4);
+      await wait(31_000);
+      expect(asked).toHaveLength(6);
+    });
+
+    it('reads alone the one state that is due, and the others at their own time', async () => {
+      const asked: string[] = [];
+      const one = (key: string) =>
+        extra(key, () => {
+          asked.push(key);
+          return Promise.resolve(healthy);
+        });
+      setKindsMemory({ showUnused: false, favourites: { prod: ['extra:one'] } });
+      await open([one('one'), one('two')], [], '/c/prod/group/favourites');
+      await waitFor(() => {
+        expect(asked).toEqual(['one']);
+      });
+      await wait(3 * 60_000);
+      await act(() => app.router.navigate('/c/prod/group/extra'));
+      await waitFor(() => {
+        expect(asked).toEqual(['one', 'two']);
+      });
+      await wait(2 * 60_000 + 1000);
+      expect(asked).toEqual(['one', 'two', 'one']);
+      await wait(3 * 60_000);
+      expect(asked).toEqual(['one', 'two', 'one', 'two']);
+    });
+
+    it('reads in one round the states that are due within a minute of each other', async () => {
+      const asked: string[] = [];
+      const one = (key: string, takes: number) =>
+        extra(key, () => {
+          asked.push(key);
+          return new Promise((done) => setTimeout(() => { done(healthy); }, takes));
+        });
+      await open([one('one', 0), one('two', 25_000)]);
+      await wait(26_000);
+      expect(asked).toEqual(['one', 'two']);
+      // The second is due 25 seconds after the first.
+      await wait(STATE_STALE_MS - 20_000);
+      // The first answers, then the second is asked.
+      await wait(10);
+      expect(asked).toEqual(['one', 'two', 'one', 'two']);
+    });
+
+    it('sets no clock where no extra has a state to give', async () => {
+      const clock = vi.spyOn(globalThis, 'setTimeout');
+      await open([extra('plain')]);
+      await wait(1000);
+      expect(clock.mock.calls.filter(([, ms]) => ms === Infinity)).toEqual([]);
     });
 
     it('says that nothing is in trouble again only once a whole round is fine', async () => {
