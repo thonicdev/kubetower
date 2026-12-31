@@ -402,8 +402,8 @@ func (p apiProfile) readOnly() api.ReadOnlyState {
 	state := p.writesRefused()
 	state.Fence, state.Detail = p.fence()
 	state.Measured = state.Fence != api.FenceUnknown
-	if len(p.s.readOnlyUnmatched) > 0 {
-		state.Unmatched = append([]string(nil), p.s.readOnlyUnmatched...)
+	if p.s.readOnlyUnmatched != nil {
+		state.Unmatched = p.s.readOnlyUnmatched()
 	}
 	return state
 }
@@ -471,10 +471,11 @@ func (c apiClusters) Resolve(name string) (string, bool) { return c.s.clusters.R
 // when a release secret will not decode - the thing is there and this process
 // could not make sense of it.
 //
-// Not retryable, and that is a statement about this process rather than about
-// the file. The survey and every client were built from one merge at startup, so
-// a kubeconfig fixed now is not picked up until the console is restarted, and a
-// retry button would return the identical answer.
+// Not retryable: the manager reads the files again as they change, so a file
+// repaired shows its clusters without a press.
+//
+// The path and why, one file per line, in words that quote nothing of the file
+// (cluster.KubeconfigFile.Why). The log has the parser's own.
 func kubeconfigUnreadable(survey cluster.KubeconfigSurvey) *api.Failure {
 	var bad []cluster.KubeconfigFile
 	for _, file := range survey.Files {
@@ -489,19 +490,40 @@ func kubeconfigUnreadable(survey cluster.KubeconfigSurvey) *api.Failure {
 	// The path, always, because "a kubeconfig failed to parse" is not actionable
 	// when KUBECONFIG names three files.
 	paths := make([]string, 0, len(bad))
-	details := make([]string, 0, len(bad))
 	for _, file := range bad {
-		paths = append(paths, file.Path)
-		details = append(details, file.Path+": "+firstLine(file.Problem))
+		paths = append(paths, file.Path+": "+file.Why())
 	}
+	return api.Fail(api.StateUnreadable, api.CodeUndecodable, "The kubeconfig could not be read.").
+		Detailed(strings.Join(paths, "\n"))
+}
 
-	message := fmt.Sprintf(
-		"%s could not be read, so this console has no clusters to offer. The start-up log names every kubeconfig file this process read, and /kt-healthz reports the same fact. A file fixed now is picked up when the console restarts.",
-		strings.Join(paths, " and "))
+// kubeconfigNow is the kubeconfig files as the manager holds them, each with
+// whether it reads now. The startup survey is the fallback where the manager
+// holds no file.
+func (s *Server) kubeconfigNow() cluster.KubeconfigSurvey {
+	if s.clusters != nil && len(s.clusters.Kubeconfig()) > 0 {
+		return s.clusters.Survey()
+	}
+	return s.setup.Kubeconfig
+}
 
-	return api.Fail(api.StateUnreadable, api.CodeUndecodable, message).
-		Within(api.Scope{Resource: "clusters"}).
-		Detailed(strings.Join(details, "; "))
+// WhyNone tells a console with no kubeconfig file from one whose files name no
+// context. The files are in the detail, one per line.
+func (c apiClusters) WhyNone() *api.Reason {
+	survey := c.s.kubeconfigNow()
+	if len(survey.Files) == 0 {
+		return nil
+	}
+	if read := survey.Read(); len(read) > 0 {
+		why := api.Because(api.CodeEmptyScope, "The kubeconfig has no context.").WithDetail(strings.Join(read, "\n"))
+		return &why
+	}
+	paths := make([]string, 0, len(survey.Files))
+	for _, file := range survey.Files {
+		paths = append(paths, file.Path)
+	}
+	why := api.Because(api.CodeNoKubeconfig, "There is no kubeconfig.").WithDetail(strings.Join(paths, "\n"))
+	return &why
 }
 
 func (c apiClusters) List(ctx context.Context) ([]api.Cluster, *api.Failure) {
@@ -531,7 +553,7 @@ func (c apiClusters) List(ctx context.Context) ([]api.Cluster, *api.Failure) {
 	// replace four working clusters with an error page. Named rather than
 	// silently narrowed.
 	if len(contexts) == 0 {
-		if fail := kubeconfigUnreadable(s.setup.Kubeconfig); fail != nil {
+		if fail := kubeconfigUnreadable(s.kubeconfigNow()); fail != nil {
 			return nil, fail
 		}
 	}
@@ -616,7 +638,7 @@ func (c apiClusters) Probe(ctx context.Context, name string) (api.Cluster, *api.
 	// it is read now rather than at the next tick of Manager.Watch. A file that
 	// does not parse keeps the previous one, and the probe answers from it.
 	if s.clusters != nil {
-		if _, err := s.clusters.ReloadIfChanged(); err != nil {
+		if changed, err := s.clusters.ReloadIfChanged(); err != nil && !changed {
 			log.Printf("[kubetower] kubeconfig changed and could not be read, the previous one stays: %v", err)
 		}
 	}
@@ -1255,10 +1277,7 @@ func (a apiSettings) Settings() api.Settings {
 // the manager kept beside its unreadable row. The startup survey is the
 // fallback where the manager holds no files.
 func (a apiSettings) KubeconfigContexts() []api.KubeconfigContext {
-	survey := a.s.setup.Kubeconfig
-	if a.s.clusters != nil && len(a.s.clusters.Kubeconfig()) > 0 {
-		survey = a.s.clusters.Survey()
-	}
+	survey := a.s.kubeconfigNow()
 	out := make([]api.KubeconfigContext, 0, len(survey.Contexts))
 	for _, c := range survey.Contexts {
 		out = append(out, api.KubeconfigContext{

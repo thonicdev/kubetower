@@ -338,7 +338,7 @@ export interface Clock {
   span: Span;
   onSpan: (next: Span) => void;
   /** A press on the chart began or ended. */
-  onHold?: (on: boolean) => void;
+  onHold?: (on: boolean, by: 'press' | 'key') => void;
 }
 
 /** The part of time looked at, forgotten once what it was taken over changes. */

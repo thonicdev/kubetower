@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { sideways } from './sideways';
 
 /* -------------------------------------------------------------------------- */
@@ -551,6 +551,137 @@ for (const scene of ['extra-events', 'extra-events-nodes']) {
   }
 }
 
+/* Scrolled to the chart: the browser held the page by a change that went to
+   another place, and a page that got shorter brought the chart down. */
+test.describe('scrolled to the chart, it stays under what holds it', () => {
+  test.use({ hasTouch: true });
+  for (const by of ['the mouse', 'a finger'] as const) {
+    test(`${by}, at 390px`, async ({ page }) => {
+      await page.setViewportSize({ width: 390, height: 900 });
+      await page.goto('/?scene=console-extra-events-nodes');
+      const handle = page.getByRole('slider', { name: 'Time: to' });
+      await handle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+      const brush = page.locator('[data-brush]');
+      const top = () => brush.evaluate((el) => Math.round(el.getBoundingClientRect().top));
+      const box = await handle.boundingBox();
+      const strip = await brush.locator('> div').first().boundingBox();
+      if (box === null || strip === null) throw new Error('no chart');
+      const before = await top();
+      const from = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      const cdp = await page.context().newCDPSession(page);
+      const finger = (type: 'touchStart' | 'touchMove' | 'touchEnd', x?: number) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: x === undefined ? [] : [{ x, y }] });
+      if (by === 'a finger') await finger('touchStart', from);
+      else {
+        await page.mouse.move(from, y);
+        await page.mouse.down();
+      }
+      const tops = new Set<number>();
+      for (let i = 1; i <= 20; i++) {
+        const x = from + ((strip.x + 1 - from) * i) / 20;
+        await (by === 'a finger' ? finger('touchMove', x) : page.mouse.move(x, y));
+        tops.add(await top());
+      }
+      // Few events are left: it did move.
+      expect(Number((await brush.getAttribute('data-brush'))?.split('-')[1])).toBeLessThan(3);
+      expect([...tops]).toEqual([before]);
+      await (by === 'a finger' ? finger('touchEnd') : page.mouse.up());
+    });
+  }
+});
+
+/* What the page keeps on the panel of the changes and on what is under it. */
+const kept = (page: Page) =>
+  page.locator('[data-events]').evaluate((all) =>
+    [all.querySelector<HTMLElement>('[data-correlations]'), all.querySelector<HTMLElement>('[data-timeline]')?.parentElement].map((el) => [el?.style.height, el?.style.minHeight, el?.style.getPropertyValue('overflow-anchor')].join('')),
+  );
+
+/* A press takes the keyboard from a handle: the height a key had kept stayed on
+   the panel, with nothing in it. */
+for (const width of [320, 390]) {
+  test(`a key, then a press on the chart, leave no empty room, at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-events-nodes');
+    const handle = page.getByRole('slider', { name: 'Time: from' });
+    await handle.focus();
+    await handle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+    const height = () => page.locator('[data-correlations]').evaluate((el) => el.getBoundingClientRect().height);
+    const whole = await height();
+    for (let i = 0; i < 38 && (await height()) <= whole; i++) await page.keyboard.press('ArrowRight');
+    expect(await height()).toBeGreaterThan(whole);
+    const strip = await page.locator('[data-brush] > div').first().boundingBox();
+    if (strip === null) throw new Error('no chart');
+    await page.mouse.click(strip.x + 1, strip.y + 10);
+    await expect(page.locator('[data-brush]')).toHaveAttribute('data-brush', /^0-/);
+    expect(await height()).toBe(whole);
+    expect(await kept(page)).toEqual(['', '']);
+  });
+}
+
+/* At the top of the page nothing above can be scrolled back, and the browser holds nothing by itself. */
+for (const width of [320, 390]) {
+  test(`the chart stays still under the keys from the top of the page, at ${String(width)}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto('/?scene=console-extra-events-nodes');
+    await page.waitForSelector('[data-brush]');
+    // The three panels stand at one distance from each other, held or not.
+    const [changes, line, causes] = await Promise.all(['[data-correlations]', '[data-timeline]', 'section[aria-label="Causes"]'].map((at) => page.locator(at).evaluate((el) => el.getBoundingClientRect().toJSON() as { top: number; bottom: number })));
+    if (changes === undefined || line === undefined || causes === undefined) throw new Error('a panel is missing');
+    expect(Math.round(causes.top - line.bottom)).toBe(Math.round(line.top - changes.bottom));
+    const top = () => page.locator('[data-brush]').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+    for (const [name, there] of [['Time: to', 'ArrowLeft'], ['Time: from', 'ArrowRight']] as const) {
+      await page.locator('#page').evaluate((el) => el.scrollTo(0, 0));
+      const handle = page.getByRole('slider', { name });
+      await handle.evaluate((el) => el.focus({ preventScroll: true }));
+      const before = await top();
+      const tops = new Set<number>();
+      for (let i = 0; i < 39; i++) {
+        await page.keyboard.press(there);
+        tops.add(await top());
+      }
+      expect([...tops], name).toEqual([before]);
+      await page.keyboard.press(there === 'ArrowLeft' ? 'End' : 'Home');
+      await handle.blur();
+    }
+  });
+}
+
+/* A key may bring longer lines into the panel, or take them away: neither moves
+   the chart between two presses, nor do the rows under it that leave the page,
+   and the handle left, the panel has its height. */
+for (const scene of ['extra-events', 'extra-events-nodes', 'extra-events-long', 'console-extra-events-nodes']) {
+  for (const width of [320, 390]) {
+    test(`the chart stays still under the keys in ${scene}, at ${String(width)}px`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.goto(`/?scene=${scene}`);
+      await page.waitForSelector('[data-brush]');
+      const top = () => page.locator('[data-brush]').evaluate((el) => Math.round(el.getBoundingClientRect().top));
+      const height = () => page.locator('[data-correlations]').evaluate((el) => el.getBoundingClientRect().height);
+      const whole = await height();
+      for (const [name, there, back] of [['Time: to', 'ArrowLeft', 'End'], ['Time: from', 'ArrowRight', 'Home']] as const) {
+        const handle = page.getByRole('slider', { name });
+        await handle.focus();
+        await handle.evaluate((el) => el.scrollIntoView({ block: 'center' }));
+        const before = await top();
+        const tops: number[] = [];
+        const heights = [await height()];
+        for (let i = 0; i < 39; i++) {
+          await page.keyboard.press(there);
+          tops.push(await top());
+          heights.push(await height());
+        }
+        await page.keyboard.press(back);
+        tops.push(await top());
+        expect([...new Set(tops)], name).toEqual([before]);
+        expect(heights, `${name}, the panel only grows`).toEqual([...heights].sort((a, b) => a - b));
+        await handle.blur();
+        expect(await height(), `${name}, left`).toBe(whole);
+        expect(await kept(page), `${name}, left`).toEqual(['', '']);
+      }
+    });
+  }
+}
+
 /* Let go, the panel of the changes grows for the lines a part of the time brings
    first: held to its height, it cut the last of them. */
 for (const width of [320, 390]) {
@@ -561,6 +692,7 @@ for (const width of [320, 390]) {
     const cut = () =>
       page.locator('[data-correlations]').evaluate((panel) => {
         const more = panel.querySelector('[data-correlations-more]');
+        if (more !== null && more.getBoundingClientRect().bottom > panel.getBoundingClientRect().bottom + 1) return ['the rest'];
         const end = (more ?? panel).getBoundingClientRect()[more === null ? 'bottom' : 'top'];
         return [...panel.querySelectorAll('[data-correlation]')].map((line) => Math.trunc(line.getBoundingClientRect().bottom - end)).filter((past) => past > 0);
       });

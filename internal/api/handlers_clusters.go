@@ -19,6 +19,12 @@ func (a *API) listClusters(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	items, f := a.deps.Clusters.List(r.Context())
+	if f == nil && len(items) == 0 {
+		if why := a.deps.Clusters.WhyNone(); why != nil {
+			writeOK(w, NothingBecause[Cluster](*why))
+			return
+		}
+	}
 	writeOK(w, listOf(items, f))
 }
 
