@@ -494,11 +494,20 @@ describe('a second read that never comes', () => {
     total: 1,
   });
   const securityWith = (high: number) => ({ '/x/prod/security/': { status: 200, body: overview(high) }, '/x/prod/security/cluster': never });
-  const argoWith = (of: Partial<Application>) => ({
-    '/x/prod/argocd/settings': { status: 200, body: { tool: 'argocd' } },
+  const argoWith = (of: Partial<Application>, tool = 'argocd') => ({
+    '/x/prod/argocd/settings': { status: 200, body: { tool } },
     '/x/prod/argocd/': { status: 200, body: { applications: [app(of)], complete: true } },
     '/x/prod/argocd/report': never,
   });
+  /** Once `begun` says that a read is under way, lets `ms` go by. */
+  const pass = (ms: number, begun: () => boolean) => async () => {
+    await waitFor(() => {
+      expect(begun()).toBe(true);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(ms);
+    });
+  };
   it.each([
     ['Security Center', securityExtra, securityWith(3), '3 high'],
     ['Security Center, in good health', securityExtra, securityWith(0), 'Cluster reports not read'],
@@ -507,16 +516,52 @@ describe('a second read that never comes', () => {
   ])('keeps what the first one said: %s', async (_, one, replies, said) => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     asked = false;
-    const page = await pageBeside(one, replies, async () => {
-      await waitFor(() => {
-        expect(asked).toBe(true);
-      });
-      await act(async () => {
-        await vi.advanceTimersByTimeAsync(30_000);
-      });
-    });
+    const page = await pageBeside(one, replies, pass(30_000, () => asked));
     expect(page.said).toContain(said);
     expect(page.fine).toBe(false);
+  });
+
+  it.each([
+    ['late', never, { sync: 'OutOfSync' }, '1 out of sync'],
+    ['late, Argo CD in good health', never, {}, 'Flux not read'],
+    ['failing', { status: 500, body: {} }, { sync: 'OutOfSync' }, '1 out of sync'],
+    ['refused', { status: 403, body: { code: 'list_forbidden', message: 'no' } }, { sync: 'OutOfSync' }, '1 out of sync'],
+    ['refused, Argo CD in good health', { status: 403, body: { code: 'list_forbidden', message: 'no' } }, {}, 'Flux not read'],
+  ] as const)('keeps what Argo CD said beside a Flux that is %s', async (_, flux, of, said) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    asked = false;
+    const page = await pageBeside(argocdExtra, { ...argoWith(of, 'auto'), '/x/prod/argocd/flux': flux }, pass(30_000, () => asked));
+    expect(page.said).toContain(said);
+    expect(page.fine).toBe(false);
+  });
+
+  it('does not speak of a Flux that is not installed', async () => {
+    const page = await pageBeside(argocdExtra, {
+      ...argoWith({}, 'auto'),
+      '/x/prod/argocd/flux': { status: 200, body: { objects: [], complete: true, absent: 'kind_unknown', message: 'none' } },
+      '/x/prod/argocd/report': { status: 200, body: { setFailing: 0, areas: [] } },
+    });
+    expect(page.said).toContain('1 synced');
+    expect(page.fine).toBe(true);
+  });
+
+  it.each([
+    ['Security Center', securityExtra, securityWith(3), '/x/prod/security/', '3 high'],
+    ['Delivery Center', argocdExtra, argoWith({ sync: 'OutOfSync' }), '/x/prod/argocd/', '1 out of sync'],
+  ] as const)('counts the time the first one took: %s', async (_, one, replies, first, said) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    asked = false;
+    let begun = false;
+    const slow = {
+      ...(replies as Record<string, { status: number; body: unknown }>)[first],
+      get after() {
+        begun = true;
+        return new Promise<void>((done) => setTimeout(done, 5_000));
+      },
+    };
+    const page = await pageBeside(one, { ...replies, [first]: slow }, pass(31_000, () => begun));
+    expect(asked).toBe(true);
+    expect(page.said).toContain(said);
   });
 });
 

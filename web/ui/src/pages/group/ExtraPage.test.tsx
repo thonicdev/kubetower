@@ -454,6 +454,30 @@ describe('the page of the extras', () => {
       expect(asked).toEqual(['one', 'two', 'one', 'two']);
     });
 
+    it('reads in one round the states that are due within a minute of each other', async () => {
+      const asked: string[] = [];
+      const one = (key: string, takes: number) =>
+        extra(key, () => {
+          asked.push(key);
+          return new Promise((done) => setTimeout(() => { done(healthy); }, takes));
+        });
+      await open([one('one', 0), one('two', 25_000)]);
+      await wait(26_000);
+      expect(asked).toEqual(['one', 'two']);
+      // The second is due 25 seconds after the first.
+      await wait(STATE_STALE_MS - 20_000);
+      // The first answers, then the second is asked.
+      await wait(10);
+      expect(asked).toEqual(['one', 'two', 'one', 'two']);
+    });
+
+    it('sets no clock where no extra has a state to give', async () => {
+      const clock = vi.spyOn(globalThis, 'setTimeout');
+      await open([extra('plain')]);
+      await wait(1000);
+      expect(clock.mock.calls.filter(([, ms]) => ms === Infinity)).toEqual([]);
+    });
+
     it('says that nothing is in trouble again only once a whole round is fine', async () => {
       const { page, answer } = await twice([down, healthy], [healthy, healthy]);
       await wait(STATE_STALE_MS + 1000);

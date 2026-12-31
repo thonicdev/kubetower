@@ -1,7 +1,7 @@
 import { ApiError, graver, secondRead, summaryOf, type ExtensionState, type Level, type ListPart } from '@kubetower/ui';
 
 import { getDelivery, type Refusal } from './data';
-import { getFlux, type FluxObject } from './flux';
+import { getFlux, type Flux, type FluxObject } from './flux';
 import { getReport, type ReportAnswer } from './report';
 import { DEFAULT_SETTINGS, getSettings } from './settings';
 import { troublesOf } from './troubles';
@@ -25,17 +25,26 @@ export async function home(cluster: string, signal: AbortSignal): Promise<Extens
     const apps = list.state === 'ok' ? list.items : [];
     engines.push({ absent: refusal === 'kind_unknown', wrong: apps.flatMap(troublesOf), total: apps.length, floor: incomplete !== undefined || list.state === 'unreadable' });
   }
+  // What Argo CD said stands where Flux is refused, fails or is late.
+  let unread: ExtensionState | undefined;
   if (tool !== 'argocd') {
-    const { list, cut, refusal } = await getFlux(cluster, signal);
-    refuse(refusal, list);
-    const objects = list.state === 'ok' ? list.items : [];
-    engines.push({ absent: refusal === 'kind_unknown', wrong: objects.flatMap(wrongOfFlux), total: objects.length, floor: cut === true });
+    const alone = engines[0]?.absent !== false;
+    const read = async (own: AbortSignal) => engineOfFlux(await getFlux(cluster, own));
+    const flux = alone ? await read(signal) : await secondRead(read, since, signal);
+    if (flux === undefined) unread = { level: 'unknown', text: 'Flux not read' };
+    else engines.push(flux);
   }
-  const state = stateOf(engines);
+  const state = graver(stateOf(engines), unread);
   // The ApplicationSets are in the report alone, which lists the cluster again:
   // it is asked for only where the rest is not in red already.
   if (tool === 'flux' || engines[0]?.absent === true || state.level === 'bad') return state;
   return graver(state, stateOfReport(await secondRead((own) => getReport(cluster, own), since, signal)));
+}
+
+function engineOfFlux({ list, cut, refusal }: Flux): Engine {
+  refuse(refusal, list);
+  const objects = list.state === 'ok' ? list.items : [];
+  return { absent: refusal === 'kind_unknown', wrong: objects.flatMap(wrongOfFlux), total: objects.length, floor: cut === true };
 }
 
 /** What the report adds to the Applications, or nothing. */
