@@ -706,6 +706,13 @@ const ADJUST_NAMESPACE: AdjustPage = {
   namespaceCards: null,
 };
 
+const ENDS = ['', '-preprod-eu-west-3', '-canary', '-staging', '-loadtest-2026', '-batch-of-every-customer-notification', '-eu', '-us-east-1'];
+const MANY_CARDS: AdjustPage = { ...ADJUST_PAGE, namespaceCards: [
+  ...(ADJUST_PAGE.namespaceCards ?? []),
+  { name: 'batch', pods: 5, workloads: 3, findings: 0, measured: true, band: 'norequests', worst: '', cpuRatio: 'none set', memRatio: 'none set', cpuRequest: '0m', cpuUsed: '120m', memRequest: '0 KiB', memUsed: '310 MiB', coverage: '4 of 5 containers reported usage', cpuIdle: '', memIdle: '' },
+  ...ENDS.slice(1).flatMap((end) => (ADJUST_PAGE.namespaceCards ?? []).map((c) => ({ ...c, name: c.name + end }))),
+] };
+
 export const KUBEADJUST_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('kubeadjust')]: ADJUST_PAGE,
   [`${base('kubeadjust')}?ns=shop`]: ADJUST_NAMESPACE,
@@ -1956,6 +1963,8 @@ export const EXTRA_SCENES = {
       } satisfies Board & { cronJobs: CronJob[] },
     },
   },
+  // The same with thirty-two namespaces, some of them with long names.
+  'extra-kubeadjust-many': { key: 'kubeadjust', answers: { ...KUBEADJUST_ANSWERS, [base('kubeadjust')]: MANY_CARDS } },
   'extra-kubeadjust': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS },
   'extra-kubeadjust-no-prometheus': { key: 'kubeadjust', answers: { ...KUBEADJUST_ANSWERS, [base('kubeadjust')]: { ...ADJUST_PAGE, window: 'no-prometheus' } } },
   'extra-kubeadjust-namespace': { key: 'kubeadjust', answers: KUBEADJUST_ANSWERS, at: 'x/kubeadjust?ns=shop' },

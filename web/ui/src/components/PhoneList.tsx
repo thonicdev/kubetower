@@ -1,0 +1,144 @@
+import { useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+
+import { useMedia } from './useWindowFacts';
+
+const ROW = '[data-row-key]';
+const CONTROL = 'a[href], button, input, select, textarea, summary, [tabindex]';
+const nameOf = (e: Element): string => e.getAttribute('aria-label') ?? e.textContent;
+
+/** The row of `list` that took the place of the one `old` was in, by the key the page gave to both. */
+function rowFor(list: HTMLElement | null, old: Element | null): HTMLElement | undefined {
+  const key = old?.closest(ROW)?.getAttribute('data-row-key');
+  return key == null ? undefined : [...(list?.querySelectorAll<HTMLElement>(ROW) ?? [])].find((e) => e.getAttribute('data-row-key') === key);
+}
+
+/** The same control of that row, else its first: the keyboard stays on the row. */
+function controlFor(list: HTMLElement | null, old: Element): HTMLElement | undefined {
+  const controls = [...(rowFor(list, old)?.querySelectorAll<HTMLElement>(CONTROL) ?? [])];
+  return controls.find((e) => e.tagName === old.tagName && nameOf(e) === nameOf(old)) ?? controls[0];
+}
+
+/** The row being read: the focused one where it is in sight, else the one at the middle of the window once the list starts above it. */
+function rowRead(list: HTMLElement): Element | null {
+  const held = document.activeElement?.closest(ROW);
+  const box = held?.getBoundingClientRect();
+  if (held != null && box !== undefined && list.contains(held) && box.bottom > 0 && box.top < window.innerHeight) return held;
+  const { top, left, width } = list.getBoundingClientRect();
+  if (top >= 0) return null;
+  for (let y = window.innerHeight / 2; y < window.innerHeight; y += 16) {
+    const row = document.elementFromPoint(left + width / 2, y)?.closest(ROW);
+    if (row != null && list.contains(row)) return row;
+  }
+  return null;
+}
+
+/** How long the page has to stand still before the row being read is noted. */
+const STILL_MS = 100;
+
+/**
+ * Whether the window is a phone's, where a table of several columns has no
+ * room: `sm` starts at 640. A phone that is turned swaps the one for the other:
+ * the row being read and the focus are found again in what took its place.
+ * `list` is around both, and each row in it has a `data-row-key` of its own,
+ * the same in the table and in the list.
+ */
+export function usePhone(list: RefObject<HTMLElement | null>): boolean {
+  const phone = useMedia('(max-width: 639.98px)');
+  // The elements themselves: taken out of the page, they still say which they were.
+  const held = useRef<Element | null>(null);
+  const read = useRef<Element | null>(null);
+  useLayoutEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Noted before the phone is turned: once it is, the former rows have another height.
+    const later = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        read.current = list.current === null ? null : rowRead(list.current);
+      }, STILL_MS);
+    };
+    const entered = (e: FocusEvent): void => {
+      held.current = e.target instanceof Element && list.current?.contains(e.target) === true ? e.target : null;
+      later();
+    };
+    // Left by the person, and not because it was taken out of the page: let go.
+    const left = (e: FocusEvent): void => {
+      const from = e.target;
+      queueMicrotask(() => {
+        if (from === held.current && from instanceof Element && from.isConnected && from !== document.activeElement) held.current = null;
+      });
+    };
+    window.addEventListener('scroll', later, { capture: true, passive: true });
+    window.addEventListener('focusin', entered);
+    window.addEventListener('focusout', left);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('scroll', later, true);
+      window.removeEventListener('focusin', entered);
+      window.removeEventListener('focusout', left);
+    };
+  }, [list]);
+  useLayoutEffect(() => {
+    const was = held.current;
+    if (was !== null && !was.isConnected) {
+      held.current = null;
+      controlFor(list.current, was)?.focus({ preventScroll: true });
+    }
+    const row = read.current?.isConnected === false ? rowFor(list.current, read.current) : undefined;
+    if (row === undefined) return;
+    read.current = row;
+    const { top, bottom } = row.getBoundingClientRect();
+    // In sight, it does not move; in part, no more than it takes.
+    row.scrollIntoView({ block: bottom > 0 && top < window.innerHeight ? 'nearest' : 'center' });
+  }, [phone, list]);
+  return phone;
+}
+
+/**
+ * What a table becomes on a phone: one entry per row of it, on the full width,
+ * so nothing is read by scrolling sideways. One look for every page: a table
+ * is drawn, or this, never both (`usePhone`).
+ *
+ * `bare` is for a list inside a card, which has the frame already.
+ */
+export function PhoneList({ label, bare = false, children }: { label: string; bare?: boolean; children: ReactNode }): ReactNode {
+  return (
+    <ul aria-label={label} data-phone-list="" className={`flex flex-col divide-y ${bare ? 'divide-line/60' : 'divide-line rounded-lg border border-line bg-panel'}`}>
+      {children}
+    </ul>
+  );
+}
+
+export interface PhoneRowProps {
+  /** Its own in the list, and the same as its table row's `data-row-key`. */
+  rowKey: string;
+  /** What the row is: whole, on as many lines as it takes. */
+  name: ReactNode;
+  /** Its state or its count, at the right of the name. */
+  end?: ReactNode;
+  /** The other values, each child a line. */
+  children?: ReactNode;
+  /** In a card, whose own padding is the row's. */
+  bare?: boolean;
+  [data: `data-${string}`]: string | undefined;
+}
+
+/** The name's link takes a finger over 44px, past its text and unseen, on every line of it. */
+const NAME_TOUCH =
+  "pointer-coarse:[&_a]:relative pointer-coarse:[&_a]:inline-block pointer-coarse:[&_a]:max-w-full pointer-coarse:[&_a]:after:absolute pointer-coarse:[&_a]:after:top-1/2 pointer-coarse:[&_a]:after:left-1/2 pointer-coarse:[&_a]:after:h-full pointer-coarse:[&_a]:after:min-h-11 pointer-coarse:[&_a]:after:w-[calc(100%+1rem)] pointer-coarse:[&_a]:after:min-w-11 pointer-coarse:[&_a]:after:-translate-1/2 pointer-coarse:[&_a]:after:content-['']"; // style-allow: the name's own width and 8px on each side, which no step says
+
+/** A control under the name is over that area, and keeps its own press. */
+const UNDER_TOUCH = 'pointer-coarse:[&_:where(a,button,input,select,textarea):not(.absolute,.sr-only)]:relative';
+
+export function PhoneRow({ rowKey, name, end, children, bare = false, ...data }: PhoneRowProps): ReactNode {
+  return (
+    <li {...data} data-row-key={rowKey} className={`flex min-w-0 flex-col gap-1 py-2 text-xs wrap-anywhere ${UNDER_TOUCH} ${bare ? '' : 'px-3'}`}>
+      <div className="flex items-start justify-between gap-3">
+        <span className={`min-w-0 text-sm ${NAME_TOUCH}`} data-name="">
+          {name}
+        </span>
+        {end === undefined || end === null ? null : <span className="flex shrink-0 items-center gap-2 pt-0.5">{end}</span>}
+      </div>
+      {children}
+    </li>
+  );
+}
