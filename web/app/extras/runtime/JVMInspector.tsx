@@ -331,6 +331,14 @@ function Body({
 
 const podId = (pod: Pod) => `${pod.namespace}/${pod.name}`;
 
+/** A group's name where it is heard alone: two namespaces may each have the same workload. */
+const groupName = (g: Group) => (g.sub === '' ? g.title : `${g.title}, ${g.sub}`);
+
+/** With a text so large that the list is under 12rem wide, the risk goes under
+ *  the pod's name, on as many lines as it takes. At 320px and the usual size it is 14rem. */
+const LARGE_TEXT =
+  '@max-[12rem]:[&_:has(>[data-name],>[data-jvm-open])]:flex-wrap @max-[12rem]:[&_[data-name]+span]:max-w-full @max-[12rem]:[&_[data-pill]]:whitespace-normal @max-[12rem]:[&_:has(>[data-image-line])]:pt-4 @max-[12rem]:[&_[data-image-end]]:mr-0'; // style-allow: between the list's 14rem at 320px and its 7rem with the text twice as large, no step
+
 /** The same groups on a phone: each with its worst risk, and one entry per Java container. */
 function GroupList({
   cluster,
@@ -347,22 +355,25 @@ function GroupList({
   onOpen: (pod: string) => void;
 }): ReactNode {
   return (
-    <div className="flex flex-col divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel">
+    <div className={`flex flex-col divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel ${LARGE_TEXT}`}>
       {groups.map((g) => (
-        <section key={g.key} data-jvm-group={g.key} aria-label={g.title}>
-          <h3 className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-panel-2 px-3 py-1.5 text-xs font-semibold">
+        <section key={g.key} data-jvm-group={g.key} aria-label={groupName(g)}>
+          <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-panel-2 px-3 py-1.5 text-xs font-semibold">
             <span className="min-w-0 wrap-anywhere">{g.title}</span>
             {g.sub === '' ? null : <span className="font-normal wrap-anywhere text-muted">{g.sub}</span>}
             <span className="font-normal whitespace-nowrap text-muted">
               {g.pods.length} {g.pods.length === 1 ? 'pod' : 'pods'}
             </span>
-            <span className="ml-auto">
-              <Pill tone={riskTone(g.worst)} neutral="muted">
-                {TILES.find((t) => t.key === g.worst)?.label ?? g.worst}
-              </Pill>
+            {/* On the panel's own surface, as in the table: on the heading's, its text is under 4.5:1. */}
+            <span className="ml-auto max-w-full">
+              <span className="inline-block max-w-full overflow-hidden rounded-full bg-panel *:block">
+                <Pill tone={riskTone(g.worst)} neutral="muted">
+                  {TILES.find((t) => t.key === g.worst)?.label ?? g.worst}
+                </Pill>
+              </span>
             </span>
-          </h3>
-          <PhoneList label={`Java containers of ${g.title}`} bare>
+          </h2>
+          <PhoneList label={`Java containers of ${groupName(g)}`} bare>
             {g.shownPods.flatMap((pod) =>
               pod.containers.map((c) => (
                 <PhoneRow
@@ -383,6 +394,7 @@ function GroupList({
                     <span className="flex min-w-0 flex-wrap gap-x-2">
                       <span className="min-w-0 wrap-anywhere text-muted">{ownerOrNamespace(pod, grouping)}</span>
                       <span className="min-w-0 wrap-anywhere">{c.name}</span>
+                      <Notes c={c} />
                     </span>
                     <button
                       type="button"
@@ -396,8 +408,10 @@ function GroupList({
                     </button>
                   </span>
                   {/* The copy never stands under JVM: 64px are the button, its area and the copy's.
-                      Its area is over the memory's bar, which takes no press. */}
-                  <div className="[&_[data-image-end]]:relative [&_[data-image-end]]:z-1 [&_[data-image-end]]:mr-16">
+                      Its area is over the memory's bar, which takes no press. Where a version has no room
+                      beside the two, they go under it, and it stays whole. With a large text
+                      the line has no 64px to give: the image is lower instead (`LARGE_TEXT`). */}
+                  <div className="[&_[data-image-end]]:relative [&_[data-image-end]]:z-1 [&_[data-image-end]]:mr-16 [&_[data-image-end]]:flex-wrap">
                     <ImageLine image={c.image} of={c.name} inRow />
                   </div>
                   <div className="pt-1">
@@ -420,20 +434,22 @@ function ownerOrNamespace(pod: Pod, grouping: Grouping): string {
   return owner === null ? 'no owner' : `${owner.kind} ${owner.name}`;
 }
 
-/** A container's risk and how many notes go with it. */
 function RiskPill({ c }: { c: Container }): ReactNode {
   if (c.risk === null) return null;
   return (
-    <>
-      <Pill tone={riskTone(c.risk.level)} neutral="muted" title={c.risk.sentence}>
-        {c.risk.percent === null ? riskWord(c.risk) : `${riskWord(c.risk)} · ${String(c.risk.percent)} %`}
-      </Pill>
-      {c.notes.length === 0 ? null : (
-        <span data-jvm-notes="" className="ml-1 cursor-help text-muted underline decoration-dotted" title={c.notes.join('\n')}>
-          {c.notes.length === 1 ? 'note' : `${String(c.notes.length)} notes`}
-        </span>
-      )}
-    </>
+    <Pill tone={riskTone(c.risk.level)} neutral="muted" title={c.risk.sentence}>
+      {c.risk.percent === null ? riskWord(c.risk) : `${riskWord(c.risk)} · ${String(c.risk.percent)} %`}
+    </Pill>
+  );
+}
+
+/** How many notes go with a container's risk. */
+function Notes({ c, className = '' }: { c: Container; className?: string }): ReactNode {
+  if (c.risk === null || c.notes.length === 0) return null;
+  return (
+    <span data-jvm-notes="" className={`cursor-help whitespace-nowrap text-muted underline decoration-dotted ${className}`} title={c.notes.join('\n')}>
+      {c.notes.length === 1 ? 'note' : `${String(c.notes.length)} notes`}
+    </span>
   );
 }
 
@@ -751,6 +767,7 @@ function Row({
       </td>
       <td className={`${bodyCell(true)} wrap align-top text-xs`}>
         <RiskPill c={c} />
+        <Notes c={c} className="ml-1" />
       </td>
       <td className={`${bodyCell(true)} ${ROOM} wrap align-top text-xs`}>
         <span className="flex flex-wrap gap-1">

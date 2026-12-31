@@ -174,13 +174,18 @@ function VersionBadge({ parts }: { parts: ImageParts }): ReactNode {
   );
 }
 
+/** Under a finger, the version's tip in a row: the copy's own size and area, and 24px between the two. */
+const TIP_IN_ROW =
+  'pointer-coarse:[&_[data-detail-tip]]:mr-6 pointer-coarse:[&_[data-detail-tip]_button]:min-w-5 pointer-coarse:[&_[data-detail-tip]_button]:after:-inset-[13px]'; // style-allow: 12px past a 20px button bordered 1px, as the copy's own (COARSE_IN_ROW)
+
 /**
  * A container's image on a line of its own (#136), the repository readable:
  * `repository:version ⧉` on one line where it fits. Where it does not, the
  * version and the copy wrap under it as one group, and the repository keeps
  * the whole line, cut in its middle only if it is still too long. The whole
  * reference is the line's hover, and the copy copies it exactly. `inRow` keeps
- * the line as low as its text under a finger, the copy's 44px unseen around it.
+ * the line as low as its text under a finger, the version's tip and the copy
+ * each with 44px unseen around them.
  */
 export function ImageLine({ image, of, inRow = false }: { image: string | undefined; of?: string | undefined; inRow?: boolean }): ReactNode {
   const parts = imageParts(image);
@@ -197,7 +202,7 @@ export function ImageLine({ image, of, inRow = false }: { image: string | undefi
       </span>
       <span data-image-end="" className="flex max-w-full min-w-0 flex-[0_1_auto] items-center gap-1">
         <VersionBadge parts={parts} />
-        <span className="shrink-0 whitespace-nowrap">
+        <span className={`shrink-0 whitespace-nowrap ${inRow ? TIP_IN_ROW : ''}`}>
           <VersionTip parts={parts} />
           <CopyButton value={parts.full} label={copyLabel(parts, of)} inRow={inRow} />
         </span>

@@ -1429,6 +1429,42 @@ const MANY_JVM: JvmInventory = {
   ),
 };
 
+const DIGEST = `sha256:${'3f9a1c7e5b2d8046'.repeat(4)}`;
+const NOTES = ['JAVA_OPTS is set, and the JVM does not read it by itself', 'Two values of -Xmx: the last one counts', 'The command comes from a ConfigMap'];
+
+/** Images with a digest, containers with notes, and one workload in two namespaces. */
+const JVM_NOTED: JvmInventory = {
+  ...JVM_INVENTORY,
+  pods: [
+    {
+      namespace: 'shop',
+      name: 'order-processing-7c9f4d-x2kq',
+      phase: 'Running',
+      java: true,
+      owner: { kind: 'Deployment', name: 'order-processing', replicaSet: 'order-processing-7c9f4d' },
+      containers: [
+        jvmContainer('proxy', 'eclipse-temurin:21-jre', [TEMURIN], 1024, 256, 'default', 'The JVM’s default, 25 % of the memory limit', 190),
+        { ...jvmContainer('api', `ghcr.io/acme/orders:1.2.3@${DIGEST}`, [JAR], 2048, 2048, 'explicit', '“-Xmx2g” in the command line', 1720), notes: NOTES },
+        { ...jvmContainer('worker', `ghcr.io/acme/orders@${DIGEST}`, [JAR], 1536, 1229, 'percentage', '“-XX:MaxRAMPercentage=80” in JAVA_TOOL_OPTIONS', 1180), notes: NOTES.slice(0, 1) },
+      ],
+    },
+    {
+      namespace: 'staging',
+      name: 'order-processing-6d8b5c-m9tr',
+      phase: 'Running',
+      java: true,
+      owner: { kind: 'Deployment', name: 'order-processing', replicaSet: 'order-processing-6d8b5c' },
+      containers: [jvmContainer('api', `registry.example.com/platform/orders:1.3.0-rc.1@${DIGEST}`, [JAR], 1024, 512, 'explicit', '“-Xmx512m” in the command line', 610)],
+    },
+  ],
+};
+
+/** The same containers, each in a pod of its own: the table says a pod's name on its first container alone. */
+const JVM_NOTED_APART: JvmInventory = {
+  ...JVM_NOTED,
+  pods: JVM_NOTED.pods.flatMap((p) => p.containers.map((c) => ({ ...p, name: `${p.name}-${c.name}`, containers: [c] }))),
+};
+
 export const JVM_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [base('runtime')]: JVM_INVENTORY,
 };
@@ -2023,6 +2059,8 @@ export const EXTRA_SCENES = {
   'extra-redis-odd': { key: 'redis', answers: { [`${base('redis')}?ns=shop`]: REDIS_ODD }, at: 'x/redis?ns=shop' },
   'extra-redis-instance': { key: 'redis', answers: REDIS_INSTANCE_ANSWERS, at: 'x/redis/shop/cart-redis-master/6379' },
   'extra-runtime': { key: 'runtime', answers: JVM_ANSWERS },
+  'extra-runtime-noted': { key: 'runtime', answers: { [base('runtime')]: JVM_NOTED } },
+  'extra-runtime-noted-apart': { key: 'runtime', answers: { [base('runtime')]: JVM_NOTED_APART } },
   'extra-runtime-many': { key: 'runtime', answers: { [base('runtime')]: MANY_JVM } },
   'extra-netinspect': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.cluster },
   // 120 namespaces: as this version's server sends them, and folded at 40 as before.
