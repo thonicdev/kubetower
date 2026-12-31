@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Breakable, FilterBox, FilterTile, Pending, Pill, TileGrid, Windowed, btnSecondary, RefreshButton, useUrlParameter } from '@kubetower/ui';
+import { Breakable, FilterBox, ListHead, Pending, Pill, Windowed, btnSecondary, useUrlParameter } from '@kubetower/ui';
 
 import { aclsQuery, type Principal, type Rule, type Rules } from './data';
 import { count } from './parts';
@@ -14,7 +14,7 @@ export function AclsView({ cluster, namespace, name, user }: { cluster: string; 
     <>
       <Stale query={query} />
       {query.data !== undefined ? (
-        <List d={query.data} reread={() => void query.refetch()} reading={query.isFetching} />
+        <List d={query.data} />
       ) : query.isError ? (
         <Problem error={query.error} onRetry={() => void query.refetch()} />
       ) : (
@@ -41,15 +41,12 @@ export function kept(list: readonly Principal[], f: Show, text: string): Princip
   });
 }
 
-function List({ d, reread, reading }: { d: Rules; reread: () => void; reading: boolean }): ReactNode {
+function List({ d }: { d: Rules }): ReactNode {
   const [raw, setShow] = useUrlParameter('rules');
   const [filter, setFilter] = useUrlParameter('acl');
   // Worth a mark only where the KafkaUsers were all read and some rule is one's.
   const marked = d.users.state === 'read' && d.users.complete && d.principals.some((p) => p.rules.some((r) => r.declared));
   const show: Show = raw === 'denied' || (raw === 'undeclared' && marked) ? raw : 'all';
-  const again = (
-    <RefreshButton reading={reading} onRefresh={reread} title="Read the ACLs again" />
-  );
   const notes = (
     <Notes
       notes={[
@@ -75,35 +72,33 @@ function List({ d, reread, reading }: { d: Rules; reread: () => void; reading: b
   if (!d.configured || d.principals.length === 0) {
     return (
       <>
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-sm" data-empty={d.configured ? 'no-rule' : 'no-authorization'}>
-            {d.configured ? 'No rule.' : 'No authorization is configured.'}
-          </p>
-          {again}
-        </div>
+        <p className="text-sm" data-empty={d.configured ? 'no-rule' : 'no-authorization'}>
+          {d.configured ? 'No rule.' : 'No authorization is configured.'}
+        </p>
         {d.configured ? supers : null}
         {notes}
       </>
     );
   }
-  const floor = d.past > 0 ? '≥ ' : '';
-  const tile = (f: Show, label: string, tone: 'warn' | undefined, n: number) => (
-    <FilterTile key={f} data-filter={f} count={`${floor}${String(n)}`} label={label} tone={n === 0 ? undefined : tone} pressed={show === f} onClick={() => setShow(f === 'all' || f === show ? '' : f)} />
-  );
   const rules = (f: Show) => d.principals.reduce((n, p) => n + p.rules.filter((r) => showsRule(r, f)).length, 0);
   const list = kept(d.principals, show, filter);
   return (
     <>
-      <TileGrid density="compact" label="Filter the rules">
-        {tile('all', 'Rules', undefined, rules('all'))}
-        {tile('denied', 'Denied', undefined, rules('denied'))}
-        {marked ? tile('undeclared', 'Not declared', 'warn', rules('undeclared')) : null}
-      </TileGrid>
+      <ListHead
+        total={rules('all')}
+        floor={d.past > 0}
+        noun="rules"
+        one="rule"
+        picked={show === 'all' ? '' : show}
+        onPick={setShow}
+        parts={[
+          { key: 'denied', icon: 'lock', label: 'Denied', count: rules('denied') },
+          ...(marked ? [{ key: 'undeclared', level: 'warn' as const, label: 'Not declared', count: rules('undeclared') }] : []),
+        ]}
+      />
       {supers}
       {notes}
-      <div className="flex flex-wrap items-center justify-between gap-2 pointer-coarse:gap-y-3.5">
-        {/* On a phone the box is under the button: 14px, so that no press meant for one reaches the other. */}
-        {again}
+      <div className="flex sm:justify-end">
         <FilterBox name="acl" value={filter} onChange={setFilter} label="Filter the rules by principal or resource" placeholder="Principal or resource" />
       </div>
       {list.length === 0 ? (
