@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 
-import type { Cluster, ListResult } from '../api';
+import type { Capabilities, Cluster, ListResult } from '../api';
 import { Icon } from '../components/Icon';
 
 /** Why the list has no cluster: its title, its tone and the files it is about. */
@@ -14,8 +14,11 @@ export interface WhyNone {
  * What a list with no cluster says, or `undefined` where the list has one or
  * says something else: no kubeconfig file, a file that does not read, and a
  * file with no context are three facts, told apart by the server's code.
+ * A console in the cluster reads no kubeconfig, and one whose profile is not
+ * known yet is not told that it does.
  */
-export function whyNone(data: ListResult<Cluster> | undefined): WhyNone | undefined {
+export function whyNone(data: ListResult<Cluster> | undefined, mode: Capabilities['mode'] | undefined): WhyNone | undefined {
+  if (mode === undefined || mode === 'shared') return undefined;
   if (data === undefined || (data.state !== 'empty' && data.state !== 'unreadable')) return undefined;
   const files = (data.reason?.detail ?? '').split('\n').filter((file) => file !== '');
   if (data.state === 'unreadable') {

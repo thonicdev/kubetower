@@ -4,6 +4,7 @@ import type { MouseEvent, ReactNode } from 'react';
 
 import { capabilitiesQuery, useClusters, type Capabilities, type Cluster, type State } from '../api';
 import { ListView } from '../state/Result';
+import { StateNotice } from '../state/StateNotice';
 import { NoClusters, whyNone } from './NoClusters';
 import { focusRing } from '../focus';
 import { arrange, stateDotClass, stateWord } from '../shell/clusterState';
@@ -78,7 +79,7 @@ export function ClusterList(): ReactNode {
   const shell = capabilities.data?.localShell === true;
 
   const items = clusters.data?.state === 'ok' ? arrange(clusters.data.items) : [];
-  const none = whyNone(clusters.data);
+  const none = whyNone(clusters.data, capabilities.data?.mode);
   const reachable = items.filter((cluster) => cluster.state === 'ok');
   // `pending` is the ordinary state of every cluster at start-up: not asked
   // yet, which is neither reachable nor down.
@@ -160,7 +161,23 @@ export function ClusterList(): ReactNode {
       {none?.state === 'unreadable' ? (
         <NoClusters why={none} />
       ) : (
-        <ListView query={clusters} what="clusters" empty={none === undefined ? undefined : <NoClusters why={none} />}>
+        <ListView
+          query={clusters}
+          what="clusters"
+          empty={
+            none === undefined ? (
+              <StateNotice
+                state="empty"
+                reason={{
+                  code: 'empty_scope',
+                  message: 'The configuration was read and it names no clusters.',
+                }}
+              />
+            ) : (
+              <NoClusters why={none} />
+            )
+          }
+        >
           {(listed) => (
             // `grid-cols-1` below `sm` rather than the implicit column: an
             // implicit track is as wide as its widest card's one-line content,

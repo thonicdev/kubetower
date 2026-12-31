@@ -96,7 +96,7 @@ export function Rail(): ReactNode {
   const connects = decided && capabilities.data !== undefined && capabilities.data.mode !== 'shared';
   const acts = useClusterActs(connects);
   const listed = clusters.data?.state === 'ok' ? clusters.data.items : [];
-  const none = whyNone(clusters.data);
+  const none = whyNone(clusters.data, capabilities.data?.mode);
   const menuCluster = menu === null ? undefined : listed.find((one) => one.name === menu.name);
   const removed = removing === null ? undefined : listed.find((one) => one.name === removing);
   const edit = (name: string, tile: HTMLElement): void => {

@@ -91,8 +91,8 @@ export function ClustersTab(): ReactNode {
       cluster: context.shadowed === true || context.unreadable === true ? undefined : byName.get(context.name),
     })) ?? listed.map((cluster) => ({ key: cluster.name, name: cluster.name, cluster }));
   // A list that could not be read is not an empty one.
-  const none = whyNone(clusters.data);
-  const unlisted = clusters.data?.state !== 'ok' && none === undefined;
+  const none = whyNone(clusters.data, mode);
+  const unlisted = clusters.data?.state !== 'ok' && clusters.data?.state !== 'empty' && none === undefined;
   const inWindow = entries.find((one) => one.key === opened);
   const row = (entry: Entry): RowProps => ({
     entry,

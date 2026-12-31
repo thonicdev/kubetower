@@ -21,11 +21,11 @@ const CASES = [
   { body: { state: 'unreadable', reason: { code: 'undecodable', message: 'm', detail: FILE } }, title: 'Kubeconfig not readable', state: 'unreadable' },
 ];
 
-function serve(body: object): void {
+function serve(body: object, mode = 'desktop', status = 200): void {
   stubFetch({
     '/api/session': session,
-    '/api/clusters': { body },
-    '/api/capabilities': { body: { mode: 'desktop', localShell: false } },
+    '/api/clusters': { status, body },
+    '/api/capabilities': { body: { mode, localShell: false } },
     '/api/settings': {
       body: {
         general: {},
@@ -64,4 +64,25 @@ describe('a console with no cluster says which of three facts it is', () => {
     expect(document.querySelector('[data-kubeconfig-none]')?.textContent).toBe(title + FILE);
     expect(document.querySelector('[data-unread]')).toBeNull();
   });
+
+  // Nothing of a kubeconfig is said of a list that failed for another reason,
+  // nor by a console in the cluster, which reads none.
+  it.each([
+    { name: 'a server error', body: { status: 500, title: 'Internal error', detail: 'm' }, mode: 'desktop', status: 500, says: 'The request failed (500)' },
+    { name: 'another reason', body: { state: 'unreadable', reason: { code: 'cluster_unreachable', message: 'm' } }, mode: 'desktop', status: 200, says: 'Could not be read' },
+    { name: 'a console in the cluster', body: CASES[2]?.body ?? {}, mode: 'shared', status: 200, says: 'Could not be read' },
+  ])('says "$says" for $name', async ({ body, mode, status, says }) => {
+    serve(body, mode, status);
+    mountApp('/');
+    for (const place of ['#page', '#rail']) {
+      await waitFor(
+        () => {
+          expect(document.querySelector(place)?.textContent).toContain(says);
+        },
+        { timeout: 10_000 },
+      );
+    }
+    expect(document.querySelector('[data-no-clusters]')).toBeNull();
+    expect(document.body.innerHTML).not.toContain('Kubeconfig not readable');
+  }, 20_000);
 });

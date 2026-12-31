@@ -41,7 +41,6 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/safego"
-	"github.com/thonicdev/kubetower/textutil"
 )
 
 // warmSlack is how much longer than one cluster's timeout a background round is
@@ -184,11 +183,11 @@ func (h *Health) kubeconfigProblem() string {
 	}
 	for _, file := range survey.Files {
 		if file.Problem != "" {
-			if h.empty() {
-				return "the kubeconfig does not read: " + file.Path + ": " + file.Why()
+			said := "the kubeconfig does not read: "
+			if h.kubeconfigRead[file.Path] {
+				said = "the kubeconfig no longer reads: "
 			}
-			return "the kubeconfig no longer reads: " + file.Path + ": " +
-				textutil.FirstLineN(file.Problem, detailLine)
+			return said + file.Path + ": " + file.Why()
 		}
 		if file.Absent && h.kubeconfigRead[file.Path] {
 			return "the kubeconfig no longer reads: " + file.Path +
