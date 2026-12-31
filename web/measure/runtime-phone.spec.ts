@@ -55,6 +55,9 @@ for (const width of [320, 390]) {
     expect(await rows.locator('[data-jvm-notes]').allTextContents()).toEqual(['3 notes', 'note']);
     // The end of the name's line holds the risk alone.
     expect(await rows.evaluateAll((all) => all.map((e) => e.querySelector('[data-name]')?.nextElementSibling?.children.length))).toEqual([1, 1, 1]);
+    // Beside the name, however many lines it takes: only larger letters put it under.
+    const beside = await page.locator('main [data-phone-list] [data-name]').evaluateAll((all) => all.map((e) => (e.nextElementSibling?.getBoundingClientRect().top ?? Infinity) < e.getBoundingClientRect().top + 10));
+    expect(beside).toEqual(beside.map(() => true));
   });
 }
 
