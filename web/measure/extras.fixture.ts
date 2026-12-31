@@ -42,7 +42,7 @@ import type { Deployment as RedisDeployment, InstanceAnswer, Inventory } from '.
 import { configKey, configPath } from '../app/extras/security/data';
 import { BADGE_ANSWERS, CASES as BADGE_CASES } from './netinspect-badges.fixture';
 import { NETINSPECT_ANSWERS, NETINSPECT_AT, NETINSPECT_MANY_ANSWERS, NETINSPECT_MANY_FOLDED_ANSWERS, NETINSPECT_NEW_ANSWERS, NETINSPECT_NEW_AT } from './netinspect.fixture';
-import { PENDING_ANSWERS, PENDING_CHECKOUT, PENDING_CHECKS_ANSWERS, PENDING_LONG_ANSWERS, PENDING_NOMINATED_ANSWERS, PENDING_NOMINATED_AT, PENDING_POD, PENDING_POD_AT, PENDING_REFUSED, PENDING_WORKLOAD_ANSWERS } from './pending.fixture';
+import { PENDING_ANSWERS, PENDING_CHECKOUT, PENDING_CHECKS_ANSWERS, PENDING_LONG_ANSWERS, PENDING_NOMINATED_ANSWERS, PENDING_NOMINATED_AT, PENDING_POD, PENDING_POD_AT, PENDING_REFUSED, PENDING_SCALER_ANSWERS, PENDING_WORKLOAD_ANSWERS } from './pending.fixture';
 import { SECURITY_POLICIES, SECURITY_POLICY } from './policies.fixture';
 import { STORAGE_BARE, STORAGE_CLAIM, STORAGE_OVERVIEW, STORAGE_POD } from './storageinspector.fixture';
 import {
@@ -2062,6 +2062,9 @@ export const EXTRA_SCENES = {
   'extra-netinspect-pod': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.pod },
   'extra-pending': { key: 'pending', answers: PENDING_ANSWERS(EXTRA_CLUSTER) },
   'extra-pending-pod': { key: 'pending', answers: PENDING_ANSWERS(EXTRA_CLUSTER), at: PENDING_POD_AT },
+  ...Object.fromEntries(
+    Object.entries(PENDING_SCALER_ANSWERS(EXTRA_CLUSTER)).map(([name, answers]) => [`extra-pending-scaler-${name}`, { key: 'pending', answers, at: PENDING_POD_AT }]),
+  ),
   'extra-pending-long': { key: 'pending', answers: PENDING_LONG_ANSWERS(EXTRA_CLUSTER) },
   'extra-pending-checks': { key: 'pending', answers: PENDING_CHECKS_ANSWERS(EXTRA_CLUSTER), at: PENDING_POD_AT },
   // A pod the scheduler nominated a node for, after evicting lower-priority pods there.
