@@ -29,6 +29,9 @@
 //   - **Workloads that cannot create their pods**: a quota refuses a pod
 //     before it exists, so it is never Pending; the refusal is a FailedCreate
 //     event on its owner, read with one field selector.
+//   - **Whether a node is coming**: what cluster-autoscaler or Karpenter said
+//     last in the pod's own events (scaler.go). Where neither spoke, which
+//     one runs here, so that silence is never read as a refusal.
 //
 // # Who sees what
 //
@@ -326,6 +329,8 @@ type Event struct {
 	Last    time.Time `json:"last"`
 	Count   int32     `json:"count"`
 	Source  string    `json:"source"`
+	// whole is the message uncut: scaler.go reads every reason of it.
+	whole string
 }
 
 // PodView is `GET /pod/{namespace}/{name}`: one pod, its fit on every node,
@@ -356,6 +361,9 @@ type PodView struct {
 	Events       []Event     `json:"events"`
 	EventsRead   Section     `json:"eventsRead"`
 	EventsCapped bool        `json:"eventsCapped"`
+	// Scaler is what an autoscaler decided for the pod, for one the scheduler
+	// found no node for.
+	Scaler *Scaler `json:"scaler,omitempty"`
 }
 
 type ClaimNote struct {
@@ -434,6 +442,9 @@ func (p Pending) view(r *http.Request, h extension.Host, cluster, namespace, nam
 	if pp.row.Stage != StageUnschedulable {
 		v.WouldTake = wouldTakeOther(pp.row)
 		return v, nil
+	}
+	if v.Scaler, err = p.scaler(r, h, cluster, v); err != nil {
+		return nil, err
 	}
 	fleet, err := readFleet(r, h, cluster, declaresPlacement(pod.Spec))
 	if err != nil {
@@ -656,7 +667,7 @@ func readEvents(r *http.Request, h extension.Host, cluster, namespace, name, uid
 		if source == "" {
 			source = ev.Source.Component
 		}
-		out = append(out, Event{Type: ev.Type, Reason: ev.Reason, Message: firstLine(ev.Message), First: eventFirst(ev), Last: eventLast(ev), Count: eventCount(ev), Source: source})
+		out = append(out, Event{Type: ev.Type, Reason: ev.Reason, Message: firstLine(ev.Message), First: eventFirst(ev), Last: eventLast(ev), Count: eventCount(ev), Source: source, whole: ev.Message})
 	}
 	sort.SliceStable(out, func(i, j int) bool { return out[i].First.Before(out[j].First) })
 	return out, sectionOf(page, nil), int64(len(page.Items)) >= MaxEvents, nil

@@ -86,10 +86,12 @@ var dnsPods = []DNSPodRef{
 // family.
 func healthyDNS() *dnsProm {
 	return &dnsProm{rules: []dnsRule{
+		{`sum by (zone) (rate(`, strings.Join([]string{
+			vec(`"zone":"cluster.local."`, "125"), // more queries than answers: the share is of the answers
+			vec(`"zone":"."`, "50"),
+			vec(`"zone":"example.internal."`, "20"),
+		}, ",")},
 		{`label_replace(`, strings.Join([]string{
-			vec(`"kt":"qps","zone":"cluster.local."`, "125"), // more queries than answers: the share is of the answers
-			vec(`"kt":"qps","zone":"."`, "50"),
-			vec(`"kt":"qps","zone":"example.internal."`, "20"),
 			vec(`"kt":"answers","zone":"cluster.local.","rcode":"NOERROR"`, "90"),
 			vec(`"kt":"answers","zone":"cluster.local.","rcode":"SERVFAIL"`, "10"),
 			vec(`"kt":"answers","zone":".","rcode":"NOERROR"`, "50"),
@@ -97,7 +99,6 @@ func healthyDNS() *dnsProm {
 			vec(`"kt":"p99","zone":"cluster.local."`, "0.002"),
 			vec(`"kt":"p99","zone":"."`, "NaN"),
 			vec(`"kt":"p99","zone":"example.internal."`, "1.9"),
-			vec(`"kt":"zones"`, "3"),
 		}, ",")},
 		{`coredns_build_info`, strings.Join([]string{
 			vec(`"instance":"10.244.0.7:9153","version":"1.12.1"`, "1"),
@@ -161,7 +162,8 @@ func TestReadDNSHasFourStates(t *testing.T) {
 		t.Errorf("empty: %+v", got)
 	}
 	if n := len(empty.queries()); n != 18 {
-		// 15 fixed queries, and the three upstream ones again under the old family.
+		// 15 queries, the second of the zones not asked where there is none, and
+		// the three upstream ones again under the old family.
 		t.Errorf("an empty read asked %d queries, want 15 + 3 for the old family", n)
 	}
 	read := readDNS(t, healthyDNS(), DNSSpan15m, dnsPods)
@@ -173,8 +175,8 @@ func TestReadDNSHasFourStates(t *testing.T) {
 func TestReadDNSFigures(t *testing.T) {
 	prom := healthyDNS()
 	got := readDNS(t, prom, DNSSpan15m, dnsPods)
-	if n := len(prom.queries()); n != 15 {
-		t.Errorf("a read with the proxy family present asked %d queries, want 15", n)
+	if n := len(prom.queries()); n != 16 {
+		t.Errorf("a read with the proxy family present asked %d queries, want 16", n)
 	}
 	if got.Version != "1.12.1" {
 		t.Errorf("version %q: the gone pod's 1.11.0 must not count", got.Version)

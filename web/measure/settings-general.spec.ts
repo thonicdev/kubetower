@@ -52,6 +52,21 @@ test('the old address of the columns shows their card whole on a low phone', asy
     .toBe(true);
 });
 
+test('the page stays where it is put while an update downloads', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 500 });
+  await page.goto('/?scene=settings-columns-downloading&at=/settings/columns');
+  await page.locator('[data-columns-kind]').first().waitFor();
+  const main = page.locator('main');
+  const top = () => main.evaluate((e) => e.scrollTop);
+  await expect.poll(top).toBeGreaterThan(200);
+  await main.hover();
+  await page.mouse.wheel(0, -5000);
+  await expect.poll(top).toBe(0);
+  // Longer than several reads of the download's progress.
+  await page.waitForTimeout(3500);
+  expect(await top()).toBe(0);
+});
+
 test('at 1280, the columns are under the tools, beside the archive', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/?scene=settings-columns');

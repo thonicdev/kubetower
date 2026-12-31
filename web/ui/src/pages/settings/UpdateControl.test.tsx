@@ -903,13 +903,12 @@ describe('automatic updates (#122, #290)', () => {
   const ready: UpdateInstall = { ...idle, phase: 'ready', enabled: true, version: '0.1.3', asset: 'kubetower-0.1.3-x86_64.AppImage' };
   const aboutControl = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-update-action] [data-update-control]');
 
-  it('ready: the banner says Ready and the version, with one Restart now that names what it closes', async () => {
+  it('ready: the banner says so and the version once on its left, with one Restart now that names what it closes', async () => {
     const c = console({ ...ready, ends: { terminals: 2, forwards: 1 } });
     mountApp('/settings/general');
     await waitFor(() => {
-      expect(control()?.querySelector('[data-update-step="ready"]')?.textContent).toBe('Ready 0.1.3');
+      expect(banner()?.textContent).toBe('Update ready0.1.3Restart now');
     });
-    expect(banner()?.textContent).not.toContain('Update available');
     const buttons = [...(banner()?.querySelectorAll<HTMLButtonElement>('button') ?? [])];
     expect(buttons.map((one) => one.textContent)).toEqual(['Restart now']);
     expect(buttons[0]?.title).toBe('Closes 2 terminals · 1 forward');
@@ -919,6 +918,18 @@ describe('automatic updates (#122, #290)', () => {
     await waitFor(() => {
       expect(c.sent).toEqual([{ method: 'POST', path: '/api/settings/update/install', body: undefined }]);
     });
+  });
+
+  it('ready: the version is the one downloaded, in green, with its file on hover, where a newer one has come out since', async () => {
+    console({ ...ready, version: '0.1.2-rc.1', asset: 'kubetower-0.1.2-rc.1-x86_64.AppImage' });
+    mountApp('/settings/general');
+    await waitFor(() => {
+      expect(banner()?.textContent).toBe('Update ready0.1.2-rc.1Restart now');
+    });
+    const version = banner()?.querySelector<HTMLElement>('[data-pill]');
+    expect(version?.textContent).toBe('0.1.2-rc.1');
+    expect(version?.dataset.tone).toBe('ok');
+    expect(version?.title).toBe('kubetower-0.1.2-rc.1-x86_64.AppImage');
   });
 
   it('ready with nothing open: Restart now, no tooltip to say', async () => {
@@ -963,6 +974,15 @@ describe('automatic updates (#122, #290)', () => {
     await waitFor(() => {
       expect(control()?.querySelector('[data-update-reason]')?.textContent).toContain('did not stop');
     });
+  });
+
+  it('ready, in About: the line says Ready and the version', async () => {
+    console(ready);
+    mountApp('/settings/about');
+    await waitFor(() => {
+      expect(aboutControl()?.querySelector('[data-update-step="ready"]')?.textContent).toBe('Ready 0.1.3');
+    });
+    expect(banner()).toBeNull();
   });
 
   it('a running automatic download is drawn in About and not in a banner', async () => {
