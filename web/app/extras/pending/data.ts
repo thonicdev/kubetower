@@ -220,6 +220,16 @@ export interface TimelineEvent {
   source: string;
 }
 
+/** What an autoscaler said last of a pod, or which one runs here where none spoke of it (`extras/pending/scaler.go`). */
+export interface Scaler {
+  state: 'coming' | 'chosen' | 'no' | 'silent' | 'absent' | 'unread';
+  by?: string;
+  at?: string;
+  targets?: { name: string; from?: number; to?: number; max?: number }[];
+  /** Karpenter's by NodePool; cluster-autoscaler's by how many node groups, which it does not name. */
+  reasons?: { pool?: string; groups?: number; text: string }[];
+}
+
 export interface PodView {
   cluster: string;
   pending: boolean;
@@ -238,6 +248,7 @@ export interface PodView {
   events: TimelineEvent[];
   eventsRead?: Section;
   eventsCapped: boolean;
+  scaler?: Scaler;
 }
 
 /** `GET /workload/{kind}/{namespace}/{name}`: one workload's pending pods and, when its controller was refused a pod, the refusal. */
