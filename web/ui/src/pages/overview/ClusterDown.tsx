@@ -177,7 +177,7 @@ function Disconnected({ cluster }: { cluster: string }): ReactNode {
         Disconnected
       </h1>
       {connect.error === null ? null : (
-        <p role="status" data-connect-failed className="text-xs text-warn">
+        <p role="status" data-connect-failed className="text-xs wrap-anywhere text-warn">
           Connect failed: {connect.error.message}
         </p>
       )}
@@ -201,7 +201,7 @@ function Disconnected({ cluster }: { cluster: string }): ReactNode {
 function CheckFailed({ error }: { error: Error | null }): ReactNode {
   if (error === null) return null;
   return (
-    <p role="status" className="text-xs text-warn">
+    <p role="status" className="text-xs wrap-anywhere text-warn">
       The check could not be made: {error.message}
     </p>
   );

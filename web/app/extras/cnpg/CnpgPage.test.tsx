@@ -888,6 +888,28 @@ describe("a cluster page's way back", () => {
     expect(screen.getAllByRole('link', { name: 'Back' })).toHaveLength(1);
   });
 
+  it('keeps the keyboard when the answer comes', async () => {
+    stub({ '/x/kind/cnpg/clusters/db/pg': { body: detail() } });
+    mount('x/cnpg/clusters/db/pg');
+    const back = await screen.findByRole('link', { name: 'Back' });
+    expect(document.querySelector('[data-health]')).toBeNull();
+    back.focus();
+    await waitFor(() => expect(document.querySelector('[data-health]')).not.toBeNull());
+    expect(document.activeElement).toBe(back);
+    expect(back.isConnected).toBe(true);
+  });
+
+  it('grays the drawing beside it over an old answer', async () => {
+    const replies: Replies = { '/x/kind/cnpg/clusters/db/pg': { body: detail() } };
+    stub(replies);
+    mount('x/cnpg/clusters/db/pg');
+    await waitFor(() => expect(document.querySelector('header [data-tower]')).not.toBeNull());
+    expect(document.querySelector('header [data-old]')).toBeNull();
+    replies['/x/kind/cnpg/clusters/db/pg'] = { status: 502, body: {} };
+    window.dispatchEvent(new Event('visibilitychange'));
+    await waitFor(() => expect(document.querySelector('header [data-old]')).not.toBeNull());
+  });
+
   it('steps back to the list, its filter kept, when the page was opened from it', async () => {
     stub({ [OVERVIEW]: { body: overview([summary('pg')]) }, '/x/kind/cnpg/clusters/db/pg': { body: detail() } });
     const router = mount('x/cnpg?filter=degraded');

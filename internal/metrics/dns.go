@@ -26,14 +26,14 @@ import (
 // caller found in the cluster and reviewed. The caller (internal/web,
 // hostdns.go) has already refused a person who may not list the pods.
 //
-// The fifteen queries, by what they ask:
+// The sixteen queries, by what they ask:
 //
 //	5 instant  per pod: queries, answers by code, p50, p99, cache hit rate
 //	5 range    cluster-wide: queries, answers by code, p50, p99, cache hit rate
 //	3 upstream per `to`: answers by code, p99, health-check failures
 //	1 version  the pods Prometheus knows in the namespace, and their version
-//	1 zones    per zone: queries, answers by code and p99, for the busiest
-//	           DNSMaxZones zones, and how many zones there are
+//	2 zones    queries per second of every zone, then the answers by code and
+//	           the p99 of the busiest DNSMaxZones
 //
 // A pod is told from a stale series by its IP: `instance` is `<podIP>:port`
 // with the default `kubernetes-service-endpoints` job, which sets no `pod`
@@ -96,9 +96,8 @@ const (
 	// dnsBudget is how long one read may take, every query included.
 	dnsBudget = 45 * time.Second
 	// DNSMaxZones is how many zones a read carries at most: the busiest, by
-	// queries per second. Prometheus itself is asked for no more than these,
-	// so a Corefile with a thousand server blocks costs the answer what fifty
-	// do; the others are counted, not read.
+	// queries per second, the name breaking a tie. Of the others Prometheus is
+	// asked for one figure each, to choose and to count them.
 	DNSMaxZones = 50
 )
 
@@ -191,7 +190,7 @@ type dnsQuery struct {
 
 // dnsQueries are the thirteen that take the pods' selector, in the order
 // DNS reads them back; the fourteenth is the version (dnsVersionQuery), the
-// fifteenth the zones (dnsZoneQuery).
+// last two the zones (readZones).
 func dnsQueries(sel, rw string) (instant, ranged []dnsQuery) {
 	rate := func(metric string) string { return fmt.Sprintf("rate("+metric+"[%s])", sel, rw) }
 	quantile := func(q, by string) string {
@@ -238,24 +237,58 @@ func dnsUpstreamQueries(family, sel, rw string) []dnsQuery {
 	}
 }
 
-// dnsZoneQuery is the per-zone question, one query in four parts told apart by
-// a `kt` label: the busiest zones' queries per second (`qps`), their answers by
-// code (`answers`) and their p99 (`p99`), and how many zones answered at all
-// (`zones`). The top is taken in Prometheus, so what comes back is bounded by
-// DNSMaxZones whatever the Corefile serves.
-func dnsZoneQuery(sel, rw string) dnsQuery {
+// dnsZoneLoadQuery is every zone's queries per second: one figure a zone, from
+// which busiestZones takes the top. Not topk: where zones tie at the cut, it
+// keeps whichever it meets first, and PromQL has nothing to compare two names.
+func dnsZoneLoadQuery(sel, rw string) dnsQuery {
+	return dnsQuery{"zones", fmt.Sprintf("sum by (zone) (rate("+dnsReq+"[%s]))", sel, rw)}
+}
+
+// dnsZoneFiguresQuery is the answers by code and the p99 of zones, told apart
+// by a `kt` label. With all, zones are the only ones Prometheus holds and are
+// not named in the query.
+//
+// Measured on Prometheus 3.17.0 with 2 pods and 200 zones, 13 600 series
+// (TestZonesOnARealPrometheus, whose comment has the command), over 15 minutes:
+//
+//	                         time    samples  at once
+//	load of every zone       24 ms    38 400    3 212
+//	figures of the 50 kept   45 ms    31 200    1 902
+//	answers by code, per pod 73 ms    48 000    4 012
+//	p99 per pod             103 ms    76 800    6 413
+//	p99 over the span       715 ms 4 684 800  390 473
+func dnsZoneFiguresQuery(sel, rw string, zones []DNSZone, all bool) dnsQuery {
+	if !all {
+		names := make([]string, len(zones))
+		for i, z := range zones {
+			names[i] = regexp.QuoteMeta(z.Zone)
+		}
+		sel = strings.TrimSuffix(sel, "}") + ",zone=~" + strconv.Quote(strings.Join(names, "|")) + "}"
+	}
 	rate := func(metric string) string { return fmt.Sprintf("rate("+metric+"[%s])", sel, rw) }
-	byZone := fmt.Sprintf("sum by (zone) (%s)", rate(dnsReq))
-	top := fmt.Sprintf("topk(%d, %s)", DNSMaxZones, byZone)
 	part := func(kind, expr string) string {
 		return fmt.Sprintf(`label_replace(%s, "kt", %q, "zone", "(.*)")`, expr, kind)
 	}
-	return dnsQuery{"zones", strings.Join([]string{
-		part("qps", top),
-		part("answers", fmt.Sprintf("sum by (zone, rcode) (%s) and on (zone) %s", rate(dnsResp), top)),
-		part("p99", fmt.Sprintf("histogram_quantile(0.99, sum by (le, zone) (%s)) and on (zone) %s", rate(dnsBucket), top)),
-		part("zones", fmt.Sprintf("count(%s)", byZone)),
-	}, " or ")}
+	return dnsQuery{"zones", part("answers", fmt.Sprintf("sum by (zone, rcode) (%s)", rate(dnsResp))) + " or " +
+		part("p99", fmt.Sprintf("histogram_quantile(0.99, sum by (le, zone) (%s))", rate(dnsBucket)))}
+}
+
+// readZones asks for the zones: which are the busiest, then their figures.
+func readZones(ask func(dnsQuery) ([]row, error), sel, rw string) (zones []DNSZone, leftOut int, err error) {
+	rows, err := ask(dnsZoneLoadQuery(sel, rw))
+	if err != nil {
+		return nil, 0, err
+	}
+	zones, leftOut = busiestZones(rows)
+	if len(zones) == 0 {
+		return nil, 0, nil
+	}
+	rows, err = ask(dnsZoneFiguresQuery(sel, rw, zones, leftOut == 0))
+	if err != nil {
+		return nil, 0, err
+	}
+	zoneFigures(zones, rows)
+	return zones, leftOut, nil
 }
 
 // dnsVersionQuery lists the instances Prometheus knows in the namespace and
@@ -359,7 +392,22 @@ func ReadDNS(ctx context.Context, q RangeQuerier, cluster string, span DNSSpan, 
 	for _, x := range upstream {
 		slots = append(slots, &dnsSlot{q: x})
 	}
-	slots = append(slots, &dnsSlot{q: version}, &dnsSlot{q: dnsZoneQuery(sel, rw)})
+	slots = append(slots, &dnsSlot{q: version})
+	// The zones are two queries, the second made from the first's answer. They
+	// count as one of the read's, and hold one place among those in flight.
+	var zones []DNSZone
+	var zonesLeftOut int
+	slots = append(slots, &dnsSlot{read: func(ask func(dnsQuery) ([]row, error)) (err error) {
+		zones, zonesLeftOut, err = readZones(ask, sel, rw)
+		return err
+	}})
+	ask := func(x dnsQuery) ([]row, error) {
+		raw, err := q.Query(ctx, cluster, x.ql)
+		if err != nil {
+			return nil, err
+		}
+		return parseRows(raw)
+	}
 	run := func(batch []*dnsSlot) {
 		var wg sync.WaitGroup
 		gate := make(chan struct{}, dnsParallel)
@@ -367,14 +415,16 @@ func ReadDNS(ctx context.Context, q RangeQuerier, cluster string, span DNSSpan, 
 			wg.Add(1)
 			gate <- struct{}{}
 			safego.Go("metrics: a DNS query", func() error {
-				var raw []byte
-				if s.rng {
-					raw, s.err = q.QueryRange(ctx, cluster, s.q.ql, start, end, step)
-				} else {
-					raw, s.err = q.Query(ctx, cluster, s.q.ql)
-				}
-				if s.err == nil {
-					s.rows, s.err = parseRows(raw)
+				switch {
+				case s.read != nil:
+					s.err = s.read(ask)
+				case s.rng:
+					var raw []byte
+					if raw, s.err = q.QueryRange(ctx, cluster, s.q.ql, start, end, step); s.err == nil {
+						s.rows, s.err = parseRows(raw)
+					}
+				default:
+					s.rows, s.err = ask(s.q)
 				}
 				return s.err
 			}, func(error) { <-gate; wg.Done() })
@@ -424,7 +474,7 @@ func ReadDNS(ctx context.Context, q RangeQuerier, cluster string, span DNSSpan, 
 		notes = append(notes, fmt.Sprintf("%d pods were left out: no address, a repeat, or beyond %d", dropped, dnsMaxPods))
 	}
 	assembleDNS(&out, live, slots[0:5], slots[5:10], up, slots[13], int(step/time.Second), &notes)
-	out.Zones, out.ZonesLeftOut = assembleZones(slots[14].rows)
+	out.Zones, out.ZonesLeftOut = zones, zonesLeftOut
 	if err := slots[14].err; err != nil {
 		out.ZonesFailed = shortError(err)
 	}
@@ -440,9 +490,11 @@ func ReadDNS(ctx context.Context, q RangeQuerier, cluster string, span DNSSpan, 
 	return out, nil
 }
 
-// dnsSlot is one query of a read and what it answered.
+// dnsSlot is one query of a read and what it answered, or a reading of its own
+// that asks what it needs and keeps the answer itself.
 type dnsSlot struct {
 	q    dnsQuery
+	read func(ask func(dnsQuery) ([]row, error)) error
 	rng  bool
 	rows []row
 	err  error
@@ -740,58 +792,14 @@ func nowDNS(s DNSSeries) DNSFigures {
 	return f
 }
 
-// assembleZones reads the per-zone answer: the busiest DNSMaxZones zones by
-// queries per second, the name breaking a tie, and how many more there are.
-// Prometheus already took the top; the cap is held here too, so an answer that
-// did not (an older Prometheus, a proxy in between) is cut, not drawn whole.
-func assembleZones(rows []row) (zones []DNSZone, leftOut int) {
-	type acc struct {
-		z         DNSZone
-		total, sf float64
-	}
-	byZone := map[string]*acc{}
-	of := func(r row) *acc {
-		name := r.labels["zone"]
-		if name == "" {
-			return nil
-		}
-		a := byZone[name]
-		if a == nil {
-			a = &acc{z: DNSZone{Zone: name}}
-			byZone[name] = a
-		}
-		return a
-	}
-	counted := 0
+// busiestZones is the DNSMaxZones busiest zones of dnsZoneLoadQuery's answer,
+// busiest first and the name breaking a tie, so the same figures always keep
+// the same zones; leftOut is how many more there are.
+func busiestZones(rows []row) (zones []DNSZone, leftOut int) {
 	for _, r := range rows {
-		if !r.ok {
-			continue
+		if name := r.labels["zone"]; name != "" && r.ok {
+			zones = append(zones, DNSZone{Zone: name, QPS: r.value})
 		}
-		switch r.labels["kt"] {
-		case "zones":
-			counted = int(r.value)
-		case "qps":
-			if a := of(r); a != nil {
-				a.z.QPS += r.value
-			}
-		case "answers":
-			if a := of(r); a != nil {
-				a.total += r.value
-				if r.labels["rcode"] == "SERVFAIL" {
-					a.sf += r.value
-				}
-			}
-		case "p99":
-			if a := of(r); a != nil {
-				a.z.P99, a.z.HasLatency = r.value, true
-			}
-		}
-	}
-	for _, a := range byZone {
-		if a.total > 0 {
-			a.z.ServFail, a.z.HasShares = a.sf/a.total, true
-		}
-		zones = append(zones, a.z)
 	}
 	sort.Slice(zones, func(i, j int) bool {
 		if zones[i].QPS != zones[j].QPS {
@@ -799,9 +807,38 @@ func assembleZones(rows []row) (zones []DNSZone, leftOut int) {
 		}
 		return zones[i].Zone < zones[j].Zone
 	})
-	seen := len(zones)
-	if len(zones) > DNSMaxZones {
-		zones = zones[:DNSMaxZones]
+	kept := min(len(zones), DNSMaxZones)
+	// A copy: a slice of zones would keep every one of them in the cache.
+	return slices.Clone(zones[:kept]), len(zones) - kept
+}
+
+// zoneFigures adds dnsZoneFiguresQuery's answer to its zones. A zone that is
+// not among them, seen first between the two queries, is not added.
+func zoneFigures(zones []DNSZone, rows []row) {
+	type answers struct{ total, servFail float64 }
+	byName := make(map[string]int, len(zones))
+	for i, z := range zones {
+		byName[z.Zone] = i
 	}
-	return zones, max(counted, seen) - len(zones)
+	got := make([]answers, len(zones))
+	for _, r := range rows {
+		i, known := byName[r.labels["zone"]]
+		if !known || !r.ok {
+			continue
+		}
+		switch r.labels["kt"] {
+		case "answers":
+			got[i].total += r.value
+			if r.labels["rcode"] == "SERVFAIL" {
+				got[i].servFail += r.value
+			}
+		case "p99":
+			zones[i].P99, zones[i].HasLatency = r.value, true
+		}
+	}
+	for i, a := range got {
+		if a.total > 0 {
+			zones[i].ServFail, zones[i].HasShares = a.servFail/a.total, true
+		}
+	}
 }
