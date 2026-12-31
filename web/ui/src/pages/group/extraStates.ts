@@ -4,12 +4,13 @@ import { useEffect, useMemo, useState } from 'react';
 import type { Extension, ExtensionState } from '../../extension';
 import type { Level } from '../../figures/level';
 import { useShell } from '../../shell/ShellContext';
+import { STATE_LIMIT_MS } from './secondRead';
 
 /** How long an extra's state is served before it is read again. */
 export const STATE_STALE_MS = 5 * 60_000;
 
-/** How long an extra has to give its state. Past it the read is dropped and the next one starts. */
-export const STATE_LIMIT_MS = 30_000;
+/** A state this near its time is read with those that are due, so that one round reads them all. */
+const DUE_SOON_MS = 60_000;
 
 /** Longer than any round, each extra taking all of its time: past it, the computer slept. */
 const SLEPT_MS = 2 * STATE_STALE_MS;
@@ -24,7 +25,7 @@ export type ExtraAnswers = ReadonlyMap<string, ExtraAnswer>;
 
 type Asked = Extension & { home: NonNullable<Extension['home']> };
 
-/** One round of reads. The first shows no answer already too old; `again` is one made while the page stays open. */
+/** One round of reads, of the states that are due. The first shows no answer already too old; `again` is one made while the page stays open. */
 interface Round {
   at: number;
   again: boolean;
@@ -36,7 +37,7 @@ interface Round {
  * one extra's page at a time. Those that read the whole cluster come last, and
  * none holds the next more than half a minute.
  *
- * Read again five minutes after the last round ended, while the tab is seen.
+ * Each is read again about five minutes after its own read, while the tab is seen.
  * An answer stands until the next one comes, and `before` is what they all were
  * as the round began: an order made from it moves no tile until the round ends.
  * A tab seen again after more than that is as a page just opened: what it had is
@@ -61,6 +62,7 @@ export function useExtraStates(cluster: string, keys: readonly string[]): { stat
   useEffect(() => {
     let here = true;
     let ended: number | undefined;
+    let due = Infinity;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const next = (): void => {
       if (document.visibilityState !== 'visible') return;
@@ -73,7 +75,7 @@ export function useExtraStates(cluster: string, keys: readonly string[]): { stat
       setRound({ at: Date.now(), again: true });
     };
     const seen = (): void => {
-      if (document.visibilityState === 'visible' && ended !== undefined && Date.now() - ended >= STATE_STALE_MS) setRound({ at: Date.now(), again: false });
+      if (document.visibilityState === 'visible' && Date.now() >= due) setRound({ at: Date.now(), again: false });
     };
     document.addEventListener('visibilitychange', seen);
     void readEach(client, asked, cluster, round, () => here).then(() => {
@@ -81,12 +83,13 @@ export function useExtraStates(cluster: string, keys: readonly string[]): { stat
       setHeld(undefined);
       if (sleptIn(round)) {
         // What was read before the sleep is too old by now: a new round, at once if the tab is seen.
-        ended = round.at;
+        due = 0;
         seen();
         return;
       }
       ended = Date.now();
-      timer = setTimeout(next, STATE_STALE_MS);
+      due = Math.min(...asked.map((one) => dueAt(client.getQueryState(stateQuery(one, cluster).queryKey), Date.now())));
+      if (due !== Infinity) timer = setTimeout(next, due - ended);
     });
     return () => {
       here = false;
@@ -150,6 +153,10 @@ const sleptIn = (round: Round): boolean => Date.now() - round.at >= SLEPT_MS;
 
 const readAt = (last: { dataUpdatedAt: number; errorUpdatedAt: number }): number => Math.max(last.dataUpdatedAt, last.errorUpdatedAt);
 
+/** When a state is to be read again. One whose read was dropped is as one just read. */
+const dueAt = (last: { dataUpdatedAt: number; errorUpdatedAt: number } | undefined, now: number): number =>
+  (last === undefined || readAt(last) === 0 ? now : readAt(last)) + STATE_STALE_MS;
+
 /** Whether an answer was already too old when the round began. */
 const isOld = (last: { dataUpdatedAt: number; errorUpdatedAt: number }, at: number): boolean => at - readAt(last) >= STATE_STALE_MS;
 
@@ -158,7 +165,7 @@ async function readEach(client: QueryClient, asked: readonly Asked[], cluster: s
     if (!here() || sleptIn(round)) return;
     const query = stateQuery(one, cluster);
     const last = client.getQueryState(query.queryKey);
-    const read = last !== undefined && last.fetchStatus !== 'fetching' && (round.again ? readAt(last) >= round.at : !isOld(last, round.at));
+    const read = last !== undefined && last.fetchStatus !== 'fetching' && !isOld(last, round.again ? round.at + DUE_SOON_MS : round.at);
     if (read) continue;
     // Its tile says a failure.
     await client.fetchQuery({ ...query, staleTime: 0 }).catch(() => undefined);

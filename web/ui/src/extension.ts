@@ -123,8 +123,12 @@ export interface Extension {
    * How it is on a cluster, for its tile on the pages of the Extra heading and
    * of the favorites. **Optional.** By the rules of its own page, from the
    * reads that page makes: the tile and the page never disagree. Asked while
-   * one of the two pages is open, one extra after another, and not again before
-   * five minutes. A rejection is said on the tile, as refused or as not read.
+   * one of the two pages is open, one extra after another, and again about five
+   * minutes after its last answer: from four minutes on where another is due.
+   * It has 30 seconds, then its requests are dropped and its tile says that it
+   * was not read. What it reads after a first answer goes through `secondRead`,
+   * so that what the first one found is said all the same. A rejection is said
+   * on the tile, as refused or as not read.
    */
   home?: (cluster: string, signal: AbortSignal) => Promise<ExtensionState>;
   /** Its state is read from every pod of the cluster: it is asked after the others. */
