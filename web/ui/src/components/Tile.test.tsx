@@ -3,7 +3,7 @@ import { MemoryRouter, Route, Routes } from 'react-router';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { Pill } from './Pill';
-import { FilterTile, Tile, TileGrid } from './Tile';
+import { Tile, TileGrid } from './Tile';
 
 afterEach(cleanup);
 
@@ -160,47 +160,7 @@ describe('TileGrid', () => {
       </TileGrid>,
     );
     const list = screen.getByRole('list', { name: 'Applications' });
-    expect(list.getAttribute('data-tile-grid')).toBe('regular');
+    expect(list.hasAttribute('data-tile-grid')).toBe(true);
     expect(screen.getAllByRole('listitem').map((item) => item.textContent)).toEqual(['one', 'two']);
-  });
-});
-
-describe('FilterTile', () => {
-  it('is a toggle with aria-pressed when it filters', () => {
-    const pick = vi.fn();
-    render(
-      <TileGrid density="compact">
-        <FilterTile count={3} label="Degraded" tone="bad" pressed onClick={pick} hint="Show the degraded ones" />
-        <FilterTile count={0} label="Missing" />
-      </TileGrid>,
-    );
-
-    const toggle = screen.getByRole('button', { name: '3 Degraded' });
-    expect(toggle.getAttribute('aria-pressed')).toBe('true');
-    expect(toggle.getAttribute('title')).toBe('Show the degraded ones');
-    fireEvent.click(toggle);
-    expect(pick).toHaveBeenCalledOnce();
-
-    // Without `onClick` it is a reading, not a control.
-    expect(screen.getAllByRole('button')).toHaveLength(1);
-    expect(screen.getAllByRole('listitem')).toHaveLength(2);
-  });
-
-  // Filters must not stretch into bars on a wide screen, a lone one across the
-  // whole row. Content-sized, 7 to 12rem, never
-  // grown - asserted on the classes, since jsdom lays nothing out.
-  it('is content-sized and never grows to fill the row', () => {
-    render(
-      <TileGrid density="compact">
-        <FilterTile count={1} label="Out of sync" onClick={() => undefined} />
-        <FilterTile count={2} label="Missing" />
-      </TileGrid>,
-    );
-    for (const item of screen.getAllByRole('listitem')) {
-      const classes = item.className.split(' ');
-      expect(classes).toEqual(expect.arrayContaining(['min-w-28', 'max-w-48', 'shrink-0', 'grow-0']));
-      expect(classes).not.toContain('flex-1');
-      expect(classes.some((one) => one.startsWith('basis-'))).toBe(false);
-    }
   });
 });

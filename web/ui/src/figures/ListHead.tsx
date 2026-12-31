@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
+import { Icon, type IconName } from '../components/Icon';
 import { pageTitle } from '../components/pageTitle';
 import { useAsked } from '../components/useAsked';
 import { focusRing } from '../focus';
@@ -9,6 +10,8 @@ export interface ListPart {
   key: string;
   /** Without one it is no state: a kind among them, and it has no mark. */
   level?: Level;
+  /** For one that is no state: a shape that goes with its word, which says it. */
+  icon?: IconName;
   label: string;
   count: number;
   /** This count alone is a floor: some were not read for it. */
@@ -122,6 +125,7 @@ export function ListHead({
                 className={`${chip} ${picked === p.key ? 'bg-panel-2 ring-1 ring-accent ring-inset' : 'hover:bg-panel-2'} ${focusRing}`}
               >
                 {p.level === undefined ? null : <Mark level={p.level} size={11} label={SAID[p.level]} />}
+                {p.level !== undefined || p.icon === undefined ? null : <Icon name={p.icon} className="text-muted" />}
                 {p.all === true ? null : (
                   <span className="font-semibold tabular-nums">
                     {p.floor === true ? '≥ ' : ge}

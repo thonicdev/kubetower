@@ -161,10 +161,8 @@ export { WayBack, keepArrival } from './components/WayBack';
 // action is never inside the open control.
 export {
   Tile,
-  FilterTile,
   TileGrid,
   type TileProps,
-  type FilterTileProps,
   type TileGridProps,
   type TileTone,
 } from './components/Tile';

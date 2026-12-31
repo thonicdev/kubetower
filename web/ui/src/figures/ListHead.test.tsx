@@ -36,6 +36,13 @@ describe('ListHead', () => {
     expect(container.querySelector('[data-part="degraded"] svg')).not.toBeNull();
   });
 
+  it('draws the shape of one that is no state, and leaves its word to say it', () => {
+    render(head({ parts: [{ key: 'denied', icon: 'lock', label: 'Denied', count: 3 }] }));
+    const part = screen.getByRole('button', { name: /^3\s?Denied$/ });
+    expect(part.querySelector('use')?.getAttribute('href')).toBe('#i-lock');
+    expect(part.querySelector('[data-mark]')).toBeNull();
+  });
+
   it('says with no number what holds for every one', () => {
     expect(said(render(head({ parts: [{ key: 'none', level: 'off', label: 'None backed up', count: 9, all: true }] })).container)).toEqual(['9clusters', 'None backed up']);
   });
