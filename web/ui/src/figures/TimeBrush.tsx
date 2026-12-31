@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 
 import { scrollParent } from '../components/useRowWindow';
@@ -27,7 +27,7 @@ export function TimeBrush({
   bins: readonly number[];
   span: Span;
   onSpan: (next: Span) => void;
-  /** A press began, before it moves anything, or ended; or a key is about to move a handle, until the handle is left. */
+  /** A press began, before it moves anything, or ended; or a key is about to move a handle, until the handle is left. What is held is let go with the strip too. */
   onHold?: ((on: boolean, by: 'press' | 'key') => void) | undefined;
   /** A bin's time, for the handle's value and the columns' hover. */
   say: (bin: number) => string;
@@ -39,6 +39,12 @@ export function TimeBrush({
 }): ReactNode {
   const box = useRef<HTMLDivElement>(null);
   const held = useRef<0 | 1 | null>(null);
+  // No handle says it is left when the strip goes away under it.
+  const latest = useRef(onHold);
+  useLayoutEffect(() => {
+    latest.current = onHold;
+  });
+  useEffect(() => () => latest.current?.(false, 'key'), []);
   const n = bins.length;
   const top = Math.max(1, ...bins);
   const [from, to] = span;

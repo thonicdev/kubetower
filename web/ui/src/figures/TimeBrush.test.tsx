@@ -66,6 +66,17 @@ describe('TimeBrush', () => {
     expect(said).toEqual(['held by a press', 'moved', 'let go by a press']);
   });
 
+  it('lets go when it goes away under a handle that has the keyboard', () => {
+    const said: string[] = [];
+    const strip = (name: string) => <TimeBrush bins={[1, 1, 1, 1]} span={[0, 4]} onSpan={() => said.push('moved')} onHold={(on, by) => said.push(`${name}: ${on ? 'held' : 'let go'} by a ${by}`)} say={String} label="Time" ticks={[]} />;
+    const { rerender, unmount } = render(strip('first'));
+    fireEvent.keyDown(screen.getAllByRole('slider')[0] as HTMLElement, { key: 'ArrowRight' });
+    rerender(strip('second'));
+    expect(said.splice(0)).toEqual(['first: held by a key', 'moved']);
+    unmount();
+    expect(said).toEqual(['second: let go by a key']);
+  });
+
   it('says where each handle is', () => {
     draw([2, 6]);
     expect(screen.getAllByRole('slider').map((s) => s.getAttribute('aria-valuetext'))).toEqual(['bin 2', 'bin 6']);

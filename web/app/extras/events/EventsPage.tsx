@@ -46,13 +46,15 @@ function Board({
   // From one key to the next they may only grow, which the chart scrolls past, so that none of them is cut.
   // What is under them keeps its height too: a page that got shorter would bring the chart down. And the
   // browser does not hold the page by one of the changes, which it would follow as they change places.
+  // Let go, everything goes: a press takes over from a key, and ends for both.
   const panel = useRef<HTMLElement>(null);
   const under = useRef<HTMLDivElement>(null);
   const onHold = (on: boolean, by: 'press' | 'key') => {
     if (under.current !== null) under.current.style.minHeight = on ? `${String(under.current.offsetHeight)}px` : '';
     if (panel.current === null) return;
     const { offsetHeight, style } = panel.current;
-    style[by === 'press' ? 'height' : 'minHeight'] = on ? `${String(offsetHeight)}px` : '';
+    if (on) style[by === 'press' ? 'height' : 'minHeight'] = `${String(offsetHeight)}px`;
+    else style.height = style.minHeight = '';
     style.setProperty('overflow-anchor', on ? 'none' : '');
   };
   return (
