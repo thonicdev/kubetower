@@ -53,17 +53,21 @@ for (const [view, rows] of [['', '[data-workload-row]'], ['-rbac', '[data-findin
     await page.goto(`/?scene=console-extra-security-large${view}&welcome=off`);
     const list = page.locator(`main li${rows}`);
     await list.first().waitFor();
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '32px';
-    });
-    const out = await list.evaluateAll((all) =>
-      all.flatMap((li) => {
-        const row = li.getBoundingClientRect();
-        return [...li.querySelectorAll('[data-count]')].filter((c) => c.getBoundingClientRect().left < row.left || c.getBoundingClientRect().right > row.right).map((c) => c.textContent);
-      }),
-    );
     expect(await list.locator('[data-count]').count()).toBeGreaterThanOrEqual(4);
-    expect(out).toEqual([]);
+    // What the browser's own size scales, then the letters, whose sizes are in pixels.
+    for (const property of ['font-size', '--text-xs']) {
+      const out = await list.evaluateAll((all, name) => {
+        const root = document.documentElement;
+        root.style.setProperty(name, `${String(2 * parseFloat(getComputedStyle(root).getPropertyValue(name)))}px`);
+        const past = all.flatMap((li) => {
+          const row = li.getBoundingClientRect();
+          return [...li.querySelectorAll('[data-count]')].filter((c) => c.getBoundingClientRect().left < row.left || c.getBoundingClientRect().right > row.right).map((c) => c.textContent);
+        });
+        root.style.removeProperty(name);
+        return past;
+      }, property);
+      expect(out, property).toEqual([]);
+    }
   });
 }
 
