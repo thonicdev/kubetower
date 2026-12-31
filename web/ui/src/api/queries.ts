@@ -329,7 +329,12 @@ export function clustersQuery() {
     // Per-query, deliberately: each entry carries its own reachability, so this
     // list going stale is a rail that says a cluster is up after it went down.
     // 30 seconds and not a list's two - a rail is glanced at, not watched.
-    refetchInterval: 30_000,
+    // With no cluster in it, sooner: a kubeconfig that has just been written or
+    // repaired is what the person is waiting for.
+    refetchInterval: (query) => {
+      const state = query.state.data?.state;
+      return state === 'empty' || state === 'unreadable' ? 5_000 : 30_000;
+    },
   });
 }
 

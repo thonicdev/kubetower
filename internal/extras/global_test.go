@@ -718,3 +718,57 @@ func TestTheOldestFormatsSwitchOffOnEveryClusterStaysOff(t *testing.T) {
 		t.Error("with no kubeconfig, every cluster is not known, and the switch was turned off")
 	}
 }
+
+// A per-cluster file read with no cluster known waits for them, takes no change
+// meanwhile, and is then converted as it would have been at a start with them.
+func TestAPerClusterFileWaitsForTheClusters(t *testing.T) {
+	const old = `{"enabled":{"alfa":true,"bravo":true},"off":{"alpha":{"alfa":true}}}`
+	dir := stateDir(t, old)
+	s := New(dir, nil, nil, AwaitClusters())
+	kept := func() string {
+		raw, err := os.ReadFile(filepath.Join(dir, FileName))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	if err := s.Set(Charlie, true); !errors.Is(err, ErrFileUnread) || s.Enabled(Charlie) {
+		t.Errorf("a change before the conversion: %v, charlie %v", err, s.Enabled(Charlie))
+	}
+	s.ClustersKnown(nil)
+	if kept() != old {
+		t.Fatalf("the file is %s before any cluster is known", kept())
+	}
+
+	s.ClustersKnown([]string{alpha})
+	if s.Enabled(Alfa) || !s.Enabled(Bravo) || readDoc(t, dir).Format != formatGlobal {
+		t.Errorf("alfa %v, bravo %v, file %s", s.Enabled(Alfa), s.Enabled(Bravo), kept())
+	}
+	if raw, err := os.ReadFile(filepath.Join(dir, BeforeGlobalName)); err != nil || string(raw) != old {
+		t.Errorf("the original is not kept: %q (%v)", raw, err)
+	}
+	if err := s.Set(Charlie, true); err != nil || !s.Enabled(Charlie) {
+		t.Errorf("a change after it: %v", err)
+	}
+	// The first clusters are the ones: a later list converts nothing again.
+	after := kept()
+	s.ClustersKnown([]string{beta})
+	if kept() != after {
+		t.Errorf("the file changed again: %s", kept())
+	}
+}
+
+// Nothing waits where a cluster is known, or where the file is in the current
+// format or holds nothing.
+func TestOnlyAPerClusterFileWithNoClusterWaits(t *testing.T) {
+	for body, clusters := range map[string][]string{
+		`{"enabled":{"alfa":true}}`:               {alpha},
+		`{"format":3,"extensions":{"alfa":true}}`: nil,
+		`{}`: nil,
+	} {
+		s := New(stateDir(t, body), clusters, nil, AwaitClusters())
+		if err := s.Set(Charlie, true); err != nil {
+			t.Errorf("%s with %v: %v", body, clusters, err)
+		}
+	}
+}

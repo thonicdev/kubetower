@@ -41,7 +41,6 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/safego"
-	"github.com/thonicdev/kubetower/textutil"
 )
 
 // warmSlack is how much longer than one cluster's timeout a background round is
@@ -79,7 +78,9 @@ type Readiness struct {
 // runs on its own deadline, because it outlives the request that asked for it.
 func (h *Health) Readiness(ctx context.Context) Readiness {
 	if reason := h.kubeconfigProblem(); reason != "" {
-		return Readiness{Reason: reason}
+		// A computer with no cluster yet is doing its job, and a restart would
+		// change nothing: the files are read again as they change.
+		return Readiness{OK: h.empty(), Reason: reason}
 	}
 	if h.clusters == nil {
 		// No manager at all. Not something a running binary can produce — main
@@ -94,6 +95,7 @@ func (h *Health) Readiness(ctx context.Context) Readiness {
 		// A kubeconfig that parses and declares nothing is the same accident as
 		// one that does not parse — an empty file where a mount used to be —
 		// wearing a shape the parser happens to accept.
+		r.OK = h.empty()
 		r.Reason = "the kubeconfig parses but declares no contexts"
 		return r
 	}
@@ -181,8 +183,11 @@ func (h *Health) kubeconfigProblem() string {
 	}
 	for _, file := range survey.Files {
 		if file.Problem != "" {
-			return "the kubeconfig no longer reads: " + file.Path + ": " +
-				textutil.FirstLineN(file.Problem, detailLine)
+			said := "the kubeconfig does not read: "
+			if h.kubeconfigRead[file.Path] {
+				said = "the kubeconfig no longer reads: "
+			}
+			return said + file.Path + ": " + file.Why()
 		}
 		if file.Absent && h.kubeconfigRead[file.Path] {
 			return "the kubeconfig no longer reads: " + file.Path +
@@ -190,12 +195,18 @@ func (h *Health) kubeconfigProblem() string {
 		}
 	}
 	if len(survey.Read()) == 0 {
-		// Every path missing. Not one file's problem, so it is named as the
-		// list's — and it is degraded rather than "a kubeconfig with no
-		// clusters", which is what an empty bind mount looks like.
-		return "the kubeconfig no longer reads: not one of " + h.kubeconfig.String() + " is there"
+		// Every path missing, and none was there at startup. Not one file's
+		// problem, so it is named as the list's, and never as "a kubeconfig
+		// with no clusters", which is what an empty bind mount looks like.
+		return "no kubeconfig: not one of " + h.kubeconfig.String() + " is there"
 	}
 	return ""
+}
+
+// empty is a console that may run with no context (Options.StartsEmpty) and
+// holds none.
+func (h *Health) empty() bool {
+	return h.startsEmpty && h.clusters != nil && len(h.clusters.Contexts()) == 0
 }
 
 // readableNow is the startup snapshot behind Health.kubeconfigRead.

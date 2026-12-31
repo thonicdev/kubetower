@@ -125,13 +125,20 @@ func (r *ReadOnly) Marked() []string {
 	return append([]string(nil), r.marked...)
 }
 
-// Unmatched is the entries that named no context, so a page can say so as well
-// as the boot log, which scrolls away.
+// Unmatched is the entries that name no context now, so a page can say so as
+// well as the boot log, which scrolls away. Asked on every call: an entry whose
+// context arrived with a later kubeconfig marks it, and is no longer unmatched.
 func (r *ReadOnly) Unmatched() []string {
 	if r == nil {
 		return nil
 	}
-	return append([]string(nil), r.unmatched...)
+	var out []string
+	for _, entry := range r.unmatched {
+		if _, ok := r.resolve(entry); !ok {
+			out = append(out, entry)
+		}
+	}
+	return out
 }
 
 // key is the one spelling of a name both sides of the comparison are reduced to.

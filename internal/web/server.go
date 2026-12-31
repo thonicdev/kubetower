@@ -156,11 +156,12 @@ type Options struct {
 	// `internal/edit` substitutes the same default and refuses on its own
 	// account, so the guardrail cannot be lost by a caller forgetting a field.
 	ReadOnly func(string) bool
-	// ReadOnlyUnmatched is the KT_READONLY_CLUSTERS entries that named no
+	// ReadOnlyUnmatched is the KT_READONLY_CLUSTERS entries that name no
 	// context (`cluster.ReadOnly.Unmatched`), carried to the page so a typo is
 	// said where the read-only state is shown rather than only in the boot log.
-	// Nil is valid and means every entry matched, or none was set.
-	ReadOnlyUnmatched []string
+	// Asked on every read, since a kubeconfig can gain the context later. Nil is
+	// valid and means every entry matched, or none was set.
+	ReadOnlyUnmatched func() []string
 	// InCluster selects the server profile: a console shared by several people
 	// inside a cluster, rather than one person's application on their own
 	// machine. `--incluster` selects it and everything else is desktop.
@@ -495,7 +496,7 @@ type Server struct {
 	writer   *edit.Writer
 	readOnly func(string) bool
 	// readOnlyUnmatched is Options.ReadOnlyUnmatched, read by Capabilities.
-	readOnlyUnmatched []string
+	readOnlyUnmatched func() []string
 	// The verbs — delete, evict, restart, cordon, drain, suspend, trigger. Built
 	// on the writer above rather than beside it, so every one of them is refused
 	// on a cluster in KT_READONLY_CLUSTERS by the same `Locate` a manifest save
@@ -636,7 +637,7 @@ func New(opts Options) (*Server, error) {
 		// The write path. Built here for the same reason as the readers, and
 		// given the same resolver they use so no second REST mapper exists.
 		readOnly:          readOnly,
-		readOnlyUnmatched: append([]string(nil), opts.ReadOnlyUnmatched...),
+		readOnlyUnmatched: opts.ReadOnlyUnmatched,
 		writer:            writer,
 		gate:              gate,
 		act:               actions.New(actions.Options{Writer: writer}),

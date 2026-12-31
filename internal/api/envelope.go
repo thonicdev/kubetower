@@ -102,6 +102,11 @@ const (
 	CodeConnectionRefused  ReasonCode = "connection_refused"
 	CodeUnclassified       ReasonCode = "unclassified"
 
+	// CodeNoKubeconfig goes with `empty` on the cluster list: not one of the
+	// kubeconfig files is there. A file that is there and names no context is
+	// CodeEmptyScope.
+	CodeNoKubeconfig ReasonCode = "no_kubeconfig"
+
 	// CodeNoSession is the health page's AWS SSO check on a machine with no
 	// SSO session, carried with `empty`: neither an install nor a failure.
 	CodeNoSession ReasonCode = "no_session"

@@ -16,6 +16,7 @@ import {
   type ListResult,
 } from '../api';
 import { clusterPath } from '../clusters/clusterPath';
+import { NoClustersMark, whyNone } from '../clusters/NoClusters';
 import { Icon } from '../components/Icon';
 import { focusRing, focusRingInside } from '../focus';
 import { ListView } from '../state/Result';
@@ -95,6 +96,7 @@ export function Rail(): ReactNode {
   const connects = decided && capabilities.data !== undefined && capabilities.data.mode !== 'shared';
   const acts = useClusterActs(connects);
   const listed = clusters.data?.state === 'ok' ? clusters.data.items : [];
+  const none = whyNone(clusters.data, capabilities.data?.mode);
   const menuCluster = menu === null ? undefined : listed.find((one) => one.name === menu.name);
   const removed = removing === null ? undefined : listed.find((one) => one.name === removing);
   const edit = (name: string, tile: HTMLElement): void => {
@@ -167,28 +169,32 @@ export function Rail(): ReactNode {
         horizontal scrollbar under a 56px column.
       */}
       <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-x-hidden overflow-y-auto p-2 pointer-coarse:px-1">
-        <ListView query={clusters} what="clusters" compact>
-          {(items) => (
-            <Tiles
-              clusters={items}
-              bar={rail === undefined ? undefined : activeBar}
-              icons={rail?.nameplates}
-              // Only where the nameplate write exists: elsewhere a right-click
-              // is the browser's own menu, as it is on any link.
-              onEdit={keeps ? edit : undefined}
-              // Where there is nothing to offer, a right-click is the
-              // browser's own menu, as it is on any link.
-              onMenu={
-                keeps || connects
-                  ? (name, tile, point) => {
-                      setMenu({ name, x: point.x, y: point.y, from: tile });
-                    }
-                  : undefined
-              }
-              busy={acts.busy}
-            />
-          )}
-        </ListView>
+        {none?.state === 'unreadable' ? (
+          <NoClustersMark why={none} />
+        ) : (
+          <ListView query={clusters} what="clusters" compact empty={none === undefined ? undefined : <NoClustersMark why={none} />}>
+            {(items) => (
+              <Tiles
+                clusters={items}
+                bar={rail === undefined ? undefined : activeBar}
+                icons={rail?.nameplates}
+                // Only where the nameplate write exists: elsewhere a right-click
+                // is the browser's own menu, as it is on any link.
+                onEdit={keeps ? edit : undefined}
+                // Where there is nothing to offer, a right-click is the
+                // browser's own menu, as it is on any link.
+                onMenu={
+                  keeps || connects
+                    ? (name, tile, point) => {
+                        setMenu({ name, x: point.x, y: point.y, from: tile });
+                      }
+                    : undefined
+                }
+                busy={acts.busy}
+              />
+            )}
+          </ListView>
+        )}
       </div>
 
       {/*

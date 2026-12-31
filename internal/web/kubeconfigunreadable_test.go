@@ -44,27 +44,20 @@ contexts:
      bad indentation all the way down
 `
 
-// clustersOver builds a server whose manager holds `configured` and whose setup
-// survey describes `surveyed`, and returns the clusters endpoint's answer.
+// clustersOver builds a server over the kubeconfig files at paths, and returns
+// the clusters endpoint's answer, with why there is none.
 //
 // Through `Server.Clusters`, the in-process door the macOS window's Cluster
 // menu reads, which is `apiClusters.List` itself: every
 // case below is then also a case of the menu's empty-versus-unreadable split.
-func clustersOver(t *testing.T, configured string, surveyed ...string) ([]api.Cluster, *api.Failure) {
+func clustersOver(t *testing.T, paths ...string) ([]api.Cluster, *api.Failure, *api.Reason) {
 	t.Helper()
-
-	manager, err := cluster.NewManager(configured)
-	if err != nil {
-		t.Fatalf("NewManager: %v", err)
-	}
-	server, err := New(Options{
-		Clusters: manager,
-		Setup:    SetupInfo{Kubeconfig: cluster.Kubeconfig(surveyed).Survey()},
-	})
+	server, err := New(Options{Clusters: cluster.NewWaitingManager(paths...)})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
-	return server.Clusters(context.Background())
+	items, fail := server.Clusters(context.Background())
+	return items, fail, apiClusters{server}.WhyNone()
 }
 
 func write(t *testing.T, name, body string) string {
@@ -80,7 +73,7 @@ func TestAKubeconfigThatWouldNotParseIsNotAKubeconfigWithNoClusters(t *testing.T
 	good := write(t, "config", emptyKubeconfig)
 	broken := write(t, "broken", brokenKubeconfig)
 
-	items, fail := clustersOver(t, good, good, broken)
+	items, fail, _ := clustersOver(t, good, broken)
 	if fail == nil {
 		t.Fatalf("List = %v, nil; a file that would not parse came back as an empty list, which is the whole finding", items)
 	}
@@ -91,19 +84,42 @@ func TestAKubeconfigThatWouldNotParseIsNotAKubeconfigWithNoClusters(t *testing.T
 		t.Errorf("code = %q, want %q", fail.Reason.Code, api.CodeUndecodable)
 	}
 	// The path, because "a kubeconfig failed to parse" is not actionable when
-	// KUBECONFIG names three files.
-	if !strings.Contains(fail.Reason.Message, filepath.Base(broken)) {
-		t.Errorf("message = %q, want it to name %s", fail.Reason.Message, broken)
+	// KUBECONFIG names three files, and nothing the file holds.
+	if !strings.HasPrefix(fail.Reason.Detail, broken+": line ") {
+		t.Errorf("detail = %q, want %s and its line", fail.Reason.Detail, broken)
 	}
-	// And the parser's own words, which carry the line number.
-	if fail.Reason.Detail == "" {
-		t.Errorf("detail is empty; the parser said where the file stops being a kubeconfig and this drops it")
+	if strings.Contains(fail.Reason.Message, "restart") {
+		t.Errorf("message = %q: a repaired file is read without a restart", fail.Reason.Message)
 	}
-	// Not retryable: every client was built from one merge at startup, so a file
-	// fixed now is picked up on a restart and a retry button would return the
-	// identical answer.
-	if fail.Reason.Retryable != nil && *fail.Reason.Retryable {
-		t.Errorf("retryable = true; nothing about this answer changes until the console restarts")
+}
+
+// A repaired file has its clusters listed without a restart, and is no longer
+// said to be unreadable.
+func TestARepairedKubeconfigIsListedWithoutARestart(t *testing.T) {
+	path := write(t, "config", brokenKubeconfig)
+	manager := cluster.NewWaitingManager(path)
+	server, err := New(Options{Clusters: manager, Setup: SetupInfo{Kubeconfig: manager.Survey()}})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	if _, fail := server.Clusters(context.Background()); fail == nil {
+		t.Fatal("a file that does not parse was listed as an empty one")
+	}
+	if got := settingsInfoOf(server).KubeconfigFiles; len(got) != 1 || got[0] != path+" (not readable)" {
+		t.Errorf("Settings names %q", got)
+	}
+	if err := os.WriteFile(path, []byte(oneContext), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if changed, err := manager.ReloadIfChanged(); !changed || err != nil {
+		t.Fatalf("ReloadIfChanged: changed=%v err=%v", changed, err)
+	}
+	items, fail := server.Clusters(context.Background())
+	if fail != nil || len(items) != 1 || items[0].Name != "prod" {
+		t.Errorf("List = %v, %+v, want prod", items, fail)
+	}
+	if got := settingsInfoOf(server).KubeconfigFiles; len(got) != 1 || got[0] != path {
+		t.Errorf("Settings names %q, want the path alone", got)
 	}
 }
 
@@ -113,12 +129,15 @@ func TestAKubeconfigThatWouldNotParseIsNotAKubeconfigWithNoClusters(t *testing.T
 func TestAKubeconfigThatReadsAndDeclaresNothingIsStillEmpty(t *testing.T) {
 	good := write(t, "config", emptyKubeconfig)
 
-	items, fail := clustersOver(t, good, good)
+	items, fail, why := clustersOver(t, good)
 	if fail != nil {
 		t.Fatalf("List = _, %+v; nothing failed - there is genuinely no cluster configured", fail)
 	}
 	if len(items) != 0 {
 		t.Errorf("List = %v, want none", items)
+	}
+	if why == nil || why.Code != api.CodeEmptyScope || why.Detail != good {
+		t.Errorf("why = %+v, want a file with no context", why)
 	}
 }
 
@@ -130,7 +149,20 @@ func TestAKubeconfigFileThatIsNotThereIsNotAFailure(t *testing.T) {
 	good := write(t, "config", emptyKubeconfig)
 	missing := filepath.Join(t.TempDir(), "never-written")
 
-	if _, fail := clustersOver(t, good, good, missing); fail != nil {
+	if _, fail, _ := clustersOver(t, good, missing); fail != nil {
 		t.Errorf("List = _, %+v; an absent file is skipped by the merge and is not a failure", fail)
+	}
+}
+
+// No file at all is a third answer, neither a failure nor a file with nothing
+// in it, and names where the kubeconfig is looked for.
+func TestNoKubeconfigIsSaidAsSuch(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "never-written")
+	items, fail, why := clustersOver(t, missing)
+	if len(items) != 0 || fail != nil {
+		t.Fatalf("List = %v, %+v, want an empty list", items, fail)
+	}
+	if why == nil || why.Code != api.CodeNoKubeconfig || why.Detail != missing {
+		t.Errorf("why = %+v, want %s and %s", why, api.CodeNoKubeconfig, missing)
 	}
 }

@@ -48,7 +48,7 @@ function rowAt(tops: readonly number[], y: number): number {
   return low;
 }
 
-function scrollParent(from: Element | null): HTMLElement | null {
+export function scrollParent(from: Element | null): HTMLElement | null {
   for (let at = from?.parentElement ?? null; at !== null; at = at.parentElement) {
     const overflow = getComputedStyle(at).overflowY;
     if (overflow === 'auto' || overflow === 'scroll' || overflow === 'overlay') return at;
