@@ -129,10 +129,9 @@ func archiveNote(status archive.Status, usage archive.Usage) string {
 }
 
 // settingsInfoOf is the About tab: read-only facts about this installation, from
-// `SetupInfo` and `cluster.KubeconfigSurvey`, both held since startup.
+// `SetupInfo`, held since startup, and the kubeconfig as it is now.
 func settingsInfoOf(s *Server) api.SettingsInfo {
-	// The survey taken at startup, which every client and URL was built from.
-	survey := s.setup.Kubeconfig
+	survey := s.kubeconfigNow()
 
 	info := api.SettingsInfo{
 		StatePath: s.setup.StateDir,
@@ -170,10 +169,11 @@ func settingsInfoOf(s *Server) api.SettingsInfo {
 	for _, file := range survey.Files {
 		path := file.Path
 		switch {
+		case file.Problem != "":
+			// Not the parser's words: they can quote the file.
+			path += " (not readable)"
 		case file.Absent:
 			path += " (not there)"
-		case file.Problem != "":
-			path += " (" + file.Problem + ")"
 		}
 		info.KubeconfigFiles = append(info.KubeconfigFiles, path)
 	}

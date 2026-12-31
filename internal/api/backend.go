@@ -284,6 +284,9 @@ type Clusters interface {
 	// parsed, is `unreadable` here, and that is a different fact from five
 	// clusters that are all down.
 	List(ctx context.Context) ([]Cluster, *Failure)
+	// WhyNone is why List has no cluster and no failure: no kubeconfig file, or
+	// none with a context in it. Nil where there is nothing to say.
+	WhyNone() *Reason
 	// Connection disconnects, connects or reconnects one cluster, in this
 	// process, and answers its entry as List draws it afterwards. Connect and
 	// reconnect probe it, so they take as long as a probe.

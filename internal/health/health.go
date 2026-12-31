@@ -244,6 +244,8 @@ type Health struct {
 	// construction because that is the only moment "before anything went wrong"
 	// exists.
 	kubeconfigRead map[string]bool
+	// startsEmpty is Options.StartsEmpty.
+	startsEmpty bool
 
 	// now is injectable so the cache can be tested without sleeping.
 	now func() time.Time
@@ -330,6 +332,10 @@ type Options struct {
 	// Empty means the readiness probe cannot check whether they still read, and
 	// says so by not checking rather than by failing — see readiness.go.
 	Kubeconfig cluster.Kubeconfig
+	// StartsEmpty says this console may run with no context: one on a computer,
+	// opened before its kubeconfig is there. Readiness then holds without one,
+	// with the reason. In a container it does not: an empty mount is a fault.
+	StartsEmpty bool
 	// AWSDir is the AWS CLI's SSO cache. Empty means $HOME/.aws/sso/cache.
 	AWSDir string
 	// CredDir is the AWS CLI's assume-role cache. Empty means the sibling of
@@ -365,6 +371,7 @@ func New(opts Options) *Health {
 		// See the field: this is the "before anything went wrong" snapshot, and
 		// there is no later moment that can stand in for it.
 		kubeconfigRead: readableNow(opts.Kubeconfig),
+		startsEmpty:    opts.StartsEmpty,
 		failedTTL:      opts.FailedTTL,
 		timeout:        opts.Timeout,
 		now:            time.Now,

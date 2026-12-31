@@ -47,7 +47,9 @@ var (
 // internal/auth lists them as public, and a bare mux would keep these tests
 // green the day it stopped. The front door is the
 // loopback desktop's, with no password, so nothing here signs in.
-func probedConsole(t *testing.T, probe fixedReadiness, listen string, inContainer bool) (http.Handler, *int) {
+func probedConsole(t *testing.T, probe interface {
+	Readiness(context.Context) health.Readiness
+}, listen string, inContainer bool) (http.Handler, *int) {
 	t.Helper()
 	front, err := auth.New(auth.Config{User: "admin", WithoutPassword: true,
 		SessionKey: []byte("a-thirty-two-byte-key-for-tests!")})
