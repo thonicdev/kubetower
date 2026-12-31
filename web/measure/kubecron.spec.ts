@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { sideways } from './sideways';
 import { brokenWords, cutText } from './words';
 
@@ -86,52 +86,92 @@ for (const [width, lines] of [[320, 3], [390, 2]] as const) {
   });
 }
 
-/** The runs of a picked day, with names as long as Kubernetes takes them: read within their section, the log folded or not.
- *  On a phone the name has the whole width, under the time and the status. */
-for (const width of [320, 390, 768]) {
-  test(`at ${String(width)} in the console, the runs of a day are within their section`, async ({ page }) => {
-    await page.setViewportSize({ width, height: 900 });
-    await page.goto('/?scene=console-extra-kubecron&welcome=off');
-    await page.locator('[data-heatmap-weeks]').waitFor();
-    await page.evaluate(() => {
-      const real = window.fetch.bind(window);
-      const run = (id: string, status: string) => ({
-        id, status, namespace: 'payments-reconciliation-europe-west', cronJob: 'nightly-warehouse-reconciliation-export-to-reporting', pod: `pod-${id}`, trigger: 'schedule',
-        startedAt: '2026-12-01T06:33:00Z', exitCode: status === 'failed' ? 137 : 0, retryCount: 0, logSizeBytes: 4096, durationMs: 95_000, maxCpuMillicores: 1200, maxMemoryBytes: 980 * 1048576,
-      });
-      window.fetch = (input, init) =>
-        (input instanceof Request ? input.url : String(input)).includes('/kubecron/days/')
-          ? Promise.resolve(new Response(JSON.stringify({ day: '', runs: [run('run-0', 'succeeded'), run('run-1', 'failed')], partial: [], unread: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
-          : real(input, init);
+/** A page of KubeCron with one day picked, two runs in it under the names given. */
+async function pickedDay(page: Page, width: number, namespace: string, cronJob: string) {
+  await page.setViewportSize({ width, height: 900 });
+  await page.goto('/?scene=console-extra-kubecron&welcome=off');
+  await page.locator('[data-heatmap-weeks]').waitFor();
+  await page.evaluate((names) => {
+    const real = window.fetch.bind(window);
+    const run = (id: string, status: string) => ({
+      id, status, ...names, pod: `pod-${id}`, trigger: 'schedule',
+      startedAt: '2026-12-01T06:33:00Z', exitCode: status === 'failed' ? 137 : 0, retryCount: 0, logSizeBytes: 4096, durationMs: 95_000, maxCpuMillicores: 1200, maxMemoryBytes: 980 * 1048576,
     });
-    await page.locator('[data-day] button').first().click();
-    const day = page.locator('[data-day-runs]');
-    await expect(day.locator('[data-run]')).toHaveCount(2);
-    const past = () =>
-      day.evaluate((section) => {
-        const edge = section.getBoundingClientRect().right;
-        return [...section.querySelectorAll('*')].filter((one) => one.getClientRects().length > 0 && one.getBoundingClientRect().right > edge + 0.5 && one.closest('pre') === null).map((one) => one.textContent);
-      });
-    const said = day.getByText(/^(succeeded|failed)$/).filter({ visible: true });
-    for (const log of ['folded', 'open']) {
-      if (log === 'open') await day.locator('[data-log-toggle]').first().click();
-      expect(await past(), `log ${log}`).toEqual([]);
-      expect(await said.allTextContents(), `log ${log}`).toEqual(['succeeded', 'failed']);
-      expect(await sideways(page), `log ${log}`).toBe(0);
-    }
-    if (width === 768) return;
+    window.fetch = (input, init) =>
+      (input instanceof Request ? input.url : String(input)).includes('/kubecron/days/')
+        ? Promise.resolve(new Response(JSON.stringify({ day: '', runs: [run('run-0', 'succeeded'), run('run-1', 'failed')], partial: [], unread: [] }), { status: 200, headers: { 'Content-Type': 'application/json' } }))
+        : real(input, init);
+  }, { namespace, cronJob });
+  await page.locator('[data-day] button').first().click();
+  const day = page.locator('[data-day-runs]');
+  await expect(day.locator('[data-run]')).toHaveCount(2);
+  return day;
+}
+
+/** The runs of a picked day, read within their section, the log folded or not, whatever their names.
+ *  On a phone the name has the whole width, under the time and the status; from 640px on the runs
+ *  are in columns, a log open beside them too. */
+const NAMES = {
+  'long names': ['payments-reconciliation-europe-west', 'nightly-warehouse-reconciliation-export-to-reporting'],
+  'long names with no hyphen': ['n'.repeat(63), 'c'.repeat(52)],
+  'names of one letter': ['a', 'b'],
+} as const;
+for (const width of [320, 390, 640, 768, 1024, 1280]) {
+  for (const [said, [namespace, cronJob]] of Object.entries(NAMES)) {
+    test(`at ${String(width)} in the console, the runs of a day are within their section, ${said}`, async ({ page }) => {
+      const day = await pickedDay(page, width, namespace, cronJob);
+      const past = () =>
+        day.evaluate((section) => {
+          const edge = section.getBoundingClientRect().right;
+          return [...section.querySelectorAll('*')].filter((one) => one.getClientRects().length > 0 && one.getBoundingClientRect().right > edge + 0.5 && one.closest('pre') === null).map((one) => one.textContent);
+        });
+      const status = day.getByText(/^(succeeded|failed)$/).filter({ visible: true });
+      for (const log of ['folded', 'open']) {
+        if (log === 'open') await day.locator('[data-log-toggle]').first().click();
+        expect(await past(), `log ${log}`).toEqual([]);
+        expect(await status.allTextContents(), `log ${log}`).toEqual(['succeeded', 'failed']);
+        expect(await sideways(page), `log ${log}`).toBe(0);
+        // The roles as written: a role query gives a cell its role whatever its display, a browser does not.
+        const roles = await day.locator('table, tbody, tr, td').evaluateAll((all) => [...new Set(all.map((one) => `${one.localName} ${one.getAttribute('role') ?? 'none'}`))].sort());
+        expect(roles, `log ${log}`).toEqual(['table table', 'tbody rowgroup', 'td cell', 'tr row']);
+        const runs = await day.locator('[data-run]').evaluateAll((all) =>
+          all.map((row) => {
+            const [time, name, state] = [...row.children].map((cell) => cell.getBoundingClientRect());
+            if (time === undefined || name === undefined || state === undefined) throw new Error('no run');
+            const whole = row.getBoundingClientRect();
+            // What is written in the row, not its cells: a cell of a set height lets its words out.
+            const words = document.createRange();
+            words.selectNodeContents(row);
+            const out = Math.max(0, ...[...words.getClientRects()].map((line) => Math.round(line.bottom - whole.bottom)));
+            const columns = name.left >= time.right - 1 && state.left >= name.right - 1 && Math.abs(name.top - time.top) < 1 && Math.abs(state.top - time.top) < 1;
+            const lines = state.top < time.bottom && time.top < state.bottom && name.top >= Math.max(time.bottom, state.bottom) - 1 && Math.abs(whole.width - name.width) < 1 && Math.abs(whole.right - state.right) < 1;
+            return { out, as: columns ? 'columns' : lines ? 'lines' : 'neither' };
+          }),
+        );
+        expect(runs, `log ${log}`).toEqual([0, 1].map(() => ({ out: 0, as: width < 640 ? 'lines' : 'columns' })));
+      }
+    });
+  }
+}
+
+/** The name leads to the CronJob, what is around it to the log: 44px for a finger, none of them the time's nor the next run's. */
+for (const width of [320, 390]) {
+  test(`at ${String(width)} in the console, the name of a run has 44px for a finger`, async ({ page }) => {
+    const day = await pickedDay(page, width, 'payments', 'invoice-export');
+    await day.evaluate((el) => el.scrollIntoView({ block: 'center' }));
     const runs = await day.locator('[data-run]').evaluateAll((all) =>
       all.map((row) => {
-        const [time, name, status] = [...row.children].map((cell) => cell.getBoundingClientRect());
-        if (time === undefined || name === undefined || status === undefined) throw new Error('no run');
-        const whole = row.getBoundingClientRect();
-        // What is written in the row, not its cells: a cell of a set height lets its words out.
-        const words = document.createRange();
-        words.selectNodeContents(row);
-        const out = Math.max(0, ...[...words.getClientRects()].map((line) => Math.round(line.bottom - whole.bottom)));
-        return { out, oneLine: status.top < time.bottom && time.top < status.bottom, under: name.top >= Math.max(time.bottom, status.bottom) - 1, beside: Math.round(whole.width - name.width), after: Math.round(whole.right - status.right) };
+        const link = row.querySelector('a') as HTMLElement;
+        const button = row.querySelector('button') as HTMLElement;
+        const [name, time, whole] = [link, button, row].map((el) => el.getBoundingClientRect()) as [DOMRect, DOMRect, DOMRect];
+        const has = (el: HTMLElement, from: number, to: number) => Array.from({ length: Math.round(to - from) }, (_, i) => document.elementFromPoint(name.left + 4, from + i + 0.5)).filter((at) => at === el).length;
+        return { finger: has(link, whole.top, whole.bottom), next: has(link, whole.bottom + 1, whole.bottom + 20), time: has(button, time.top, time.bottom) >= Math.floor(time.height) - 1 };
       }),
     );
-    expect(runs).toEqual([0, 1].map(() => ({ out: 0, oneLine: true, under: true, beside: 0, after: 0 })));
+    for (const run of runs) {
+      expect(run.finger).toBeGreaterThanOrEqual(44);
+      expect(run.next).toBe(0);
+      expect(run.time).toBe(true);
+    }
   });
 }
