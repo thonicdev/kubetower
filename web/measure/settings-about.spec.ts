@@ -16,6 +16,7 @@ for (const width of [320, 390, 820, 1280]) {
     for (const step of ['idle', 'downloading', 'verifying', 'ready', 'installing', 'stalled', 'failed', 'manual', 'auto-ready', 'auto-failed', 'auto-password']) {
       await page.goto(`/?scene=console-update-${step}`);
       await page.locator(`${CARD} [data-update]`).waitFor();
+      expect(await page.locator(`${CARD} [data-update] [data-pill]`).first().textContent(), step).toBe(/^(download|verify|install)ing$/.test(step) ? 'Update 0.1.3' : '0.1.3 available');
       const cut = await page.locator(CARD).evaluate((card) => {
         const edge = card.getBoundingClientRect().right;
         const out: string[] = [];
@@ -57,7 +58,8 @@ for (const width of [320, 390, 1280]) {
       const banner = page.locator('[data-update-banner]');
       await banner.waitFor();
       const text = (await banner.textContent()) ?? '';
-      expect(text, step).toMatch(/^Update (ready|available)/);
+      const left = /ready|stalled|password/.test(step) ? 'Update ready' : /ing$/.test(step) ? 'Update' : 'Update available';
+      expect(await banner.locator('[data-update-title]').textContent(), step).toBe(left);
       // A failed download names its file, whose name has the version too.
       expect(text.split('0.1.3').length - 1, step).toBe(step === 'failed' ? 2 : 1);
       const cut = await banner.evaluate((e) => {

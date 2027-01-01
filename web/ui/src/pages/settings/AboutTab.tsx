@@ -11,6 +11,7 @@ import { externalHref } from '../../externalHref';
 import { checkUpdates, settingsKey, useUpdateWatch, type Settings } from './data';
 import { openWhatsNew } from '../../whatsnew/WhatsNew';
 import { CARD, CARD_TITLE, SettingLine } from './SettingLine';
+import { MOVING } from './updateInstall';
 import { InstallUpdatesSetting, UpdateControl } from './UpdateControl';
 
 /**
@@ -194,9 +195,13 @@ function UpdateLine({ update }: { update: NonNullable<Settings['info']['update']
   const running = check.isPending || update.checking;
   const failure = check.isError ? (check.error instanceof Error ? check.error.message : String(check.error)) : undefined;
   const newer = update.state === 'newer';
+  // While it is downloaded, verified or installed, the line under it names the
+  // step, and the release is no longer "available" (#1095).
+  const moving = update.install !== undefined && MOVING.has(update.install.phase);
+  const release = (moving ? update.install?.version : undefined) ?? update.latest ?? '';
   // A state this page has no words for is named rather than guessed at.
   const words: { text: string; tone?: string } = newer
-    ? { text: `${update.latest === undefined || update.latest === '' ? 'A newer version' : update.latest} available`, tone: 'info' }
+    ? { text: moving ? `Update ${release}`.trim() : `${release === '' ? 'A newer version' : release} available`, tone: 'info' }
     : (WORDS[update.state] ?? { text: update.state });
   // Why it could not check is the one thing a user can act on, so a
   // failure carries the server's sentence on the page, not only on hover.
