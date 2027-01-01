@@ -18,6 +18,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/internal/resources"
 )
 
@@ -335,6 +336,42 @@ func TestASearchReadsAFewKindsAtATime(t *testing.T) {
 	}
 	if got := most.Load(); got < 2 || got > 4 {
 		t.Errorf("%d kinds were read at once, want several and at most 4", got)
+	}
+}
+
+// The next letter reads nothing again, another person reads for themselves, and
+// a disconnected cluster is read again.
+func TestTheNextLetterReadsNothingAgain(t *testing.T) {
+	objects := &namesServer{objects: map[string][]string{"deployments": {"pay/ledger-api", "shop/ledger-web"}}}
+	c := findServer(t, true, objects, consoleAllowed(func(accesstest.Question) (bool, error) { return true, nil }))
+	asked := func() int {
+		objects.mu.Lock()
+		defer objects.mu.Unlock()
+		return len(objects.asked)
+	}
+	find := func(ctx context.Context, name string) string {
+		t.Helper()
+		found, fail := c.FindObjects(ctx, "prod", name)
+		if fail != nil {
+			t.Fatalf("%+v", fail)
+		}
+		return namesOf(found)
+	}
+	const both = "deployments:pay/ledger-api deployments:shop/ledger-web"
+	if got := find(asAlice(), "le"); got != both {
+		t.Fatal(got)
+	}
+	first := asked()
+	if got := find(asAlice(), "ledger-w"); got != "deployments:shop/ledger-web" || asked() != first {
+		t.Errorf("%q after %d requests, want the same %d", got, asked(), first)
+	}
+	bob := identity.With(context.Background(), identity.Who{Name: "bob", Method: identity.SSO})
+	if got := find(bob, "le"); got != both || asked() != 2*first {
+		t.Errorf("%q after %d requests, want Bob's own %d more", got, asked(), first)
+	}
+	c.s.forgetCluster("prod")
+	if got := find(asAlice(), "le"); got != both || asked() != 3*first {
+		t.Errorf("%q after %d requests, want %d: the cluster was disconnected", got, asked(), 3*first)
 	}
 }
 

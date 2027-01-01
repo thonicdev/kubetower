@@ -35,6 +35,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/logs"
 	"github.com/thonicdev/kubetower/internal/metrics"
 	"github.com/thonicdev/kubetower/internal/nameplates"
+	"github.com/thonicdev/kubetower/internal/resources"
 	"github.com/thonicdev/kubetower/internal/seen"
 	"github.com/thonicdev/kubetower/internal/sharedstate"
 	"github.com/thonicdev/kubetower/internal/terminal"
@@ -361,6 +362,8 @@ type Server struct {
 	mcp api.MCPSwitch
 	// audit is Options.Audit.
 	audit api.AuditReader
+	// names is what the searches by name have read (findobjects.go).
+	names resources.NameHold
 	// customExtras is Options.CustomExtras.
 	customExtras api.CustomExtras
 	// customStore is Options.CustomExtraStore, nil under the server profile.

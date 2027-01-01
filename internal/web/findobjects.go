@@ -9,6 +9,9 @@ package web
 // named, and what they may not list is neither named nor counted: `more` is
 // about their own matches. A kind that was not read, or not in every namespace,
 // is in NotRead with why; what was read of it is still answered.
+//
+// What a search read answers the same person's next ones for half a minute, and
+// the searches have a share of the cluster's requests (resources.NameHold).
 
 import (
 	"context"
@@ -94,7 +97,7 @@ func (c apiClusters) FindObjects(ctx context.Context, name, wanted string) (api.
 		wg.Add(1)
 		slots <- struct{}{}
 		safego.Go("find: one kind", func() error {
-			objects, seen, err := resources.Names(ctx, reader, question)
+			objects, seen, err := s.names.Names(ctx, reader, question)
 			if err != nil {
 				return err
 			}

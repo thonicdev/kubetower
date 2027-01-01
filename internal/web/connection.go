@@ -122,6 +122,7 @@ func (c apiClusters) entry(ctx context.Context, name string) (api.Cluster, *api.
 func (s *Server) forgetCluster(name string) {
 	s.custom.Forget(name)
 	s.namespaces.forget(name)
+	s.names.Forget(name)
 	s.menuAccess.forget(name)
 	if h, ok := s.health.(interface{ Forget(string) }); ok {
 		h.Forget(name)
