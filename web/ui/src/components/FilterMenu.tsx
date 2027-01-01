@@ -90,7 +90,7 @@ export function FilterMenu({ columns, onToggle, onClear }: FilterMenuProps): Rea
         aria-label={`${label}: ${NOTHING_TO_FILTER}`}
         title={NOTHING_TO_FILTER}
         data-control="filter"
-        className={`-ml-px ${toolbarControl} rounded-l-none rounded-r-none cursor-default text-muted opacity-50 ${focusRing}`}
+        className={`-ml-px ${toolbarControl} rounded-l-none rounded-r-none cursor-default border-dashed text-muted ${focusRing}`}
       >
         <Icon name="filter" />
       </button>

@@ -226,13 +226,13 @@ describe('the verb’s own words', () => {
  * at the verb, which is the same rule the selection bar follows.
  */
 describe('the destructive commit control', () => {
-  it('is filled, and disabled at half while the gesture is unsatisfied', () => {
+  it('is filled, and framed in dashes while the gesture is unsatisfied', () => {
     const box = draw(
       podRestart({ confirmation: { kind: 'name', expected: 'api-0', label: 'Type api-0' } }),
     );
 
     expect(commit(box).className).toContain('bg-bad');
-    expect(commit(box).className).toContain('disabled:opacity-50');
+    expect(commit(box).className).toContain('disabled:border-dashed');
     expect(commit(box).hasAttribute('disabled')).toBe(true);
   });
 

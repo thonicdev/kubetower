@@ -469,7 +469,7 @@ function Exports({ label, actions, partial }: { label: string; actions: readonly
     say(download(built.text, built.file, built.type) ? undefined : 'This browser would not make a file.');
   };
   return (
-    <div data-exports={label} className="flex items-center gap-1.5 text-2xs">
+    <div data-exports={label} className="ml-auto flex items-center gap-1.5 text-2xs">
       {partial === undefined ? null : (
         <span data-export-partial="" className="text-warn" title={partial}>
           partial
@@ -563,7 +563,6 @@ export function Keys({
                 </button>
               </span>
             ) : null}
-            <span className="flex-1" />
             <Exports
               label="Export keys"
               partial={partial}
@@ -858,7 +857,6 @@ function Value({
         )}
         {detail.encoding === undefined ? null : <span>encoding {detail.encoding}</span>}
         {detail.memory === undefined ? null : <span>{detail.memory} in memory</span>}
-        <span className="flex-1" />
         <Exports
           label="Value actions"
           partial={partial}

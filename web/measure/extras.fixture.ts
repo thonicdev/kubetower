@@ -941,6 +941,21 @@ export const REDIS_INSTANCE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
 };
 
 /** One namespace, cut short: pods not read, nothing behind a Service, a Cluster of six, a name as long as they come, and one outside. */
+/** The same, a thousand keys of a scan that is not finished: `partial` beside the `⋯`. */
+export const REDIS_THOUSAND_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
+  ...REDIS_INSTANCE_ANSWERS,
+  [`${base('redis')}instances/shop/cart-redis-master/6379`]: {
+    ...CART_PRIMARY,
+    scan: {
+      match: '',
+      cursor: '0',
+      next: '4096',
+      done: false,
+      keys: Array.from({ length: 1000 }, (_, i) => ({ name: `cart:${String(1000 + i)}`, type: 'hash', ttl: '6d 23h', memory: 412 })),
+    },
+  },
+};
+
 const REDIS_ODD: Inventory = {
   scope: 'shop',
   complete: false,
@@ -2113,6 +2128,7 @@ export const EXTRA_SCENES = {
   'extra-redis': { key: 'redis', answers: REDIS_ANSWERS },
   'extra-redis-odd': { key: 'redis', answers: { [`${base('redis')}?ns=shop`]: REDIS_ODD }, at: 'x/redis?ns=shop' },
   'extra-redis-instance': { key: 'redis', answers: REDIS_INSTANCE_ANSWERS, at: 'x/redis/shop/cart-redis-master/6379' },
+  'extra-redis-thousand': { key: 'redis', answers: REDIS_THOUSAND_ANSWERS, at: 'x/redis/shop/cart-redis-master/6379' },
   'extra-runtime': { key: 'runtime', answers: JVM_ANSWERS },
   'extra-runtime-noted': { key: 'runtime', answers: { [base('runtime')]: JVM_NOTED } },
   'extra-runtime-noted-apart': { key: 'runtime', answers: { [base('runtime')]: JVM_NOTED_APART } },

@@ -477,7 +477,7 @@ export function Terminals({
                         onClick={() => {
                           openExec(one.name, one.image);
                         }}
-                        className={`flex w-full flex-col items-start gap-0.5 rounded-sm px-1 py-1 text-left text-sm hover:bg-panel disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent ${focusRing}`}
+                        className={`flex w-full flex-col items-start gap-0.5 rounded-sm px-1 py-1 text-left text-sm hover:bg-panel disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent ${focusRing}`}
                       >
                         <span className="max-w-full truncate">{one.name}</span>
                         {/* The image beneath the name, because on a pod with a

@@ -11,6 +11,7 @@ import {
 } from '../api';
 import { ClusterName } from '../components/ClusterName';
 import { MenuScrim } from '../components/MenuScrim';
+import { disabledLook } from '../components/buttons';
 import { focusRing } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
 import { useEscape } from '../keyboard/useKeyLayer';
@@ -242,7 +243,7 @@ function Editor({
                 });
               }
             }}
-            className={`min-h-6 rounded-md border border-line px-2 py-1 text-left text-xs text-muted disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 pointer-coarse:min-h-11 ${focusRing}`}
+            className={`min-h-6 rounded-md border border-line px-2 py-1 text-left text-xs text-muted ${disabledLook} pointer-coarse:min-h-11 ${focusRing}`}
           >
             Reset icon
           </button>

@@ -185,7 +185,7 @@ export function FieldPicker({
                           data-render={each}
                           className={`flex items-center gap-2 rounded-md border px-2 py-1 text-sm ${
                             render === each ? 'border-accent bg-accent/10 text-fg' : 'border-line text-muted'
-                          } ${offered ? 'cursor-pointer hover:text-fg' : 'cursor-not-allowed opacity-40'}`}
+                          } ${offered ? 'cursor-pointer hover:text-fg' : 'cursor-not-allowed border-dashed'}`}
                         >
                           <input
                             type="radio"

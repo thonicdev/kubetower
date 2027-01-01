@@ -32,9 +32,9 @@
  * the single producer of the flag, and a hover typed beside `destructive` in
  * `Verbs.tsx` and in `SelectionBar.tsx` would be a pair of hand-kept hovers.
  *
- * `disabled:opacity-50` is the gesture not yet satisfied. Half-visible rather
- * than gray, because a destructive control that stops looking destructive while
- * it is disabled is one whose color the eye learns to ignore.
+ * Disabled is the gesture not yet satisfied: a dashed frame and no tint. Its
+ * word stays red and whole, because a destructive control that stops looking
+ * destructive while it is disabled is one whose color the eye learns to ignore.
  *
  * ## What it deliberately does not carry
  *
@@ -44,4 +44,4 @@
  * carried those would soon be four constants.
  */
 export const destructive =
-  'border-bad/45 bg-bad/10 text-bad hover:border-bad hover:bg-bad/20 disabled:opacity-50';
+  'border-bad/45 bg-bad/10 text-bad hover:border-bad hover:bg-bad/20 disabled:border-dashed disabled:bg-transparent';
