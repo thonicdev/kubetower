@@ -1227,6 +1227,20 @@ describe('a cluster whose listeners ask for credentials', () => {
     ]);
   });
 
+  it.each([
+    ['the ACLs', '/clusters/shop/events?tab=acls&user=nightly-export', '[data-principal]', 'acls', '{"user":"nightly-export"}'],
+    ['the groups of a topic', '/clusters/shop/events/topics/invoice.created?tab=groups&user=nightly-export', '[data-group]', 'groups', '{"topic":"invoice.created","user":"nightly-export"}'],
+  ])('is who %s are read again as', async (_, path, row, route, body) => {
+    const asked = draw(path, kafkaLockedAnswers('demo', 3));
+    await drawn(row);
+    const refresh = () => screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' });
+    await waitFor(() => expect(refresh().disabled).toBe(false));
+    asked.length = 0;
+    fireEvent.click(refresh());
+    await waitFor(() => expect(asked).toHaveLength(2));
+    expect(asked.find((a) => a.path === `${EVENTS}/${route}`)?.body).toBe(body);
+  });
+
   it('names the Secret that was refused, and leaves another to be picked', async () => {
     draw('/clusters/shop/events?user=nightly-export', kafkaSecretRefusedAnswers('demo', (status, body) => json(body, status)));
     await drawn('[data-code="secret_denied"]');
@@ -1280,6 +1294,15 @@ describe('the ACLs', () => {
     await waitFor(() => expect(rules()).toEqual([['User:CN=billing-service', ['order.confirmed']]]));
     fireEvent.change(screen.getByLabelText('Filter the rules by principal or resource'), { target: { value: 'billing-service' } });
     await waitFor(() => expect(rules()).toEqual([['User:CN=billing-service', ['billing-service', 'invoice.', 'order.confirmed', 'billing-']]]));
+  });
+
+  it('have a lock on "Denied", as each rule that is, and no other drawing', async () => {
+    draw('/clusters/shop/events?tab=acls');
+    await drawn('[data-principal]');
+    const path = (at: string) => document.querySelector(`${at} svg`)?.innerHTML;
+    expect(path('[data-part="denied"]')).toContain('<');
+    expect(path('[data-part="denied"]')).not.toBe(path('[data-part="undeclared"]'));
+    expect(document.querySelector('[data-part="denied"] [data-level]')).toBeNull();
   });
 
   it('say nothing of what declares them where the KafkaUsers were not read, and what was left out', async () => {

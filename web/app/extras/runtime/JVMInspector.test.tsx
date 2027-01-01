@@ -257,6 +257,17 @@ describe('the Runtime Inspector page', () => {
     // test holds is the rows drawn, not the default five-second timeout.
   }, 30_000);
 
+  it('draws more Java containers on a phone too, a step at a time', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({ matches: query === '(max-width: 639.98px)', addEventListener: () => {}, removeEventListener: () => {} }));
+    stub(200, inventory({ pods: many(ROW_STEP + 20) }));
+    mount();
+    const rows = () => document.querySelectorAll('[data-phone-list] [data-jvm-container]').length;
+    await vi.waitFor(() => expect(rows()).toBe(ROW_STEP));
+    fireEvent.click(screen.getByRole('button', { name: 'Show 20 more' }));
+    expect(rows()).toBe(ROW_STEP + 20);
+    expect(document.querySelector('[data-jvm-more]')).toBeNull();
+  });
+
 // An empty answer is a count and the limit of what a spec shows, never a
   // bare "nothing here"; a narrowed one says it is narrowed.
   it('says what an empty or a narrowed answer does not show', async () => {
