@@ -161,6 +161,56 @@ describe('Delivery Center', () => {
     await expect(delivery('prod', signal)).rejects.toThrow();
     expect(asked).toContain('report');
   });
+
+  it('asks for the report beside Flux so a hung Flux does not hide failing ApplicationSets', async () => {
+    vi.useFakeTimers();
+    try {
+      const asked: string[] = [];
+      vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+        const path = input.replace('/x/prod/argocd/', '');
+        asked.push(path);
+        if (path === 'settings') return Promise.resolve(new Response(JSON.stringify({ tool: 'both' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        if (path === '') return Promise.resolve(new Response(JSON.stringify(applications), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        if (path === 'report') return Promise.resolve(new Response(JSON.stringify(view({ setFailing: 2 }).view), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+        // Flux never answers until aborted by secondRead's timeout.
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+        });
+      });
+      const pending = delivery('prod', new AbortController().signal);
+      await vi.advanceTimersByTimeAsync(28_000);
+      expect(await pending).toEqual({ level: 'bad', text: '2 ApplicationSets failing' });
+      expect(asked).toContain('flux');
+      expect(asked).toContain('report');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('surfaces Flux refusal or timeout when no Argo CD is beside it', async () => {
+    const { signal } = new AbortController();
+    const absent = { status: 404, body: { code: 'kind_unknown', message: 'not served' } };
+    vi.stubGlobal('fetch', (input: string) => {
+      const path = input.replace('/x/prod/argocd/', '');
+      if (path === 'settings') return Promise.resolve(new Response(JSON.stringify({ tool: 'both' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      if (path === '') return Promise.resolve(new Response(JSON.stringify(absent.body), { status: absent.status, headers: { 'Content-Type': 'application/json' } }));
+      return Promise.resolve(new Response(JSON.stringify({ code: 'forbidden', message: 'denied' }), { status: 403, headers: { 'Content-Type': 'application/json' } }));
+    });
+    await expect(delivery('prod', signal)).rejects.toThrow();
+  });
+
+  it('never asks for the report when Argo CD is absent', async () => {
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (input: string) => {
+      const path = input.replace('/x/prod/argocd/', '');
+      asked.push(path);
+      if (path === 'settings') return Promise.resolve(new Response(JSON.stringify({ tool: 'both' }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+      if (path === '') return Promise.resolve(new Response(JSON.stringify({ code: 'kind_unknown', message: 'not served' }), { status: 404, headers: { 'Content-Type': 'application/json' } }));
+      return Promise.resolve(new Response(JSON.stringify(objects(true)), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    expect(await delivery('prod', new AbortController().signal)).toEqual({ level: 'ok', text: '1 synced' });
+    expect(asked).toEqual(['settings', '', 'flux']);
+  });
 });
 
 it('Cert Manager says what expires, and what it could not read', () => {
