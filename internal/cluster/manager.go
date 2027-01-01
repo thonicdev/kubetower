@@ -459,7 +459,9 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 	if m.inCluster {
 		cfg, err = m.inClusterRestConfig(context)
 	} else {
-		cfg, err = clientcmd.NewNonInteractiveClientConfig(*snapshot, context,
+		// A copy of its own: client-go writes in the exec block it is given, and
+		// two requests may open a context at once.
+		cfg, err = clientcmd.NewNonInteractiveClientConfig(*snapshot.DeepCopy(), context,
 			&clientcmd.ConfigOverrides{CurrentContext: context}, m.kubeconfig.loadingRules(),
 		).ClientConfig()
 	}
