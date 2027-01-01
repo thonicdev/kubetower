@@ -243,7 +243,7 @@ describe('the kubeconfig list', () => {
 
   it('draws a file that could not be read as a row of its own', async () => {
     serve('desktop', {
-      contexts: { state: 'ok', items: [...CONTEXTS.items, { name: '', file: '/home/u/.kube/broken', unreadable: true }] },
+      contexts: { state: 'ok', items: [...CONTEXTS.items, { name: '', file: '/home/u/.kube/broken', unreadable: true, reason: { code: 'undecodable', message: 'Line 12: did not find expected key' } }] },
     });
     mountApp('/settings/clusters');
     await waitFor(() => {
@@ -254,6 +254,10 @@ describe('the kubeconfig list', () => {
     expect(broken.textContent).toContain('broken');
     expect([...broken.querySelectorAll('button')].map((each) => each.closest('[data-detail-tip]') !== null)).toEqual([true]);
     expect(broken.querySelector('[data-detail-tip] button')?.getAttribute('title')).toBe('/home/u/.kube/broken could not be read');
+    // Its path and why, under its row and under no other (#1094).
+    const why = [...list().querySelectorAll('[data-why-unreadable]')];
+    expect(why.map((each) => [...each.children].map((line) => line.textContent))).toEqual([['/home/u/.kube/broken', 'Line 12: did not find expected key']]);
+    expect(broken.nextElementSibling?.contains(why[0] ?? null)).toBe(true);
   });
 
   it('reads the list again while the page is open', async () => {

@@ -189,7 +189,8 @@ type KubeconfigFile struct {
 func (f KubeconfigFile) Read() bool { return !f.Absent && f.Problem == "" }
 
 // yamlLine is a YAML parser's line, and its words where they quote nothing.
-var yamlLine = regexp.MustCompile(`yaml: (line \d+)(: (?:[a-z ,-]|':')+$)?`)
+// What it may quote is one sign of YAML's own grammar, as in "expected ',' or ']'".
+var yamlLine = regexp.MustCompile(`yaml: (line \d+)(: (?:[a-z ,-]|'[][{},:?-]')+$)?`)
 
 // Why is Problem in words a page may show: the line and what the parser
 // expected there, or "" for a file that reads. Problem itself stays in the

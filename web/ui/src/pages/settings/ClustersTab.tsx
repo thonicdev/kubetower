@@ -253,9 +253,10 @@ function Row({ entry, switched, rail, open }: RowProps): ReactNode {
   const { context, cluster } = entry;
   const file = context === undefined ? '—' : fileName(context.file);
   const failed = rail.failed !== undefined;
+  const unreadable = context?.unreadable === true;
   return (
     <>
-      <tr {...marks(entry)} className={`${failed ? '' : ROW} ${cluster === undefined ? 'text-muted' : ''}`}>
+      <tr {...marks(entry)} className={`${failed || unreadable ? '' : ROW} ${cluster === undefined ? 'text-muted' : ''}`}>
         <td className={`${bodyCell()} wrap`}>
           <Name entry={entry} />
         </td>
@@ -284,6 +285,13 @@ function Row({ entry, switched, rail, open }: RowProps): ReactNode {
           <td className={`${bodyCell()} wrap font-mono`}>{sourceOf(source)}</td>
         )}
       </tr>
+      {unreadable ? (
+        <tr className={ROW}>
+          <td colSpan={6} className={`${PAD} wrap pb-2`}>
+            <WhyUnreadable context={context} />
+          </td>
+        </tr>
+      ) : null}
       {failed ? (
         <tr className={ROW}>
           <td colSpan={6} className={`${PAD} wrap pb-1.5`}>
@@ -318,6 +326,7 @@ function Line({ entry, switched, rail, open }: RowProps): ReactNode {
         ) : null}
         {switched ? <RailSwitch entry={entry} rail={rail} /> : null}
       </div>
+      {context?.unreadable === true ? <WhyUnreadable context={context} /> : null}
       <RailFailure of={entry.name} said={rail.failed} />
     </li>
   );
@@ -439,6 +448,17 @@ function RailSwitch({ entry, rail }: { entry: Entry; rail: Rail }): ReactNode {
   if (entry.cluster === undefined) return null;
   return (
     <ExtraSwitch finger on={entry.cluster.hidden !== true} label={`${entry.name} in the rail`} disabled={false} pending={rail.pending} onToggle={rail.toggle} />
+  );
+}
+
+/** Which file does not read, and the line to repair, under its row (#1094). */
+function WhyUnreadable({ context: { file, reason } }: { context: KubeconfigContext }): ReactNode {
+  // `w-0 min-w-full`: as RailFailure below.
+  return (
+    <div data-why-unreadable={file} className="w-0 min-w-full text-xs wrap-anywhere">
+      <p className="font-mono text-muted">{breakable(file)}</p>
+      {reason === undefined ? null : <p className="mt-0.5 text-bad">{reason.message}</p>}
+    </div>
   );
 }
 

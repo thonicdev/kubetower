@@ -1,6 +1,7 @@
 package web
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -75,6 +76,48 @@ func TestTheKubeconfigListFollowsTheManagersKubeconfig(t *testing.T) {
 		if c.Unreadable && (c.Name != "" || c.Server != "") {
 			t.Errorf("unreadable row %+v, want the file alone", c)
 		}
+		if c.Unreadable != (c.Reason != nil) {
+			t.Errorf("row %+v: a reason on the unreadable row and on no other", c)
+		}
+	}
+}
+
+// A broken file's row says where it breaks, and repeats nothing it holds; the
+// good file beside it keeps its rows.
+func TestAnUnreadableKubeconfigSaysWhyAndQuotesNothing(t *testing.T) {
+	const token, password = "tok-Zq81invented", "pw-Zq82invented"
+	for _, tc := range []struct{ name, body, want string }{
+		{"a key at the wrong depth", "users:\n- name: u\n  user:\n    token: " + token + "\n   password: " + password + "\n", "Line 4: did not find expected key"},
+		{"an unclosed list", "users:\n- name: [u\n  user:\n    token: " + token + "\n    password: " + password + "\n", "Line 2: did not find expected ',' or ']'"},
+		{"an unknown alias", "users:\n- name: u\n  user:\n    token: *" + token + "\n    password: *" + password + "\n", "Not a kubeconfig"},
+		{"a value for a list", "apiVersion: v1\nkind: Config\nusers: " + token + "\ncontexts: " + password + "\n", "Not a kubeconfig"},
+		{"the value alone", token + " " + password, "Not a kubeconfig"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			good, broken := write(t, "config", oneContext), write(t, "broken", tc.body)
+			manager := cluster.NewWaitingManager(good, broken)
+			server, err := New(Options{Clusters: manager, Setup: SetupInfo{Kubeconfig: manager.Survey()}})
+			if err != nil {
+				t.Fatalf("New: %v", err)
+			}
+			if got := kubeconfigNames(server); got != "prod,unreadable:"+broken {
+				t.Fatalf("contexts %q, want prod then the broken file", got)
+			}
+			rows := (apiSettings{server}).KubeconfigContexts()
+			reason := rows[len(rows)-1].Reason
+			if reason == nil || reason.Detail != "" || !strings.HasPrefix(reason.Message, tc.want) {
+				t.Fatalf("reason %+v, want %q…", reason, tc.want)
+			}
+			said, err := json.Marshal(rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, value := range []string{token, password} {
+				if strings.Contains(string(said), value) {
+					t.Errorf("a value of the file is sent: %s", said)
+				}
+			}
+		})
 	}
 }
 
