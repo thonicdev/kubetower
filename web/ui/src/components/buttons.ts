@@ -11,7 +11,7 @@ import { focusRingTight } from '../focus';
  * - **Height.** 24px at least, the smallest target WCAG 2.5.8 accepts, and
  *   44px under a coarse pointer (a phone or a tablet), where a finger is the
  *   pointer.
- * - **Disabled.** A dashed frame, no fill, muted words and a not-allowed
+ * - **Disabled.** The usual frame, dashed, no fill, muted words and a not-allowed
  *   cursor, the same for every kind, the red one included (`disabledLook`).
  *   Never dimmed: its word is read.
  *   The site gives the reason, in a `title` or in text beside it: a control
@@ -25,8 +25,8 @@ export const btn =
 
 /** A control that cannot be pressed now, by `disabled` or by `aria-disabled`. */
 export const disabledLook =
-  'disabled:cursor-not-allowed disabled:border-dashed disabled:border-muted/60 disabled:bg-transparent disabled:text-muted ' +
-  'aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:border-muted/60 aria-disabled:bg-transparent aria-disabled:text-muted';
+  'disabled:cursor-not-allowed disabled:border-dashed disabled:border-line disabled:bg-transparent disabled:text-muted ' +
+  'aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:border-line aria-disabled:bg-transparent aria-disabled:text-muted';
 
 /** The usual button: Cancel, Close, Refresh, Hide, Copy. */
 export const btnSecondary = `${btn} ${disabledLook} border-line text-muted hover:text-fg`;
