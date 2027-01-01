@@ -49,7 +49,7 @@ test('a menu whose button is at the left edge of the page opens inside it', asyn
 });
 
 /** The contrast of its words on what is behind them, each opacity above counted. */
-async function read(one: Locator): Promise<{ contrast: number; frame: string; word: string }> {
+async function read(one: Locator): Promise<{ contrast: number; frame: string; edge: string; word: string }> {
   return one.evaluate((e) => {
     const pen = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!;
     const chain: Element[] = [];
