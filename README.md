@@ -71,7 +71,7 @@ The desktop then updates itself, verified against that signature: on its own, in
 
 ## Quick start
 
-- **Desktop:** start KubeTower from your applications menu (or run `kubetower --app`). It reads `KUBECONFIG` or `~/.kube/config` and opens a window on `http://127.0.0.1:5823`, loopback only. Settings are `KT_` environment variables, listed in [`.env.example`](.env.example).
+- **Desktop:** start KubeTower from your applications menu (or run `kubetower --app`). It reads `KUBECONFIG` or `~/.kube/config` and opens a window on `http://127.0.0.1:5823`, loopback only. With no kubeconfig yet, it opens all the same and its clusters appear once the file is there. Settings are `KT_` environment variables, listed in [`.env.example`](.env.example).
 - **In a cluster:** install the [Helm chart](https://github.com/thonicdev/kubetower-helm-charts) with your OIDC issuer; people then see and do only what their own RoleBindings allow. The in-cluster console does not create, change or delete RBAC objects in this version. See the [chart's README](https://github.com/thonicdev/kubetower-helm-charts#readme) and the [threat model](docs/SERVER-MODE-THREAT-MODEL.md).
 
 ## What's new
