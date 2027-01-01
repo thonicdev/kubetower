@@ -55,9 +55,32 @@ for (const width of [320, 390]) {
     expect(await rows.locator('[data-jvm-notes]').allTextContents()).toEqual(['3 notes', 'note']);
     // The end of the name's line holds the risk alone.
     expect(await rows.evaluateAll((all) => all.map((e) => e.querySelector('[data-name]')?.nextElementSibling?.children.length))).toEqual([1, 1, 1]);
-    // Beside the name, however many lines it takes: only larger letters put it under.
+    // Beside the name, however many lines it takes. At 320 the widest risk may be under it, in a font as wide as its longest word.
     const beside = await page.locator('main [data-phone-list] [data-name]').evaluateAll((all) => all.map((e) => (e.nextElementSibling?.getBoundingClientRect().top ?? Infinity) < e.getBoundingClientRect().top + 10));
-    expect(beside).toEqual(beside.map(() => true));
+    if (width === 390) expect(beside).toEqual(beside.map(() => true));
+    else expect(beside).toContain(true);
+  });
+}
+
+/** Names as people have them: a word is whole beside the widest risk, or the risk goes under it. Only a word wider than the list itself is broken. */
+for (const width of [320, 390]) {
+  test(`at ${String(width)}, no usual word of a pod's name is in pieces beside its risk`, async ({ page }) => {
+    await openPage(page, 'extra-runtime-noted', width);
+    const names = page.locator('main [data-phone-list] [data-name] a');
+    for (const word of ['processing', 'kubernetes', 'notification', 'authentication', 'recommendation', 'synchronization']) {
+      const broken = await names.evaluateAll((all, name) =>
+        all.flatMap((e) => {
+          e.textContent = `${name}-7c9f4d8b6-x2kqz`;
+          const range = document.createRange();
+          range.setStart(e.firstChild as Text, 0);
+          range.setEnd(e.firstChild as Text, name.length);
+          return new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1 ? [name] : [];
+        }), word);
+      expect(broken).toEqual([]);
+    }
+    await names.evaluateAll((all) => all.forEach((e) => (e.textContent = 'w'.repeat(63))));
+    const past = await page.locator('main [data-phone-list]').evaluateAll((lists) => lists.filter((l) => [...l.querySelectorAll('[data-name], [data-name] + span')].some((e) => e.getBoundingClientRect().right > l.getBoundingClientRect().right + 1)).length);
+    expect(past).toBe(0);
   });
 }
 

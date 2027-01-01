@@ -334,12 +334,13 @@ const podId = (pod: Pod) => `${pod.namespace}/${pod.name}`;
 /** A group's name where it is heard alone: two namespaces may each have the same workload. */
 const groupName = (g: Group) => (g.sub === '' ? g.title : `${g.title}, ${g.sub}`);
 
-/** With large letters the risk goes under the pod's name, and JVM under its
- *  owner, before either breaks a word; a version is whole, on two lines as tall as its letters. With
+/** The risk is beside the pod's name while the longest word of the name has
+ *  room there, and else under it: on a narrow phone, and with large letters,
+ *  where JVM goes under the owner too; a version is whole, on two lines as tall as its letters. With
  *  every size as large, the list is under 12rem wide (14rem at 320px and the
  *  usual size) and the image is lower, so its copy is clear of JVM. */
 const LARGE_TEXT =
-  '[&_:has(>[data-name],>[data-jvm-open])]:flex-wrap [&_[data-name]]:grow [&_[data-name]]:basis-[8ch] [&_[data-name]+span]:max-w-full [&_[data-pill]]:whitespace-normal [&_[data-image-version]]:leading-[calc(16/11)] [&_[data-image-version]]:break-all [&_[data-image-version]]:whitespace-normal @max-[12rem]:[&_:has(>[data-image-line])]:pt-4 @max-[12rem]:[&_[data-image-end]>:last-child]:mr-0'; // style-allow: a room counted in letters, and a list's width no step says
+  '[&_:has(>[data-name],>[data-jvm-open])]:flex-wrap [&_[data-name]]:grow [&_[data-name]]:basis-[8ch] [&_[data-name]]:max-w-full [&_[data-name]]:min-w-auto [&_[data-name]]:wrap-break-word [&_:has(>[data-name])]:gap-y-1 [&_[data-name]+span]:ml-auto [&_[data-name]+span]:max-w-full [&_[data-pill]]:whitespace-normal [&_[data-image-version]]:leading-[calc(16/11)] [&_[data-image-version]]:break-all [&_[data-image-version]]:whitespace-normal @max-[12rem]:[&_:has(>[data-image-line])]:pt-4 @max-[12rem]:[&_[data-image-end]>:last-child]:mr-0'; // style-allow: a room counted in letters, and a list's width no step says
 
 /** The same groups on a phone: each with its worst risk, and one entry per Java container. */
 function GroupList({
