@@ -155,6 +155,18 @@ describe('the badge on Settings', () => {
     expect(screen.getByRole('link', { name: 'Settings' })).toBe(link);
   });
 
+  it('is not "available" on hover while the release is downloaded, verified or installed (#1095)', async () => {
+    for (const [phase, word] of [['downloading', 'Update'], ['verifying', 'Update'], ['installing', 'Update'], ['ready', 'Update available'], ['failed', 'Update available']] as const) {
+      console({ ...idle, phase, version: '0.1.3' });
+      const { view } = mountApp('/c/prod/x/nope');
+      await waitFor(() => {
+        expect(document.querySelector('a[href^="/settings"]')?.getAttribute('title'), phase).toBe(`${word}\nRunning: kubetower 0.1.2\nNew: 0.1.3`);
+      });
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   for (const [name, install, state] of [
     ['an automatic update that needs nobody', { ...idle, enabled: true }, 'newer'],
     ['an installation that cannot be updated', { ...idle, supported: false }, 'newer'],
@@ -337,6 +349,26 @@ describe('the banner and its one click', () => {
 });
 
 describe('Settings › About', () => {
+  it('says the update beside its step, and "available" where none is under way (#1095)', async () => {
+    const at = { ...idle, version: '0.1.3' };
+    for (const [install, badge] of [
+      [idle, '0.1.3 available'],
+      [{ ...at, phase: 'downloading', done: 1, total: 2 }, 'Update 0.1.3'],
+      [{ ...at, phase: 'verifying' }, 'Update 0.1.3'],
+      [{ ...at, phase: 'installing' }, 'Update 0.1.3'],
+      [{ ...at, phase: 'ready' }, '0.1.3 available'],
+      [{ ...at, phase: 'failed', reason: 'no answer' }, '0.1.3 available'],
+    ] as const) {
+      console(install);
+      const { view } = mountApp('/settings/about');
+      await waitFor(() => {
+        expect(document.querySelector('[data-update] [data-pill]')?.textContent, install.phase).toBe(badge);
+      });
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('draws Download and restart beside View release and Check now, and the automatic switch alone, off', async () => {
     console(idle);
     mountApp('/settings/about');
@@ -453,6 +485,9 @@ describe('the poll', () => {
       await waitFor(() => {
         expect(control()?.querySelector('[data-update-step="timed-out"]')?.textContent).toBe('Failed');
       });
+      // The install was not seen to end, so nothing on the left says "available".
+      expect(banner()?.querySelector('[data-update-title]')?.textContent).toBe('Update');
+      expect(banner()?.textContent).toBe('Update0.1.3FailedRetry');
       // The poll stopped with it.
       const polls = c.reads.filter((p) => p === '/api/settings/update').length;
       await vi.advanceTimersByTimeAsync(INSTALL_POLL_MS * 4);
@@ -832,6 +867,19 @@ describe('the account menu trigger', () => {
     expect(document.getElementById(trigger?.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Update available');
     // Its hover says the update too, under the account's line.
     expect(trigger?.getAttribute('title')).toBe('Signed in as alice\nUpdate available\nRunning: kubetower 0.1.2\nNew: 0.1.3');
+  });
+
+  it('says the update alone while it is installed (#1095)', async () => {
+    console({ ...idle, phase: 'installing', version: '0.1.3' }, undefined, 'newer', {
+      '/api/clusters': { state: 'ok', items: [{ name: 'prod', label: 'prod', state: 'ok' }] },
+      '/api/auth/methods': { password: false, sso: { state: 'ready' } },
+    });
+    mountApp('/c/prod/x/nope');
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: 'alice' }).getAttribute('title')).toBe('Signed in as alice\nUpdate\nRunning: kubetower 0.1.2\nNew: 0.1.3');
+    });
+    const trigger = screen.getByRole('button', { name: 'alice' });
+    expect(document.getElementById(trigger.getAttribute('aria-describedby') ?? '')?.textContent).toBe('Update');
   });
 });
 

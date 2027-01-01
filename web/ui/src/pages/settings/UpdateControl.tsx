@@ -6,7 +6,7 @@ import { Icon } from '../../components/Icon';
 import { Pill } from '../../components/Pill';
 import { ExtraSwitch } from './extraParts';
 import { SettingLine } from './SettingLine';
-import { needsPerson, PHASES, useUpdateInstall, type UpdateInstall } from './updateInstall';
+import { needsPerson, MOVING, PHASES, useUpdateInstall, type UpdateInstall } from './updateInstall';
 
 /**
  * The update's control, in the place it is drawn: the banner atop Settings and
@@ -254,24 +254,15 @@ function endsText(install: UpdateInstall): string | undefined {
   return parts.length === 0 ? undefined : parts.join(' · ');
 }
 
-/** What the banner says on its left: with a step under way, the right side
- *  names it, and the release is no longer "available" (#1095). */
-function bannerTitle(phase: UpdateInstall['phase']): string {
-  switch (phase) {
-    case 'ready':
-      return 'Update ready';
-    case 'downloading':
-    case 'verifying':
-    case 'installing':
-      return 'Update';
-    default:
-      return 'Update available';
-  }
+/** The update in a word, beside its version: with a step under way, the step is
+ *  named elsewhere, and the release is no longer "available" (#1095). */
+function updateWord(install: UpdateInstall | undefined): string {
+  return install !== undefined && MOVING.has(install.phase) ? 'Update' : 'Update available';
 }
 
 /** Settings' banner: by hand, while a newer release can be installed or one is
  *  on its way; automatic (#290), once it is ready, failed or not writable.
- *  Its left side says the state and the version, its right side what to do. */
+ *  Its left side names the version, and its right side the step or what to do. */
 export function UpdateBanner(): ReactNode {
   const { latest, install, offered } = useUpdateInstall();
   if (install === undefined || !install.supported) return null;
@@ -285,7 +276,7 @@ export function UpdateBanner(): ReactNode {
       data-update-banner=""
       className="flex flex-wrap items-center gap-3 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm"
     >
-      <span className="font-medium text-fg" data-update-title="">{bannerTitle(install.phase)}</span>
+      <span className="font-medium text-fg" data-update-title="">{ready ? 'Update ready' : updateWord(install)}</span>
       {version === undefined ? null : (
         <Pill tone={ready ? 'ok' : 'info'} {...(ready ? { title: install.asset } : {})}>
           {version}
@@ -332,14 +323,15 @@ export function InstallUpdatesSetting(): ReactNode {
 }
 
 /** The badge on every Settings entry while an update can be installed. */
-export function useUpdateBadge(): { shown: boolean; title: string } {
-  const { running, latest, offered } = useUpdateInstall();
-  return { shown: offered, title: badgeTitle(running, latest) };
+export function useUpdateBadge(): { shown: boolean; word: string; title: string } {
+  const { running, latest, install, offered } = useUpdateInstall();
+  const word = updateWord(install);
+  return { shown: offered, word, title: badgeTitle(word, running, install?.version ?? latest) };
 }
 
 /** The badge's tooltip: the running build and the release it would become (#48). */
-export function badgeTitle(running: string | undefined, latest: string | undefined): string {
-  const lines = ['Update available'];
+function badgeTitle(word: string, running: string | undefined, latest: string | undefined): string {
+  const lines = [word];
   if (running !== undefined && running !== '') lines.push(`Running: ${running}`);
   if (latest !== undefined && latest !== '') lines.push(`New: ${latest}`);
   return lines.join('\n');

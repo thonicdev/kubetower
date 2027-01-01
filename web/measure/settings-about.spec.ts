@@ -16,6 +16,7 @@ for (const width of [320, 390, 820, 1280]) {
     for (const step of ['idle', 'downloading', 'verifying', 'ready', 'installing', 'stalled', 'failed', 'manual', 'auto-ready', 'auto-failed', 'auto-password']) {
       await page.goto(`/?scene=console-update-${step}`);
       await page.locator(`${CARD} [data-update]`).waitFor();
+      expect(await page.locator(`${CARD} [data-update] [data-pill]`).first().textContent(), step).toBe(/^(download|verify|install)ing$/.test(step) ? 'Update 0.1.3' : '0.1.3 available');
       const cut = await page.locator(CARD).evaluate((card) => {
         const edge = card.getBoundingClientRect().right;
         const out: string[] = [];
