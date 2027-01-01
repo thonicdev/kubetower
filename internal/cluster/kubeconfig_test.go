@@ -591,3 +591,73 @@ func TestAServerWithNoHostIsNotSentAsWritten(t *testing.T) {
 		}
 	}
 }
+
+// A file that does not read always has a reason, whatever stopped it, and the
+// reason never names an anchor or an alias, which is a word of the file.
+func TestWhyIsNeverEmptyForAFileThatDoesNotReadAndNamesNoAnchor(t *testing.T) {
+	const word = "inventedword"
+	file := func(body string) func(*testing.T, string) {
+		return func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		make func(*testing.T, string)
+		want string
+	}{
+		{"no right to read it", func(t *testing.T, path string) {
+			if os.Geteuid() == 0 {
+				t.Skip("root reads every file")
+			}
+			file("kind: Config\n")(t, path)
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, "permission denied"},
+		{"a folder", func(t *testing.T, path string) {
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, "is a directory"},
+		{"a link to itself", func(t *testing.T, path string) {
+			if err := os.Symlink(path, path); err != nil {
+				t.Fatal(err)
+			}
+		}, "not a kubeconfig"},
+		{"an unknown alias", file("kind: *" + word + "\n"), "not a kubeconfig"},
+		{"an unknown alias on a later line", file("kind: Config\nusers:\n- name: u\n  user: *" + word + "\n"), "not a kubeconfig"},
+		{"an anchor that holds itself", file("kind: Config\nusers: &" + word + "\n- *" + word + "\n"), "not a kubeconfig"},
+		{"an anchor before a broken line", file("users: &" + word + "\n- name: [u\n  user: *" + word + "\n"), "line "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config")
+			tc.make(t, path)
+			got := Kubeconfig{path}.Survey().Files[0]
+			if got.Problem == "" {
+				t.Fatalf("surveyed %+v, want a problem", got)
+			}
+			if why := got.Why(); !strings.HasPrefix(why, tc.want) || strings.Contains(why, word) {
+				t.Errorf("Why() = %q, want %q and never %q (problem %q)", why, tc.want, word, got.Problem)
+			}
+		})
+	}
+
+	// The same of any words a reader may use, those no file above produces included.
+	for _, problem := range []string{" ", "yaml: ", errSurveyMismatch, "yaml: line 3: unknown anchor '" + word + "' referenced", "yaml: unknown anchor '" + word + "' referenced"} {
+		if why := (KubeconfigFile{Problem: problem}).Why(); why == "" || strings.Contains(why, word) {
+			t.Errorf("Why() of %q = %q", problem, why)
+		}
+	}
+
+	// A link to nothing is a file that is not there yet, not one that does not read.
+	path := filepath.Join(t.TempDir(), "config")
+	if err := os.Symlink(path+"-gone", path); err != nil {
+		t.Fatal(err)
+	}
+	if got := (Kubeconfig{path}).Survey().Files[0]; !got.Absent || got.Problem != "" || got.Why() != "" {
+		t.Errorf("a link to nothing: %+v, want absent", got)
+	}
+}
