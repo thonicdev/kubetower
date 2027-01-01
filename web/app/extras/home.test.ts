@@ -162,6 +162,52 @@ describe('Delivery Center', () => {
     expect(asked).toContain('report');
   });
 
+  it('asks for nothing more where the page was left as the applications were read', async () => {
+    const page = new AbortController();
+    const asked: string[] = [];
+    vi.stubGlobal('fetch', (input: string) => {
+      const path = input.replace('/x/prod/argocd/', '');
+      asked.push(path);
+      const body = JSON.stringify({ settings: { tool: 'argocd' }, '': applications, report: view().view }[path]);
+      const answer = new Response(body, { status: 200, headers: { 'Content-Type': 'application/json' } });
+      if (path === '') {
+        const left = () => page.abort();
+        answer.json = () => Promise.resolve(JSON.parse(body) as unknown).finally(left);
+        answer.text = () => Promise.resolve(body).finally(left);
+      }
+      return Promise.resolve(answer);
+    });
+    await expect(delivery('prod', page.signal)).rejects.toThrow();
+    expect(asked).toEqual(['settings', '']);
+  });
+
+  it('stops the report and lets go of the page where Flux is in red', async () => {
+    const { signal } = new AbortController();
+    const listening = new Set<unknown>();
+    const [add, remove] = [signal.addEventListener.bind(signal), signal.removeEventListener.bind(signal)];
+    signal.addEventListener = (...of: Parameters<typeof add>) => {
+      listening.add(of[1]);
+      add(...of);
+    };
+    signal.removeEventListener = (...of: Parameters<typeof remove>) => {
+      listening.delete(of[1]);
+      remove(...of);
+    };
+    let report: AbortSignal | null | undefined;
+    vi.stubGlobal('fetch', (input: string, init?: RequestInit) => {
+      const path = input.replace('/x/prod/argocd/', '');
+      if (path === 'report') {
+        report = init?.signal;
+        return new Promise<Response>(() => undefined);
+      }
+      const body = { settings: { tool: 'both' }, '': applications, flux: { objects: [flux({ ready: 'False' })], complete: true } }[path];
+      return Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    });
+    expect(await delivery('prod', signal)).toEqual({ level: 'bad', text: '1 not ready' });
+    expect(report?.aborted).toBe(true);
+    await vi.waitFor(() => expect(listening.size).toBe(0));
+  });
+
   it('asks for the report beside Flux so a hung Flux does not hide failing ApplicationSets', async () => {
     vi.useFakeTimers();
     try {
