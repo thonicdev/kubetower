@@ -195,11 +195,11 @@ function UpdateLine({ update }: { update: NonNullable<Settings['info']['update']
   const running = check.isPending || update.checking;
   const failure = check.isError ? (check.error instanceof Error ? check.error.message : String(check.error)) : undefined;
   const newer = update.state === 'newer';
-  // A state this page has no words for is named rather than guessed at.
   // While it is downloaded, verified or installed, the line under it names the
   // step, and the release is no longer "available" (#1095).
   const moving = update.install !== undefined && MOVING.has(update.install.phase);
   const release = (moving ? update.install?.version : undefined) ?? update.latest ?? '';
+  // A state this page has no words for is named rather than guessed at.
   const words: { text: string; tone?: string } = newer
     ? { text: moving ? `Update ${release}`.trim() : `${release === '' ? 'A newer version' : release} available`, tone: 'info' }
     : (WORDS[update.state] ?? { text: update.state });

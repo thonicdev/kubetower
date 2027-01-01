@@ -326,7 +326,14 @@ export function InstallUpdatesSetting(): ReactNode {
 export function useUpdateBadge(): { shown: boolean; word: string; title: string } {
   const { running, latest, install, offered } = useUpdateInstall();
   const word = updateWord(install);
-  return { shown: offered, word, title: badgeTitle(word, running, install?.version ?? latest) };
+  return { shown: offered, word, title: badgeTitle(word, running, nextVersion(install, latest)) };
+}
+
+/** The release the next step is about: the one this console is fetching or holds
+ *  verified, and otherwise the latest, which Download and Retry would take. */
+function nextVersion(install: UpdateInstall | undefined, latest: string | undefined): string | undefined {
+  const held = install !== undefined && (MOVING.has(install.phase) || install.phase === 'ready' || install.phase === 'manual');
+  return (held ? install.version : undefined) ?? latest;
 }
 
 /** The badge's tooltip: the running build and the release it would become (#48). */
