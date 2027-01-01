@@ -199,3 +199,50 @@ test.describe('on a phone in the console', () => {
     }
   }
 });
+
+/* A month's name is on the week of its first day, and starts with it. On the last week drawn it ends with it: the edge is at its right. */
+test.describe('the names of the months', () => {
+  const names = (page: Page) =>
+    page.locator('[data-heatmap-weeks]').evaluate((box) => {
+      const edge = box.getBoundingClientRect();
+      const slots = [...box.querySelectorAll('[data-week]')];
+      const said = slots
+        .map((slot, week) => {
+          const text = document.createRange();
+          text.selectNodeContents(slot);
+          const { left, right } = text.getBoundingClientRect();
+          const own = slot.getBoundingClientRect();
+          return { name: slot.textContent, week, left, right, own: week === slots.length - 1 ? right - own.right : left - own.left };
+        })
+        .filter((m) => m.name !== '');
+      return {
+        last: said.find((m) => m.week === slots.length - 1)?.name ?? '',
+        out: said.filter((m) => m.left < edge.left || m.right > edge.right || Math.abs(m.own) > 0.5).map((m) => m.name),
+        over: said.filter((m, i) => i > 0 && m.left <= (said[i - 1]?.right ?? 0)).map((m) => m.name),
+        past: box.scrollWidth - box.clientWidth,
+      };
+    });
+  // The first day of a month in the last week, then the day before it.
+  for (const [day, last] of [
+    ['2027-01-01', 'Jan'],
+    ['2026-12-31', ''],
+    ['2027-05-01', 'May'],
+    ['2027-04-30', ''],
+  ] as const) {
+    for (const width of [320, 390]) {
+      test(`on ${day} at ${String(width)}, each is whole over its week, in the weeks before as well`, async ({ page }) => {
+        await page.clock.setFixedTime(new Date(`${day}T12:00:00Z`));
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto('/?scene=console-extra-kubecron&welcome=off');
+        await expect(page.locator('[data-heatmap-weeks]')).toBeVisible();
+        const earlier = page.getByRole('button', { name: 'Earlier' });
+        await expect(earlier).toBeVisible();
+        expect(await names(page)).toEqual({ last, out: [], over: [], past: 0 });
+        while ((await earlier.getAttribute('aria-disabled')) !== 'true') {
+          await earlier.click();
+          expect(await names(page)).toMatchObject({ out: [], over: [], past: 0 });
+        }
+      });
+    }
+  }
+});

@@ -136,10 +136,11 @@ export function Heatmap({
       <div ref={box} className="max-w-full overflow-hidden p-1" data-heatmap-weeks={drawn.length}>
         <div role="group" aria-label={label} className={`grid w-max grid-cols-[auto_auto] ${GAP} text-2xs leading-none text-muted`}>
           <span />
-          {/* One slot a week, so a month's name sits over its own week. */}
+          {/* One slot a week, so a month's name sits over its own week. The last
+              one has the edge at its right: a name wider than it grows to the left. */}
           <ol aria-hidden className={`grid auto-cols-max grid-flow-col ${GAP}`}>
             {drawn.map((_, w) => (
-              <li key={w} data-week="" className="w-3 whitespace-nowrap">
+              <li key={w} data-week="" className="w-3 whitespace-nowrap last:flex last:justify-end">
                 {grid.months.find((m) => m.week === w + from)?.label ?? ''}
               </li>
             ))}
