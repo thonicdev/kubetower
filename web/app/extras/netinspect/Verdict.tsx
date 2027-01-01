@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { CopyButton, Failure, Pending, btnSecondary, focusRing } from '@kubetower/ui';
+import { BreakableName, CopyButton, Failure, Pending, btnSecondary, focusRing } from '@kubetower/ui';
 
 import { verdictQuery, type Backend, type Side, type Verdict, type VerdictAsk } from './data';
 
@@ -50,11 +50,11 @@ export function VerdictPanel({ cluster, params, go }: { cluster: string; params:
           To
           <input name="to" value={draft.to} onChange={(e) => setDraft({ ...draft, to: e.target.value })} placeholder="shop/api-5c4b-fghij · svc:shop/api" className={input} />
         </label>
-        <label className="flex flex-col gap-0.5 text-muted">
+        <label className="flex min-w-0 flex-col gap-0.5 text-muted">
           Port
           <input name="port" value={draft.port} onChange={(e) => setDraft({ ...draft, port: e.target.value })} placeholder="8080" className={input} />
         </label>
-        <label className="flex flex-col gap-0.5 text-muted">
+        <label className="flex min-w-0 flex-col gap-0.5 text-muted">
           Protocol
           <select name="protocol" value={draft.protocol} onChange={(e) => setDraft({ ...draft, protocol: e.target.value })} className={input}>
             <option>TCP</option>
@@ -90,14 +90,14 @@ export function Answer({ verdict }: { verdict: Verdict }): ReactNode {
     <div data-verdict={verdict.answer} className="flex flex-col gap-2 text-xs">
       <div className={`rounded-md border px-2.5 py-1.5 ${a.tone}`}>
         <strong className="text-sm font-semibold">{a.word}</strong>
-        <p className="text-muted" title={verdict.summary}>
+        <p className="wrap-anywhere text-muted" title={verdict.summary}>
           {verdict.from} → {verdict.to} · {verdict.port}/{verdict.protocol}
         </p>
       </div>
       {verdict.service !== undefined ? (
         <Backends service={verdict.service} />
       ) : (
-        <div className="flex items-stretch gap-1.5">
+        <div className="flex flex-wrap items-stretch gap-1.5">
           <SideBox side={verdict.egress} title="Egress" />
           <svg viewBox="0 0 20 10" className="w-5 shrink-0 self-center" aria-hidden="true">
             <line x1="0" y1="5" x2="15" y2="5" stroke="var(--color-accent)" strokeWidth="1.5" strokeDasharray="3 2" />
@@ -144,7 +144,7 @@ const DOT: Record<Verdict['answer'], string> = { yes: 'bg-ok', no: 'bg-bad', dep
 
 function BackendRow({ backend }: { backend: Backend }): ReactNode {
   return (
-    <li data-backend={backend.pod} data-answer={backend.answer} className="flex items-center gap-2 rounded-md border border-line bg-panel-2 px-2 py-1">
+    <li data-backend={backend.pod} data-answer={backend.answer} className="flex flex-wrap items-center gap-x-2 rounded-md border border-line bg-panel-2 px-2 py-1">
       <span className={`size-2 shrink-0 rounded-full ${DOT[backend.answer]}`} title={ANSWER[backend.answer].word} />
       <span className="min-w-0 flex-1 truncate" title={backend.pod}>
         {backend.pod}
@@ -165,8 +165,10 @@ function PolicyBlock({ yaml }: { yaml: string }): ReactNode {
   const ref = useRef<HTMLPreElement>(null);
   return (
     <div data-policy-copy="" className="flex flex-col gap-1 rounded-md border border-line bg-panel-2 p-2">
-      <div className="flex items-center justify-between">
-        <span className="text-2xs font-bold tracking-wide text-muted uppercase">NetworkPolicy</span>
+      <div className="flex flex-wrap items-center justify-between gap-1">
+        <span className="min-w-0 text-2xs font-bold tracking-wide wrap-anywhere text-muted uppercase">
+          <BreakableName name="NetworkPolicy" />
+        </span>
         <CopyButton value={yaml} label="Copy" selectRef={ref} />
       </div>
       <pre ref={ref} className="max-h-screen overflow-y-auto font-mono text-2xs leading-snug whitespace-pre-wrap [overflow-wrap:anywhere] text-fg">
@@ -196,7 +198,7 @@ const STATE: Record<Side['state'], { word: string; tone: string }> = {
 function SideBox({ side, title }: { side: Side; title: string }): ReactNode {
   const s = STATE[side.state];
   return (
-    <div data-side={side.direction} data-state={side.state} className={`flex min-w-0 flex-1 flex-col gap-1 rounded-md border bg-panel-2 p-2 ${s.tone}`}>
+    <div data-side={side.direction} data-state={side.state} className={`flex min-w-0 flex-[1_1_5em] flex-col gap-1 rounded-md border bg-panel-2 p-2 wrap-anywhere ${s.tone}`}>{/* style-allow: the longest state in the letters of the page, so two boxes stand side by side only where it fits */}
       <span className="text-2xs font-bold tracking-wide text-muted uppercase">{title}</span>
       <strong className={side.state === 'denied' ? 'text-bad' : side.state === 'allowed' ? 'text-ok' : side.state === 'depends' ? 'text-warn' : 'text-fg'}>{s.word}</strong>
       <span className="truncate text-muted" title={side.pod}>

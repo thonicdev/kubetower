@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { LARGER, twiceAsLarge } from './larger';
 import { phoneList } from './phone-list';
 import { touchFaults } from './touch';
 
@@ -86,15 +87,10 @@ for (const width of [320, 390]) {
 
 for (const scene of SCENES)
   for (const width of [320, 390]) {
-    for (const larger of ['every size', 'the letters'])
+    for (const larger of LARGER)
     test(`at ${String(width)} with ${larger} twice as large, ${scene} cuts nothing of its list`, async ({ page }) => {
       await openPage(page, scene, width);
-      // The browser's own size scales the room; the letters have theirs in pixels.
-      await page.evaluate((all) => {
-        const root = document.documentElement;
-        for (const name of all ? ['font-size'] : ['--text-2xs', '--text-xs', '--text-sm', '--text-base', '--text-lg', '--text-xl'])
-          root.style.setProperty(name, `${String(2 * parseFloat(getComputedStyle(root).getPropertyValue(name)))}px`);
-      }, larger === 'every size');
+      await twiceAsLarge(page, larger);
       const cut = await page.locator('main section[data-jvm-group]').evaluateAll((groups) =>
         groups.flatMap((group) => {
           const edge = group.getBoundingClientRect();

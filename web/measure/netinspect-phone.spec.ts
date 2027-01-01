@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { LARGER, twiceAsLarge } from './larger';
 import { phoneList } from './phone-list';
 import { touchFaults } from './touch';
 
@@ -87,10 +88,11 @@ test('the policies have their kind in their key, and a place to end a line after
   expect((await all.allTextContents()).filter((text) => /,\S/.test(text))).toEqual([]);
 });
 
-test("a namespace's two bars with their largest figures stay inside the list with the text twice as large", async ({ page }) => {
+for (const larger of LARGER)
+test(`a namespace's two bars with their largest figures stay inside the list with ${larger} twice as large`, async ({ page }) => {
   const all = await openList(page, 'namespaces', '[data-namespace]');
+  await twiceAsLarge(page, larger);
   const past = await all.evaluateAll((rows) => {
-    document.documentElement.style.fontSize = '32px';
     return rows.flatMap((row) => {
       const figures = [...row.querySelectorAll('[data-isolated] .tabular-nums')];
       for (const e of figures) e.textContent = '12345 / 12345';

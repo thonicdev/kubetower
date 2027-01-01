@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { LARGER, twiceAsLarge } from './larger';
 import { sideways } from './sideways';
 import { touchFaults } from './touch';
 import { brokenWords, cutText } from './words';
@@ -125,11 +126,10 @@ export function phoneList({ scene, rows, press, grid, small, without, adds, apar
       }
     });
   }
-  test(`at 390 with its text twice as large, ${scene} ${press ?? ''} keeps ${rows} inside the list`, async ({ page }) => {
+  for (const larger of LARGER)
+  test(`at 390 with ${larger} twice as large, ${scene} ${press ?? ''} keeps ${rows} inside the list`, async ({ page }) => {
     await open(page, 390);
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '32px';
-    });
+    await twiceAsLarge(page, larger);
     const past = await page.locator('main [data-phone-list]').evaluateAll((lists) =>
       lists.flatMap((list) => {
         const edge = list.getBoundingClientRect().right + 1;

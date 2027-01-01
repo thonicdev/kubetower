@@ -240,7 +240,7 @@ function Tiles({ overview, tile, onPress }: { overview: Overview; tile: Tile; on
   };
   const tiles = 6 + (o.signatures === undefined || o.signatures.state === 'absent' ? 0 : 2);
   return (
-    <ul aria-label="Filter the workloads" className={`grid grid-cols-2 gap-2 ${tiles % 4 === 0 ? 'md:grid-cols-4' : 'md:grid-cols-3'}`} data-tiles="">
+    <ul aria-label="Filter the workloads" className={`grid grid-cols-[repeat(auto-fit,minmax(min(100%,max(9em,50%-var(--spacing)*1)),1fr))] gap-2 text-xs ${tiles % 4 === 0 ? 'md:grid-cols-4' : 'md:grid-cols-3'}`} data-tiles="">{/* style-allow: the longest count in the letters of the page, so a tile is never narrower than its words */}
       {one('critical', o.totals.critical, 'Critical', `${n(o.affected.critical)} workloads`, 'border-l-bad', 'Critical CVEs, each counted once per image; workloads with at least one')}
       {one('high', o.totals.high, 'High', `${n(o.affected.high)} workloads`, 'border-l-y-tag', 'High CVEs, each counted once per image; workloads with at least one')}
       {one('medium', o.totals.medium, 'Medium', `${n(o.affected.medium)} workloads`, 'border-l-warn', 'Medium CVEs, each counted once per image; workloads with at least one')}
