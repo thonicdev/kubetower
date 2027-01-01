@@ -233,6 +233,7 @@ describe('the destructive commit control', () => {
 
     expect(commit(box).className).toContain('bg-bad');
     expect(commit(box).className).toContain('disabled:border-dashed');
+    expect(commit(box).className).toContain('disabled:text-muted');
     expect(commit(box).hasAttribute('disabled')).toBe(true);
   });
 

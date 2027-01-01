@@ -92,11 +92,16 @@ test('a disabled button is read, and is not taken for one that can be pressed', 
 
   // The one that cannot be taken back, before its count is typed.
   await page.goto('/?scene=dialog-typed');
-  const commit = page.getByRole('dialog').locator('button:disabled').first();
-  await expect(commit).toBeVisible();
-  const red = await read(commit);
-  expect(red.contrast).toBeGreaterThanOrEqual(4.5);
-  expect(red.frame).toBe('dashed');
+  const commit = page.getByRole('dialog').getByRole('button', { name: 'Delete this pod' });
+  await expect(commit).toBeDisabled();
+  const off = await read(commit);
+  expect(off).toEqual(cannot);
+  await page.getByRole('dialog').getByRole('textbox').fill('1');
+  await expect(commit).toBeEnabled();
+  const on = await read(commit);
+  expect(on.contrast).toBeGreaterThanOrEqual(4.5);
+  expect(on.frame).toBe('solid');
+  expect(on.word).not.toBe(off.word);
 });
 
 test('a disabled item of a menu is read, and is not taken for one that can be pressed', async ({ page }) => {

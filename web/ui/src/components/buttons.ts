@@ -11,8 +11,9 @@ import { focusRingTight } from '../focus';
  * - **Height.** 24px at least, the smallest target WCAG 2.5.8 accepts, and
  *   44px under a coarse pointer (a phone or a tablet), where a finger is the
  *   pointer.
- * - **Disabled.** A dashed frame, no fill and a not-allowed cursor, never
- *   dimmed: its word is read like any other (`disabledFrame`, `disabledLook`).
+ * - **Disabled.** A dashed frame, no fill, muted words and a not-allowed
+ *   cursor, the same for every kind, the red one included (`disabledLook`).
+ *   Never dimmed: its word is read.
  *   The site gives the reason, in a `title` or in text beside it: a control
  *   that refuses with no reason leaves the person guessing.
  * - **Radius.** `rounded-md`. A bare `rounded` draws no corner in this theme.
@@ -22,14 +23,10 @@ export const btn =
   'pointer-coarse:min-h-11 pointer-coarse:min-w-11 ' +
   focusRingTight;
 
-/** The frame of a control that cannot be pressed now, by `disabled` or by
- *  `aria-disabled`. Its words keep their color. */
-export const disabledFrame =
-  'disabled:cursor-not-allowed disabled:border-dashed disabled:border-muted/60 disabled:bg-transparent ' +
-  'aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:border-muted/60 aria-disabled:bg-transparent';
-
-/** The same, with muted words: every control but a destructive one. */
-export const disabledLook = `${disabledFrame} disabled:text-muted aria-disabled:text-muted`;
+/** A control that cannot be pressed now, by `disabled` or by `aria-disabled`. */
+export const disabledLook =
+  'disabled:cursor-not-allowed disabled:border-dashed disabled:border-muted/60 disabled:bg-transparent disabled:text-muted ' +
+  'aria-disabled:cursor-not-allowed aria-disabled:border-dashed aria-disabled:border-muted/60 aria-disabled:bg-transparent aria-disabled:text-muted';
 
 /** The usual button: Cancel, Close, Refresh, Hide, Copy. */
 export const btnSecondary = `${btn} ${disabledLook} border-line text-muted hover:text-fg`;
@@ -52,8 +49,9 @@ export function btnToggle(on: boolean): string {
   return on ? `${btn} ${disabledLook} border-accent text-fg` : `${btn} ${disabledLook} border-line text-muted hover:text-fg`;
 }
 
-/** An act that cannot be taken back: Delete, End every session. */
-export const btnDanger = `${btn} ${disabledFrame} ${destructive}`;
+/** An act that cannot be taken back: Delete, End every session. Red once it can
+ *  be pressed, and only then. */
+export const btnDanger = `${btn} ${disabledLook} ${destructive}`;
 
 /** A button set in text or in a row, with no box until it is hovered. */
 export const btnGhost = `${btn} ${disabledLook} border-transparent text-muted hover:border-line hover:text-fg`;
