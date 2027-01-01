@@ -32,15 +32,15 @@ function atTop(e: HTMLElement): boolean {
  * the page's rows that reaches the middle of the window. By place and not by
  * what is drawn there: a menu or a dialog may be over it. At the top of the
  * page nobody has read past its head yet, and a turn leaves it there; the row
- * that a turn has just brought in sight (`was`) is still the one.
+ * that a turn has just brought in sight (`brought`) is still the one.
  */
-function rowRead(list: HTMLElement, was: Element | null): Element | null {
+function rowRead(list: HTMLElement, brought: Element | null): Element | null {
   const held = document.activeElement?.closest(ROW);
   const box = held?.getBoundingClientRect();
   if (held != null && box !== undefined && list.contains(held) && box.bottom > 0 && box.top < window.innerHeight) return held;
   if (atTop(list)) {
-    const at = was !== null && list.contains(was) ? was.getBoundingClientRect() : null;
-    return at !== null && at.bottom > 0 && at.top < window.innerHeight ? was : null;
+    const at = brought !== null && list.contains(brought) ? brought.getBoundingClientRect() : null;
+    return at !== null && at.bottom > 0 && at.top < window.innerHeight ? brought : null;
   }
   const layer = layerOf(list);
   for (const row of document.querySelectorAll(ROW)) {
@@ -67,13 +67,16 @@ export function usePhone(list: RefObject<HTMLElement | null>): boolean {
   // The elements themselves: taken out of the page, they still say which they were.
   const held = useRef<Element | null>(null);
   const read = useRef<Element | null>(null);
+  // The row the last turn brought in sight, until the page is scrolled from its top.
+  const brought = useRef<Element | null>(null);
   useLayoutEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Noted before the phone is turned: once it is, the former rows have another height.
     const later = (): void => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        read.current = list.current === null ? null : rowRead(list.current, read.current);
+        if (list.current !== null && !atTop(list.current)) brought.current = null;
+        read.current = list.current === null ? null : rowRead(list.current, brought.current);
       }, STILL_MS);
     };
     const entered = (e: FocusEvent): void => {
@@ -106,6 +109,7 @@ export function usePhone(list: RefObject<HTMLElement | null>): boolean {
     const row = read.current?.isConnected === false ? rowFor(list.current, read.current) : undefined;
     if (row === undefined) return;
     read.current = row;
+    brought.current = row;
     const { top, bottom } = row.getBoundingClientRect();
     // In sight, it does not move; in part, no more than it takes.
     row.scrollIntoView({ block: bottom > 0 && top < window.innerHeight ? 'nearest' : 'center' });

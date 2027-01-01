@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 import { phoneList } from './phone-list';
 
 /** What a workload's row does not say in the list: its components, counted on its page; the zeros of `Clean`; what a scan that was not made would count; and a signature there is none of. */
@@ -40,10 +40,93 @@ for (const [view, rows, more] of [
   ['-compliance', '[data-control]', { inert: true }],
   ['-workload', '[data-container]', { inert: true }],
   ['-workload', '[data-cve-row]', { adds: /^→$/ }],
+  ['-sbom', '[data-component]', { inert: true }],
   ['-policies-tab', '[data-policy-result]', { inert: true }],
   ['-secrets-tab', '[data-secret]', { inert: true }],
 ] as const) {
   phoneList({ scene: `extra-security-large${view}`, rows, ...more });
+}
+
+/** The text of each `part` of each row, in the order they are read. */
+const said = (page: Page, rows: string, part: string): Promise<string[][]> =>
+  page.locator(`main ${rows}`).evaluateAll((all, at) => all.map((row) => [...row.querySelectorAll(at)].map((e) => e.textContent)), part);
+
+/* Two values that change places are the same words: the list keeps the order of the table. */
+test('the list of vulnerabilities says the installed version, then the one that fixes it', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/?scene=console-extra-security-workload&welcome=off');
+  await page.locator('main tr[data-cve-row]').first().waitFor();
+  const table = await said(page, 'tr[data-cve-row]', 'td:nth-child(5), td:nth-child(6)');
+  expect(new Set(table.map(([installed, fixed]) => installed === fixed))).toEqual(new Set([false]));
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.locator('main li[data-cve-row]').first().waitFor();
+  const list = await page.locator('main li[data-cve-row]').evaluateAll((all) => all.map((row) => [...row.querySelectorAll('span')].map((e) => e.textContent).find((t) => / → /.test(t) && !t.includes('CVE-'))?.split(' → ')));
+  expect(list).toEqual(table);
+});
+for (const rows of ['[data-policy-row]', '[data-resource-row]']) {
+  test(`${rows} says what failed, then the errors, then the warnings, in the table and in the list`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/?scene=console-extra-security-large-policies&welcome=off');
+    for (const [width, kind] of [[1280, 'tr'], [390, 'li']] as const) {
+      await page.setViewportSize({ width, height: 900 });
+      const counts = page.locator(`main ${kind}${rows}`).first().locator('.tabular-nums[title*="fail"]').last();
+      await expect(counts.locator('> span')).toHaveText(['1,234', '1,042', '12,345']);
+    }
+  });
+}
+test('a resource with one policy says policy, and with more, policies', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 900 });
+  await page.goto('/?scene=console-extra-security-policies&welcome=off');
+  await page.locator('main li[data-resource-row]').first().waitFor();
+  const all = (await page.locator('main li[data-resource-row]').allInnerTexts()).map((t) => /([\d,]+) (policy|policies)\b/.exec(t)?.slice(1));
+  expect(all.map((x) => x?.[1])).toEqual(all.map((x) => (x?.[0] === '1' ? 'policy' : 'policies')));
+  expect(new Set(all.map((x) => x?.[1])).size).toBe(2);
+});
+
+/* On a computer, the namespaces people have are on one line, beside a long one that is not. */
+test('at 1280 the usual namespaces of the results of a policy are on one line', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/?scene=console-extra-security-large-policy&welcome=off');
+  const cells = page.locator('main tr[data-policy-result] td:nth-child(4) > span');
+  await cells.first().waitFor();
+  const lines = await cells.evaluateAll((all) =>
+    all.map((e) => {
+      const range = document.createRange();
+      range.selectNodeContents(e);
+      return [e.textContent, new Set([...range.getClientRects()].map((r) => Math.round(r.top))).size > 1] as const;
+    }),
+  );
+  expect(lines.filter(([, broken]) => broken).map(([name]) => name)).toEqual(['kube-prometheus-stack-prometheus-node-exporter']);
+  expect(lines.map(([name]) => name)).toEqual(expect.arrayContaining(['gatekeeper-system', 'external-secrets-operator']));
+});
+
+/* Scrolled a little, then back to its top: nobody reads a row there, and a turn leaves it. */
+for (const scene of ['extra-security-large-compliance', 'extra-security-sbom']) {
+  test(`${scene}, back at the top of its page, stays there when the phone is turned`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`/?scene=console-${scene}&welcome=off`);
+    const row = page.locator('main li[data-row-key]').first();
+    await row.waitFor();
+    await page.waitForLoadState('networkidle');
+    const scroll = (top: number): Promise<number> =>
+      row.evaluate((e, to) => {
+        let box = e.parentElement;
+        while (box !== null && !(/auto|scroll/.test(getComputedStyle(box).overflowY) && box.scrollHeight > box.clientHeight)) box = box.parentElement;
+        if (box === null) throw new Error('the page does not scroll');
+        box.scrollTop = to;
+        return box.scrollTop;
+      }, top);
+    expect(await scroll(40)).toBe(40);
+    await page.waitForTimeout(300);
+    await scroll(0);
+    await page.waitForTimeout(300);
+    for (const [width, height, kind] of [[844, 390, 'tr'], [390, 844, 'li']] as const) {
+      await page.setViewportSize({ width, height });
+      await page.locator(`main ${kind}[data-row-key]`).first().waitFor();
+      await page.waitForTimeout(300);
+      expect(await page.evaluate(() => [...document.querySelectorAll('*')].filter((e) => e.scrollTop > 0).map((e) => e.scrollTop))).toEqual([]);
+    }
+  });
 }
 
 /* Four counts of five figures take two lines when the text is large, and stay in their row. */

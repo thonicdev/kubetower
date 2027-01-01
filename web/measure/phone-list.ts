@@ -60,7 +60,7 @@ export const brokenFigures = (page: Page, at: string): Promise<string[]> =>
       const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
       const broken: string[] = [];
       for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
-        for (const figure of (node.nodeValue ?? '').matchAll(/(?<!\S)\d[\d,]*(\.\d+)?(?!\S)/g)) {
+        for (const figure of (node.nodeValue ?? '').matchAll(/(?<!\S)\d[\d,./]*[%x]?(?!\S)/g)) {
           const range = document.createRange();
           range.setStart(node, figure.index);
           range.setEnd(node, figure.index + figure[0].length);

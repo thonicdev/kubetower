@@ -560,7 +560,7 @@ export function PolicyResults({ results, total, showPolicy }: { results: readonl
         {phone ? (
           <ResultList rows={rows} showPolicy={showPolicy} />
         ) : (
-          <div className="min-w-0 overflow-x-auto">
+          <div className="@container min-w-0 overflow-x-auto">
             <table className={`${TABLE} w-full`} data-policy-results="">
               <thead>
                 <tr className={HEAD_ROW}>
@@ -586,7 +586,12 @@ export function PolicyResults({ results, total, showPolicy }: { results: readonl
                       <Result r={r} />
                     </td>
                     <td className={bodyCell(true)}>{r.severity === undefined || r.severity === '' ? <span className="text-muted">—</span> : <SevChip severity={r.severity} />}</td>
-                    {showPolicy ? null : <td className={`${bodyCell(true)} wrap text-muted`}>{r.namespace ?? ''}</td>}
+                    {showPolicy ? null : (
+                      <td className={`${bodyCell(true)} wrap text-muted`}>
+                        {/* As wide as its text, up to a point: a usual name is on one line, and a long one is not wider than the table. */}
+                        <span className="block w-max max-w-[min(--spacing(56),23cqw)]">{r.namespace ?? ''}</span>
+                      </td>
+                    )}
                     {showPolicy ? null : (
                       <td className={`${bodyCell(true)} wrap`}>
                         <span className="text-muted">{r.kind}/</span>

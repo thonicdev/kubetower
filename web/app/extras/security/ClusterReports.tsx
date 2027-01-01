@@ -140,7 +140,7 @@ function FindingList({ rows, max, read }: { rows: readonly FindingRow[]; max: nu
             <SevLine counts={r.counts} scale={scaleOf(severity(r.counts), max)} />
           )}
           <span className="wrap-anywhere text-muted">
-            <Breakable text={[sourceLabel(r.source), r.image, r.scanned === undefined ? undefined : ago(r.scanned, read)].filter((x) => x !== undefined && x !== '').join(' · ')} />
+            <Breakable text={[sourceLabel(r.source), r.image, r.scanned === undefined ? '—' : ago(r.scanned, read)].filter((x) => x !== undefined && x !== '').join(' · ')} />
           </span>
         </PhoneRow>
       ))}
