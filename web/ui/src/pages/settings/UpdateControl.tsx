@@ -254,6 +254,21 @@ function endsText(install: UpdateInstall): string | undefined {
   return parts.length === 0 ? undefined : parts.join(' · ');
 }
 
+/** What the banner says on its left: with a step under way, the right side
+ *  names it, and the release is no longer "available" (#1095). */
+function bannerTitle(phase: UpdateInstall['phase']): string {
+  switch (phase) {
+    case 'ready':
+      return 'Update ready';
+    case 'downloading':
+    case 'verifying':
+    case 'installing':
+      return 'Update';
+    default:
+      return 'Update available';
+  }
+}
+
 /** Settings' banner: by hand, while a newer release can be installed or one is
  *  on its way; automatic (#290), once it is ready, failed or not writable.
  *  Its left side says the state and the version, its right side what to do. */
@@ -270,7 +285,7 @@ export function UpdateBanner(): ReactNode {
       data-update-banner=""
       className="flex flex-wrap items-center gap-3 rounded-lg border border-accent/40 bg-accent/10 px-3 py-2 text-sm"
     >
-      <span className="font-medium text-fg">{ready ? 'Update ready' : 'Update available'}</span>
+      <span className="font-medium text-fg" data-update-title="">{bannerTitle(install.phase)}</span>
       {version === undefined ? null : (
         <Pill tone={ready ? 'ok' : 'info'} {...(ready ? { title: install.asset } : {})}>
           {version}

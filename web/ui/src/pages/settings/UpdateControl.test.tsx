@@ -225,6 +225,29 @@ describe('the banner and its one click', () => {
     }
   });
 
+  it('says the update on its left and the step on its right, in every phase (#1095)', async () => {
+    const at = { ...idle, version: '0.1.3' };
+    for (const [install, left, right] of [
+      [idle, 'Update available', 'Download and restart'],
+      [{ ...at, phase: 'downloading', done: 5 * 1024 * 1024, total: 20 * 1024 * 1024 }, 'Update', '5.0 / 20.0 MiB'],
+      [{ ...at, phase: 'verifying' }, 'Update', 'Verifying'],
+      [{ ...at, phase: 'ready' }, 'Update ready', 'Restart now'],
+      [{ ...at, phase: 'installing' }, 'Update', 'Installing…'],
+      [{ ...at, phase: 'failed', reason: 'no answer' }, 'Update available', 'no answerRetry'],
+      [{ ...at, phase: 'manual', folder: '/tmp/x' }, 'Update available', 'Not writableOpen folderRetry'],
+    ] as const) {
+      console(install);
+      const { view } = mountApp('/settings/general');
+      await waitFor(() => {
+        expect(control()?.textContent, install.phase).toBe(right);
+      });
+      expect(banner()?.querySelector('[data-update-title]')?.textContent, install.phase).toBe(left);
+      expect(banner()?.textContent, install.phase).toBe(`${left}0.1.3${right}`);
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
+
   it('offers Open folder on the verified file where the installation cannot be written, with no raw error', async () => {
     const manual: UpdateInstall = {
       ...idle,
