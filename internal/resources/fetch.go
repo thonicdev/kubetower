@@ -124,6 +124,9 @@ type Reader struct {
 	// already parsed and written back in its canonical form (ParseSelector).
 	// Empty selects everything.
 	Selector string
+	// Spare, where set, returns once the pages leave room for a request that can
+	// wait (cluster.Client.Spare): what a NameHold asks before each of its own.
+	Spare func(context.Context) error
 }
 
 // options is what every list of this Reader asks with: Cached, narrowed to
@@ -136,7 +139,7 @@ func (r Reader) options() metav1.ListOptions {
 
 // ReaderFor is the Reader of one cluster's client.
 func ReaderFor(gate *access.Gate, client *cluster.Client) Reader {
-	return Reader{Gate: gate, Cluster: client.Context, Clients: client.Clients}
+	return Reader{Gate: gate, Cluster: client.Context, Clients: client.Clients, Spare: client.Spare}
 }
 
 // Question is what a list is reviewed with, and whether its kind has

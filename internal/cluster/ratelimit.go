@@ -19,9 +19,7 @@ import (
 
 // defaultLimiter is the real one. A function, because each context needs its
 // own bucket: one shared value would let a busy cluster throttle a quiet one.
-func defaultLimiter() flowcontrol.RateLimiter {
-	return flowcontrol.NewTokenBucketRateLimiter(clientQPS, clientBurst)
-}
+func defaultLimiter() flowcontrol.RateLimiter { return newBucket() }
 
 // limiterFor returns the bucket this context's clients share, making it on first
 // use.
@@ -46,7 +44,11 @@ func (m *Manager) limiterFor(context string) flowcontrol.RateLimiter {
 	// Marked by access.Limiter, so a reviewed write the bucket held back is known
 	// not to have been sent: client-go wraps the refusal in an error that would
 	// otherwise read as the API server's answer.
-	limiter := access.Limiter(build())
+	made := build()
+	limiter := access.Limiter(made)
+	if b, ok := made.(*bucket); ok {
+		limiter = &allowance{RateLimiter: limiter, bucket: b}
+	}
 	m.limiters[context] = limiter
 	return limiter
 }

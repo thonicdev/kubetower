@@ -9,8 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"k8s.io/client-go/util/flowcontrol"
-
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/safego"
@@ -23,22 +21,16 @@ const (
 	// oldest reads go first.
 	NamesHeld = 200_000
 
-	// namesLeft is how long a read goes on with nobody waiting for it: between
-	// two letters a search is dropped and the next one joins its reads.
+	// namesLeft is how long a read goes on once the search that asked for it was
+	// dropped: the next letter joins it. One whose search ran out of time goes on
+	// to its end, so the same search asked again has it.
 	namesLeft = 3 * time.Second
 	// namesWait bounds one read of a kind.
 	namesWait = 30 * time.Second
-
-	// What the searches of one cluster may ask of it, out of the 50 requests a
-	// second and the burst of 300 every page shares (internal/cluster): half, so
-	// a page is never behind them. The burst is one first search of a large
-	// cluster, a dozen kinds of a dozen pages.
-	searchQPS   = 25
-	searchBurst = 150
 )
 
 // NameHold keeps the names a search has read, so the next letter reads nothing
-// again, and holds the searches of a cluster to their share of its requests.
+// again, and asks only what the pages of the cluster leave (Reader.Spare).
 //
 // What one person's search read answers that person alone, in the session that
 // read it, and their rights are reviewed again each time (access.List). A read
@@ -47,9 +39,8 @@ const (
 //
 // The zero value is ready to use.
 type NameHold struct {
-	mu      sync.Mutex
-	reads   map[nameKey]*nameRead
-	buckets map[string]flowcontrol.RateLimiter
+	mu    sync.Mutex
+	reads map[nameKey]*nameRead
 }
 
 type nameKey struct {
@@ -78,7 +69,7 @@ func (h *NameHold) Names(ctx context.Context, r Reader, q Question) ([]Named, ac
 	return namesFrom(ctx, r, q, func(ctx context.Context) ([]Named, error) {
 		key := nameKey{cluster: r.Cluster, selector: r.Selector, person: personOf(ctx), attrs: q.Attrs, narrowing: access.Narrowing(ctx)}
 		return h.ask(ctx, key, func(ctx context.Context) ([]Named, error) {
-			return readNames(ctx, r, q, h.bucket(r.Cluster).Wait)
+			return readNames(ctx, r, q, r.Spare)
 		})
 	})
 }
@@ -86,11 +77,12 @@ func (h *NameHold) Names(ctx context.Context, r Reader, q Question) ([]Named, ac
 // ask waits for the names of key, which read reads when nobody has.
 func (h *NameHold) ask(ctx context.Context, key nameKey, read func(context.Context) ([]Named, error)) ([]Named, error) {
 	one := h.join(ctx, key, read)
-	defer h.leave(key, one)
 	select {
 	case <-one.done:
+		h.leave(key, one, false)
 		return slices.Clone(one.names), one.err
 	case <-ctx.Done():
+		h.leave(key, one, errors.Is(ctx.Err(), context.Canceled))
 		return nil, ctx.Err()
 	}
 }
@@ -119,19 +111,6 @@ func personOf(ctx context.Context) [sha256.Size]byte {
 	return [sha256.Size]byte(h.Sum(nil))
 }
 
-// bucket is the share of one cluster's requests its searches have.
-func (h *NameHold) bucket(cluster string) flowcontrol.RateLimiter {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if h.buckets == nil {
-		h.buckets = map[string]flowcontrol.RateLimiter{}
-	}
-	if h.buckets[cluster] == nil {
-		h.buckets[cluster] = flowcontrol.NewTokenBucketRateLimiter(searchQPS, searchBurst)
-	}
-	return h.buckets[cluster]
-}
-
 // join waits for the read of key: the one kept, the one under way, or a new one.
 func (h *NameHold) join(ctx context.Context, key nameKey, read func(context.Context) ([]Named, error)) *nameRead {
 	h.mu.Lock()
@@ -154,12 +133,12 @@ func (h *NameHold) join(ctx context.Context, key nameKey, read func(context.Cont
 	return one
 }
 
-// leave stops a read nobody comes back to.
-func (h *NameHold) leave(key nameKey, one *nameRead) {
+// leave stops a read nobody comes back to, where the search was dropped.
+func (h *NameHold) leave(key nameKey, one *nameRead, dropped bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	one.waiting--
-	if one.waiting > 0 || one.over {
+	if one.waiting > 0 || one.over || !dropped {
 		return
 	}
 	one.left = time.Now()
