@@ -64,10 +64,22 @@ export function SevCounts({ counts }: { counts: Counts }): ReactNode {
   return (
     <span className="flex gap-2 tabular-nums" title={hint(counts)}>
       {(['critical', 'high', 'medium', 'low'] as const).map((l) => (
-        <span key={l} data-count={l} className={`w-8 text-right ${counts[l] === 0 ? 'text-muted/50' : SEV[l].text}`}>
+        <span key={l} data-count={l} className={`min-w-8 text-right ${counts[l] === 0 ? 'text-muted/50' : SEV[l].text}`}>
           {n(counts[l])}
         </span>
       ))}
+    </span>
+  );
+}
+
+/** The bar and its counts on one line, for a list with no column of each. */
+export function SevLine({ counts, scale }: { counts: Counts; scale: number }): ReactNode {
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <SevBar counts={counts} scale={scale} />
+      <span className="max-w-full shrink-0 [&>span]:flex-wrap [&>span]:justify-end">
+        <SevCounts counts={counts} />
+      </span>
     </span>
   );
 }

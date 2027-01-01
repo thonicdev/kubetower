@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import {
   ExternalLink,
@@ -17,6 +17,10 @@ import {
   useDeclarePageFacts,
   Tabs,
   tabPanel,
+  PhoneList,
+  PhoneRow,
+  usePhone,
+  Breakable,
 } from '@kubetower/ui';
 
 import {
@@ -38,7 +42,7 @@ import {
   type WorkloadRef,
 } from './data';
 import { PolicyResults } from './PoliciesView';
-import { Pager, SEV, SevBar, SevChip, SevCounts, SourcePills, levelOf, sourceState } from './parts';
+import { Pager, SEV, SevBar, SevChip, SevCounts, SevLine, SourcePills, levelOf, sourceState } from './parts';
 import { SbomTab } from './SbomTab';
 
 /**
@@ -155,6 +159,8 @@ function Body({ detail, cluster }: { detail: Detail; cluster: string }): ReactNo
 
 /** The containers, their images and OS, the scan, and how it is reached. */
 function Head({ detail }: { detail: Detail }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const max = Math.max(0, ...detail.containers.map((c) => total(c.counts)));
   return (
     <section aria-label="Containers" className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel px-3.5 py-3">
@@ -169,58 +175,101 @@ function Head({ detail }: { detail: Detail }): ReactNode {
           ))
         )}
       </div>
-      <div className="@container min-w-0 overflow-x-auto">
-        <table className={`${TABLE} w-full`} data-containers="">
-          <thead>
-            <tr className={HEAD_ROW}>
-              <th className={`${headCell()} w-32`}>Container</th>
-              <th className={headCell()}>Image</th>
-              <th className={`${headCell()} w-36`}>OS</th>
-              <th className={`${headCell()} w-40`}>Severity</th>
-              <th className={`${headCell()} w-40 text-right`} title="Critical · High · Medium · Low">
-                C · H · M · L
-              </th>
-              <th className={`${headCell()} w-16 text-right`}>Scan</th>
-            </tr>
-          </thead>
-          <tbody>
-            {detail.containers.map((c) => (
-              <tr key={c.container} className={ROW} data-container={c.container}>
-                <td className={bodyCell(true)}>{c.container}</td>
-                <td className={`${bodyCell(true)} max-w-96 truncate text-xs md:max-w-[min(--spacing(96),calc(100cqw_-_--spacing(135.75)))]`} title={c.image}>
-                  {c.image}
-                </td>
-                <td className={`${bodyCell(true)} text-xs`}>
-                  <span className="text-muted">{c.os ?? '—'}</span>
-                  {c.eosl === true ? (
-                    <span data-eosl="" title="The OS is past its end of service: no more fixes" className="ml-1.5 rounded-full border border-bad/50 px-1.5 text-2xs text-bad">
-                      EOSL
-                    </span>
-                  ) : null}
-                </td>
-                <td className={bodyCell(true)}>
-                  {c.scanned === undefined ? (
-                    <span data-unscanned="" className="text-xs text-muted" title="No vulnerability report covers this container">
-                      not scanned
-                    </span>
-                  ) : total(c.counts) === 0 ? (
-                    <span data-clean="" className="text-xs text-ok">
-                      clean
-                    </span>
-                  ) : (
-                    <SevBar counts={c.counts} scale={Math.log1p(total(c.counts)) / Math.log1p(max)} />
-                  )}
-                </td>
-                <td className={`${bodyCell(true)} text-right text-xs`}>{c.scanned === undefined ? <span className="text-muted">—</span> : <SevCounts counts={c.counts} />}</td>
-                <td className={`${bodyCell(true)} text-right text-xs tabular-nums text-muted`} title={c.scanned}>
-                  {c.scanned === undefined ? '—' : ago(c.scanned, detail.read)}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div ref={listRef} className="min-w-0">
+        {phone ? (
+          <ContainerList detail={detail} max={max} />
+        ) : (
+          <div className="@container min-w-0 overflow-x-auto">
+            <table className={`${TABLE} w-full`} data-containers="">
+              <thead>
+                <tr className={HEAD_ROW}>
+                  <th className={`${headCell()} w-32`}>Container</th>
+                  <th className={headCell()}>Image</th>
+                  <th className={`${headCell()} w-36`}>OS</th>
+                  <th className={`${headCell()} w-40`}>Severity</th>
+                  <th className={`${headCell()} w-40 text-right`} title="Critical · High · Medium · Low">
+                    C · H · M · L
+                  </th>
+                  <th className={`${headCell()} w-16 text-right`}>Scan</th>
+                </tr>
+              </thead>
+              <tbody>
+                {detail.containers.map((c) => (
+                  <tr key={c.container} data-row-key={c.container} className={ROW} data-container={c.container}>
+                    <td className={bodyCell(true)}>{c.container}</td>
+                    <td className={`${bodyCell(true)} max-w-96 truncate text-xs md:max-w-[min(--spacing(96),calc(100cqw_-_--spacing(135.75)))]`} title={c.image}>
+                      {c.image}
+                    </td>
+                    <td className={`${bodyCell(true)} text-xs`}>
+                      <span className="text-muted">{c.os ?? '—'}</span>
+                        <Eosl past={c.eosl === true} />
+                    </td>
+                    <td className={bodyCell(true)}>
+                      {c.scanned === undefined ? (
+                        <span data-unscanned="" className="text-xs text-muted" title="No vulnerability report covers this container">
+                          not scanned
+                        </span>
+                      ) : total(c.counts) === 0 ? (
+                        <span data-clean="" className="text-xs text-ok">
+                          clean
+                        </span>
+                      ) : (
+                        <SevBar counts={c.counts} scale={Math.log1p(total(c.counts)) / Math.log1p(max)} />
+                      )}
+                    </td>
+                    <td className={`${bodyCell(true)} text-right text-xs`}>{c.scanned === undefined ? <span className="text-muted">—</span> : <SevCounts counts={c.counts} />}</td>
+                    <td className={`${bodyCell(true)} text-right text-xs tabular-nums text-muted`} title={c.scanned}>
+                      {c.scanned === undefined ? '—' : ago(c.scanned, detail.read)}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </section>
+  );
+}
+
+function Eosl({ past }: { past: boolean }): ReactNode {
+  return past ? (
+    <span data-eosl="" title="The OS is past its end of service: no more fixes" className="ml-1.5 rounded-full border border-bad/50 px-1.5 text-2xs text-bad">
+      EOSL
+    </span>
+  ) : null;
+}
+
+/** The containers on a phone. */
+function ContainerList({ detail, max }: { detail: Detail; max: number }): ReactNode {
+  return (
+    <PhoneList label="Containers" bare>
+      {detail.containers.map((c) => (
+        <PhoneRow bare key={c.container} rowKey={c.container} data-container={c.container} name={c.container}>
+          <span className="wrap-anywhere text-muted">
+            <Breakable text={c.image} />
+          </span>
+          {c.scanned === undefined ? (
+            <span data-unscanned="" className="text-muted" title="No vulnerability report covers this container">
+              not scanned
+            </span>
+          ) : total(c.counts) === 0 ? (
+            <span data-clean="" className="text-ok">
+              clean
+            </span>
+          ) : (
+            <SevLine counts={c.counts} scale={Math.log1p(total(c.counts)) / Math.log1p(max)} />
+          )}
+          <span className="flex justify-between gap-3 text-muted">
+            <span>
+              {c.os ?? '—'}
+              <Eosl past={c.eosl === true} />
+            </span>
+            {c.scanned === undefined ? null : <span title={c.scanned}>{ago(c.scanned, detail.read)}</span>}
+          </span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
   );
 }
 
@@ -241,6 +290,8 @@ const readable = (s: Source | undefined) => s !== undefined && s.state === 'read
 const SEVERITIES: readonly Severity[] = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'UNKNOWN'];
 
 function CveTab({ detail, source }: { detail: Detail; source: Source | undefined }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const [severity, setSeverity] = useState<Severity | ''>('');
   const [fixable, setFixable] = useState(false);
   const [at, setAt] = useState(0);
@@ -298,34 +349,75 @@ function CveTab({ detail, source }: { detail: Detail; source: Source | undefined
           {unscanned ? 'not scanned' : 'None'}
         </p>
       ) : (
-        <div className="@container min-w-0 overflow-x-auto">
-          <table className={`${TABLE} w-full`} data-cves="">
-            <thead>
-              <tr className={HEAD_ROW}>
-                <th className={`${headCell()} w-40`}>ID</th>
-                <th className={`${headCell()} w-24`}>Severity</th>
-                <th className={`${headCell()} w-14 text-right`}>Score</th>
-                <th className={headCell()}>Package</th>
-                <th className={headCell()}>Installed</th>
-                <th className={headCell()}>Fixed</th>
-                <th className={`${headCell()} w-28`}>Container</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((c) => (
-                <CveRow key={`${c.container}/${c.id}/${c.pkg}/${c.installed}`} c={c} />
-              ))}
-            </tbody>
-          </table>
+        <div ref={listRef} className="min-w-0">
+          {phone ? (
+            <CveList rows={rows} />
+          ) : (
+            <div className="@container min-w-0 overflow-x-auto">
+              <table className={`${TABLE} w-full`} data-cves="">
+                <thead>
+                  <tr className={HEAD_ROW}>
+                    <th className={`${headCell()} w-40`}>ID</th>
+                    <th className={`${headCell()} w-24`}>Severity</th>
+                    <th className={`${headCell()} w-14 text-right`}>Score</th>
+                    <th className={headCell()}>Package</th>
+                    <th className={headCell()}>Installed</th>
+                    <th className={headCell()}>Fixed</th>
+                    <th className={`${headCell()} w-28`}>Container</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {rows.map((c) => (
+                    <CveRow key={`${c.container}/${c.id}/${c.pkg}/${c.installed}`} c={c} />
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       )}
     </div>
   );
 }
 
+/** The vulnerabilities on a phone. */
+function CveList({ rows }: { rows: readonly Cve[] }): ReactNode {
+  return (
+    <PhoneList label="Vulnerabilities" bare>
+      {rows.map((c) => (
+        <PhoneRow
+          bare
+          key={`${c.container}/${c.id}/${c.pkg}/${c.installed}`}
+          rowKey={`${c.container}/${c.id}/${c.pkg}/${c.installed}`}
+          data-cve-row={c.id}
+          name={
+            <span className="font-mono text-xs">
+              <ExternalLink href={c.link}>{c.id}</ExternalLink>
+            </span>
+          }
+          end={
+            <>
+              <SevChip severity={c.severity} />
+              <span className="min-w-6 text-right tabular-nums">{c.score === undefined ? '—' : c.score.toFixed(1)}</span>
+            </>
+          }
+        >
+          <span className="flex items-baseline justify-between gap-3">
+            <span className="min-w-0 wrap-anywhere">{c.pkg}</span>
+            <span className="max-w-1/2 text-right wrap-anywhere text-muted">{c.container}</span>
+          </span>
+          <span className="font-mono wrap-anywhere text-muted">
+            {c.installed} → <span className={c.fixed === '' ? 'text-muted' : 'text-ok'}>{c.fixed === '' ? '—' : c.fixed}</span>
+          </span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
 function CveRow({ c }: { c: Cve }): ReactNode {
   return (
-    <tr className={ROW} data-cve-row={c.id} title={c.title}>
+    <tr className={ROW} data-row-key={`${c.container}/${c.id}/${c.pkg}/${c.installed}`} data-cve-row={c.id} title={c.title}>
       <td className={`${bodyCell(true)} font-mono text-xs`}>
         <ExternalLink href={c.link}>{c.id}</ExternalLink>
       </td>
@@ -347,70 +439,118 @@ function CveRow({ c }: { c: Cve }): ReactNode {
   );
 }
 
+/** The failed checks on a phone. */
+function CheckList({ checks }: { checks: readonly Check[] }): ReactNode {
+  return (
+    <PhoneList label="Checks" bare>
+      {checks.map((c, i) => (
+        <PhoneRow bare key={`${c.id}/${String(i)}`} rowKey={`${c.id}/${String(i)}`} data-check={c.id} name={c.title} end={<SevChip severity={c.severity} />}>
+          <span className="flex flex-wrap justify-between gap-x-3 text-muted">
+            <span className="font-mono">{c.id}</span>
+            <span>{c.category ?? '—'}</span>
+          </span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
 function ConfigTab({ checks, source }: { checks: readonly Check[]; source: Source | undefined }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   if (!readable(source)) return <Unread source={source} />;
   if (checks.length === 0) return <p className="text-xs text-muted" data-none="">None</p>;
   return (
-    <div className="min-w-0 overflow-x-auto">
-      <table className={`${TABLE} w-full`} data-checks="">
-        <thead>
-          <tr className={HEAD_ROW}>
-            <th className={`${headCell()} w-24`}>Severity</th>
-            <th className={`${headCell()} w-28`}>ID</th>
-            <th className={headCell()}>Check</th>
-            <th className={`${headCell()} w-40`}>Category</th>
-          </tr>
-        </thead>
-        <tbody>
-          {checks.map((c, i) => (
-            <tr key={`${c.id}/${String(i)}`} className={ROW} data-check={c.id}>
-              <td className={bodyCell(true)}>
-                <SevChip severity={c.severity} />
-              </td>
-              <td className={`${bodyCell(true)} font-mono text-xs`}>{c.id}</td>
-              <td className={`${bodyCell(true)} truncate text-xs`} title={c.title}>
-                {c.title}
-              </td>
-              <td className={`${bodyCell(true)} text-xs text-muted`}>{c.category ?? '—'}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div ref={listRef} className="min-w-0">
+      {phone ? (
+        <CheckList checks={checks} />
+      ) : (
+        <div className="min-w-0 overflow-x-auto">
+          <table className={`${TABLE} w-full`} data-checks="">
+            <thead>
+              <tr className={HEAD_ROW}>
+                <th className={`${headCell()} w-24`}>Severity</th>
+                <th className={`${headCell()} w-28`}>ID</th>
+                <th className={headCell()}>Check</th>
+                <th className={`${headCell()} w-40`}>Category</th>
+              </tr>
+            </thead>
+            <tbody>
+              {checks.map((c, i) => (
+                <tr key={`${c.id}/${String(i)}`} data-row-key={`${c.id}/${String(i)}`} className={ROW} data-check={c.id}>
+                  <td className={bodyCell(true)}>
+                    <SevChip severity={c.severity} />
+                  </td>
+                  <td className={`${bodyCell(true)} font-mono text-xs`}>{c.id}</td>
+                  <td className={`${bodyCell(true)} truncate text-xs`} title={c.title}>
+                    {c.title}
+                  </td>
+                  <td className={`${bodyCell(true)} text-xs text-muted`}>{c.category ?? '—'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }
 
+/** The exposed secrets on a phone: the rule and the file, never the value. */
+function SecretList({ secrets }: { secrets: readonly ExposedSecret[] }): ReactNode {
+  return (
+    <PhoneList label="Exposed secrets" bare>
+      {secrets.map((s, i) => (
+        <PhoneRow bare key={`${s.rule}/${s.target}/${String(i)}`} rowKey={`${s.rule}/${s.target}/${String(i)}`} data-secret={s.rule} name={s.rule} end={<SevChip severity={s.severity} />}>
+          <span className="font-mono wrap-anywhere">
+            <Breakable text={s.target} />
+          </span>
+          <span className="text-muted">{s.category}</span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
 function SecretsTab({ secrets, source }: { secrets: readonly ExposedSecret[]; source: Source | undefined }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   if (!readable(source)) return <Unread source={source} />;
   if (secrets.length === 0) return <p className="text-xs text-muted" data-none="">None</p>;
   return (
-    <div className="min-w-0 overflow-x-auto">
-      <table className={`${TABLE} w-full`} data-secrets="">
-        <thead>
-          <tr className={HEAD_ROW}>
-            <th className={headCell()}>Rule</th>
-            <th className={`${headCell()} w-40`}>Category</th>
-            <th className={`${headCell()} w-24`}>Severity</th>
-            <th className={headCell()}>File</th>
-          </tr>
-        </thead>
-        <tbody>
-          {secrets.map((s, i) => (
-            <tr key={`${s.rule}/${s.target}/${String(i)}`} className={ROW} data-secret={s.rule}>
-              <td className={`${bodyCell(true)} text-xs`} title={s.title}>
-                {s.rule}
-              </td>
-              <td className={`${bodyCell(true)} text-xs text-muted`}>{s.category}</td>
-              <td className={bodyCell(true)}>
-                <SevChip severity={s.severity} />
-              </td>
-              <td className={`${bodyCell(true)} truncate font-mono text-xs`} title={s.target}>
-                {s.target}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div ref={listRef} className="min-w-0">
+      {phone ? (
+        <SecretList secrets={secrets} />
+      ) : (
+        <div className="min-w-0 overflow-x-auto">
+          <table className={`${TABLE} w-full`} data-secrets="">
+            <thead>
+              <tr className={HEAD_ROW}>
+                <th className={headCell()}>Rule</th>
+                <th className={`${headCell()} w-40`}>Category</th>
+                <th className={`${headCell()} w-24`}>Severity</th>
+                <th className={headCell()}>File</th>
+              </tr>
+            </thead>
+            <tbody>
+              {secrets.map((s, i) => (
+                <tr key={`${s.rule}/${s.target}/${String(i)}`} data-row-key={`${s.rule}/${s.target}/${String(i)}`} className={ROW} data-secret={s.rule}>
+                  <td className={`${bodyCell(true)} wrap text-xs`} title={s.title}>
+                    <Breakable text={s.rule} />
+                  </td>
+                  <td className={`${bodyCell(true)} text-xs text-muted`}>{s.category}</td>
+                  <td className={bodyCell(true)}>
+                    <SevChip severity={s.severity} />
+                  </td>
+                  <td className={`${bodyCell(true)} wrap font-mono text-xs`}>
+                    <Breakable text={s.target} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
   );
 }

@@ -18,16 +18,36 @@ function controlFor(list: HTMLElement | null, old: Element): HTMLElement | undef
   return controls.find((e) => e.tagName === old.tagName && nameOf(e) === nameOf(old)) ?? controls[0];
 }
 
-/** The row being read: the focused one where it is in sight, else the one at the middle of the window once the list starts above it. */
-function rowRead(list: HTMLElement): Element | null {
+/** What a row is compared within: the page, or the dialog it is in. */
+const layerOf = (e: Element): Element | null => e.closest('dialog, [role="dialog"], [role="alertdialog"]');
+
+/** Whether the page stands at its top. */
+function atTop(e: HTMLElement): boolean {
+  for (let box = e.parentElement; box !== null; box = box.parentElement) if (box.scrollTop > 0) return false;
+  return true;
+}
+
+/**
+ * The row being read: the focused one where it is in sight, else the first of
+ * the page's rows that reaches the middle of the window. By place and not by
+ * what is drawn there: a menu or a dialog may be over it. At the top of the
+ * page nobody has read past its head yet, and a turn leaves it there; the row
+ * that a turn has just brought in sight (`brought`) is still the one.
+ */
+function rowRead(list: HTMLElement, brought: Element | null): Element | null {
   const held = document.activeElement?.closest(ROW);
   const box = held?.getBoundingClientRect();
   if (held != null && box !== undefined && list.contains(held) && box.bottom > 0 && box.top < window.innerHeight) return held;
-  const { top, left, width } = list.getBoundingClientRect();
-  if (top >= 0) return null;
-  for (let y = window.innerHeight / 2; y < window.innerHeight; y += 16) {
-    const row = document.elementFromPoint(left + width / 2, y)?.closest(ROW);
-    if (row != null && list.contains(row)) return row;
+  if (atTop(list)) {
+    const at = brought !== null && list.contains(brought) ? brought.getBoundingClientRect() : null;
+    return at !== null && at.bottom > 0 && at.top < window.innerHeight ? brought : null;
+  }
+  const layer = layerOf(list);
+  for (const row of document.querySelectorAll(ROW)) {
+    const { top, bottom, height } = row.getBoundingClientRect();
+    if (height === 0 || bottom < window.innerHeight / 2 || layerOf(row) !== layer) continue;
+    // Another list's: that one keeps it.
+    return top < window.innerHeight && list.contains(row) ? row : null;
   }
   return null;
 }
@@ -47,13 +67,16 @@ export function usePhone(list: RefObject<HTMLElement | null>): boolean {
   // The elements themselves: taken out of the page, they still say which they were.
   const held = useRef<Element | null>(null);
   const read = useRef<Element | null>(null);
+  // The row the last turn brought in sight, until the page is scrolled from its top.
+  const brought = useRef<Element | null>(null);
   useLayoutEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Noted before the phone is turned: once it is, the former rows have another height.
     const later = (): void => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        read.current = list.current === null ? null : rowRead(list.current);
+        if (list.current !== null && !atTop(list.current)) brought.current = null;
+        read.current = list.current === null ? null : rowRead(list.current, brought.current);
       }, STILL_MS);
     };
     const entered = (e: FocusEvent): void => {
@@ -86,6 +109,7 @@ export function usePhone(list: RefObject<HTMLElement | null>): boolean {
     const row = read.current?.isConnected === false ? rowFor(list.current, read.current) : undefined;
     if (row === undefined) return;
     read.current = row;
+    brought.current = row;
     const { top, bottom } = row.getBoundingClientRect();
     // In sight, it does not move; in part, no more than it takes.
     row.scrollIntoView({ block: bottom > 0 && top < window.innerHeight ? 'nearest' : 'center' });
@@ -129,14 +153,18 @@ const NAME_TOUCH =
 /** A control under the name is over that area, and keeps its own press. */
 const UNDER_TOUCH = 'pointer-coarse:[&_:where(a,button,input,select,textarea):not(.absolute,.sr-only)]:relative';
 
+/** A figure is on one line, whatever its length. */
+const FIGURE = '[&_.tabular-nums]:whitespace-nowrap';
+
 export function PhoneRow({ rowKey, name, end, children, bare = false, ...data }: PhoneRowProps): ReactNode {
   return (
-    <li {...data} data-row-key={rowKey} className={`flex min-w-0 flex-col gap-1 py-2 text-xs wrap-anywhere ${UNDER_TOUCH} ${bare ? '' : 'px-3'}`}>
-      <div className="flex items-start justify-between gap-3">
-        <span className={`min-w-0 text-sm ${NAME_TOUCH}`} data-name="">
+    <li {...data} data-row-key={rowKey} className={`flex min-w-0 flex-col gap-1 py-2 text-xs wrap-anywhere ${FIGURE} ${UNDER_TOUCH} ${bare ? '' : 'px-3'}`}>
+      {/* The name keeps 5rem at least: with less, what ends the row goes under it. */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-1">
+        <span className={`min-w-0 flex-1 basis-20 text-sm ${NAME_TOUCH}`} data-name="">
           {name}
         </span>
-        {end === undefined || end === null ? null : <span className="flex shrink-0 items-center gap-2 pt-0.5">{end}</span>}
+        {end === undefined || end === null ? null : <span className="ml-auto flex max-w-full shrink-0 flex-wrap items-center justify-end gap-2 pt-0.5">{end}</span>}
       </div>
       {children}
     </li>

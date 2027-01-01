@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { useMemo, useState, type ReactNode } from 'react';
-import { Failure, HEAD_ROW, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, FilterBox } from '@kubetower/ui';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
+import { Failure, HEAD_ROW, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, FilterBox, PhoneList, PhoneRow, usePhone, Breakable } from '@kubetower/ui';
 
 import { n, pageOf, type WorkloadRef } from './data';
 import { Pager, sourceState } from './parts';
@@ -22,6 +22,8 @@ export function SbomTab({ cluster, workload, signature }: { cluster: string; wor
 
 function Body({ sbom, signature }: { sbom: Sbom; signature: Signature | null | undefined }): ReactNode {
   const state = sourceState(sbom.source);
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const [typed, setTyped] = useState('');
   const q = useDebounced(typed, 200);
   const [license, setLicense] = useState<string | null>(null);
@@ -90,23 +92,29 @@ function Body({ sbom, signature }: { sbom: Sbom; signature: Signature | null | u
               None
             </p>
           ) : (
-            <div className="@container min-w-0 overflow-x-auto">
-              <table className={`${TABLE} w-full`} data-components="">
-                <thead>
-                  <tr className={HEAD_ROW}>
-                    <th className={headCell()}>Name</th>
-                    <th className={headCell()}>Version</th>
-                    <th className={`${headCell()} w-32`}>Type</th>
-                    <th className={headCell()}>License</th>
-                    <th className={`${headCell()} w-28`}>Container</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {rows.map((c, i) => (
-                    <ComponentRow key={`${c.container}/${c.name}/${c.version}/${String(i)}`} c={c} />
-                  ))}
-                </tbody>
-              </table>
+            <div ref={listRef} className="min-w-0">
+              {phone ? (
+                <ComponentList rows={rows} />
+              ) : (
+                <div className="@container min-w-0 overflow-x-auto">
+                  <table className={`${TABLE} w-full`} data-components="">
+                    <thead>
+                      <tr className={HEAD_ROW}>
+                        <th className={headCell()}>Name</th>
+                        <th className={headCell()}>Version</th>
+                        <th className={`${headCell()} w-32`}>Type</th>
+                        <th className={headCell()}>License</th>
+                        <th className={`${headCell()} w-28`}>Container</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((c, i) => (
+                        <ComponentRow key={`${c.container}/${c.name}/${c.version}/${String(i)}`} rowKey={`${c.container}/${c.name}/${c.version}/${String(i)}`} c={c} />
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           )}
         </>
@@ -115,9 +123,66 @@ function Body({ sbom, signature }: { sbom: Sbom; signature: Signature | null | u
   );
 }
 
-function ComponentRow({ c }: { c: Component }): ReactNode {
+/** The components on a phone. */
+function ComponentList({ rows }: { rows: readonly Component[] }): ReactNode {
   return (
-    <tr className={ROW} data-component={c.name} title={c.purl}>
+    <PhoneList label="Components" bare>
+      {rows.map((c, i) => (
+        <PhoneRow
+          bare
+          key={`${c.container}/${c.name}/${c.version}/${String(i)}`}
+          rowKey={`${c.container}/${c.name}/${c.version}/${String(i)}`}
+          data-component={c.name}
+          name={c.name}
+          end={<span className="text-muted">{c.type === '' ? '—' : c.type}</span>}
+        >
+          <span className="font-mono wrap-anywhere text-muted">{c.version === '' ? '—' : c.version}</span>
+          <span className="flex justify-between gap-3">
+            <span className="min-w-0 wrap-anywhere">{c.license === '' ? <span className="text-muted">—</span> : c.license}</span>
+            <span className="max-w-1/2 text-right wrap-anywhere text-muted">{c.container}</span>
+          </span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
+/** The images on a phone, each with its digest whole. */
+function ImageList({ images }: { images: Sbom['images'] }): ReactNode {
+  return (
+    <PhoneList label="Images" bare>
+      {images.map((i) => (
+        <PhoneRow
+          bare
+          key={i.container}
+          rowKey={i.container}
+          data-sbom-image={i.container}
+          name={i.container}
+          end={
+            i.absent === true ? (
+              <span data-absent="" className="text-muted">
+                —
+              </span>
+            ) : (
+              <span className="tabular-nums" title={`${n(i.dependencies)} dependencies`}>
+                {n(i.components)} <span className="text-muted">{i.components === 1 ? 'component' : 'components'}</span>
+              </span>
+            )
+          }
+        >
+          <span className="wrap-anywhere">
+            <Breakable text={i.image} />
+          </span>
+          <span className="font-mono text-2xs wrap-anywhere text-muted">{i.digest === undefined || i.digest === '' ? '—' : i.digest}</span>
+        </PhoneRow>
+      ))}
+    </PhoneList>
+  );
+}
+
+function ComponentRow({ c, rowKey }: { c: Component; rowKey: string }): ReactNode {
+  return (
+    <tr className={ROW} data-row-key={rowKey} data-component={c.name} title={c.purl}>
       <td className={`${bodyCell(true)} max-w-72 truncate text-xs md:max-w-[min(--spacing(72),calc(40cqw_-_--spacing(23.7)))]`}>{c.name}</td>
       <td className={`${bodyCell(true)} max-w-48 truncate font-mono text-xs md:max-w-[min(--spacing(48),calc(25cqw_-_--spacing(12.812)))] text-muted`} title={c.version}>
         {c.version === '' ? '—' : c.version}
@@ -133,6 +198,8 @@ function ComponentRow({ c }: { c: Component }): ReactNode {
 
 /** Each container's image and digest, its component count, and the admission's verdict. */
 function Images({ sbom, signature }: { sbom: Sbom; signature: Signature | null | undefined }): ReactNode {
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const mark = verdictMark(signature);
   const tone = signature?.verdict === 'pass' ? 'border-ok/45 text-ok' : signature?.verdict === 'fail' ? 'border-bad/45 text-bad' : 'border-line text-muted';
   return (
@@ -145,39 +212,45 @@ function Images({ sbom, signature }: { sbom: Sbom; signature: Signature | null |
           {sbomAbsent(sbom) ? '—' : n(sbom.total)} components
         </span>
       </div>
-      <div className="@container min-w-0 overflow-x-auto">
-        <table className={`${TABLE} w-full`} data-sbom-images="">
-          <thead>
-            <tr className={HEAD_ROW}>
-              <th className={`${headCell()} w-32`}>Container</th>
-              <th className={headCell()}>Image</th>
-              <th className={headCell()}>Digest</th>
-              <th className={`${headCell()} w-28 text-right`}>Components</th>
-            </tr>
-          </thead>
-          <tbody>
-            {sbom.images.map((i) => (
-              <tr key={i.container} className={ROW} data-sbom-image={i.container}>
-                <td className={bodyCell(true)}>{i.container}</td>
-                <td className={`${bodyCell(true)} max-w-96 truncate text-xs md:max-w-[min(--spacing(96),calc(50cqw_-_--spacing(41.875)))]`} title={i.image}>
-                  {i.image}
-                </td>
-                <td className={`${bodyCell(true)} max-w-64 truncate font-mono text-xs md:max-w-[min(--spacing(64),calc(50cqw_-_--spacing(57.875)))] text-muted`} title={i.digest}>
-                  {i.digest === undefined || i.digest === '' ? '—' : i.digest}
-                </td>
-                {i.absent === true ? (
-                  <td className={`${bodyCell(true)} text-right text-xs text-muted`} data-absent="">
-                    —
-                  </td>
-                ) : (
-                  <td className={`${bodyCell(true)} text-right text-xs tabular-nums`} title={`${n(i.dependencies)} dependencies`}>
-                    {n(i.components)}
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      <div ref={listRef} className="min-w-0">
+        {phone ? (
+          <ImageList images={sbom.images} />
+        ) : (
+          <div className="@container min-w-0 overflow-x-auto">
+            <table className={`${TABLE} w-full`} data-sbom-images="">
+              <thead>
+                <tr className={HEAD_ROW}>
+                  <th className={`${headCell()} w-32`}>Container</th>
+                  <th className={headCell()}>Image</th>
+                  <th className={headCell()}>Digest</th>
+                  <th className={`${headCell()} w-28 text-right`}>Components</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sbom.images.map((i) => (
+                  <tr key={i.container} data-row-key={i.container} className={ROW} data-sbom-image={i.container}>
+                    <td className={bodyCell(true)}>{i.container}</td>
+                    <td className={`${bodyCell(true)} max-w-96 truncate text-xs md:max-w-[min(--spacing(96),calc(50cqw_-_--spacing(41.875)))]`} title={i.image}>
+                      {i.image}
+                    </td>
+                    <td className={`${bodyCell(true)} max-w-64 truncate font-mono text-xs md:max-w-[min(--spacing(64),calc(50cqw_-_--spacing(57.875)))] text-muted`} title={i.digest}>
+                      {i.digest === undefined || i.digest === '' ? '—' : i.digest}
+                    </td>
+                    {i.absent === true ? (
+                      <td className={`${bodyCell(true)} text-right text-xs text-muted`} data-absent="">
+                        —
+                      </td>
+                    ) : (
+                      <td className={`${bodyCell(true)} text-right text-xs tabular-nums`} title={`${n(i.dependencies)} dependencies`}>
+                        {n(i.components)}
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
     </section>
   );
