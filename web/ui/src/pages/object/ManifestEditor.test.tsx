@@ -257,7 +257,7 @@ describe('the host', () => {
     // last one named.
     expect(alert.textContent).toContain('spec.scaleTargetRef.name: Required value]');
     // Wrapped, and scrolling past a few lines, rather than cut at the edge.
-    expect(alert.className).toContain('overflow-auto');
+    expect(alert.parentElement?.className).toContain('overflow-auto');
     expect(alert.className).toContain('whitespace-pre-wrap');
     expect(alert.className).toContain('wrap-anywhere');
   });
