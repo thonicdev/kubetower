@@ -16,6 +16,58 @@ entry whose subject a later release removed carries `<!-- gone -->`, and the
 dialog no longer draws it. What follows the version in a release's heading is
 its short title there.
 
+## 0.14.0 — KubeTower starts with no kubeconfig, and more pages fit a phone
+
+### Added
+
+- **A pending pod says whether a node is coming.** Pod Debugging says what the
+  autoscaler decided last, by whom and when: `Node coming`, `Node chosen`, or
+  `No new node` and why, by node pool where the autoscaler names it. It reads the
+  events of the pod, then looks for cluster-autoscaler and Karpenter. In a cluster,
+  the console needs the right to list Karpenter's NodePools for that last part
+  (#1077).
+
+### Changed
+
+- **Kafka Explorer counts its groups and its ACLs on one line**, like its topics,
+  and one `Refresh` reads the page and the tab that is open. The count `Denied` has
+  a lock (#1081).
+- **The update banner says what it is about on its left**: `Update ready`, and the
+  version (#1076).
+
+### Fixed
+
+- **KubeTower starts on a computer that has no kubeconfig.** It stopped at once,
+  with a message only a terminal shows. It now opens and says `No kubeconfig`,
+  `Kubeconfig not readable` with the line and the reason, or `No context`. The
+  clusters appear once the file is there or is repaired, without a restart, even
+  when another file stays broken. In a container, the start is still refused
+  (#1087). <!-- highlight -->
+- **Security Center, Network Inspector, Runtime Inspector and KubeAdjust are read on
+  a phone without scrolling sideways.** Their tables are lists there, and the row
+  being read is found again when the phone is turned. On a computer, the results of
+  a policy with long names stay inside their frame (#1083, #1084, #1085, #1078).
+  <!-- highlight -->
+- **A day of KubeCron and the note of a Helm release are read whole on a phone**
+  (#1073, #1079).
+- **The calendar of KubeCron no longer cuts the name of a month** that starts in
+  its last week (#1090).
+- **The chart of Event Intelligence stays in place** under the arrow keys and the
+  mouse (#1082).
+- **Security Center and Argo CD keep a warning already found**, on the page of
+  `Extra`, when their second read is late. A Flux that could not be read is said,
+  and never counted as healthy (#1080).
+- **The DNS table by zone always keeps the same zones at its limit of 50**, each
+  with all its figures (#1074).
+- **A view that cannot be chosen is struck out**, and its words can be read
+  (#1072).
+- **A long word stays within the screen** in empty lists, refused reads, a cluster
+  that does not answer and Helm releases (#1058).
+- **The old address of `Columns` leaves the page where you put it**, also while an
+  update downloads (#1057).
+- **The arrow back of a Postgres or Kafka cluster keeps the keyboard** while the
+  cluster is read (#1071).
+
 ## 0.13.0 — One look on every page, and Settings in five tabs
 
 ### Added
