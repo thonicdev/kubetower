@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react';
+import { fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../keyboard/stack';
@@ -291,5 +291,77 @@ describe('a credential plugin that refused', () => {
     expect(panel?.querySelector('h1')?.textContent).toBe('The credentials behind this cluster were refused');
     expect(panel?.textContent).toContain('the credential plugin ran and refused');
     expect(panel?.querySelector('[data-command]')).toBeNull();
+  });
+});
+
+describe('a program of the AWS profile that gave no credentials', () => {
+  it('is one screen with why, and Connect, which answers for the click', { timeout: 40_000 }, async () => {
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const prod = {
+      name: 'prod',
+      label: 'prod',
+      state: 'unreadable',
+      aws: true,
+      reason: { code: 'sign_in_needed', message: "the profile's credential_process failed", retryable: false },
+      checkedAt: new Date().toISOString(),
+    };
+    const sent: string[] = [];
+    let signedIn = false;
+    let running = false;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const path = new URL(raw, 'http://console.test').pathname;
+      if (path === '/api/session')
+        return json({ identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' });
+      const now = signedIn
+        ? { name: 'prod', label: 'prod', state: 'ok' }
+        : running
+          ? { ...prod, reason: { code: 'sign_in_needed', message: 'credential_process is running', retryable: true } }
+          : prod;
+      if (path === '/api/clusters') return json({ state: 'ok', items: [now] });
+      if (init?.method !== undefined && init.method !== 'GET') {
+        sent.push(path);
+        return json({ state: 'ok', data: now });
+      }
+      return new Response(JSON.stringify({ status: 404, title: 'Not Found', code: 'not_found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/problem+json' },
+      });
+    });
+    mountApp('/c/prod/pods');
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-cluster-down="sign-in"]')).toHaveLength(1);
+    });
+    const panel = document.querySelector('[data-cluster-down="sign-in"]');
+    expect(panel?.querySelector('h1')?.textContent).toBe('AWS sign-in needed');
+    expect(panel?.textContent).toContain("the profile's credential_process failed");
+    expect(panel?.querySelector('[data-command]')).toBeNull();
+    expect([...(panel?.querySelectorAll('button') ?? [])].map((button) => button.textContent)).toEqual(['Connect']);
+
+    fireEvent.click(panel?.querySelector('button') as HTMLButtonElement);
+    await waitFor(() => {
+      expect(document.querySelector('[data-still-lapsed]')?.textContent).toContain('Checked at');
+    });
+    expect(sent.filter((path) => path.endsWith('/connect'))).toHaveLength(1);
+
+    // The program runs, started from here or from another cluster: nothing to
+    // press until it ends.
+    const button = () => document.querySelector<HTMLButtonElement>('[data-cluster-down] button');
+    running = true;
+    await waitFor(() => expect([button()?.disabled, button()?.textContent]).toEqual([true, 'Connecting…']), { timeout: 8_000 });
+    expect(document.querySelector('[data-cluster-down]')?.textContent).toContain('is running');
+    running = false;
+    await waitFor(() => expect([button()?.disabled, button()?.textContent]).toEqual([false, 'Connect']), { timeout: 8_000 });
+    expect(sent.filter((path) => path.endsWith('/connect'))).toHaveLength(1);
+
+    // Signed in since, by the program or from another cluster: the page follows.
+    signedIn = true;
+    await waitFor(
+      () => {
+        expect(document.querySelector('[data-cluster-down]')).toBeNull();
+      },
+      { timeout: 8_000 },
+    );
   });
 });

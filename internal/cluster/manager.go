@@ -39,6 +39,8 @@ type Manager struct {
 	// awsHome is where a context's exec plugin gets its own AWS CLI credential
 	// cache (awscache.go).
 	awsHome awsHome
+	// aws shares one AWS sign-in between the contexts of one profile.
+	aws ekstoken.Shared
 
 	// newLimiter builds the rate limiter a context's clients share; nil means
 	// the real one. A field so a test can recognize what the clients got.
@@ -118,6 +120,9 @@ type EKSSigning struct {
 	// to two roles. A function because the answer arrives later; it never
 	// blocks and never reaches the network.
 	Identity func() string
+	// SigningIn is whether the profile's own program is running to get the
+	// credentials: it may be asking a person. It never blocks either.
+	SigningIn func() bool
 }
 
 // Client is one cluster, ready to be asked things: a typed clientset for the
@@ -498,7 +503,7 @@ func (m *Manager) client(context string, streaming bool) (*Client, error) {
 		})
 		signing = &EKSSigning{
 			Cluster: spec.Cluster, Region: spec.Region, Profile: spec.Profile,
-			Identity: minter.KnownIdentity,
+			Identity: minter.KnownIdentity, SigningIn: minter.SigningIn,
 		}
 		// Logged once, the first time this cluster refuses a token: the log
 		// needs no browser or session, and an operator can paste it.
@@ -636,7 +641,7 @@ func (m *Manager) mintInProcess(cfg *rest.Config, context string) (*ekstoken.Pro
 	// A background context: this provider outlives the request that built the
 	// client, and a canceled request must not leave a dead one. Nothing here
 	// blocks on the network.
-	minter, err := ekstoken.New(gocontext.Background(), spec)
+	minter, err := m.aws.New(gocontext.Background(), spec)
 	if err != nil {
 		if m.firstMention("aws-token", context) {
 			log.Printf("[kubetower] %s: falling back to `aws eks get-token`: %v", context, err)

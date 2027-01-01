@@ -209,6 +209,8 @@ func classifyRead(err error, scope api.Scope) *api.Failure {
 	switch health.Credential(err) {
 	case health.StateSSO:
 		return api.Fail(api.StateUnreadable, api.CodeCredentialsExpired, message).Within(scope).Retryable()
+	case health.StateSignIn:
+		return api.Fail(api.StateUnreadable, api.CodeSignInNeeded, message).Within(scope).Retryable()
 	case health.StatePlugin:
 		return api.Fail(api.StateUnreadable, api.CodeCredentialsRefused, message).Within(scope).Retryable()
 	}
@@ -783,6 +785,12 @@ func clusterState(name string, row health.Cluster, probed bool) (api.State, *api
 		// themselves** — in one command, in ten seconds. `read_denied` with
 		// `retryable: false` would be the opposite advice.
 		r := api.Because(api.CodeCredentialsExpired, row.Detail).Retry(true).In(scope)
+		return api.StateUnreadable, &r
+
+	case health.StateSignIn:
+		// Asking again runs nothing: Connect does. Only while the program runs may
+		// the answer change on its own.
+		r := api.Because(api.CodeSignInNeeded, row.Detail).Retry(row.SigningIn).In(scope)
 		return api.StateUnreadable, &r
 
 	case health.StateIAM:

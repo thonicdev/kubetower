@@ -69,8 +69,8 @@ const (
 
 // Provider mints tokens for one context.
 //
-// One per context, because profile, region and role are per context, and two
-// contexts on one profile then share nothing but the files they read.
+// One per client of a context, because region and role are per context. What the
+// profile gives is shared with the other contexts of that profile (Shared).
 type Provider struct {
 	spec Spec
 
@@ -82,7 +82,7 @@ type Provider struct {
 	// base is what the profile gives, under a role `--role-arn` assumes (the
 	// same value when nothing is assumed): AssumeRoleProvider reports itself as
 	// the source and hides what it authenticated with.
-	base       *held
+	base       *lease
 	identities callerIdentityAPI
 
 	// mu is never held while anything is asked of AWS: a request that waits
@@ -112,14 +112,14 @@ type callerIdentityAPI interface {
 		*sts.GetCallerIdentityOutput, error)
 }
 
-// New builds a provider without reaching anything.
+// New builds the provider of one cluster, without reaching anything.
 //
 // LoadDefaultConfig builds a credential provider without retrieving
 // credentials, so an expired SSO session is not an error here. The first
 // request is where an authentication problem surfaces and internal/health
 // classifies it; failing at construction would drop the cluster from the
 // rail instead.
-func New(ctx context.Context, spec Spec) (*Provider, error) {
+func (s *Shared) New(ctx context.Context, spec Spec) (*Provider, error) {
 	cfg, err := load(ctx, spec)
 	if err != nil {
 		return nil, err
@@ -129,12 +129,12 @@ func New(ctx context.Context, spec Spec) (*Provider, error) {
 	// static keys over its SSO session signs on as the SSO identity, which is
 	// also the CLI's.
 	started := cfg.Credentials
-	base := &held{open: func(ctx context.Context) (aws.CredentialsProvider, error) {
+	base := s.lease(ctx, signInOf(spec), func(ctx context.Context) (aws.CredentialsProvider, error) {
 		if now, err := load(ctx, spec); err == nil {
 			return now.Credentials, nil
 		}
 		return started, nil
-	}}
+	})
 	cfg.Credentials = base
 
 	if spec.RoleARN != "" {
@@ -178,6 +178,17 @@ func load(ctx context.Context, spec Spec) (aws.Config, error) {
 		return aws.Config{}, fmt.Errorf("%w: %s", ErrProfileShadowed, shadow.Sentence())
 	}
 	return cfg, nil
+}
+
+// SigningIn is whether the program that gives this profile its credentials is
+// running, with nothing to sign with meanwhile. It never asks.
+func (p *Provider) SigningIn() bool {
+	if p.base == nil {
+		return false
+	}
+	p.base.mu.Lock()
+	defer p.base.mu.Unlock()
+	return p.base.from.waiting()
 }
 
 // Token returns a token, minting one when the held one is old enough.

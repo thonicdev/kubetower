@@ -7,6 +7,8 @@ import (
 	"sort"
 
 	"k8s.io/client-go/rest"
+
+	"github.com/thonicdev/kubetower/internal/ekstoken"
 )
 
 // A cluster's connection, as the operator holds it from the rail: Disconnect
@@ -120,21 +122,42 @@ func (m *Manager) Disconnect(context string) error {
 // is not a retry of the old one, and on a context that was never disconnected
 // it is the same thing: Reconnect.
 //
+// It is also what starts a profile's own sign-in program again after a failure.
+// Before the clients are dropped, so none is rebuilt on the failure.
+//
 // A kubeconfig that does not read keeps the previous one, as the watcher does,
 // and the error is returned with the context connected.
 func (m *Manager) Connect(context string) error {
 	if !m.Known(context) {
 		return fmt.Errorf("unknown cluster %q", context)
 	}
+	changed, err := m.ReloadIfChanged()
+	m.signInAgain(context)
 	m.mu.Lock()
 	delete(m.disconnected, context)
 	m.mu.Unlock()
 	m.forget(context)
-	changed, err := m.ReloadIfChanged()
 	if err != nil && !changed {
 		return fmt.Errorf("the kubeconfig changed and could not be read, the previous one stays: %w", err)
 	}
 	return nil
+}
+
+// signInAgain lets the context's AWS profile sign in again.
+func (m *Manager) signInAgain(context string) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	entry := m.raw.Contexts[context]
+	if entry == nil {
+		return
+	}
+	user := m.raw.AuthInfos[entry.AuthInfo]
+	if user == nil {
+		return
+	}
+	if spec, ok := ekstoken.Parse(user.Exec); ok {
+		m.aws.SignInAgain(spec)
+	}
 }
 
 // forget drops the context's clients, closes their idle connections, says its

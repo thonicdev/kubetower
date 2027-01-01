@@ -23,8 +23,7 @@ const (
 
 	// askLimit bounds one exchange. Nobody waits that long for it: a request
 	// leaves at its own deadline. It is above the minute the SDK gives a
-	// `credential_process`. An exchange that does not stop then is left behind,
-	// and the next request starts another.
+	// `credential_process`. An exchange that does not stop then is left behind.
 	askLimit = 90 * time.Second
 )
 
@@ -39,27 +38,45 @@ var errExpired = errors.New("the AWS credentials have expired and could not be r
 // reached from here (a profile's `source_profile` has its own). So each
 // exchange starts from a provider open has just made, with nothing kept from
 // the last one, and what is good is kept here.
+//
+// A profile whose credentials come from a program (`credential_process`) is
+// not asked again after a failure: the program may be asking a person for a
+// passphrase. The failure stays until Shared.SignInAgain.
 type held struct {
-	open func(context.Context) (aws.CredentialsProvider, error)
+	open opener
 
 	mu    sync.Mutex
 	creds aws.Credentials
+	// since is when creds came.
+	since time.Time
+	// refused is the program's failure, nil when nothing failed.
+	refused *exchange
 	// again is when a renewal may next be tried ahead of time.
 	again time.Time
 	// asking is the exchange under way, nil when there is none.
 	asking *exchange
 }
 
+// opener makes the provider of one exchange.
+type opener func(context.Context) (aws.CredentialsProvider, error)
+
 // exchange is one attempt. creds and err are written before done is closed.
 type exchange struct {
 	done  chan struct{}
 	creds aws.Credentials
 	err   error
+	// program is whether this attempt runs a program, under the mutex of held.
+	program bool
 }
 
 // Retrieve never answers expired credentials, and never waits past ctx.
 func (h *held) Retrieve(ctx context.Context) (aws.Credentials, error) {
-	creds, asking := h.ready(ctx)
+	return h.retrieve(ctx, h.open)
+}
+
+// retrieve is Retrieve with the provider of the cluster that asks.
+func (h *held) retrieve(ctx context.Context, open opener) (aws.Credentials, error) {
+	creds, asking := h.ready(ctx, open)
 	if asking == nil {
 		return creds, nil
 	}
@@ -72,16 +89,19 @@ func (h *held) Retrieve(ctx context.Context) (aws.Credentials, error) {
 }
 
 // ready is the credentials to use now, or the exchange to wait for.
-func (h *held) ready(ctx context.Context) (aws.Credentials, *exchange) {
+func (h *held) ready(ctx context.Context, open opener) (aws.Credentials, *exchange) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := time.Now()
 	left := h.left(now)
-	if left > renewBefore || left > 0 && now.Before(h.again) {
+	if left > renewBefore || left > 0 && (h.refused != nil || now.Before(h.again)) {
 		return h.creds, nil
 	}
+	if h.refused != nil {
+		return aws.Credentials{}, h.refused
+	}
 	if h.asking == nil {
-		h.ask(ctx)
+		h.ask(ctx, open)
 	}
 	// Good for longer than a token is reused: they sign while the others come.
 	if left > mintInterval {
@@ -103,7 +123,7 @@ func (h *held) left(now time.Time) time.Duration {
 
 // ask starts an exchange, under h.mu. It outlives the request that started it:
 // the next one finds its answer.
-func (h *held) ask(ctx context.Context) {
+func (h *held) ask(ctx context.Context, open opener) {
 	asking := &exchange{done: make(chan struct{})}
 	h.asking = asking
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), askLimit)
@@ -112,10 +132,13 @@ func (h *held) ask(ctx context.Context) {
 	})
 	var creds aws.Credentials
 	safego.Go("eks token: asking for AWS credentials", func() error {
-		provider, err := h.open(ctx)
+		provider, err := open(ctx)
 		if err != nil {
 			return err
 		}
+		h.mu.Lock()
+		asking.program = runsAProgram(provider)
+		h.mu.Unlock()
 		if creds, err = provider.Retrieve(ctx); err == nil && creds.Expired() {
 			err = errExpired
 		}
@@ -136,9 +159,14 @@ func (h *held) answered(asking *exchange, creds aws.Credentials, err error) {
 	}
 	h.asking = nil
 	now := time.Now()
+	if err != nil && asking.program {
+		err = signInNeeded(err)
+		h.refused = &exchange{done: make(chan struct{}), err: err}
+		close(h.refused.done)
+	}
 	switch {
 	case err == nil:
-		h.creds = creds
+		h.creds, h.since = creds, now
 		// Credentials that live less than renewBefore are not asked for at each
 		// request either.
 		h.again = now.Add(renewAgain)
@@ -153,11 +181,31 @@ func (h *held) answered(asking *exchange, creds aws.Credentials, err error) {
 	close(asking.done)
 }
 
+// spent is whether these credentials no longer sign, or never did.
+func (h *held) spent() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.left(time.Now()) <= mintInterval
+}
+
+// keeps is whether a person who asks to sign in again gets what is here: the
+// exchange under way, or credentials that have just come.
+func (h *held) keeps() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.asking != nil ||
+		h.refused == nil && h.creds.HasKeys() && time.Since(h.since) < renewAgain
+}
+
+// waiting is whether a program is running and there is nothing to sign with.
+func (h *held) waiting() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.asking != nil && h.asking.program && h.left(time.Now()) <= mintInterval
+}
+
 // source is where the credentials held came from, asking nothing.
 func (h *held) source() string {
-	if h == nil {
-		return ""
-	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return h.creds.Source

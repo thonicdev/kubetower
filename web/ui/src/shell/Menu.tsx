@@ -43,7 +43,7 @@ import {
 } from '../api';
 import { ValueView } from '../state/Result';
 import { stateWord } from './clusterState';
-import { RED, expired, useClusterVerdict } from './downCluster';
+import { RED, SIGN_IN, expired, useClusterVerdict } from './downCluster';
 import {
   deferredGroupHoldsPath,
   groupHoldsPath,
@@ -529,7 +529,9 @@ function RedLine({ cluster }: { cluster: Cluster }): ReactNode {
     ? stateWord(cluster.state)
     : cluster.reason?.code === 'credentials_refused'
       ? 'credentials refused'
-      : 'session expired';
+      : cluster.reason?.code === SIGN_IN
+        ? 'sign-in needed'
+        : 'session expired';
   const sentence = expired(cluster) ? undefined : cluster.reason?.message;
   return (
     <p

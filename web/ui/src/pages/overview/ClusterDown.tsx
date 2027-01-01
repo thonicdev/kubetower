@@ -17,7 +17,7 @@ import { RefreshButton } from '../../components/RefreshButton';
 import { formatClock } from '../../components/instant';
 import { useDockIfPresent } from '../../dock/DockContext';
 import { DISCONNECTED, isDisconnected, stateWord } from '../../shell/clusterState';
-import { CREDENTIAL_CODES } from '../../shell/downCluster';
+import { CREDENTIAL_CODES, SIGN_IN } from '../../shell/downCluster';
 import { overviewKey } from './data';
 
 /**
@@ -99,6 +99,9 @@ export function ClusterDown({
 
   if (reason?.code === DISCONNECTED) {
     return <Disconnected cluster={cluster} />;
+  }
+  if (reason?.code === SIGN_IN) {
+    return <SignInNeeded cluster={cluster} why={reason.message} running={reason.retryable === true} />;
   }
 
   const lapsed = state === 'unreadable' && reason?.code !== undefined && CREDENTIAL_CODES.includes(reason.code);
@@ -190,6 +193,80 @@ function Disconnected({ cluster }: { cluster: string }): ReactNode {
           className={btnPrimary}
         >
           {connect.isPending ? 'Connecting…' : 'Connect'}
+        </button>
+      </div>
+    </section>
+  );
+}
+
+/** How often a page that waits for a sign-in looks for it. */
+const LOOK_MS = 5_000;
+
+/**
+ * A cluster whose AWS profile runs a program for its credentials, and the
+ * program gave none. Connect runs it again: nothing else does, as it may ask
+ * for a passphrase. One Connect serves every cluster of the profile, and while
+ * the program runs there is nothing to connect.
+ */
+function SignInNeeded({ cluster, why, running }: { cluster: string; why: string; running: boolean }): ReactNode {
+  const client = useQueryClient();
+  // When a Connect left the cluster signed out: without it, the screen would
+  // look as it did before the click.
+  const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const connect = useMutation({
+    mutationFn: async () => {
+      setCheckedAt(null);
+      const answer = await setClusterConnection(cluster, 'connect');
+      if (answer.state !== 'ok') throw new Error(answer.reason.message);
+      setCheckedAt(new Date());
+    },
+    onSettled: () =>
+      Promise.all([
+        client.invalidateQueries({ queryKey: queryKeys.clusters }),
+        client.invalidateQueries({ queryKey: overviewKey(cluster) }),
+        client.invalidateQueries({ queryKey: queryKeys.nav(cluster) }),
+      ]),
+  });
+  const busy = connect.isPending || running;
+  // The program may answer long after Connect, or for another cluster of the
+  // profile. Looking starts nothing.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      probeCluster(cluster)
+        .then((answer) => (answer.state === 'ok' && answer.data.reason?.message === why ? undefined : client.invalidateQueries({ queryKey: queryKeys.clusters })))
+        .catch(() => undefined);
+    }, LOOK_MS);
+    return () => clearInterval(timer);
+  }, [client, cluster, why]);
+  return (
+    <section
+      data-cluster-down="sign-in"
+      aria-labelledby="cluster-down-title"
+      className="mx-auto mt-8 flex w-full max-w-2xl flex-col gap-4 rounded-lg border border-warn bg-panel-2 p-6"
+    >
+      <h1 id="cluster-down-title" className="text-base font-semibold text-warn">
+        AWS sign-in needed
+      </h1>
+      {why === '' ? null : <p className="text-sm wrap-anywhere text-muted">{why}</p>}
+      {connect.error === null ? null : (
+        <p role="status" data-connect-failed className="text-xs wrap-anywhere text-warn">
+          Connect failed: {connect.error.message}
+        </p>
+      )}
+      {checkedAt === null || busy ? null : (
+        <p role="status" data-still-lapsed className="text-xs text-muted">
+          Checked at {formatClock(checkedAt)}
+        </p>
+      )}
+      <div>
+        <button
+          type="button"
+          onClick={() => connect.mutate()}
+          disabled={busy}
+          aria-busy={busy}
+          className={btnPrimary}
+        >
+          {busy ? 'Connecting…' : 'Connect'}
         </button>
       </div>
     </section>

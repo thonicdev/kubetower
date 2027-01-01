@@ -1,6 +1,13 @@
 package health
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/thonicdev/kubetower/internal/ekstoken"
+)
+
+// signInNeeded is internal/ekstoken's own words, as the classifiers read them.
+var signInNeeded = strings.ToLower(ekstoken.ErrSignInNeeded.Error())
 
 // Credential says whether a failed read failed at the credential step, before
 // any request reached the API server, and how: StateSSO when the error carries
@@ -27,6 +34,9 @@ func Credential(err error) string {
 	lower := strings.ToLower(message)
 	if !contains(lower, "getting credentials", "signing a token for") {
 		return ""
+	}
+	if strings.Contains(lower, signInNeeded) {
+		return StateSignIn
 	}
 	if ssoWorded(message) {
 		return StateSSO
