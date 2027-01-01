@@ -1,11 +1,14 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Link, useParams } from 'react-router';
 import {
   Failure,
   FilterBox,
+  ImageLine,
   ImageRef,
   Pending,
+  PhoneList,
+  PhoneRow,
   Pill,
   TABLE,
   HEAD_ROW,
@@ -19,6 +22,7 @@ import {
   pageTitle,
   useClusterReadOnly,
   useDeclarePageFacts,
+  usePhone,
   useUrlParameter,
 } from '@kubetower/ui';
 
@@ -172,6 +176,8 @@ function Body({
   const shown = inventory.pods.filter((pod) => (picked === undefined || worstLevel(pod) === picked.key) && matches(pod, search));
   const groups = groupPods(shown, grouping);
   const rows = shown.reduce((n, pod) => n + pod.containers.length, 0);
+  const listRef = useRef<HTMLDivElement>(null);
+  const phone = usePhone(listRef);
   const [budget, setBudget] = useState(ROW_STEP);
   const drawn = budgeted(groups, budget);
   const drawnRows = Math.min(budget, rows);
@@ -263,43 +269,47 @@ function Body({
               </button>
             </p>
           ) : (
-            <div className="@container overflow-x-auto">
-              <table className={`${TABLE} w-full tabular-nums`}>
-                <thead>
-                  <tr className={HEAD_ROW}>
-                    <th className={headCell()}>Pod</th>
-                    <th className={headCell()}>Container</th>
-                    <th className={`${headCell()} w-2/5`}>
-                      Memory<span className="hidden @4xl:inline">: heap, room outside it, limit</span>
-                    </th>
-                    <th className={headCell()}>Risk</th>
-                    <th className={`${headCell()} ${ROOM}`}>Why Java</th>
-                  </tr>
-                </thead>
-                {drawn.map((g) => (
-                  <tbody key={g.key} data-jvm-group={g.key}>
-                    <tr>
-                      <th colSpan={5} scope="colgroup" className="border-t border-line bg-panel px-2 py-1.5 text-left text-xs font-semibold">
-                        <span className="text-fg">{g.title}</span>
-                        {g.sub === '' ? null : <span className="ml-2 font-normal text-muted">{g.sub}</span>}
-                        <span className="ml-2 font-normal text-muted">
-                          {g.pods.length} {g.pods.length === 1 ? 'pod' : 'pods'}
-                        </span>
-                        <span className="ml-2">
-                          <Pill tone={riskTone(g.worst)} neutral="muted">
-                            {TILES.find((t) => t.key === g.worst)?.label ?? g.worst}
-                          </Pill>
-                        </span>
+            <div ref={listRef} className="@container overflow-x-auto">
+              {phone ? (
+                <GroupList cluster={cluster} groups={drawn} grouping={grouping} open={open} onOpen={onOpen} />
+              ) : (
+                <table className={`${TABLE} w-full tabular-nums`}>
+                  <thead>
+                    <tr className={HEAD_ROW}>
+                      <th className={headCell()}>Pod</th>
+                      <th className={headCell()}>Container</th>
+                      <th className={`${headCell()} w-2/5`}>
+                        Memory<span className="hidden @4xl:inline">: heap, room outside it, limit</span>
                       </th>
+                      <th className={headCell()}>Risk</th>
+                      <th className={`${headCell()} ${ROOM}`}>Why Java</th>
                     </tr>
-                    {g.shownPods.flatMap((pod) =>
-                      pod.containers.map((c, i) => (
-                        <Row key={`${pod.namespace}/${pod.name}/${c.name}`} cluster={cluster} pod={pod} c={c} first={i === 0} grouping={grouping} picked={open === podId(pod)} onOpen={onOpen} />
-                      )),
-                    )}
-                  </tbody>
-                ))}
-              </table>
+                  </thead>
+                  {drawn.map((g) => (
+                    <tbody key={g.key} data-jvm-group={g.key}>
+                      <tr>
+                        <th colSpan={5} scope="colgroup" className="border-t border-line bg-panel px-2 py-1.5 text-left text-xs font-semibold">
+                          <span className="text-fg">{g.title}</span>
+                          {g.sub === '' ? null : <span className="ml-2 font-normal text-muted">{g.sub}</span>}
+                          <span className="ml-2 font-normal text-muted">
+                            {g.pods.length} {g.pods.length === 1 ? 'pod' : 'pods'}
+                          </span>
+                          <span className="ml-2">
+                            <Pill tone={riskTone(g.worst)} neutral="muted">
+                              {TILES.find((t) => t.key === g.worst)?.label ?? g.worst}
+                            </Pill>
+                          </span>
+                        </th>
+                      </tr>
+                      {g.shownPods.flatMap((pod) =>
+                        pod.containers.map((c, i) => (
+                          <Row key={`${pod.namespace}/${pod.name}/${c.name}`} cluster={cluster} pod={pod} c={c} first={i === 0} grouping={grouping} picked={open === podId(pod)} onOpen={onOpen} />
+                        )),
+                      )}
+                    </tbody>
+                  ))}
+                </table>
+              )}
               {drawnRows < rows ? (
                 <p data-jvm-more="" className="mt-2 flex items-center justify-end gap-2 text-xs text-muted">
                   <span className="tabular-nums">
@@ -320,6 +330,131 @@ function Body({
 }
 
 const podId = (pod: Pod) => `${pod.namespace}/${pod.name}`;
+
+/** A group's name where it is heard alone: two namespaces may each have the same workload. */
+const groupName = (g: Group) => (g.sub === '' ? g.title : `${g.title}, ${g.sub}`);
+
+/** The risk is beside the pod's name while the longest word of the name has
+ *  room there, and else under it: on a narrow phone, and with large letters,
+ *  where JVM goes under the owner too; a version is whole, on two lines as tall as its letters. With
+ *  every size as large, the list is under 12rem wide (14rem at 320px and the
+ *  usual size) and the image is lower, so its copy is clear of JVM. */
+const LARGE_TEXT =
+  '[&_:has(>[data-name],>[data-jvm-open])]:flex-wrap [&_[data-name]]:grow [&_[data-name]]:basis-[8ch] [&_[data-name]]:max-w-full [&_[data-name]]:min-w-auto [&_[data-name]]:wrap-break-word [&_:has(>[data-name])]:gap-y-1 [&_[data-name]+span]:ml-auto [&_[data-name]+span]:max-w-full [&_[data-pill]]:whitespace-normal [&_[data-image-version]]:leading-[calc(16/11)] [&_[data-image-version]]:break-all [&_[data-image-version]]:whitespace-normal @max-[12rem]:[&_:has(>[data-image-line])]:pt-4 @max-[12rem]:[&_[data-image-end]>:last-child]:mr-0'; // style-allow: a room counted in letters, and a list's width no step says
+
+/** The same groups on a phone: each with its worst risk, and one entry per Java container. */
+function GroupList({
+  cluster,
+  groups,
+  grouping,
+  open,
+  onOpen,
+}: {
+  cluster: string;
+  groups: readonly (Group & { shownPods: readonly Pod[] })[];
+  grouping: Grouping;
+  /** The pod whose JVM tab is open. */
+  open: string;
+  onOpen: (pod: string) => void;
+}): ReactNode {
+  return (
+    <div className={`flex flex-col divide-y divide-line overflow-hidden rounded-lg border border-line bg-panel ${LARGE_TEXT}`}>
+      {groups.map((g) => (
+        <section key={g.key} data-jvm-group={g.key} aria-label={groupName(g)}>
+          <h2 className="flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-line bg-panel-2 px-3 py-1.5 text-xs font-semibold">
+            <span className="min-w-0 wrap-anywhere">{g.title}</span>
+            {g.sub === '' ? null : <span className="font-normal wrap-anywhere text-muted">{g.sub}</span>}
+            <span className="font-normal whitespace-nowrap text-muted">
+              {g.pods.length} {g.pods.length === 1 ? 'pod' : 'pods'}
+            </span>
+            {/* On the panel's own surface, as in the table: on the heading's, its text is under 4.5:1. */}
+            <span className="ml-auto max-w-full">
+              <span className="inline-block max-w-full overflow-hidden rounded-full bg-panel *:block">
+                <Pill tone={riskTone(g.worst)} neutral="muted">
+                  {TILES.find((t) => t.key === g.worst)?.label ?? g.worst}
+                </Pill>
+              </span>
+            </span>
+          </h2>
+          <PhoneList label={`Java containers of ${groupName(g)}`} bare>
+            {g.shownPods.flatMap((pod) =>
+              pod.containers.map((c) => (
+                <PhoneRow
+                  key={`${podId(pod)}/${c.name}`}
+                  rowKey={`${podId(pod)}/${c.name}`}
+                  data-jvm-container={`${podId(pod)}/${c.name}`}
+                  name={
+                    <Link
+                      to={`/c/${encodeURIComponent(cluster)}/pods/${encodeURIComponent(pod.namespace)}/${encodeURIComponent(pod.name)}`}
+                      className={`font-medium text-accent hover:underline ${focusRing}`}
+                    >
+                      {pod.name}
+                    </Link>
+                  }
+                  end={<RiskPill c={c} />}
+                >
+                  <span className="flex items-start justify-between gap-3">
+                    <span className="flex min-w-0 grow basis-[11ch] flex-wrap gap-x-2"> {/* style-allow: the longest kind, so it is not cut */}
+                      <span className="min-w-0 wrap-anywhere text-muted">{ownerOrNamespace(pod, grouping)}</span>
+                      <span className="min-w-0 wrap-anywhere">{c.name}</span>
+                      <Notes c={c} />
+                    </span>
+                    <button
+                      type="button"
+                      data-jvm-open=""
+                      aria-pressed={open === podId(pod)}
+                      className={`relative ml-auto shrink-0 rounded-full border border-line bg-white/5 px-2 py-0.5 text-2xs font-semibold text-muted aria-pressed:border-accent aria-pressed:text-fg after:absolute after:-inset-3 hover:text-fg ${focusRing}`}
+                      title={`Open the JVM tab of ${pod.name} beside the list`}
+                      onClick={() => onOpen(podId(pod))}
+                    >
+                      JVM
+                    </button>
+                  </span>
+                  {/* The copy never stands under JVM: 64px are the button, its area and the copy's.
+                      Its area is over the memory's bar, which takes no press. Where a version has no room
+                      beside the two, they go under it, and it stays whole. With a large text
+                      the line has no 64px to give: the image is lower instead (`LARGE_TEXT`). */}
+                  <div className="[&_[data-image-end]]:flex-wrap [&_[data-image-end]>:last-child]:relative [&_[data-image-end]>:last-child]:z-1 [&_[data-image-end]>:last-child]:mr-16">
+                    <ImageLine image={c.image} of={c.name} inRow />
+                  </div>
+                  <div className="pt-1">
+                    <MemoryBar c={c} />
+                  </div>
+                </PhoneRow>
+              )),
+            )}
+          </PhoneList>
+        </section>
+      ))}
+    </div>
+  );
+}
+
+/** What a pod is told apart by under its name: its owner, or its namespace where the group is the owner. */
+function ownerOrNamespace(pod: Pod, grouping: Grouping): string {
+  if (grouping !== 'namespace') return pod.namespace;
+  const owner = pod.owner ?? null;
+  return owner === null ? 'no owner' : `${owner.kind} ${owner.name}`;
+}
+
+function RiskPill({ c }: { c: Container }): ReactNode {
+  if (c.risk === null) return null;
+  return (
+    <Pill tone={riskTone(c.risk.level)} neutral="muted" title={c.risk.sentence}>
+      {c.risk.percent === null ? riskWord(c.risk) : `${riskWord(c.risk)} · ${String(c.risk.percent)} %`}
+    </Pill>
+  );
+}
+
+/** How many notes go with a container's risk. */
+function Notes({ c, className = '' }: { c: Container; className?: string }): ReactNode {
+  if (c.risk === null || c.notes.length === 0) return null;
+  return (
+    <span data-jvm-notes="" className={`cursor-help whitespace-nowrap text-muted underline decoration-dotted ${className}`} title={c.notes.join('\n')}>
+      {c.notes.length === 1 ? 'note' : `${String(c.notes.length)} notes`}
+    </span>
+  );
+}
 
 /**
  * The pod's JVM tab beside the list, as a list opens a drawer. Closing it
@@ -462,7 +597,7 @@ function MemoryBar({ c }: { c: Container }): ReactNode {
   const used = c.workingSet ?? null;
   const margin = c.heap?.bytes != null && c.limit !== null ? c.limit.bytes - c.heap.bytes : null;
   return (
-    <div data-jvm-bar="" className="flex min-w-64 flex-col gap-1 @2xl:min-w-44 @4xl:min-w-64">
+    <div data-jvm-bar="" className="flex flex-col gap-1 sm:min-w-64 @2xl:min-w-44 @4xl:min-w-56">
       <div className="relative h-3 rounded-sm bg-panel-2">
         {bar.limit === null ? null : (
           <span data-jvm-room="" className="absolute inset-y-0 left-0 rounded-sm border border-line bg-white/10" style={{ width: pct(bar.limit) }} />
@@ -586,9 +721,9 @@ function Row({
   onOpen: (pod: string) => void;
 }): ReactNode {
   const href = `/c/${encodeURIComponent(cluster)}/pods/${encodeURIComponent(pod.namespace)}/${encodeURIComponent(pod.name)}`;
-  const owner = pod.owner ?? null;
   return (
     <tr
+      data-row-key={`${podId(pod)}/${c.name}`}
       data-jvm-container={`${pod.namespace}/${pod.name}/${c.name}`}
       aria-selected={picked}
       className={`${ROW} cursor-pointer ${picked ? 'bg-panel-2' : ''}`}
@@ -614,7 +749,7 @@ function Row({
               </button>
             </span>
             <span className="block max-w-44 truncate text-2xs text-muted @3xl:max-w-48">
-              {grouping === 'namespace' ? (owner === null ? 'no owner' : `${owner.kind} ${owner.name}`) : pod.namespace}
+              {ownerOrNamespace(pod, grouping)}
             </span>
           </>
         ) : null}
@@ -634,18 +769,8 @@ function Row({
         <MemoryBar c={c} />
       </td>
       <td className={`${bodyCell(true)} wrap align-top text-xs`}>
-        {c.risk === null ? null : (
-          <>
-            <Pill tone={riskTone(c.risk.level)} neutral="muted" title={c.risk.sentence}>
-              {c.risk.percent === null ? riskWord(c.risk) : `${riskWord(c.risk)} · ${String(c.risk.percent)} %`}
-            </Pill>
-            {c.notes.length === 0 ? null : (
-              <span data-jvm-notes="" className="ml-1 cursor-help text-muted underline decoration-dotted" title={c.notes.join('\n')}>
-                {c.notes.length === 1 ? 'note' : `${String(c.notes.length)} notes`}
-              </span>
-            )}
-          </>
-        )}
+        <RiskPill c={c} />
+        <Notes c={c} className="ml-1" />
       </td>
       <td className={`${bodyCell(true)} ${ROOM} wrap align-top text-xs`}>
         <span className="flex flex-wrap gap-1">
