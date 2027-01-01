@@ -39,15 +39,15 @@ its short title there.
 
 - **KubeTower starts on a computer that has no kubeconfig.** It stopped at once,
   with a message only a terminal shows. It now opens and says `No kubeconfig`,
-  `Kubeconfig not readable` with the line and the reason, or `No context`. The
-  clusters appear once the file is there or is repaired, without a restart, even
-  when another file stays broken. In a container, the start is still refused
-  (#1087). <!-- highlight -->
-- **Security Center, Network Inspector, Runtime Inspector and KubeAdjust are read on
-  a phone without scrolling sideways.** Their tables are lists there, and the row
-  being read is found again when the phone is turned. On a computer, the results of
-  a policy with long names stay inside their frame (#1083, #1084, #1085, #1078).
-  <!-- highlight -->
+  `Kubeconfig not readable` with the reason, and the line when there is one, or
+  `No context`. The clusters appear once the file is there or is repaired, without
+  a restart, even when another file stays broken. In a container, the start is
+  still refused (#1087). <!-- highlight -->
+- **The lists of Security Center, Network Inspector, Runtime Inspector and KubeAdjust
+  fit a phone.** Their main tables are lists there, and the row being read is found
+  again when the phone is turned. In Runtime Inspector, only the `JVM` button opens
+  the JVM tab there. On a computer, the results of a policy with long names stay
+  inside their frame (#1083, #1084, #1085, #1078). <!-- highlight -->
 - **A day of KubeCron and the note of a Helm release are read whole on a phone**
   (#1073, #1079).
 - **The calendar of KubeCron no longer cuts the name of a month** that starts in
