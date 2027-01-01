@@ -733,11 +733,11 @@ func TestEvictReportsADisruptionBudgetAsSuch(t *testing.T) {
 		Target: target("pods", "prod", "api-1"), Verb: Evict, Confirm: ConfirmToken,
 	})
 	out := refusal(t, err)
-	if !strings.Contains(out.Reason, "PodDisruptionBudget") {
-		t.Errorf("a 429 from the eviction endpoint has to name the budget: %s", out.Reason)
+	if out.Kind != edit.RefusedByBudget {
+		t.Errorf("a 429 from the eviction endpoint is kind %v, want the budget's", out.Kind)
 	}
-	if !strings.Contains(out.Reason, "Nothing was removed") {
-		t.Errorf("the operator has to be told the pod is still there: %s", out.Reason)
+	if out.Reason != "Cannot evict pod as it would violate the pod's disruption budget." {
+		t.Errorf("the refusal is not the cluster's own sentence: %s", out.Reason)
 	}
 }
 

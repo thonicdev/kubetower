@@ -74,6 +74,17 @@ const (
 	// profile before any review (ErrRBACNotInProfile). A 403, never
 	// `rbac_denied`: nobody's rights said no.
 	ProblemRBACNotInProfile ProblemCode = "rbac_not_in_profile"
+	// A write the cluster refused for another reason than a right
+	// (ClusterRefusal): a ResourceQuota, an admission policy, the namespace's
+	// Pod Security level, a PodDisruptionBudget. A 403 each, never
+	// `rbac_denied`: no RoleBinding changes the answer.
+	ProblemQuotaExceeded    ProblemCode = "quota_exceeded"
+	ProblemAdmissionDenied  ProblemCode = "admission_denied"
+	ProblemPodSecurity      ProblemCode = "pod_security"
+	ProblemDisruptionBudget ProblemCode = "disruption_budget"
+	// ProblemClusterError is the API server failing, or too busy to answer. A
+	// 502: nobody weighed the write.
+	ProblemClusterError ProblemCode = "cluster_error"
 	// ProblemMCPOff is a request of `kubetower mcp` while its switch in
 	// Settings is off (internal/mcp/mcpgate): turning the switch off ends every
 	// MCP session at once.

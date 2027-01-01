@@ -38,6 +38,9 @@ func writeError(err error) error {
 			"the cluster's answer: %s", reason)
 	}
 	if refusal, ok := edit.AsRefusal(err); ok {
+		if code, ok := problemOfCluster[refusal.Kind]; ok {
+			return &api.ClusterRefusal{Code: code, Sentence: refusal.Reason}
+		}
 		switch refusal.Kind {
 		case edit.RefusedReadOnly:
 			return fmt.Errorf("%w: %s", api.ErrReadOnly, refusal.Reason)
@@ -70,13 +73,47 @@ func writeError(err error) error {
 	if sentinel := notOfRights(err); sentinel != nil {
 		return fmt.Errorf("%w: %s", sentinel, firstLine(err.Error()))
 	}
+	// The read a write starts with, answered by the API server and not by
+	// internal/edit: its failure is the cluster's, and its 403 a right.
+	if code, ok := problemOfCluster[edit.ClusterKind(err)]; ok {
+		return &api.ClusterRefusal{Code: code, Sentence: firstLine(err.Error())}
+	}
+	if apierrors.IsForbidden(err) {
+		return fmt.Errorf("%w: %s", api.ErrRefused, firstLine(err.Error()))
+	}
 	return fmt.Errorf("%w: %s", api.ErrInvalid, firstLine(err.Error()))
 }
 
+// problemOfCluster is the problem code of each refusal of the cluster that is
+// not about a right. A missing right is not in it: that is ErrRefused,
+// `rbac_denied`.
+var problemOfCluster = map[edit.RefusalKind]api.ProblemCode{
+	edit.RefusedByQuota:        api.ProblemQuotaExceeded,
+	edit.RefusedByPolicy:       api.ProblemAdmissionDenied,
+	edit.RefusedByPodSecurity:  api.ProblemPodSecurity,
+	edit.RefusedByBudget:       api.ProblemDisruptionBudget,
+	edit.RefusedByClusterError: api.ProblemClusterError,
+}
+
+// refusedRow is the reason of a row the cluster refused: the same words as the
+// problem codes, and `verb_denied` for a missing right.
+func refusedRow(kind edit.RefusalKind, message string) api.Reason {
+	code, ok := map[edit.RefusalKind]api.ReasonCode{
+		edit.RefusedByQuota:        api.CodeQuotaExceeded,
+		edit.RefusedByPolicy:       api.CodeAdmissionDenied,
+		edit.RefusedByPodSecurity:  api.CodePodSecurity,
+		edit.RefusedByBudget:       api.CodeDisruptionBudget,
+		edit.RefusedByClusterError: api.CodeClusterError,
+	}[kind]
+	if !ok {
+		code = api.CodeVerbDenied
+	}
+	return api.Because(code, message)
+}
+
 // notOfRights is the sentinel for an answer of the API server that says no for
-// another reason than the person's rights, and nil for any other. A quota, Pod
-// Security and an admission policy are not told apart: Kubernetes answers them
-// Forbidden, as it does a missing right.
+// another reason than the person's rights and has a sentinel of its own, and
+// nil for any other.
 func notOfRights(err error) error {
 	switch {
 	case apierrors.IsInvalid(err), apierrors.IsRequestEntityTooLargeError(err):
@@ -446,7 +483,7 @@ func drainOutcome(req api.ActionRequest, result actions.Result) api.ActOutcome {
 			Message: pod.Outcome,
 		}
 		if pod.Failed {
-			reason := api.Because(api.CodeVerbDenied, pod.Outcome)
+			reason := refusedRow(pod.Refusal, pod.Outcome)
 			switch {
 			case pod.Unanswered, pod.TimedOut:
 				reason = api.Because(api.CodeTimeout, pod.Outcome).Retry(true)
@@ -618,7 +655,7 @@ func bulkReason(outcome actions.BulkOutcome) api.Reason {
 	case edit.RefusedNotInProfile:
 		return api.Because(api.CodeRBACNotInProfile, outcome.Message)
 	}
-	return api.Because(api.CodeVerbDenied, outcome.Message)
+	return refusedRow(outcome.Refusal, outcome.Message)
 }
 
 func (a apiActs) PreviewData(ctx context.Context, name string, req api.DataWrite) (api.PlanFacts, error) {

@@ -4141,13 +4141,22 @@ components:
         # `unclassified`: the remedy is a container that has a shell - a debug
         # container - and a retry gives the same answer.
         - no_shell
-        # A debug container the API server refused because it violates the
-        # namespace's Pod Security level (its 403 says "violates PodSecurity").
-        # Not `verb_denied`: no RoleBinding changes it, the namespace's label does.
+        # A debug container, or an act's row, the API server refused because it
+        # violates the namespace's Pod Security level (its 403 says "violates
+        # PodSecurity"). Not `verb_denied`: no RoleBinding changes it, the
+        # namespace's label does.
         - pod_security
-        # A debug container an admission webhook denied: a policy engine's
-        # decision, whose owner is neither the person nor their RBAC.
+        # A debug container, or an act's row, an admission policy denied: a
+        # policy engine's decision, whose owner is neither the person nor their
+        # RBAC.
         - admission_denied
+        # An act's row the cluster refused for another reason than a right, as
+        # the single door's problem codes: a ResourceQuota, a
+        # PodDisruptionBudget protecting the pod, and the API server failing or
+        # too busy to answer. `verb_denied` is left for a missing right.
+        - quota_exceeded
+        - disruption_budget
+        - cluster_error
         # On `GET /api/health`'s AWS SSO check, with `state: empty`: this machine
         # holds no SSO session. Not `not_installed` - a
         # session is not something one installs - and not a failure: nothing was
@@ -4325,6 +4334,17 @@ components:
         rights said no and no RoleBinding changes the answer. The desktop
         profiles are unchanged.
 
+        Four more **403**s are a preview or an act the cluster refused for
+        another reason than a right, each told from the API server's own answer
+        and never `rbac_denied`: `quota_exceeded` is a ResourceQuota,
+        `admission_denied` an admission webhook, a ValidatingAdmissionPolicy or a
+        LimitRange, `pod_security` the namespace's Pod Security level,
+        `disruption_budget` a PodDisruptionBudget protecting the pod.
+        `cluster_error` is a **502**: the API server failed, or was too busy to
+        answer, and nobody weighed the write. With each, `detail` is the
+        cluster's own sentence and nothing else. An answer the console does not
+        recognize stays `rbac_denied`, as Kubernetes says Forbidden for both.
+
         Two more answers about a write that is neither a refusal nor done, each
         with its own code so that a client branches on `code` and never on the
         title. `not_sent` is a **503**: the write never left the console - its
@@ -4389,6 +4409,15 @@ components:
             # A change to RBAC under the server profile, which this version
             # does not make: a 403 before any review, never `rbac_denied`.
             - rbac_not_in_profile
+            # A write the cluster refused for another reason than a right: a
+            # 403 each, `detail` being the cluster's own sentence.
+            - quota_exceeded
+            - admission_denied
+            - pod_security
+            - disruption_budget
+            # A write the API server failed on, or was too busy to answer: a
+            # 502, and nobody said no.
+            - cluster_error
             # A request of `kubetower mcp` while its switch in Settings is
             # off: a 403, and the switch ends every MCP session at once.
             - mcp_off

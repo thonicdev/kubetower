@@ -182,10 +182,16 @@ func classifyRead(err error, scope api.Scope) *api.Failure {
 		return api.Fail(api.StateUnreadable, api.CodeUnclassified, message).Within(scope)
 	}
 	if refusal, ok := edit.AsRefusal(err); ok {
+		if refusal.Kind == edit.RefusedByClusterError {
+			return api.Fail(api.StateUnreadable, api.CodeClusterError, refusal.Reason).Within(scope).Retryable()
+		}
+		if refusal.Kind.ByCluster() {
+			return api.Forbidden(refusal.Reason).Within(scope)
+		}
 		switch refusal.Kind {
 		case edit.RefusedReadOnly:
 			return api.Forbidden(refusal.Reason).Within(scope)
-		case edit.RefusedByAPI, edit.RefusedByAccess, edit.RefusedNotInProfile:
+		case edit.RefusedByAccess, edit.RefusedNotInProfile:
 			return api.Forbidden(refusal.Reason).Within(scope)
 		case edit.RefusedUnreviewable, edit.RefusedUnrecorded, edit.RefusedNotSent:
 			// The same code for all three - the contract has one for "the

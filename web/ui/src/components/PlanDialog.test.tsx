@@ -395,7 +395,7 @@ describe('the outcome, per target', () => {
     const rows = [...draw(podRestart(), outcome).querySelectorAll('li')];
 
     expect(rows[0]?.textContent).toContain('kube-system/dns-0');
-    expect(rows[0]?.textContent).toContain('refused');
+    expect(rows[0]?.textContent).toContain('Missing right');
     expect(rows[1]?.textContent).toContain('done');
   });
 
@@ -421,7 +421,7 @@ describe('the outcome, per target', () => {
           target: { kind: 'pods', namespace: 'shop', name: 'budgeted' },
           ok: false,
           message: 'a PodDisruptionBudget refused this eviction',
-          reason: { code: 'verb_denied', message: 'a PodDisruptionBudget refused this eviction' },
+          reason: { code: 'disruption_budget', message: 'a PodDisruptionBudget refused this eviction' },
         },
         {
           target: { kind: 'pods', namespace: 'shop', name: 'unanswered' },
@@ -446,8 +446,8 @@ describe('the outcome, per target', () => {
       return word;
     };
 
-    expect(verdict('budgeted').textContent).toBe('refused');
-    expect(verdict('budgeted').className).toContain('text-bad');
+    expect(verdict('budgeted').textContent).toBe('Disruption budget');
+    expect(verdict('budgeted').querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('warn');
 
     expect(verdict('unanswered').textContent).toBe('no answer');
     expect(verdict('unanswered').className).toContain('text-muted');
@@ -460,7 +460,7 @@ describe('the outcome, per target', () => {
     expect(verdict('gone').textContent).toBe('done');
     // The code stays on the row as data, whatever the word.
     expect(rows.map((one) => one.getAttribute('data-refusal'))).toEqual([
-      'verb_denied',
+      'disruption_budget',
       'timeout',
       'not_probed_yet',
       null,

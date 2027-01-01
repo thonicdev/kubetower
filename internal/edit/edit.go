@@ -165,7 +165,30 @@ const (
 	// with its own sentence; never RefusedByAccess, which would send the person
 	// to an administrator for a RoleBinding that changes nothing.
 	RefusedNotInProfile
+	// The cluster's refusals that are not about a right, told apart by
+	// ClusterKind; RefusedByAPI is the rest. RefusedByQuota is a
+	// ResourceQuota.
+	RefusedByQuota
+	// RefusedByPolicy is an admission webhook, a ValidatingAdmissionPolicy or
+	// a LimitRange.
+	RefusedByPolicy
+	// RefusedByPodSecurity is the namespace's Pod Security level.
+	RefusedByPodSecurity
+	// RefusedByBudget is a PodDisruptionBudget protecting the pod.
+	RefusedByBudget
+	// RefusedByClusterError is the API server failing, or too busy to answer:
+	// nobody weighed the request.
+	RefusedByClusterError
 )
+
+// ByCluster reports whether the cluster is what said no.
+func (k RefusalKind) ByCluster() bool {
+	switch k {
+	case RefusedByAPI, RefusedByQuota, RefusedByPolicy, RefusedByPodSecurity, RefusedByBudget, RefusedByClusterError:
+		return true
+	}
+	return false
+}
 
 // Refusal is a write that was not sent, with the sentence to put on screen.
 type Refusal struct {
@@ -333,6 +356,11 @@ func apiRefusal(err error) error {
 	// `held`, `timed-out` or `unanswered`.
 	if outcome := notARefusal(err); outcome != nil {
 		return outcome
+	}
+	// Before the statuses: a webhook chooses the one it denies with. In the
+	// cluster's own words, whole: the kind says who refused.
+	if kind := ClusterKind(err); kind != RefusedByAPI {
+		return refuseFrom(err, kind, "%s", clusterSentence(err))
 	}
 	if apierrors.IsConflict(err) {
 		return refuseFrom(err, RefusedConflict, conflictSentence, "object")

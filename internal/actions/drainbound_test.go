@@ -143,7 +143,7 @@ func TestABudgetsRefusalInADrainIsStillReportedAsTheBudgets(t *testing.T) {
 		t.Fatalf("drain: %v", err)
 	}
 	ref := result.Plan.Evict[0]
-	if !ref.Failed || !strings.Contains(ref.Outcome, "PodDisruptionBudget refused") ||
+	if !ref.Failed || ref.Refusal != edit.RefusedByBudget || !strings.Contains(ref.Outcome, "violate the pod's disruption budget") ||
 		strings.Contains(ref.Outcome, "did not answer") {
 		t.Errorf("a budget's refusal reads %q", ref.Outcome)
 	}

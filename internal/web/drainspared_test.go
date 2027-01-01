@@ -153,9 +153,11 @@ func TestADrainOffersToIncludeUnownedPodsOnlyWhereSomeWereLeft(t *testing.T) {
 // one.
 func TestADrainsOutcomeCodesEachFailureForWhatItWas(t *testing.T) {
 	result := actions.Result{Plan: &actions.DrainPlan{
-		Node: "node-a", Failed: 4, NotAttempted: 1, Unanswered: 1, TimedOut: 1,
+		Node: "node-a", Failed: 6, NotAttempted: 1, Unanswered: 1, TimedOut: 1,
 		Evict: []actions.PodRef{
-			{Namespace: "prod", Name: "refused", Failed: true, Outcome: "a PodDisruptionBudget refused this eviction"},
+			{Namespace: "prod", Name: "refused", Failed: true, Outcome: "no"},
+			{Namespace: "prod", Name: "budgeted", Failed: true, Refusal: edit.RefusedByBudget, Outcome: "a disruption budget"},
+			{Namespace: "prod", Name: "broken", Failed: true, Refusal: edit.RefusedByClusterError, Outcome: "no leader"},
 			{Namespace: "prod", Name: "unanswered", Failed: true, Unanswered: true, Outcome: "not answered"},
 			{Namespace: "prod", Name: "timed-out", Failed: true, TimedOut: true, Outcome: "may still happen"},
 			{Namespace: "prod", Name: "skipped", Failed: true, NotAttempted: true, Outcome: "not attempted"},
@@ -164,7 +166,7 @@ func TestADrainsOutcomeCodesEachFailureForWhatItWas(t *testing.T) {
 	outcome := drainOutcome(api.ActionRequest{Verb: "drain", Target: api.PlanTarget{Kind: "nodes", Name: "node-a"},
 		Stage: actions.StageEvict}, result)
 	want := map[string]api.ReasonCode{
-		"refused": api.CodeVerbDenied, "unanswered": api.CodeTimeout, "timed-out": api.CodeTimeout,
+		"refused": api.CodeVerbDenied, "budgeted": api.CodeDisruptionBudget, "broken": api.CodeClusterError, "unanswered": api.CodeTimeout, "timed-out": api.CodeTimeout,
 		"skipped": api.CodeNotProbedYet,
 	}
 	for _, entry := range outcome.Results {
@@ -185,6 +187,11 @@ func TestABulkRowNeverSentIsNotCodedAsARefusal(t *testing.T) {
 		{edit.RefusedNotSent, api.CodeNotProbedYet},
 		{edit.RefusedUnanswered, api.CodeTimeout},
 		{edit.RefusedByAPI, api.CodeVerbDenied},
+		{edit.RefusedByQuota, api.CodeQuotaExceeded},
+		{edit.RefusedByPolicy, api.CodeAdmissionDenied},
+		{edit.RefusedByPodSecurity, api.CodePodSecurity},
+		{edit.RefusedByBudget, api.CodeDisruptionBudget},
+		{edit.RefusedByClusterError, api.CodeClusterError},
 		{edit.RefusedNotInProfile, api.CodeRBACNotInProfile},
 	} {
 		got := bulkReason(actions.BulkOutcome{Name: "api-1", Failed: true, Refusal: tc.kind, Message: "m"})

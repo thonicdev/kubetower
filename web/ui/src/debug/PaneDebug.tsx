@@ -3,6 +3,7 @@ import { useId, useState, type ReactNode } from 'react';
 import { useCapabilities, useResourceDetail } from '../api';
 import { btn } from '../components/buttons';
 import { Icon } from '../components/Icon';
+import { WriteRefused } from '../components/WriteRefused';
 import type { Tab } from '../dock/tabs';
 import { debugOn, debugTargets } from './debug';
 import { DebugForm } from './DebugForm';
@@ -73,9 +74,7 @@ export function PaneDebug({ tab }: { tab: Tab }): ReactNode {
         </div>
       ) : null}
       {debug.failure === null ? null : (
-        <span role="alert" className="text-xs text-bad">
-          {debug.failure}
-        </span>
+        <WriteRefused error={debug.failure} />
       )}
       {debug.dialog}
     </div>

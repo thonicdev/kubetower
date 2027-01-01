@@ -658,11 +658,30 @@ func queryBool(q map[string][]string, key string, def bool) bool {
 
 // --- Mapping a write's error onto a status ---------------------------------
 
+// failOfCluster answers a write the cluster did not make, in its own words.
+func failOfCluster(w http.ResponseWriter, err *ClusterRefusal) {
+	switch err.Code {
+	case ProblemQuotaExceeded:
+		refused(w, ProblemQuotaExceeded, err.Sentence)
+	case ProblemAdmissionDenied:
+		refused(w, ProblemAdmissionDenied, err.Sentence)
+	case ProblemPodSecurity:
+		refused(w, ProblemPodSecurity, err.Sentence)
+	case ProblemDisruptionBudget:
+		refused(w, ProblemDisruptionBudget, err.Sentence)
+	default:
+		WriteProblem(w, http.StatusBadGateway, ProblemClusterError, "Cluster error", err.Sentence)
+	}
+}
+
 // fail turns a backend error into the problem the spec declares for it, in one
 // place, so a refusal never reaches a client as a 500: a Kubernetes 403 must
 // arrive with its message intact.
 func fail(w http.ResponseWriter, err error) {
+	var cluster *ClusterRefusal
 	switch {
+	case errors.As(err, &cluster):
+		failOfCluster(w, cluster)
 	case errors.Is(err, ErrNotFound):
 		notFound(w, err.Error())
 	case errors.Is(err, ErrInvalid):
