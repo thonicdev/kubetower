@@ -42,7 +42,7 @@ import {
   type WorkloadRef,
 } from './data';
 import { PolicyResults } from './PoliciesView';
-import { Pager, SEV, SevBar, SevChip, SevCounts, SevLine, SourcePills, levelOf, sourceState } from './parts';
+import { PackagePath, Pager, SEV, SevBar, SevChip, SevCounts, SevLine, SourcePills, levelOf, sourceState, widthFor, wraps } from './parts';
 import { SbomTab } from './SbomTab';
 
 /**
@@ -183,7 +183,7 @@ function Head({ detail }: { detail: Detail }): ReactNode {
             <table className={`${TABLE} w-full`} data-containers="">
               <thead>
                 <tr className={HEAD_ROW}>
-                  <th className={`${headCell()} w-32`}>Container</th>
+                  <th className={`${headCell()} ${widthFor(detail.containers.map((c) => c.container), 'w-32')}`}>Container</th>
                   <th className={headCell()}>Image</th>
                   <th className={`${headCell()} w-36`}>OS</th>
                   <th className={`${headCell()} w-40`}>Severity</th>
@@ -196,8 +196,8 @@ function Head({ detail }: { detail: Detail }): ReactNode {
               <tbody>
                 {detail.containers.map((c) => (
                   <tr key={c.container} data-row-key={c.container} className={ROW} data-container={c.container}>
-                    <td className={bodyCell(true)}>{c.container}</td>
-                    <td className={`${bodyCell(true)} max-w-96 truncate text-xs md:max-w-[min(--spacing(96),calc(100cqw_-_--spacing(135.75)))]`} title={c.image}>
+                    <td className={`${bodyCell(true)} ${wraps(c.container)}`}>{c.container}</td>
+                    <td className={`${bodyCell(true)} max-w-96 ${wraps(c.image, 44)} text-xs md:max-w-[min(--spacing(96),calc(100cqw_-_--spacing(135.75)))]`} title={c.image}>
                       {c.image}
                     </td>
                     <td className={`${bodyCell(true)} text-xs`}>
@@ -363,7 +363,7 @@ function CveTab({ detail, source }: { detail: Detail; source: Source | undefined
                     <th className={headCell()}>Package</th>
                     <th className={headCell()}>Installed</th>
                     <th className={headCell()}>Fixed</th>
-                    <th className={`${headCell()} w-28`}>Container</th>
+                    <th className={`${headCell()} ${widthFor(rows.map((c) => c.container), 'w-28')}`}>Container</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -425,16 +425,16 @@ function CveRow({ c }: { c: Cve }): ReactNode {
         <SevChip severity={c.severity} />
       </td>
       <td className={`${bodyCell(true)} text-right text-xs tabular-nums`}>{c.score === undefined ? '—' : c.score.toFixed(1)}</td>
-      <td className={`${bodyCell(true)} max-w-56 truncate text-xs md:max-w-[min(--spacing(56),calc(50cqw_-_--spacing(57.625)))]`} title={c.pkg}>
-        {c.pkg}
+      <td className={`${bodyCell(true)} max-w-56 ${wraps(c.pkg, 28)} text-xs md:max-w-[min(--spacing(56),calc(50cqw_-_--spacing(57.625)))]`} title={c.pkg}>
+        <PackagePath path={c.pkg} whole={28} />
       </td>
-      <td className={`${bodyCell(true)} max-w-40 truncate font-mono text-xs md:max-xl:break-words md:max-xl:whitespace-normal md:max-w-[min(--spacing(40),calc(25cqw_-_--spacing(16.812)))] text-muted`} title={c.installed}>
+      <td className={`${bodyCell(true)} max-w-40 ${wraps(c.installed, 20)} font-mono text-xs md:max-w-[min(--spacing(40),calc(25cqw_-_--spacing(16.812)))] text-muted`} title={c.installed}>
         {c.installed}
       </td>
-      <td className={`${bodyCell(true)} max-w-40 truncate font-mono text-xs md:max-xl:break-words md:max-xl:whitespace-normal md:max-w-[min(--spacing(40),calc(25cqw_-_--spacing(16.812)))] ${c.fixed === '' ? 'text-muted' : 'text-ok'}`} title={c.fixed}>
+      <td className={`${bodyCell(true)} max-w-40 ${wraps(c.fixed, 20)} font-mono text-xs md:max-w-[min(--spacing(40),calc(25cqw_-_--spacing(16.812)))] ${c.fixed === '' ? 'text-muted' : 'text-ok'}`} title={c.fixed}>
         {c.fixed === '' ? '—' : c.fixed}
       </td>
-      <td className={`${bodyCell(true)} truncate text-xs text-muted`}>{c.container}</td>
+      <td className={`${bodyCell(true)} ${wraps(c.container)} text-xs text-muted`}>{c.container}</td>
     </tr>
   );
 }

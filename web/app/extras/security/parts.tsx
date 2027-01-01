@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { btnSecondary } from '@kubetower/ui';
 
 import { PAGE_ROWS, n, type Counts, type Source, type State } from './data';
@@ -193,3 +193,32 @@ export function Pager({ page, pages, count, onPage }: { page: number; pages: num
   );
 }
 
+/** The letters a name may have and still be one line of its column. */
+const ONE_LINE = 32;
+
+/**
+ * The cell of a name: on one line, and over `whole` letters on as many as it
+ * needs in the room its table has. Left to the table, a short name beside a long
+ * one may be the one that breaks, so it is held to its line where the table has
+ * the width of a computer. A cell that has a `max-w` asks for no more than that,
+ * and keeps the columns where they are whatever the name.
+ */
+export function wraps(text: string | undefined, whole = ONE_LINE): string {
+  return text !== undefined && text.length > whole ? 'wrap' : 'break-words max-xl:whitespace-normal';
+}
+
+/** The path of a package: one too long for a line ends it after a `/` rather than in a word. */
+export function PackagePath({ path, whole = ONE_LINE }: { path: string; whole?: number }): ReactNode {
+  if (path.length <= whole) return path;
+  return path.split(/(?<=\/)/).map((piece, i) => (
+    <Fragment key={i}>
+      {i === 0 ? null : <wbr />}
+      {piece}
+    </Fragment>
+  ));
+}
+
+/** The set width of a column of names, or none where one of them needs the room. */
+export function widthFor(names: readonly (string | undefined)[], width: string, whole = ONE_LINE): string {
+  return names.some((x) => (x?.length ?? 0) > whole) ? '' : width;
+}

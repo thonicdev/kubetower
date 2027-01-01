@@ -1998,6 +1998,65 @@ const SECURITY_LARGE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('security')}workload/shop/Deployment/checkout-api/sbom`]: { ...SECURITY_CHECKOUT_SBOM, components: first(SECURITY_CHECKOUT_SBOM.components, (c) => ({ ...c, version: '', type: '', license: '' })) },
 };
 
+/** The names of a page: as people have them, and as long as a cluster takes them. */
+interface Names {
+  readonly name: string;
+  readonly namespace: string;
+  readonly container: string;
+  readonly image: string;
+  readonly pkg: string;
+  readonly version: string;
+}
+const USUAL_NAMES: Names = {
+  name: LONG_NAME,
+  namespace: 'monitoring',
+  container: 'prometheus-config-reloader',
+  image: 'quay.io/prometheus-operator/prometheus-config-reloader:v0.71.2',
+  pkg: 'golang.org/x/crypto',
+  version: 'v0.0.0-20220622213112-05595931fe9d',
+};
+const LONGEST = 'storefront-recommendation-engine-background-worker-canary-eu-w3';
+const LONGEST_NAMES: Names = {
+  name: LONGEST,
+  namespace: LONGEST,
+  container: LONGEST,
+  image: `registry.example.com/storefront/${LONGEST}:v1.14.2`,
+  pkg: `github.com/example/${LONGEST}`,
+  version: 'v0.0.0-20220622213112-05595931fe9d',
+};
+/** As long as a name may be and keep to one line. */
+const HELD_NAMES: Names = {
+  name: 'storefront-recommendation-engine',
+  namespace: 'storefront-recommendation-worker',
+  container: 'storefront-recommendation-worker',
+  image: 'registry.example.com/shop:1.14',
+  pkg: 'github.com/example/storefron',
+  version: '1:1.2.11.dfsg-2+deb1',
+};
+/** One name in two is long, so that each table holds both. */
+const everyOther = <T,>(all: readonly T[], with_: (x: T) => T): T[] => all.map((x, i) => (i % 2 === 0 ? with_(x) : x));
+const securityNamed = (to: Names): Readonly<Record<string, ExtraAnswer>> => {
+  const contained = <T extends { container: string }>(x: T): T => ({ ...x, container: x.container === 'api' ? to.container : x.container });
+  const placed = <T extends { name: string; namespace?: string }>(x: T): T => ({ ...x, name: to.name, namespace: to.namespace });
+  return {
+    ...SECURITY_ANSWERS,
+    [`${base('security')}cluster`]: { ...SECURITY_CLUSTER, rows: everyOther(SECURITY_CLUSTER.rows, (r) => ({ ...placed(r), ...(r.image === undefined ? {} : { image: to.image }) })) },
+    [`${base('security')}rbac`]: { ...SECURITY_RBAC, rows: everyOther(SECURITY_RBAC.rows, placed) },
+    [`${base('security')}policies`]: { ...SECURITY_POLICIES, resources: everyOther(SECURITY_POLICIES.resources, placed) },
+    [`${base('security')}policies/kyverno/require-run-as-nonroot`]: { ...SECURITY_POLICY, results: everyOther(SECURITY_POLICY.results, placed) },
+    [`${base('security')}workload/shop/Deployment/checkout-api`]: {
+      ...withSignature(SECURITY_CHECKOUT),
+      containers: SECURITY_CHECKOUT.containers.map((c) => (c.container === 'api' ? { ...contained(c), image: to.image } : c)),
+      cves: everyOther(SECURITY_CHECKOUT.cves.map(contained), (c) => ({ ...c, pkg: to.pkg, installed: to.version, fixed: to.version })),
+    },
+    [`${base('security')}workload/shop/Deployment/checkout-api/sbom`]: {
+      ...SECURITY_CHECKOUT_SBOM,
+      images: SECURITY_CHECKOUT_SBOM.images.map((i) => (i.container === 'api' ? { ...contained(i), image: to.image } : i)),
+      components: everyOther(SECURITY_CHECKOUT_SBOM.components.map(contained), (c) => ({ ...c, name: to.pkg, version: to.version })),
+    },
+  };
+};
+
 /** The Deployment's tab and tile: its brief, its detail for the ten worst
  *  CVEs, and the console's menu saying the extra is on. */
 export const SECURITY_PANEL_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
@@ -2548,6 +2607,15 @@ export const EXTRA_SCENES = {
       `extra-security-large${view}`,
       { key: 'security', answers: SECURITY_LARGE_ANSWERS, at: `x/security${at}` },
     ]),
+  ),
+  // The same views with names that just fit a line, the names people have, then the longest a cluster takes.
+  ...Object.fromEntries(
+    Object.entries({ held: HELD_NAMES, names: USUAL_NAMES, longest: LONGEST_NAMES }).flatMap(([label, to]) =>
+      Object.entries({ cluster: '', rbac: '?view=rbac', policies: '?view=policies', policy: '?view=policies&policy=kyverno%2Frequire-run-as-nonroot', workload: '/shop/Deployment/checkout-api', sbom: '/shop/Deployment/checkout-api?tab=sbom' }).map(([view, at]) => [
+        `extra-security-${label}-${view}`,
+        { key: 'security', answers: securityNamed(to), at: `x/security${at}` },
+      ]),
+    ),
   ),
   'extra-security-rbac': { key: 'security', answers: SECURITY_ANSWERS, at: 'x/security?view=rbac' },
   'extra-security-policies': { key: 'security', answers: SECURITY_ANSWERS, at: 'x/security?view=policies' },
