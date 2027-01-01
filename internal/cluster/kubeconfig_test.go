@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -609,8 +610,8 @@ func TestWhyIsNeverEmptyForAFileThatDoesNotReadAndNamesNoAnchor(t *testing.T) {
 		want string
 	}{
 		{"no right to read it", func(t *testing.T, path string) {
-			if os.Geteuid() == 0 {
-				t.Skip("root reads every file")
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				t.Skip("chmod 0 does not stop a read on Windows, nor by root")
 			}
 			file("kind: Config\n")(t, path)
 			if err := os.Chmod(path, 0); err != nil {
@@ -626,7 +627,7 @@ func TestWhyIsNeverEmptyForAFileThatDoesNotReadAndNamesNoAnchor(t *testing.T) {
 			if err := os.Symlink(path, path); err != nil {
 				t.Fatal(err)
 			}
-		}, "not a kubeconfig"},
+		}, "could not be read"},
 		{"an unknown alias", file("kind: *" + word + "\n"), "not a kubeconfig"},
 		{"an unknown alias on a later line", file("kind: Config\nusers:\n- name: u\n  user: *" + word + "\n"), "not a kubeconfig"},
 		{"an anchor that holds itself", file("kind: Config\nusers: &" + word + "\n- *" + word + "\n"), "not a kubeconfig"},
@@ -649,6 +650,34 @@ func TestWhyIsNeverEmptyForAFileThatDoesNotReadAndNamesNoAnchor(t *testing.T) {
 	for _, problem := range []string{" ", "yaml: ", errSurveyMismatch, "yaml: line 3: unknown anchor '" + word + "' referenced", "yaml: unknown anchor '" + word + "' referenced"} {
 		if why := (KubeconfigFile{Problem: problem}).Why(); why == "" || strings.Contains(why, word) {
 			t.Errorf("Why() of %q = %q", problem, why)
+		}
+	}
+
+	// A file the system would not hand over is not called broken, in its words on Windows too.
+	for problem, want := range map[string]string{
+		`open C:\kube\config: Access is denied.`: "permission denied",
+		`open C:\kube\config: The process cannot access the file because it is being used by another process.`: "could not be read",
+		`read C:\kube\config: input/output error`:                                                              "could not be read",
+		errTorn.Error():   "could not be read",
+		errSurveyMismatch: "could not be read",
+	} {
+		if why := (KubeconfigFile{Path: `C:\kube\config`, Problem: problem}).Why(); why != want {
+			t.Errorf("Why() of %q = %q, want %q", problem, why, want)
+		}
+	}
+
+	// The line is the one to repair, whichever part of the library stopped there.
+	for body, want := range map[string]string{
+		"users:\n- name: u\n  user:\n    a: b\n   c: d\n":   "line 5: did not find expected key",
+		"users:\n- name: u\n  c: d\n  e: [f\n  g: h\n":      "line 5: did not find expected ',' or ']'",
+		"users:\n- name: u\n  c: d: e\n":                    "line 3: mapping values are not allowed in this context",
+		"users:\n- name: u\n  c: @d\n":                      "line 3: found character that cannot start any token",
+		"kind: Config\nusers:\n- name: u\n  user: !x!y z\n": "line 4: found undefined tag handle",
+	} {
+		path := filepath.Join(t.TempDir(), "config")
+		file(body)(t, path)
+		if got := (Kubeconfig{path}).Survey().Files[0]; got.Why() != want {
+			t.Errorf("Why() of %q = %q, want %q (problem %q)", body, got.Why(), want, got.Problem)
 		}
 	}
 

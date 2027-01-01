@@ -252,8 +252,7 @@ describe('the kubeconfig list', () => {
     const broken = list().querySelector('tr[data-unreadable="/home/u/.kube/broken"]') as HTMLElement;
     expect(broken.textContent).toContain('unreadable');
     expect(broken.textContent).toContain('broken');
-    expect([...broken.querySelectorAll('button')].map((each) => each.closest('[data-detail-tip]') !== null)).toEqual([true]);
-    expect(broken.querySelector('[data-detail-tip] button')?.getAttribute('title')).toBe('/home/u/.kube/broken could not be read');
+    expect(broken.querySelector('button')).toBeNull();
     // Its path and why, under its row and under no other (#1094).
     const why = [...list().querySelectorAll('[data-why-unreadable]')];
     expect(why.map((each) => [...each.children].map((line) => line.textContent))).toEqual([['/home/u/.kube/broken', 'Line 12: did not find expected key']]);

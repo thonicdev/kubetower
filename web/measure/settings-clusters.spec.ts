@@ -60,7 +60,7 @@ for (const width of [320, 390, 1280]) {
 }
 
 /** Under the row of a file that does not read: its path, then the line and the reason, both whole (#1094). */
-for (const width of [320, 390, 1280]) {
+for (const width of [320, 390, 820, 1023, 1024, 1280]) {
   test(`at ${String(width)}, a broken kubeconfig beside a good one says its path and why, whole`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     for (const [scene, file, reason] of [
@@ -86,8 +86,8 @@ for (const width of [320, 390, 1280]) {
         return { top: Math.min(...boxes.map((b) => b.top)), past: boxes.filter((b) => card === undefined || b.left < card.left || b.right > card.right + 0.5).length };
       });
       expect(letters.past, scene).toBe(0);
-      // On a computer under the row, on a phone within it.
-      if (width >= 640 && row !== null) expect(letters.top, scene).toBeGreaterThanOrEqual(row.y + row.height - 1);
+      // Under the row of the table, within that of the list.
+      if (width >= 1024 && row !== null) expect(letters.top, scene).toBeGreaterThanOrEqual(row.y + row.height - 1);
       expect(await cut(page), scene).toEqual([]);
       expect(await sideways(page), scene).toBe(0);
     }

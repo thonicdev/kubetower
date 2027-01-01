@@ -87,8 +87,8 @@ func TestTheKubeconfigListFollowsTheManagersKubeconfig(t *testing.T) {
 func TestAnUnreadableKubeconfigSaysWhyAndQuotesNothing(t *testing.T) {
 	const token, password = "tok-Zq81invented", "pw-Zq82invented"
 	for _, tc := range []struct{ name, body, want string }{
-		{"a key at the wrong depth", "users:\n- name: u\n  user:\n    token: " + token + "\n   password: " + password + "\n", "Line 4: did not find expected key"},
-		{"an unclosed list", "users:\n- name: [u\n  user:\n    token: " + token + "\n    password: " + password + "\n", "Line 2: did not find expected ',' or ']'"},
+		{"a key at the wrong depth", "users:\n- name: u\n  user:\n    token: " + token + "\n   password: " + password + "\n", "Line 5: did not find expected key"},
+		{"an unclosed list", "users:\n- name: [u\n  user:\n    token: " + token + "\n    password: " + password + "\n", "Line 3: did not find expected ',' or ']'"},
 		{"an unknown alias", "users:\n- name: u\n  user:\n    token: *" + token + "\n    password: *" + password + "\n", "Not a kubeconfig"},
 		{"a value for a list", "apiVersion: v1\nkind: Config\nusers: " + token + "\ncontexts: " + password + "\n", "Not a kubeconfig"},
 		{"the value alone", token + " " + password, "Not a kubeconfig"},

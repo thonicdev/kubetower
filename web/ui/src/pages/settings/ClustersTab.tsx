@@ -346,7 +346,7 @@ function sourceOf(source: MetricsSource | undefined): string {
  *  a dot on the current one: before the names in the table, where every row
  *  keeps its room, and after the name in the list. */
 function Name({ entry: { name, context }, after = false }: { entry: Entry; after?: boolean }): ReactNode {
-  if (context?.unreadable === true) return <span title={context.file}>{fileName(context.file)}</span>;
+  if (context?.unreadable === true) return fileName(context.file);
   const other = context?.cluster !== undefined && context.cluster !== name;
   return (
     <span className={`inline-flex items-center gap-1.5 ${after ? 'flex-row-reverse justify-end' : ''}`}>
@@ -362,13 +362,7 @@ function Name({ entry: { name, context }, after = false }: { entry: Entry; after
 }
 
 function StateOf({ entry: { name, context, cluster } }: { entry: Entry }): ReactNode {
-  if (context?.unreadable === true) {
-    return (
-      <DetailTip text={`${context.file} could not be read`}>
-        <Pill tone="bad">unreadable</Pill>
-      </DetailTip>
-    );
-  }
+  if (context?.unreadable === true) return <Pill tone="bad">unreadable</Pill>;
   if (context?.shadowed === true) {
     return (
       <DetailTip text={`${name} is taken from an earlier file`}>
