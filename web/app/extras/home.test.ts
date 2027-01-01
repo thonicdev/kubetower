@@ -585,6 +585,35 @@ describe('a second read that never comes', () => {
     expect(page.fine).toBe(false);
   });
 
+  const noArgo = { '/x/prod/argocd/': { status: 404, body: { code: 'kind_unknown', message: 'none' } } };
+  const denied = { status: 403, body: { code: 'list_forbidden', message: 'no' } };
+  it.each([
+    ['late, no Argo CD', 'auto', noArgo, never, 'Not read'],
+    ['refused, the tool set to Flux', 'flux', {}, denied, 'Refused'],
+    ['late, the tool set to Flux', 'flux', {}, never, 'Not read'],
+  ] as const)('says of a Flux alone what became of it: %s', async (_, tool, argo, flux, said) => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    asked = false;
+    let report = false;
+    const replies = {
+      ...argoWith({}, tool),
+      ...argo,
+      '/x/prod/argocd/flux': flux,
+      '/x/prod/argocd/report': {
+        status: 200,
+        body: { setFailing: 2, areas: [] },
+        get after() {
+          report = true;
+          return Promise.resolve();
+        },
+      },
+    };
+    const page = await pageBeside(argocdExtra, replies, flux === never ? pass(31_000, () => asked) : undefined);
+    expect(page.said).toContain(said);
+    expect(page.fine).toBe(false);
+    expect(report).toBe(false);
+  });
+
   it('does not speak of a Flux that is not installed', async () => {
     const page = await pageBeside(argocdExtra, {
       ...argoWith({}, 'auto'),
