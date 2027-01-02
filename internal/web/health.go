@@ -111,6 +111,10 @@ func stateWords(state string) (label, class string) {
 		return "answering", "ok"
 	case health.StateSSO:
 		return "SSO session", "bad"
+	case health.StateSignIn:
+		return "sign-in needed", "bad"
+	case health.StateAWS:
+		return "AWS did not answer", "warn"
 	case health.StateIAM:
 		return "IAM refused", "warn"
 	case health.StateDNS:
@@ -150,6 +154,11 @@ func whoFixes(state string) (who, what string) {
 				"context, or whatever your kubeconfig's credential plugin signs in with. The " +
 				"exact command is on this card when the AWS CLI's own SSO cache shows a lapsed " +
 				"session; without it, this line is the whole answer."
+	case health.StateSignIn:
+		return "You", "Connect, on the cluster's page"
+	case health.StateAWS:
+		// The row's own line says it all.
+		return "", ""
 	case health.StateIAM:
 		return "Your cloud administrator",
 			"The role cannot be assumed by this identity. It fails identically from the host — " +
@@ -224,8 +233,8 @@ func healthSummary(rows []health.Cluster, unprobed, total int) (headline, class 
 
 	// Worst first, the table's order.
 	for _, state := range []string{
-		health.StateSSO, health.StateMissing, health.StatePlugin, health.StateKO,
-		health.StateRefused, health.StateTimeout, health.StateDNS, health.StateIAM,
+		health.StateSSO, health.StateSignIn, health.StateMissing, health.StatePlugin, health.StateKO,
+		health.StateRefused, health.StateTimeout, health.StateAWS, health.StateDNS, health.StateIAM,
 	} {
 		if n := counted[state]; n > 0 {
 			label, pill := stateWords(state)

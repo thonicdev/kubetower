@@ -2398,7 +2398,7 @@ export interface components {
          * @description Stable and branchable. `Reason.message` is display text and may be reworded in any release; a client that branches on the message is branching on prose.
          * @enum {string}
          */
-        ReasonCode: "empty_scope" | "read_denied" | "undecodable" | "not_installed" | "no_such_kind" | "no_such_object" | "cluster_unreachable" | "cluster_disconnected" | "timeout" | "verb_denied" | "not_supported_here" | "not_probed_yet" | "stale_reading" | "truncated" | "container_not_started" | "access_unreviewable" | "rbac_not_in_profile" | "credentials_expired" | "credentials_refused" | "name_not_resolved" | "connection_refused" | "unclassified" | "no_shell" | "pod_security" | "admission_denied" | "quota_exceeded" | "disruption_budget" | "cluster_error" | "write_refused" | "no_session" | "no_kubeconfig";
+        ReasonCode: "empty_scope" | "read_denied" | "undecodable" | "not_installed" | "no_such_kind" | "no_such_object" | "cluster_unreachable" | "cluster_disconnected" | "timeout" | "verb_denied" | "not_supported_here" | "not_probed_yet" | "stale_reading" | "truncated" | "container_not_started" | "access_unreviewable" | "rbac_not_in_profile" | "credentials_expired" | "credentials_refused" | "sign_in_needed" | "aws_no_answer" | "name_not_resolved" | "connection_refused" | "unclassified" | "no_shell" | "pod_security" | "admission_denied" | "quota_exceeded" | "disruption_budget" | "cluster_error" | "write_refused" | "no_session" | "no_kubeconfig";
         /** @description What was asked. Without it, "unreachable" does not say unreachable for what. */
         Scope: {
             cluster?: string;
