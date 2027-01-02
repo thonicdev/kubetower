@@ -18,6 +18,7 @@ import (
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/api"
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/identity"
 	"github.com/thonicdev/kubetower/internal/resources"
 )
 
@@ -85,9 +86,17 @@ func (f *namesServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func findServer(t *testing.T, inCluster bool, objects *namesServer, decide func(accesstest.Question) (bool, error)) apiClusters {
 	t.Helper()
+	c, _ := findServerAt(t, inCluster, objects, decide)
+	return c
+}
+
+// findServerAt is findServer, and its kubeconfig's path.
+func findServerAt(t *testing.T, inCluster bool, objects *namesServer, decide func(accesstest.Question) (bool, error)) (apiClusters, string) {
+	t.Helper()
 	remote := httptest.NewServer(objects)
 	t.Cleanup(remote.Close)
-	manager, err := cluster.NewManager(kubeconfigTo(t, remote.URL))
+	path := kubeconfigTo(t, remote.URL)
+	manager, err := cluster.NewManager(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +106,7 @@ func findServer(t *testing.T, inCluster bool, objects *namesServer, decide func(
 	if err != nil {
 		t.Fatal(err)
 	}
-	return apiClusters{s}
+	return apiClusters{s}, path
 }
 
 func namesOf(found api.Found) string {
@@ -335,6 +344,196 @@ func TestASearchReadsAFewKindsAtATime(t *testing.T) {
 	}
 	if got := most.Load(); got < 2 || got > 4 {
 		t.Errorf("%d kinds were read at once, want several and at most 4", got)
+	}
+}
+
+// The next letter reads nothing again, another person reads for themselves, and
+// a disconnected cluster is read again.
+func TestTheNextLetterReadsNothingAgain(t *testing.T) {
+	objects := &namesServer{objects: map[string][]string{"deployments": {"pay/ledger-api", "shop/ledger-web"}}}
+	c := findServer(t, true, objects, consoleAllowed(func(accesstest.Question) (bool, error) { return true, nil }))
+	asked := func() int {
+		objects.mu.Lock()
+		defer objects.mu.Unlock()
+		return len(objects.asked)
+	}
+	find := func(ctx context.Context, name string) string {
+		t.Helper()
+		found, fail := c.FindObjects(ctx, "prod", name)
+		if fail != nil {
+			t.Fatalf("%+v", fail)
+		}
+		return namesOf(found)
+	}
+	const both = "deployments:pay/ledger-api deployments:shop/ledger-web"
+	if got := find(asAlice(), "le"); got != both {
+		t.Fatal(got)
+	}
+	first := asked()
+	if got := find(asAlice(), "ledger-w"); got != "deployments:shop/ledger-web" || asked() != first {
+		t.Errorf("%q after %d requests, want the same %d", got, asked(), first)
+	}
+	bob := identity.With(context.Background(), identity.Who{Name: "bob", Method: identity.SSO})
+	if got := find(bob, "le"); got != both || asked() != 2*first {
+		t.Errorf("%q after %d requests, want Bob's own %d more", got, asked(), first)
+	}
+	c.s.forgetCluster("prod")
+	if got := find(asAlice(), "le"); got != both || asked() != 3*first {
+		t.Errorf("%q after %d requests, want %d: the cluster was disconnected", got, asked(), 3*first)
+	}
+}
+
+// pointAt rewrites c's kubeconfig so that its context names another server.
+func pointAt(t *testing.T, c apiClusters, path, server string) {
+	t.Helper()
+	client, err := c.s.clusters.Client("prod")
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(strings.Replace(string(old), client.Config.Host, server, 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// namesIn is a server with one object of each kind, named after the kind.
+func namesIn(namespace string) *namesServer {
+	f := &namesServer{objects: map[string][]string{}}
+	for _, kind := range findKinds {
+		f.objects[kind] = []string{namespace + "/" + kind}
+	}
+	return f
+}
+
+// The names kept are the server's that answered them, not the context's: once
+// the kubeconfig names another one, they answer nothing.
+func TestAnEditedKubeconfigIsSearchedAgain(t *testing.T) {
+	next := httptest.NewServer(namesIn("new"))
+	t.Cleanup(next.Close)
+	c, path := findServerAt(t, false, namesIn("old"), nil)
+	if found, fail := c.FindObjects(context.Background(), "prod", "deployments"); fail != nil || namesOf(found) != "deployments:old/deployments" {
+		t.Fatalf("%q, %+v", namesOf(found), fail)
+	}
+	pointAt(t, c, path, next.URL)
+	if changed, err := c.s.clusters.ReloadIfChanged(); !changed || err != nil {
+		t.Fatalf("changed %v, %v", changed, err)
+	}
+	if found, fail := c.FindObjects(context.Background(), "prod", "deployments"); fail != nil || namesOf(found) != "deployments:new/deployments" {
+		t.Errorf("%q, %+v; want the new server's", namesOf(found), fail)
+	}
+}
+
+// Connected again in the middle of a search, to another server: the search
+// reads nothing more of the old one and says why, and the next has the new one's
+// names alone.
+func TestASearchStopsWhereItsClusterIsConnectedAgain(t *testing.T) {
+	next := httptest.NewServer(namesIn("new"))
+	t.Cleanup(next.Close)
+	old := namesIn("old")
+	arrived, release := make(chan struct{}, 2*len(findKinds)), make(chan struct{})
+	old.arrived = func() { arrived <- struct{}{}; <-release }
+	c, path := findServerAt(t, false, old, nil)
+	ended := make(chan *api.Failure)
+	go func() {
+		_, fail := c.FindObjects(context.Background(), "prod", "s")
+		ended <- fail
+	}()
+	for range findInFlight {
+		<-arrived
+	}
+	pointAt(t, c, path, next.URL)
+	if err := c.s.clusters.Connect("prod"); err != nil {
+		t.Fatal(err)
+	}
+	fail := <-ended
+	close(release)
+	if fail == nil || fail.Reason.Code != api.CodeUnclassified || fail.Reason.Message != errConnectionChanged.Error() {
+		t.Errorf("%+v, want the change of connection and not a cluster that does not answer", fail)
+	}
+	found, fail := c.FindObjects(context.Background(), "prod", "s")
+	if fail != nil || len(found.Items) != len(findKinds) || strings.Contains(namesOf(found), "old/") {
+		t.Errorf("%q, %+v; want the %d of the new server", namesOf(found), fail, len(findKinds))
+	}
+	if n := len(arrived); n != 0 {
+		t.Errorf("%d more lists were asked of the old server", n)
+	}
+}
+
+// What the search had already found was the old server's too: none of it is
+// shown beside the kinds it did not read.
+func TestASearchShowsNothingOfTheConnectionBefore(t *testing.T) {
+	next := httptest.NewServer(namesIn("new"))
+	t.Cleanup(next.Close)
+	old := namesIn("old")
+	var lists atomic.Int32
+	arrived, release := make(chan struct{}, 2*len(findKinds)), make(chan struct{})
+	old.arrived = func() {
+		if lists.Add(1) > 1 {
+			arrived <- struct{}{}
+			<-release
+		}
+	}
+	c, path := findServerAt(t, false, old, nil)
+	type answer struct {
+		found api.Found
+		fail  *api.Failure
+	}
+	ended := make(chan answer)
+	go func() {
+		found, fail := c.FindObjects(context.Background(), "prod", "s")
+		ended <- answer{found, fail}
+	}()
+	// As many again as at once: the first one was read whole.
+	for range findInFlight {
+		<-arrived
+	}
+	pointAt(t, c, path, next.URL)
+	if err := c.s.clusters.Connect("prod"); err != nil {
+		t.Fatal(err)
+	}
+	got := <-ended
+	close(release)
+	if got.fail == nil || got.fail.Reason.Message != errConnectionChanged.Error() || len(got.found.Items) != 0 {
+		t.Errorf("%q, %+v; want nothing of the old server, and why", namesOf(got.found), got.fail)
+	}
+}
+
+// A search that has ended starts no kind it had not begun: what it was reading
+// is read on for the next one, which adds no more than the four at a time.
+func TestAnEndedSearchReadsNoOtherKind(t *testing.T) {
+	var now, most atomic.Int32
+	release := make(chan struct{})
+	objects := namesIn("pay")
+	objects.arrived = func() {
+		n := now.Add(1)
+		for old := most.Load(); n > old && !most.CompareAndSwap(old, n); old = most.Load() {
+		}
+		<-release
+		time.Sleep(10 * time.Millisecond)
+		now.Add(-1)
+	}
+	c := findServer(t, false, objects, nil)
+	for range 3 {
+		ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+		_, _ = c.FindObjects(ctx, "prod", "s")
+		cancel()
+	}
+	time.Sleep(100 * time.Millisecond)
+	if n := objects.read(); n != findInFlight {
+		t.Errorf("%d kinds were asked for by searches that ended on the first %d", n, findInFlight)
+	}
+	close(release)
+	found, fail := c.FindObjects(context.Background(), "prod", "s")
+	if fail != nil || len(found.Items) != len(findKinds) {
+		t.Errorf("%d items, %+v; want %d", len(found.Items), fail, len(findKinds))
+	}
+	objects.mu.Lock()
+	defer objects.mu.Unlock()
+	if len(objects.asked) != len(findKinds) || most.Load() > findInFlight {
+		t.Errorf("%d lists, %d at once; want %d, and %d at most", len(objects.asked), most.Load(), len(findKinds), findInFlight)
 	}
 }
 
