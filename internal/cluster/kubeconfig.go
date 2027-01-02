@@ -189,23 +189,43 @@ type KubeconfigFile struct {
 func (f KubeconfigFile) Read() bool { return !f.Absent && f.Problem == "" }
 
 // yamlLine is a YAML parser's line, and its words where they quote nothing.
-var yamlLine = regexp.MustCompile(`yaml: (line \d+)(: (?:[a-z ,-]|':')+$)?`)
+// What it may quote is one sign of YAML's own grammar, as in "expected ',' or ']'".
+var yamlLine = regexp.MustCompile(`yaml: line (\d+)(: (?:[a-z ,-]|'[][{},:?-]')+$)?`)
+
+// yamlEarly is an error of the YAML parser itself, whose line the library
+// counts from zero. Those of its scanner it counts from one.
+var yamlEarly = regexp.MustCompile(`: (?:did not find expected (?:<|node content|key|'-' indicator|',' or )|found (?:undefined tag handle|duplicate %|incompatible YAML))`)
 
 // Why is Problem in words a page may show: the line and what the parser
 // expected there, or "" for a file that reads. Problem itself stays in the
 // log: a parser can quote the file, down to a password or the whole of it, so
-// only words known to quote nothing pass.
+// only words known to quote nothing pass. A file the system would not hand over
+// is never called broken.
 func (f KubeconfigFile) Why() string {
 	if f.Problem == "" {
 		return ""
 	}
-	for _, known := range []string{"permission denied", "is a directory"} {
-		if strings.HasSuffix(f.Problem, known) {
-			return known
+	for _, known := range []struct{ end, said string }{
+		{"permission denied", "permission denied"},
+		{"Access is denied.", "permission denied"}, // Windows
+		{"is a directory", "is a directory"},
+	} {
+		if strings.HasSuffix(f.Problem, known.end) {
+			return known.said
 		}
 	}
+	if f.Problem == errSurveyMismatch || f.Problem == errTorn.Error() ||
+		strings.HasPrefix(f.Problem, "open "+f.Path+": ") || strings.HasPrefix(f.Problem, "read "+f.Path+": ") {
+		return "could not be read"
+	}
 	if at := yamlLine.FindStringSubmatch(f.Problem); at != nil {
-		return at[1] + at[2]
+		line, err := strconv.Atoi(at[1])
+		if err == nil && yamlEarly.MatchString(f.Problem) {
+			line++
+		}
+		if err == nil {
+			return "line " + strconv.Itoa(line) + at[2]
+		}
 	}
 	return "not a kubeconfig"
 }

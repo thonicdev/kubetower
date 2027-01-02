@@ -1480,7 +1480,7 @@ const KUBECONFIG_ANSWERS: Readonly<Record<string, unknown>> = {
       { name: 'staging', file: '/home/user/.kube/config', cluster: 'staging', user: 'admin', server: 'api.staging.example:6443' },
       { name: 'docker-desktop', file: '/home/user/.kube/docker.yaml', cluster: 'docker-desktop', user: 'docker-desktop', server: 'kubernetes.docker.internal:6443' },
       { name: 'staging', file: '/home/user/.kube/old.yaml', cluster: 'staging', user: 'ops', server: '10.0.4.12:6443', shadowed: true },
-      { name: '', file: '/home/user/.kube/broken.yaml', unreadable: true },
+      { name: '', file: '/home/user/.kube/broken.yaml', unreadable: true, reason: { code: 'undecodable', message: 'Line 12: did not find expected key' } },
     ],
   },
 };
@@ -1689,6 +1689,25 @@ const CONSOLES: Readonly<
   // Settings › Clusters on the desktop: the kubeconfig's contexts, one hidden
   // and disconnected, one shadowed by an earlier file.
   'settings-kubeconfig': { at: '/settings/clusters', answers: KUBECONFIG_ANSWERS },
+  // One good file and one broken, deep in folders with long names.
+  'settings-kubeconfig-broken': {
+    at: '/settings/clusters',
+    answers: {
+      ...KUBECONFIG_ANSWERS,
+      '/api/kubeconfig/contexts': {
+        state: 'ok',
+        items: [
+          { name: OVERVIEW_CLUSTER, file: '/home/user/.kube/config', cluster: OVERVIEW_CLUSTER, user: 'admin', server: 'api.prod-eu-west.example:6443', current: true },
+          {
+            name: '',
+            file: '/home/user/projects/infrastructure/environments/production-eu-west-1/generated/kubeconfig-production-eu-west-1-administrators.yaml',
+            unreadable: true,
+            reason: { code: 'undecodable', message: 'Line 128: mapping values are not allowed in this context' },
+          },
+        ],
+      },
+    },
+  },
   // The clusters could not be read: on the desktop, with the contexts, and on a
   // shared console, with nothing else to list.
   'settings-clusters-unread': { at: '/settings/clusters', answers: { ...KUBECONFIG_ANSWERS, '/api/clusters': UNREAD } },
