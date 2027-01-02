@@ -4,7 +4,7 @@ import { expect, test, type Page } from '@playwright/test';
 const UPRIGHT = [390, 844] as const;
 const ASIDE = [844, 390] as const;
 
-/** The rows' own scroll is noted once the page has stood still. */
+/** The row being read is noted a moment after the scroll. */
 const turn = async (page: Page, [width, height]: readonly [number, number]): Promise<void> => {
   await page.setViewportSize({ width, height });
   await page.waitForTimeout(250);
@@ -71,13 +71,13 @@ for (const [scene, rows] of [
         await turn(page, ways[0]);
         await goTo(page, rows, place);
         await page.waitForTimeout(250);
-        // The row read first is the one, whatever the turns do to the page; at its top, nobody reads a row.
+        // The row read first is the one, whatever the turns do to the page; at its top, nobody reads a row and it stays there.
         const { key, top } = await middle(page);
-        if (top) return;
         const lost: string[] = [];
         for (const [i, way] of ways.slice(1).entries()) {
           await turn(page, way);
-          if (!(await inSight(page, key))) lost.push(`turn ${String(i + 1)}: ${key}`);
+          const kept = top ? (await middle(page)).top : (await inSight(page, key)) && (await uncovered(page, key));
+          if (!kept) lost.push(`turn ${String(i + 1)}: ${top ? 'the top' : key}`);
         }
         expect(lost).toEqual([]);
       });
@@ -110,6 +110,44 @@ for (const anchor of ['auto', 'none']) {
       expect(await inSight(page, key), key).toBe(true);
       expect(await uncovered(page, key), key).toBe(true);
     }
+  });
+}
+
+/* A terminal under the page, or the page over its rows, may never stand still. */
+for (const where of ['under the page', 'over the rows, which follow', 'over the rows, which are pushed'] as const) {
+  test(`a turn keeps the row being read while something is written all the time ${where}`, async ({ page }) => {
+    await open(page, 'extra-security-many', '[data-workload-row]');
+    const centre = async (n: number): Promise<void> => {
+      await page.locator('main [data-workload-row]').nth(n).evaluate((e) => {
+        e.scrollIntoView({ block: 'center' });
+      });
+      await page.waitForTimeout(250);
+    };
+    await centre(5);
+    await page.evaluate((at) => {
+      const out = document.createElement('div');
+      let box = document.querySelector('main [data-row-key]')?.parentElement ?? null;
+      while (box !== null && box.scrollTop === 0) box = box.parentElement;
+      if (at === 'under the page') {
+        out.style.cssText = 'position: fixed; bottom: 0';
+        document.body.append(out);
+      } else {
+        out.style.flexShrink = '0';
+        if (box === null) throw new Error('nothing scrolls');
+        box.style.overflowAnchor = at.endsWith('follow') ? 'auto' : 'none';
+        box.prepend(out);
+      }
+      let lines = 0;
+      setInterval(() => {
+        lines += 1;
+        out.replaceChildren(document.createElement('i'));
+        if (at !== 'under the page') out.style.height = `${String(lines)}px`;
+      }, 30);
+    }, where);
+    await centre(40);
+    const { key } = await middle(page);
+    await turn(page, ASIDE);
+    expect(await inSight(page, key), key).toBe(true);
   });
 }
 

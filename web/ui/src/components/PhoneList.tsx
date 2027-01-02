@@ -69,8 +69,8 @@ function rowRead(list: HTMLElement): Element | null {
   return null;
 }
 
-/** How long the page has to stand still before the row being read is noted. */
-const STILL_MS = 100;
+/** How long after a change the row being read is noted: once for all that changed in between. */
+const NOTE_MS = 100;
 
 /**
  * Whether the window is a phone's, where a table of several columns has no
@@ -86,12 +86,14 @@ export function usePhone(list: RefObject<HTMLElement | null>): boolean {
   const read = useRef<Element | null>(null);
   useLayoutEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
-    // Noted before the phone is turned: once it is, the former rows have another height.
+    // Noted before the phone is turned: once it is, the former rows have another height. Never put off by what
+    // follows: a terminal under the page writes all the time, and so may the page over its rows.
     const later = (): void => {
-      clearTimeout(timer);
+      if (timer !== undefined) return;
       timer = setTimeout(() => {
+        timer = undefined;
         read.current = list.current === null ? null : rowRead(list.current);
-      }, STILL_MS);
+      }, NOTE_MS);
     };
     const entered = (e: FocusEvent): void => {
       held.current = e.target instanceof Element && list.current?.contains(e.target) === true ? e.target : null;
