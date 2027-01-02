@@ -8,7 +8,7 @@ import {
   setExtensionText,
   type ExtensionInfo,
 } from '../../api';
-import { btnPrimary } from '../../components/buttons';
+import { btnPrimary, disabledLook } from '../../components/buttons';
 import { Dialog } from '../../components/Dialog';
 import { DialogFoot } from '../../components/DialogFoot';
 import { Icon } from '../../components/Icon';
@@ -115,7 +115,7 @@ export function ExtraSettingsModal({
   };
 
   const hint = (setting: SettingInfo): { title?: string } => (setting.summary === undefined ? {} : { title: setting.summary });
-  const field = `rounded-md border border-line bg-panel-2 px-2 py-1 text-xs text-fg disabled:opacity-50 ${focusRing}`;
+  const field = `rounded-md border border-line bg-panel-2 px-2 py-1 text-xs text-fg ${disabledLook} ${focusRing}`;
 
   /** The lines of text, then the checkboxes, of one scope. */
   const settingsBlock = (scopeTexts: readonly SettingInfo[], scopeBools: readonly SettingInfo[]): ReactNode => (
@@ -300,7 +300,7 @@ export function ExtraSettingsModal({
             // and the form's own guard refuses a second save.
             disabled={!writable && columns.length === 0}
             aria-disabled={saving || undefined}
-            className={`${btnPrimary} aria-disabled:cursor-wait aria-disabled:opacity-50`}
+            className={`${btnPrimary} ${saving ? '!cursor-wait' : ''}`}
           >
             {saving ? 'Saving…' : 'Save'}
           </button>

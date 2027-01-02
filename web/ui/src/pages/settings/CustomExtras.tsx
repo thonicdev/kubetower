@@ -2,7 +2,7 @@ import { useRef, useState, type ChangeEvent, type ReactNode } from 'react';
 import { Link } from 'react-router';
 
 import { copyText } from '../../components/CopyButton';
-import { btnDanger, btnPrimary } from '../../components/buttons';
+import { btnDanger, btnPrimary, disabledLook } from '../../components/buttons';
 import { Dialog } from '../../components/Dialog';
 import { DialogFoot } from '../../components/DialogFoot';
 import { Icon } from '../../components/Icon';
@@ -222,7 +222,7 @@ export function CustomExtras({ cluster }: { cluster: string }): ReactNode {
   );
 }
 
-const BUTTON = `flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-xs text-fg hover:bg-panel-2 disabled:opacity-50 ${focusRingTight}`;
+const BUTTON = `flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-xs text-fg hover:bg-panel-2 ${disabledLook} ${focusRingTight}`;
 
 /** Active is neutral like a build's extra that is on: beside an emblem a green
  *  badge would read as a health. */
@@ -343,7 +343,7 @@ function CustomCard({
   );
 }
 
-const REVIEW = `rounded-md border border-accent/50 px-2 py-px text-xs text-fg hover:bg-panel-2 disabled:opacity-50 ${focusRingTight}`;
+const REVIEW = `rounded-md border border-accent/50 px-2 py-px text-xs text-fg hover:bg-panel-2 ${disabledLook} ${focusRingTight}`;
 
 /** About one custom extra: which file it is, where it came from, what is wrong
  *  with it, and all it reads. Its page is opened and it is removed from here

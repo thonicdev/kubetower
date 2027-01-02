@@ -3052,6 +3052,8 @@ describe('the filter control', () => {
     const inert = funnel();
     expect(inert.getAttribute('aria-disabled')).toBe('true');
     expect(inert.title).toBe(NOTHING_TO_FILTER);
+    // Drawn as what cannot be pressed.
+    expect(inert.className).toContain('border-dashed');
     expect(inert.title).not.toContain('search box reads every column');
     fireEvent.click(inert);
     expect(screen.queryByRole('group', { name: 'Filter by column' })).toBeNull();

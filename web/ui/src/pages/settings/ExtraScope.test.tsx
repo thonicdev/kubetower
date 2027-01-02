@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ExtensionInfo } from '../../api';
 import { KeyboardStack } from '../../keyboard/KeyboardStack';
@@ -10,6 +10,7 @@ import { ExtraTab } from './ExtraTab';
 
 afterEach(() => {
   resetKeyboardStack();
+  vi.unstubAllGlobals();
 });
 
 const argo: ExtensionInfo = {
@@ -79,6 +80,19 @@ describe('Settings > Extra: one switch for every cluster, the picked cluster for
     const global = dialog.querySelector('[data-extra-setting="list-column"]');
     expect(global).not.toBeNull();
     expect(block.contains(global)).toBe(false);
+  });
+
+  it('has Save wait while it saves, and not refuse the pointer', async () => {
+    vi.stubGlobal('fetch', vi.fn(() => new Promise(() => undefined)));
+    draw();
+    fireEvent.click(tile('argocd').querySelector('[data-extra-edit]') as HTMLElement);
+    const save = () => document.querySelector('[role="dialog"] button[type="submit"]') as HTMLElement;
+    expect(save().className).not.toContain('cursor-wait');
+    fireEvent.change(document.querySelector('[data-extra-setting="argo-url"] input') as HTMLElement, { target: { value: 'https://argo.next' } });
+    fireEvent.click(save());
+    await waitFor(() => expect(save().textContent).toBe('Saving…'));
+    // Above the cursor of what cannot be pressed.
+    expect(save().className.split(' ')).toContain('!cursor-wait');
   });
 
   it('draws no cluster block for an extension whose settings are all for every cluster', () => {
