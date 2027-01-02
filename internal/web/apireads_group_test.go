@@ -197,12 +197,15 @@ func TestTheNetworkPageIsReadByItsOwnReading(t *testing.T) {
 
 // Each of these headings is answered by its own reading: what the page judges is
 // read whole, and everything else as metadata.
-func TestTheConfigurationAndAccessControlPagesAreReadByTheirOwnReadings(t *testing.T) {
+func TestTheOtherHeadingsAreReadByTheirOwnReadings(t *testing.T) {
 	const rbac = "/apis/rbac.authorization.k8s.io/v1/"
 	for group, want := range map[string]map[string]bool{
 		"configuration": {
 			"/api/v1/resourcequotas": true, "/apis/autoscaling/v2/horizontalpodautoscalers": true, "/apis/policy/v1/poddisruptionbudgets": true,
 			"/api/v1/secrets": false, "/api/v1/configmaps": false,
+		},
+		"storage": {
+			"/api/v1/persistentvolumeclaims": true, "/api/v1/persistentvolumes": true, "/apis/storage.k8s.io/v1/storageclasses": true,
 		},
 		"access-control": {rbac + "rolebindings": true, rbac + "clusterrolebindings": true, rbac + "roles": false, "/api/v1/serviceaccounts": false},
 	} {

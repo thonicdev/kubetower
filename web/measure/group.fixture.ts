@@ -380,7 +380,7 @@ export const STORAGE_LONG_ANSWERS = wholeMenu('storage', {
   kinds: {
     persistentvolumeclaims: kind(9, { note: '9 bound · 214 GiB' }),
     persistentvolumes: kind(9, { wrong: [{ count: 1, word: 'released', tone: 'warn' }] }),
-    storageclasses: kind(2, { note: 'encrypted-replicated.eu-west-3.block-storage.csi.example.com by default' }),
+    storageclasses: kind(2, { note: 'encryptedreplicated.europewest3.blockstorage.csi.provider.example.com by default' }),
   },
   trouble: { state: 'ok', items: [row('PersistentVolume', 'persistentvolumes', '', 'pv-9e02', 'Released · 20 GiB kept', 'warn', '40d')] },
 });

@@ -124,6 +124,22 @@ describe('the way back of a detail page', () => {
     router.dispose();
   });
 
+  it('does not take the mark of another page for where it was opened from', async () => {
+    const router = tab('/list?q=api');
+    for (const to of ['/elsewhere', '/pushing']) await act(() => router.navigate(to));
+    await act(() => router.navigate('/one', { state: { 'kubetower.arrival': { path: '/elsewhere', position: 0 } } }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await waitFor(() => expect(at()).toBe('/pushing'));
+    router.dispose();
+  });
+
+  it('does not take a mark further on in the history for a page behind it', async () => {
+    const router = tab('/list');
+    await act(() => router.navigate('/one', { replace: true, state: { 'kubetower.arrival': { path: '/one', position: 7 } } }));
+    expect(screen.getByRole('link', { name: 'Back' }).getAttribute('href')).toBe('/list');
+    router.dispose();
+  });
+
   it('reads the arrival where the router keeps no position', () => {
     window.history.replaceState(null, '', '/');
     render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: ['/one'] })} />);

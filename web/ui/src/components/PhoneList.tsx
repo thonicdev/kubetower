@@ -27,21 +27,38 @@ function atTop(e: HTMLElement): boolean {
   return true;
 }
 
+/** The row the last turn kept in sight, and where it left it: the page's, whichever list it is in. */
+let brought: { row: Element; top: number } | null = null;
+
+/** That row, until the page is scrolled: the turn's own scroll is not the person's. */
+function rowBrought(): Element | null {
+  if (brought === null) return null;
+  const { top, bottom } = brought.row.getBoundingClientRect();
+  if (!brought.row.isConnected || Math.abs(top - brought.top) > 1 || bottom <= 0 || top >= window.innerHeight) brought = null;
+  return brought?.row ?? null;
+}
+
+/** Has a row in sight after a turn: in sight, it does not move; in part, no more than it takes. */
+function bring(row: Element): void {
+  const { top, bottom } = row.getBoundingClientRect();
+  row.scrollIntoView({ block: bottom > 0 && top < window.innerHeight ? 'nearest' : 'center' });
+  brought = { row, top: row.getBoundingClientRect().top };
+}
+
 /**
- * The row being read: the focused one where it is in sight, else the first of
- * the page's rows that reaches the middle of the window. By place and not by
- * what is drawn there: a menu or a dialog may be over it. At the top of the
- * page nobody has read past its head yet, and a turn leaves it there; the row
- * that a turn has just brought in sight (`brought`) is still the one.
+ * The row being read: the focused one where it is in sight, else the one that
+ * a turn has just kept, else the first of the page's rows that reaches the
+ * middle of the window. By place and not by what is drawn there: a menu or a
+ * dialog may be over it. At the top of the page nobody has read past its head
+ * yet, and a turn leaves it there.
  */
-function rowRead(list: HTMLElement, brought: Element | null): Element | null {
+function rowRead(list: HTMLElement): Element | null {
   const held = document.activeElement?.closest(ROW);
   const box = held?.getBoundingClientRect();
   if (held != null && box !== undefined && list.contains(held) && box.bottom > 0 && box.top < window.innerHeight) return held;
-  if (atTop(list)) {
-    const at = brought !== null && list.contains(brought) ? brought.getBoundingClientRect() : null;
-    return at !== null && at.bottom > 0 && at.top < window.innerHeight ? brought : null;
-  }
+  const kept = rowBrought();
+  if (kept !== null) return list.contains(kept) ? kept : null;
+  if (atTop(list)) return null;
   const layer = layerOf(list);
   for (const row of document.querySelectorAll(ROW)) {
     const { top, bottom, height } = row.getBoundingClientRect();
@@ -67,16 +84,13 @@ export function usePhone(list: RefObject<HTMLElement | null>): boolean {
   // The elements themselves: taken out of the page, they still say which they were.
   const held = useRef<Element | null>(null);
   const read = useRef<Element | null>(null);
-  // The row the last turn brought in sight, until the page is scrolled from its top.
-  const brought = useRef<Element | null>(null);
   useLayoutEffect(() => {
     let timer: ReturnType<typeof setTimeout> | undefined;
     // Noted before the phone is turned: once it is, the former rows have another height.
     const later = (): void => {
       clearTimeout(timer);
       timer = setTimeout(() => {
-        if (list.current !== null && !atTop(list.current)) brought.current = null;
-        read.current = list.current === null ? null : rowRead(list.current, brought.current);
+        read.current = list.current === null ? null : rowRead(list.current);
       }, STILL_MS);
     };
     const entered = (e: FocusEvent): void => {
@@ -90,11 +104,17 @@ export function usePhone(list: RefObject<HTMLElement | null>): boolean {
         if (from === held.current && from instanceof Element && from.isConnected && from !== document.activeElement) held.current = null;
       });
     };
+    // A filter or another page changes the rows, and may scroll nothing.
+    const rows = new MutationObserver(later);
+    rows.observe(document.body, { childList: true, subtree: true });
+    // A filter may draw the whole list anew, and the phone be turned with nothing scrolled since.
+    later();
     window.addEventListener('scroll', later, { capture: true, passive: true });
     window.addEventListener('focusin', entered);
     window.addEventListener('focusout', left);
     return () => {
       clearTimeout(timer);
+      rows.disconnect();
       window.removeEventListener('scroll', later, true);
       window.removeEventListener('focusin', entered);
       window.removeEventListener('focusout', left);
@@ -109,10 +129,11 @@ export function usePhone(list: RefObject<HTMLElement | null>): boolean {
     const row = read.current?.isConnected === false ? rowFor(list.current, read.current) : undefined;
     if (row === undefined) return;
     read.current = row;
-    brought.current = row;
-    const { top, bottom } = row.getBoundingClientRect();
-    // In sight, it does not move; in part, no more than it takes.
-    row.scrollIntoView({ block: bottom > 0 && top < window.innerHeight ? 'nearest' : 'center' });
+    bring(row);
+    // Each list of a page is drawn again on its own: one above this one may come after it, and move the row.
+    requestAnimationFrame(() => {
+      if (brought?.row === row && row.isConnected) bring(row);
+    });
   }, [phone, list]);
   return phone;
 }
