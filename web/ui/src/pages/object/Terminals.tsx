@@ -12,6 +12,7 @@ import {
 import { Icon } from '../../components/Icon';
 import { MenuScrim } from '../../components/MenuScrim';
 import { PlanDialog } from '../../components/PlanDialog';
+import { WriteRefused } from '../../components/WriteRefused';
 import { useDockIfPresent } from '../../dock/DockContext';
 import { btn } from '../../components/buttons';
 import { smallTouch } from '../../components/smallTouch';
@@ -110,7 +111,7 @@ export function Terminals({
   const [held, setHeld] = useState<{ cluster: string; node: string; plan: ConfirmationPlan } | undefined>(
     undefined,
   );
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
   const [picking, setPicking] = useState(false);
   const [debugging, setDebugging] = useState(false);
   const panelId = useId();
@@ -146,7 +147,7 @@ export function Terminals({
       setHeld({ ...on, plan });
       setFailure(null);
     },
-    onError: (error: Error) => setFailure(error.message),
+    onError: (error: Error) => setFailure(error),
   });
 
   /**
@@ -659,14 +660,10 @@ export function Terminals({
       ) : null}
 
       {failure === null ? null : (
-        <span role="alert" className="text-xs text-bad">
-          {failure}
-        </span>
+        <WriteRefused error={failure} />
       )}
       {debug.failure === null ? null : (
-        <span role="alert" className="text-xs text-bad">
-          {debug.failure}
-        </span>
+        <WriteRefused error={debug.failure} />
       )}
       {debug.dialog}
 

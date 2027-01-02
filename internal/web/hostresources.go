@@ -78,12 +78,14 @@ func resourceRefusal(err error) error {
 		edit.RefusedNotInProfile: extension.ErrDenied,
 		edit.RefusedUnreviewable: extension.ErrUnreviewable,
 		edit.RefusedConflict:     extension.ErrChanged,
-		edit.RefusedByAPI:        extension.ErrRefused,
 		edit.RefusedInput:        extension.ErrUnmade,
 		edit.RefusedImmutable:    extension.ErrUnmade,
 		edit.RefusedNoChange:     extension.ErrNoChange,
 		edit.RefusedUnanswered:   extension.ErrUnanswered,
 	}[refusal.Kind]
+	if refusal.Kind.ByCluster() {
+		as = extension.ErrRefused
+	}
 	if as == nil {
 		return err
 	}
