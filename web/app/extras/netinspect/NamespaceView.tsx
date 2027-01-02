@@ -216,7 +216,7 @@ interface Seen {
 
 function SideBox({ title, word, side, seen, arrow }: { title: string; word: string; side: NamespaceSide; seen: readonly Seen[]; arrow: 'from' | 'to' }): ReactNode {
   return (
-    <section data-side={word} className="flex flex-col gap-1.5 rounded-lg border border-line bg-panel p-3 text-xs">
+    <section data-side={word} className="flex flex-col gap-1.5 rounded-lg border border-line bg-panel p-3 text-xs wrap-anywhere">
       <h3 className="text-sm font-medium">{title}</h3>
       <ul className="flex flex-col gap-1">
         {side.lanes.map((lane) => (

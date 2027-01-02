@@ -213,7 +213,7 @@ function Asked({ what, ratio, idle, request }: { what: string; ratio: string; id
       <span data-ratio="" className="min-w-9 shrink-0 whitespace-nowrap" title={ratioTitle(what)}>
         {ratio}
       </span>
-      <span className="ml-auto text-right text-muted">
+      <span className="ml-auto text-right whitespace-normal text-muted">
         <span className="inline-block" title={IDLE_TITLE}>
           <span className="text-fg">{idle === '' ? '—' : idle}</span> idle
         </span>{' '}
