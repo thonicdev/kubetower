@@ -27,7 +27,6 @@ import (
 	"strings"
 	"time"
 
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 
@@ -521,15 +520,7 @@ func evictPod(ctx context.Context, pods edit.Location, target edit.Target) (acce
 	if _, refused := edit.AsRefusal(err); refused {
 		return decision, err
 	}
-	// The refusal this endpoint exists to produce, in its own words, since
-	// "the cluster refused the change" would read as a fault.
-	if apierrors.IsTooManyRequests(err) {
-		return decision, edit.Refuse(edit.RefusedByAPI,
-			"a PodDisruptionBudget refused this eviction: %s. Nothing was removed — that is what "+
-				"Evict is for. Delete removes the pod regardless of the budget.",
-			textutil.FirstLineN(err.Error(), refusalLine))
-	}
-	return decision, edit.APIRefusal(err)
+	return decision, edit.EvictionRefusal(err)
 }
 
 // notSentSentence is what the Evict button says of an eviction that never

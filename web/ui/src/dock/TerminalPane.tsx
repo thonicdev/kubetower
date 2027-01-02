@@ -5,6 +5,7 @@ import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNod
 import { openTerminalSocket, type Channel, type Reason, type State, type TerminalSocket } from '../api';
 import { btnPrimary, btnSecondary } from '../components/buttons';
 import { Icon } from '../components/Icon';
+import { WriteRefused } from '../components/WriteRefused';
 import { PaneDebug } from '../debug/PaneDebug';
 import { rememberNoShell } from '../debug/noShellMemory';
 import { useDebugStart } from '../debug/useDebugStart';
@@ -151,9 +152,7 @@ function Dormant({ tab }: { tab: Tab }): ReactNode {
           Start again
         </button>
         {debug.failure === null ? null : (
-          <span role="alert" className="text-bad">
-            {debug.failure}
-          </span>
+          <WriteRefused error={debug.failure} />
         )}
         {debug.dialog}
       </div>
@@ -210,9 +209,7 @@ function DebugAskAgain({ tab }: { tab: Tab }): ReactNode {
         Ask again
       </button>
       {debug.failure === null ? null : (
-        <span role="alert" className="text-xs text-bad">
-          {debug.failure}
-        </span>
+        <WriteRefused error={debug.failure} />
       )}
       {debug.dialog}
     </>

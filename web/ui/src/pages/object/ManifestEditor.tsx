@@ -16,6 +16,7 @@ import {
 import { Dialog } from '../../components/Dialog';
 import { DialogFoot } from '../../components/DialogFoot';
 import { FindBar, FindButton } from '../../components/FindBar';
+import { WriteRefused } from '../../components/WriteRefused';
 import { findRanges, useFind } from '../../components/useFind';
 import { btnDanger, btnPrimary, btnSecondary } from '../../components/buttons';
 import { focusRing, focusRingTight, focusRoom } from '../../focus';
@@ -429,12 +430,9 @@ export function ManifestEditor(props: EditProps | CreateProps): ReactNode {
               Wrapped, and scrolling past a few lines so the document keeps the
               room, rather than cut at the edge where nobody can act on it. */}
           {review.isError && (
-            <p
-              role="alert"
-              className="max-h-24 shrink-0 overflow-auto whitespace-pre-wrap wrap-anywhere text-xs text-bad"
-            >
-              {messageOf(review.error)}
-            </p>
+            <div className="max-h-32 shrink-0 overflow-auto">
+              <WriteRefused error={review.error} />
+            </div>
           )}
 
           {/* Pinned at the bottom: the document is what the dialog is for, and
@@ -480,7 +478,7 @@ export function ManifestEditor(props: EditProps | CreateProps): ReactNode {
           title={create === undefined ? 'Apply this manifest?' : createTitle(plan, create.kind)}
           plan={plan}
           pending={commit.isPending}
-          error={commit.isError ? messageOf(commit.error) : undefined}
+          error={commit.isError ? commit.error : undefined}
           onCancel={() => setPlan(null)}
           onApply={() => commit.mutate(plan.token)}
         />
@@ -681,7 +679,7 @@ function Confirmation({
   title: string;
   plan: ConfirmationPlan;
   pending: boolean;
-  error: string | undefined;
+  error: Error | undefined;
   onCancel: () => void;
   onApply: () => void;
 }): ReactNode {
@@ -738,11 +736,7 @@ function Confirmation({
           </details>
         )}
 
-        {error !== undefined && (
-          <p role="alert" className="whitespace-pre-wrap wrap-anywhere text-bad">
-            {error}
-          </p>
-        )}
+        {error !== undefined && <WriteRefused error={error} />}
 
         {/* Not "Cancel": the editor behind this dialog has a Cancel of its
             own and they do not do the same thing - one abandons the edit, this
@@ -772,8 +766,4 @@ function diffTone(line: string): string {
   if (line.startsWith('-')) return 'text-bad';
   if (line.startsWith('@')) return 'text-accent';
   return 'text-muted';
-}
-
-function messageOf(error: unknown): string {
-  return error instanceof Error ? error.message : 'the write was refused';
 }

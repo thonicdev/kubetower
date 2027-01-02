@@ -145,7 +145,7 @@ func TestAWriteRefusedForAnotherReasonThanARightIsNotAMissingRight(t *testing.T)
 		{"too large", apierrors.NewRequestEntityTooLargeError("limit is 3145728"), api.ErrInvalid, "limit is 3145728"},
 		{"there already", apierrors.NewAlreadyExists(deployments, "web"), api.ErrConflict, "already exists"},
 		{"no namespace", apierrors.NewNotFound(schema.GroupResource{Resource: "namespaces"}, "shop"), api.ErrNotFound, `namespaces "shop" not found`},
-		{"forbidden", apierrors.NewForbidden(deployments, "web", errors.New("no")), api.ErrRefused, "is forbidden: no"},
+		{"a missing right", apierrors.NewForbidden(deployments, "web", errors.New(`User "jane" cannot create resource "deployments" in API group "apps" in the namespace "shop"`)), api.ErrRefused, "cannot create resource"},
 	} {
 		req := api.ManifestWrite{Document: createdDeployment}
 		for _, onTheAct := range []bool{false, true} {

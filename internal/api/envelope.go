@@ -92,6 +92,18 @@ const (
 	// does not change RBAC. The single door's problem code; not `verb_denied`.
 	CodeRBACNotInProfile ReasonCode = "rbac_not_in_profile"
 
+	// Who refused an act's row, where it is not a missing right: the
+	// single door's problem codes, never `verb_denied`, whose remedy is a
+	// RoleBinding. CodeClusterError is the API server failing: nobody said no.
+	CodeQuotaExceeded    ReasonCode = "quota_exceeded"
+	CodeAdmissionDenied  ReasonCode = "admission_denied"
+	CodePodSecurity      ReasonCode = "pod_security"
+	CodeDisruptionBudget ReasonCode = "disruption_budget"
+	CodeClusterError     ReasonCode = "cluster_error"
+	// CodeWriteRefused is every other refusal of an act's row: an object
+	// already gone or changed, a sentence of the cluster nobody here knows.
+	CodeWriteRefused ReasonCode = "write_refused"
+
 	// Why a cluster did not answer, classified. An unresolvable name, a lapsed
 	// session and an IAM refusal are different people's problems; these carry
 	// the fact, `HealthCheck.remedy` the sentences, and `Reason.message` is

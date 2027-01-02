@@ -8,6 +8,7 @@ import { focusRing, focusRingTight, focusRoom } from '../focus';
 import { KeyLayer } from '../keyboard/layers';
 import { Icon } from './Icon';
 import { smallTouch } from './smallTouch';
+import { RefusalWord, WriteRefused, refusalWord } from './WriteRefused';
 
 /**
  * How long the commit control stays disabled after a fresh plan arrives that
@@ -250,7 +251,8 @@ export function PlanDialog({
   title: string;
   plan: ConfirmationPlan;
   pending: boolean;
-  error: string | null;
+  /** Why the act was not made: the error itself, whose code says who refused. */
+  error: Error | string | null;
   /** Set once the act has run. The dialog then reports rather than asks. */
   outcome?: ActOutcome | undefined;
   /** What the stage before this plan did, where there was one. */
@@ -436,13 +438,21 @@ export function PlanDialog({
             {(facts.targets ?? []).map((target) => (
               <li
                 key={`${target.namespace ?? ''}/${target.name}`}
-                className="border-b border-line px-2 py-0.5 font-mono last:border-b-0"
+                className="border-b border-line px-2 py-0.5 font-mono wrap-anywhere last:border-b-0"
               >
                 {target.namespace === undefined || target.namespace === ''
                   ? target.name
                   : `${target.namespace}/${target.name}`}
-                {target.note === undefined ? null : (
-                  <span className={target.refused === true ? 'text-bad' : 'text-muted'}> · {target.note}</span>
+                {/* A refusal reads as on a row of the outcome: who refused, and the sentence under it. */}
+                {target.refused === true ? (
+                  <>
+                    <span className="ml-2 inline-flex align-middle font-sans">
+                      <RefusalWord code={wordedCode(target.code)} />
+                    </span>
+                    {target.note === undefined ? null : <p className="font-sans text-muted">{target.note}</p>}
+                  </>
+                ) : target.note === undefined ? null : (
+                  <span className="text-muted"> · {target.note}</span>
                 )}
               </li>
             ))}
@@ -495,11 +505,7 @@ export function PlanDialog({
           </label>
         ) : null}
 
-        {error === null ? null : (
-          <p role="alert" className="text-bad">
-            {error}
-          </p>
-        )}
+        {error === null ? null : <WriteRefused error={error} />}
 
         <DialogFoot
           cancel={{
@@ -598,7 +604,7 @@ export function PlanDialog({
  * a row that worked rather than empty - a code of `""` is a refusal with no
  * reason, and this is not a refusal at all.
  *
- * ## The verdict word comes from the code, and only a refusal is red
+ * ## The verdict word comes from the code, and only a refusal is colored
  *
  * A failed row's word is not always "refused": a drain's eviction the API
  * server had not answered may still be happening, and one that was never sent
@@ -636,18 +642,19 @@ function Outcome({
             <li
               key={`${one.target.kind}/${one.target.namespace ?? ''}/${one.target.name}`}
               data-refusal={one.ok === true ? undefined : (one.reason?.code ?? '')}
-              className="flex flex-wrap items-baseline gap-x-2 border-b border-line px-2 py-0.5 last:border-b-0"
+              className="flex flex-wrap items-baseline gap-x-2 border-b border-line px-2 py-1 last:border-b-0"
             >
-              <span className="font-mono">
+              <span className="min-w-0 font-mono wrap-anywhere">
                 {one.target.namespace === undefined || one.target.namespace === ''
                   ? one.target.name
                   : `${one.target.namespace}/${one.target.name}`}
               </span>
-              <span className={verdictOf(one).tone} data-verdict={verdictOf(one).word}>
-                {verdictOf(one).word}
+              {/* Who refused, where the code says it, and the sentence under it. */}
+              <span className={refused(one) ? 'flex' : verdictOf(one).tone} data-verdict={verdictOf(one).word}>
+                {refused(one) ? <RefusalWord code={wordedCode(one.reason?.code)} /> : verdictOf(one).word}
               </span>
               {one.message === undefined && one.reason?.message === undefined ? null : (
-                <span className="min-w-0 text-muted">
+                <span className={`min-w-0 wrap-anywhere text-muted ${refused(one) ? 'basis-full' : ''}`}>
                   {one.message ?? one.reason?.message}
                 </span>
               )}
@@ -685,9 +692,10 @@ type ActResult = NonNullable<ActOutcome['results']>[number];
  *
  * `timeout` is a request sent and not answered in time; `not_probed_yet` one
  * that never left the console (`api/openapi.yaml`, ReasonCode). Anything else
- * that failed - `verb_denied`, or a code this client does not know yet - is a
- * refusal: the word an unknown code falls back to is the one the dialog has
- * always said, so a new code is never drawn as better news than it is.
+ * that failed is a refusal, and its word is who refused (`refusalWord`): a
+ * quota, a policy, a missing right. A code with no word - one this client does
+ * not know yet - is `write_refused`, "Refused", so a new code is never drawn as
+ * better news than it is, nor as a right nobody spoke of.
  */
 function verdictOf(one: ActResult): { word: string; tone: string } {
   if (one.ok === true) return { word: 'done', tone: 'text-ok' };
@@ -697,8 +705,18 @@ function verdictOf(one: ActResult): { word: string; tone: string } {
     case 'not_probed_yet':
       return { word: 'not sent', tone: 'text-muted' };
     default:
-      return { word: 'refused', tone: 'text-bad' };
+      return { word: refusalWord(wordedCode(one.reason?.code)) ?? 'Refused', tone: 'text-bad' };
   }
+}
+
+/** The code a refused row's word is read from: one that has no word is a refusal all the same. */
+function wordedCode(code: string | undefined): string {
+  return code === undefined || refusalWord(code) === undefined ? 'write_refused' : code;
+}
+
+/** Whether somebody refused a row, rather than it being unsent or unanswered. */
+function refused(one: ActResult): boolean {
+  return one.ok !== true && one.reason?.code !== 'timeout' && one.reason?.code !== 'not_probed_yet';
 }
 
 /**

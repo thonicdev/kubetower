@@ -189,6 +189,7 @@ export { ImageLine, ImageRef, imageParts, shortDigest, type ImageParts } from '.
 // renderer every act uses. A page drawing its own confirmation would be a
 // second author of what the person agrees to.
 export { PlanDialog } from './components/PlanDialog';
+export { WriteRefused } from './components/WriteRefused';
 
 // The `⋯` menu, for the same reason as the dialog: its open state, scrim,
 // Escape layer and arrow keys are written once, and an extra that needs a
