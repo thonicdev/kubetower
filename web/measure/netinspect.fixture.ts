@@ -2574,6 +2574,16 @@ export const NETINSPECT_ANSWERS: Readonly<Record<string, unknown>> = {
   '/x/production/netinspect/flows?ns=shop': SHOP_FLOWS,
 };
 
+/** A namespace as long as a cluster takes one, with no hyphen to end a line at. */
+export const LONGEST_SPACE = 'storefrontrecommendationenginebackgroundworkercanaryeuwestthree';
+/** The same cluster with that namespace in the menu: chosen, it has the sides and the workloads of `shop`. */
+export const NETINSPECT_LONGEST_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...NETINSPECT_ANSWERS,
+  '/x/production/netinspect/': { ...CLUSTER, choices: [...CLUSTER.namespaces.map((row) => row.name), LONGEST_SPACE] },
+  [`/x/production/netinspect/?ns=${LONGEST_SPACE}`]: JSON.parse(JSON.stringify(SHOP).replaceAll('"shop"', `"${LONGEST_SPACE}"`).replaceAll('shop/', `${LONGEST_SPACE}/`)),
+  [`/x/production/netinspect/flows?ns=${LONGEST_SPACE}`]: JSON.parse(JSON.stringify(SHOP_FLOWS).replaceAll('"shop"', `"${LONGEST_SPACE}"`).replaceAll('shop/', `${LONGEST_SPACE}/`)),
+};
+
 /** Where each scene opens, under `/c/production/`. */
 export const NETINSPECT_AT = {
   cluster: "x/netinspect?from=shop/storefront-7d9f8b6c5d-akxqb&to=payments/gateway-7d9f8b6c5d-akxqb&port=8443",

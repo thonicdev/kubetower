@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { twiceAsLarge } from './larger';
+import { LONGEST_SPACE } from './netinspect.fixture';
 import { sideways } from './sideways';
 import { brokenWords } from './words';
 
@@ -38,6 +39,11 @@ const pastFrame = (page: Page): Promise<string[]> =>
   });
 
 const SPACE = 'storefront-recommendation-engine-background-worker-canary-eu-w3';
+/** The letters of the longest kind: `ClusterPolicyReport` written in one piece is asked to be whole too. */
+const KIND = 24;
+/** The badges whose word is cut. */
+const cutBadges = (page: Page): Promise<(string | null)[]> =>
+  page.locator('main [data-phone-list] [data-tone]').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent));
 
 for (const width of [320, 390]) {
   for (const view of VIEWS) {
@@ -52,7 +58,7 @@ for (const width of [320, 390]) {
         expect(await sideways(page), font).toBe(0);
         expect(await pastFrame(page), font).toEqual([]);
         // The name of a source ends its lines between its words.
-        expect((await brokenWords(page)).filter((word) => /Cluster|Report|Critical|Exposed/.test(word)), font).toEqual([]);
+        expect((await brokenWords(page, KIND)).filter((word) => /Cluster|Report|Critical|Exposed/.test(word)), font).toEqual([]);
       }
     });
   }
@@ -67,7 +73,78 @@ for (const width of [320, 390]) {
     const box = await menu.boundingBox();
     expect((box?.x ?? width) + (box?.width ?? width)).toBeLessThanOrEqual(width);
   });
+
+  test(`at ${String(width)} a namespace of 63 letters with no hyphen, once chosen, keeps the page within the screen`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/?scene=console-extra-netinspect-longest&welcome=off');
+    await page.locator('main [data-namespace-menu]').selectOption(LONGEST_SPACE);
+    await page.locator(`main [data-namespace-view="${LONGEST_SPACE}"]`).waitFor();
+    await expect(page.locator('main h2').getByText(LONGEST_SPACE)).toBeVisible();
+    for (const [font, style] of FONTS) {
+      if (style !== '') await page.addStyleTag({ content: style });
+      expect(await sideways(page), font).toBe(0);
+      expect(await pastFrame(page), font).toEqual([]);
+    }
+  });
+
+  for (const scene of ['netinspect', 'netinspect-many']) {
+    for (const list of ['policies', 'namespaces', 'flows']) {
+      test(`at ${String(width)} with the letters twice as large, the ${list} of ${scene} keep within the screen`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 844 });
+        await page.goto(`/?scene=console-extra-${scene}&welcome=off`);
+        await page.locator(`main [data-list-tab="${list}"]`).tap();
+        await page.locator(`main [data-list-tab="${list}"][aria-pressed="true"]`).waitFor();
+        await page.locator('main [data-phone-list] [data-row-key]').first().waitFor();
+        await twiceAsLarge(page, 'the letters');
+        for (const [font, style] of FONTS) {
+          if (style !== '') await page.addStyleTag({ content: style });
+          expect(await sideways(page), font).toBe(0);
+          expect(await pastFrame(page), font).toEqual([]);
+          expect(await cutBadges(page), font).toEqual([]);
+        }
+      });
+    }
+  }
 }
+
+/* The two sides of a verdict are side by side where the words of their states are whole, or the arrow goes down from one to the other. */
+for (const [width, large, beside] of [[320, true, false], [390, true, false], [1280, true, false], [390, false, true], [1280, false, true]] as const) {
+  test(`at ${String(width)}${large ? ' with the letters twice as large' : ''} the sides of a verdict are ${beside ? 'side by side' : 'one under the other'}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/?scene=console-extra-netinspect&welcome=off');
+    const sides = page.locator('main [data-sides]');
+    await sides.waitFor();
+    // The longest word of a state.
+    await sides.locator('strong').evaluateAll((all) => { for (const e of all) e.textContent = 'not evaluated'; });
+    if (large) await twiceAsLarge(page, 'the letters');
+    for (const [font, style] of FONTS) {
+      if (style !== '') await page.addStyleTag({ content: style });
+      const [out, into] = await sides.locator('[data-side]').evaluateAll((all) => all.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+      const arrow = await sides.locator('svg').boundingBox();
+      if (out === undefined || into === undefined || arrow === null) throw new Error('the sides are not drawn');
+      if (beside) {
+        expect(into.top, font).toBe(out.top);
+        expect(arrow.width, font).toBeGreaterThan(arrow.height);
+      } else {
+        expect(into.top, font).toBeGreaterThanOrEqual(arrow.y + arrow.height);
+        expect(arrow.y, font).toBeGreaterThanOrEqual(out.bottom);
+        expect(arrow.height, font).toBeGreaterThan(arrow.width);
+      }
+      expect((await brokenWords(page)).filter((word) => word.includes('not evaluated')), font).toEqual([]);
+    }
+  });
+}
+
+test('at 820 with the letters twice as large the counts of Security Center keep inside their tiles', async ({ page }) => {
+  await page.setViewportSize({ width: 820, height: 900 });
+  await page.goto('/?scene=console-extra-security&welcome=off');
+  await page.locator('main [data-tile]').first().waitFor();
+  await twiceAsLarge(page, 'the letters');
+  for (const [font, style] of FONTS) {
+    if (style !== '') await page.addStyleTag({ content: style });
+    expect(await page.locator('main [data-tile]').evaluateAll((all) => all.filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent)), font).toEqual([]);
+  }
+});
 
 /* At the size everyone has, two tiles of Security Center are side by side. */
 test('at 320 and 390 the tiles of Security Center are two by two', async ({ page }) => {

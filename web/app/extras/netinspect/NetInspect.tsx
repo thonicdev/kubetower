@@ -177,7 +177,7 @@ function Body({
       <Tiles overview={overview} ask={ask} list={list} go={go} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <section aria-label="Rules" className="flex flex-col gap-2 xl:col-span-2">
-          <h2 className="text-sm font-medium">
+          <h2 className="text-sm font-medium wrap-anywhere">
             {overview.graph.scope === 'cluster' ? 'Namespaces' : overview.namespace}
           </h2>
           {overview.view === undefined ? (

@@ -97,13 +97,16 @@ export function Answer({ verdict }: { verdict: Verdict }): ReactNode {
       {verdict.service !== undefined ? (
         <Backends service={verdict.service} />
       ) : (
-        <div className="flex flex-wrap items-stretch gap-1.5">
-          <SideBox side={verdict.egress} title="Egress" />
-          <svg viewBox="0 0 20 10" className="w-5 shrink-0 self-center" aria-hidden="true">
-            <line x1="0" y1="5" x2="15" y2="5" stroke="var(--color-accent)" strokeWidth="1.5" strokeDasharray="3 2" />
-            <path d="M 14 1 L 20 5 L 14 9 z" fill="var(--color-accent)" />
-          </svg>
-          <SideBox side={verdict.ingress} title="Ingress" />
+        <div className="@container">
+          <div className="flex flex-col items-stretch gap-1.5 @min-[17em]:flex-row" data-sides="">{/* style-allow: room for the longest word of a state twice, in the letters of the page; under that, one box is below the other */}
+            <SideBox side={verdict.egress} title="Egress" />
+            {/* From one box to the next: down, or to the right. */}
+            <svg viewBox="0 0 20 10" className="my-1.5 w-5 shrink-0 rotate-90 self-center @min-[17em]:my-0 @min-[17em]:rotate-0" aria-hidden="true">{/* style-allow: as above */}
+              <line x1="0" y1="5" x2="15" y2="5" stroke="var(--color-accent)" strokeWidth="1.5" strokeDasharray="3 2" />
+              <path d="M 14 1 L 20 5 L 14 9 z" fill="var(--color-accent)" />
+            </svg>
+            <SideBox side={verdict.ingress} title="Ingress" />
+          </div>
         </div>
       )}
       {verdict.policy !== '' ? <PolicyBlock yaml={verdict.policy} /> : null}
@@ -198,7 +201,7 @@ const STATE: Record<Side['state'], { word: string; tone: string }> = {
 function SideBox({ side, title }: { side: Side; title: string }): ReactNode {
   const s = STATE[side.state];
   return (
-    <div data-side={side.direction} data-state={side.state} className={`flex min-w-0 flex-[1_1_5em] flex-col gap-1 rounded-md border bg-panel-2 p-2 wrap-anywhere ${s.tone}`}>{/* style-allow: the longest state in the letters of the page, so two boxes stand side by side only where it fits */}
+    <div data-side={side.direction} data-state={side.state} className={`flex min-w-0 flex-1 flex-col gap-1 rounded-md border bg-panel-2 p-2 wrap-anywhere ${s.tone}`}>
       <span className="text-2xs font-bold tracking-wide text-muted uppercase">{title}</span>
       <strong className={side.state === 'denied' ? 'text-bad' : side.state === 'allowed' ? 'text-ok' : side.state === 'depends' ? 'text-warn' : 'text-fg'}>{s.word}</strong>
       <span className="truncate text-muted" title={side.pod}>

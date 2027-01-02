@@ -41,7 +41,7 @@ import type { Container as JvmContainer, Inspection as JvmInspection, Inventory 
 import type { Deployment as RedisDeployment, InstanceAnswer, Inventory } from '../app/extras/redis/data';
 import { configKey, configPath } from '../app/extras/security/data';
 import { BADGE_ANSWERS, CASES as BADGE_CASES } from './netinspect-badges.fixture';
-import { NETINSPECT_ANSWERS, NETINSPECT_AT, NETINSPECT_MANY_ANSWERS, NETINSPECT_MANY_FOLDED_ANSWERS, NETINSPECT_NEW_ANSWERS, NETINSPECT_NEW_AT } from './netinspect.fixture';
+import { NETINSPECT_ANSWERS, NETINSPECT_AT, NETINSPECT_LONGEST_ANSWERS, NETINSPECT_MANY_ANSWERS, NETINSPECT_MANY_FOLDED_ANSWERS, NETINSPECT_NEW_ANSWERS, NETINSPECT_NEW_AT } from './netinspect.fixture';
 import { PENDING_ANSWERS, PENDING_CHECKOUT, PENDING_CHECKS_ANSWERS, PENDING_LONG_ANSWERS, PENDING_NOMINATED_ANSWERS, PENDING_NOMINATED_AT, PENDING_POD, PENDING_POD_AT, PENDING_REFUSED, PENDING_SCALER_ANSWERS, PENDING_WORKLOAD_ANSWERS } from './pending.fixture';
 import { SECURITY_POLICIES, SECURITY_POLICY } from './policies.fixture';
 import { STORAGE_BARE, STORAGE_CLAIM, STORAGE_OVERVIEW, STORAGE_POD } from './storageinspector.fixture';
@@ -2118,6 +2118,7 @@ export const EXTRA_SCENES = {
   'extra-runtime-noted-apart': { key: 'runtime', answers: { [base('runtime')]: JVM_NOTED_APART } },
   'extra-runtime-many': { key: 'runtime', answers: { [base('runtime')]: MANY_JVM } },
   'extra-netinspect': { key: 'netinspect', answers: NETINSPECT_ANSWERS, at: NETINSPECT_AT.cluster },
+  'extra-netinspect-longest': { key: 'netinspect', answers: NETINSPECT_LONGEST_ANSWERS, at: 'x/netinspect' },
   // 120 namespaces: as this version's server sends them, and folded at 40 as before.
   'extra-netinspect-many': { key: 'netinspect', answers: NETINSPECT_MANY_ANSWERS, at: 'x/netinspect' },
   'extra-netinspect-many-folded': { key: 'netinspect', answers: NETINSPECT_MANY_FOLDED_ANSWERS, at: 'x/netinspect' },
