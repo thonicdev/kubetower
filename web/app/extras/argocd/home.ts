@@ -32,6 +32,8 @@ export async function home(cluster: string, signal: AbortSignal): Promise<Extens
   const needReport = tool !== 'flux' && argoHere && stateOf(engines).level !== 'bad';
   const reportAbort = new AbortController();
   const onAbort = () => reportAbort.abort(signal.reason);
+  // Left already, and no event will say so.
+  signal.throwIfAborted();
   if (needReport) signal.addEventListener('abort', onAbort, { once: true });
   const reportRead = needReport
     ? secondRead((own) => getReport(cluster, own), since, reportAbort.signal).then(
