@@ -89,8 +89,9 @@ test('a disabled button is read, and is not taken for one that can be pressed', 
   const cannot = await read(refresh);
   expect(cannot.contrast).toBeGreaterThanOrEqual(4.5);
   expect([can.frame, cannot.frame]).toEqual(['solid', 'dashed']);
-  // Its frame is not seen more than that of one that can be pressed.
-  expect(cannot.edge).toBe(can.edge);
+  // Told from it at a glance, the plain one too: by its frame and by its words.
+  expect(cannot.edge).not.toBe(can.edge);
+  expect(cannot.word).not.toBe(can.word);
 
   // The one that cannot be taken back, before its count is typed.
   await page.goto('/?scene=dialog-typed');
