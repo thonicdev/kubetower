@@ -2,6 +2,7 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { btnToggle } from '../../components/buttons';
 import { KeyboardStack } from '../../keyboard/KeyboardStack';
 import { KeyLayer } from '../../keyboard/layers';
 import { claimKey, resetKeyboardStack } from '../../keyboard/stack';
@@ -951,6 +952,8 @@ describe('usage now, and history', () => {
       expect(span.disabled).toBe(true);
       expect(span.title).toBe(`No Prometheus detected: ${NO_HISTORY}`);
     }
+    // The span that was chosen is still told from the others, in the shared toggle's own look.
+    expect(spans().map((span) => span.className)).toEqual([btnToggle(true), btnToggle(false)]);
     // Said once - on the spans - and never as "Nothing here".
     expect(count(NO_HISTORY)).toBe(0);
     expect(document.body.textContent).not.toContain('Nothing here');
@@ -1012,6 +1015,7 @@ describe('usage now, and history', () => {
     for (const label of ['CPU', 'Memory', 'Network', 'Filesystem']) {
       expect(control(label).disabled).toBe(true);
       expect(control(label).title).toBe(`${label}: ${NONE}`);
+      expect(control(label).className).toBe(btnToggle(false));
     }
     expect(document.querySelector('[data-reading="now"]')).toBeNull();
     expect(document.querySelector('p[role="status"]')).toBeNull();
