@@ -17,7 +17,7 @@ import { RefreshButton } from '../../components/RefreshButton';
 import { formatClock } from '../../components/instant';
 import { useDockIfPresent } from '../../dock/DockContext';
 import { DISCONNECTED, isDisconnected, stateWord } from '../../shell/clusterState';
-import { CREDENTIAL_CODES, SIGN_IN } from '../../shell/downCluster';
+import { AWS_SILENT, CREDENTIAL_CODES, SIGN_IN } from '../../shell/downCluster';
 import { overviewKey } from './data';
 
 /**
@@ -100,8 +100,9 @@ export function ClusterDown({
   if (reason?.code === DISCONNECTED) {
     return <Disconnected cluster={cluster} />;
   }
-  if (reason?.code === SIGN_IN) {
-    return <SignInNeeded cluster={cluster} why={reason.message} running={reason.retryable === true} />;
+  if (reason?.code === SIGN_IN || reason?.code === AWS_SILENT) {
+    const silent = reason.code === AWS_SILENT;
+    return <SignInNeeded cluster={cluster} why={reason.message} silent={silent} running={!silent && reason.retryable === true} />;
   }
 
   const lapsed = state === 'unreadable' && reason?.code !== undefined && CREDENTIAL_CODES.includes(reason.code);
@@ -208,7 +209,18 @@ const LOOK_MS = 5_000;
  * for a passphrase. One Connect serves every cluster of the profile, and while
  * the program runs there is nothing to connect.
  */
-function SignInNeeded({ cluster, why, running }: { cluster: string; why: string; running: boolean }): ReactNode {
+function SignInNeeded({
+  cluster,
+  why,
+  silent,
+  running,
+}: {
+  cluster: string;
+  why: string;
+  /** AWS did not answer: nobody has to sign in, and the page looks until it does. */
+  silent: boolean;
+  running: boolean;
+}): ReactNode {
   const client = useQueryClient();
   // When the program a Connect started was seen to have given nothing: without
   // it, the screen would look as it did before the click.
@@ -216,7 +228,7 @@ function SignInNeeded({ cluster, why, running }: { cluster: string; why: string;
   const connected = useRef(false);
   const look = useCallback(async () => {
     const answer = await probeCluster(cluster);
-    if (connected.current && answer.state === 'ok' && answer.data.reason?.retryable !== true) {
+    if (connected.current && answer.state === 'ok' && (answer.data.reason?.code !== SIGN_IN || answer.data.reason.retryable !== true)) {
       connected.current = false;
       setCheckedAt(new Date());
     }
@@ -240,7 +252,7 @@ function SignInNeeded({ cluster, why, running }: { cluster: string; why: string;
   const busy = connect.isPending || running;
   // From the press on, the last failure is no longer what is happening: the
   // server's words for a running program, before the next read brings them.
-  const said = connect.isPending && !running ? `${/^AWS profile .*: (?=credential_process)/.exec(why)?.[0] ?? ''}credential_process is running` : why;
+  const said = connect.isPending && !running && !silent ? `${/^AWS profile .*: (?=credential_process)/.exec(why)?.[0] ?? ''}credential_process is running` : why;
   // The program may answer long after Connect, or for another cluster of the
   // profile. Looking starts nothing, and a page nobody sees does not look.
   useEffect(() => {
@@ -254,12 +266,12 @@ function SignInNeeded({ cluster, why, running }: { cluster: string; why: string;
   }, [client, look, why]);
   return (
     <section
-      data-cluster-down="sign-in"
+      data-cluster-down={silent ? 'aws' : 'sign-in'}
       aria-labelledby="cluster-down-title"
       className="mx-auto mt-8 flex w-full max-w-2xl flex-col gap-4 rounded-lg border border-warn bg-panel-2 p-6"
     >
       <h1 id="cluster-down-title" className="text-base font-semibold text-warn">
-        AWS sign-in needed
+        {silent ? 'AWS did not answer' : 'AWS sign-in needed'}
       </h1>
       {said === '' ? null : <p data-sign-in-why className="text-sm wrap-anywhere text-muted">{said}</p>}
       {connect.error === null ? null : (

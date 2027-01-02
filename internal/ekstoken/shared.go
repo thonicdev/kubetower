@@ -111,16 +111,6 @@ func (l *lease) now() *held {
 	return l.from
 }
 
-// overAProgram is whether a program of the profile gives its credentials.
-func (l *lease) overAProgram() bool {
-	if l == nil {
-		return false
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.from.overAProgram()
-}
-
 // source is where the credentials came from, asking nothing.
 func (l *lease) source() string {
 	if l == nil {

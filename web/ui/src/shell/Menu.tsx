@@ -43,7 +43,7 @@ import {
 } from '../api';
 import { ValueView } from '../state/Result';
 import { stateWord } from './clusterState';
-import { RED, SIGN_IN, expired, useClusterVerdict } from './downCluster';
+import { AWS_SILENT, RED, SIGN_IN, expired, useClusterVerdict } from './downCluster';
 import {
   deferredGroupHoldsPath,
   groupHoldsPath,
@@ -531,6 +531,8 @@ function RedLine({ cluster }: { cluster: Cluster }): ReactNode {
       ? 'credentials refused'
       : cluster.reason?.code === SIGN_IN
         ? 'sign-in needed'
+        : cluster.reason?.code === AWS_SILENT
+          ? 'AWS did not answer'
         : 'session expired';
   const sentence = expired(cluster) ? undefined : cluster.reason?.message;
   return (

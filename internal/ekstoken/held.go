@@ -327,13 +327,6 @@ func (h *held) running() bool {
 	return h.asking != nil
 }
 
-// overAProgram is whether these credentials start from a program's.
-func (h *held) overAProgram() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.under != nil
-}
-
 // replace leaves these credentials to those who sign with them.
 func (h *held) replace() {
 	h.mu.Lock()

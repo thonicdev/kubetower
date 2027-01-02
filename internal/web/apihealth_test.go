@@ -41,6 +41,8 @@ func TestEveryClassifiedStateKeepsAnAnswerOfItsOwn(t *testing.T) {
 			"the plugin ran and refused, which sends an operator somewhere else than an IAM grant"},
 		{health.StateSignIn, api.CodeSignInNeeded, api.StateUnreadable, false, true,
 			"asking again runs nothing: Connect starts the profile's program"},
+		{health.StateAWS, api.CodeAWSNoAnswer, api.StateUnreadable, true, true,
+			"AWS that is down refused nobody, and the next read asks it again"},
 		{health.StateMissing, api.CodeNotInstalled, api.StateAbsent, false, true,
 			"nothing refused anything; there was no program to ask"},
 		{health.StateDNS, api.CodeNameNotResolved, api.StateUnreachable, true, true,

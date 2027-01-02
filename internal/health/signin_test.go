@@ -23,19 +23,21 @@ func TestAProgramThatGaveNothingIsASignIn(t *testing.T) {
 	}
 }
 
-// AWS that did not answer about a role is no missing grant: a sign-in over a
-// program, a cluster that does not answer otherwise. A lapsed session keeps its
-// own words.
+// AWS that did not answer about a role is no missing grant: it has a
+// state of its own, for the probe and for a read. A lapsed session keeps its own
+// words.
 func TestAWSThatDidNotAnswerIsNotAMissingGrant(t *testing.T) {
 	const sending = "operation error STS: AssumeRole, https response error StatusCode: 0, RequestID: , request send failed, EOF"
 	for message, want := range map[string]string{
-		"an AWS sign-in is needed: AWS did not answer":                                             StateSignIn,
-		"AWS did not answer: " + sending:                                                           StateTimeout,
+		"AWS did not answer: " + sending:                                                           StateAWS,
 		"AWS did not answer: refresh cached SSO token failed, EOF":                                 StateSSO,
 		"operation error STS: AssumeRole, StatusCode: 403, api error AccessDenied: not authorized": StateIAM,
 	} {
 		if state, detail, _ := classify(errors.New(`signing a token for "demo": ` + message)); state != want {
 			t.Errorf("%s: %s, %q; want %s", message, state, detail, want)
+		}
+		if got := Credential(errors.New(`signing a token for "demo": ` + message)); want != StateIAM && got != want {
+			t.Errorf("a read, %s: %q, want %q", message, got, want)
 		}
 	}
 }

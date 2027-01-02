@@ -47,6 +47,7 @@ import (
 const (
 	StateOK      = "ok"      // the API server answered
 	StateSSO     = "sso"     // the SSO session lapsed — the operator renews it
+	StateAWS     = "aws"     // AWS itself did not answer when asked for credentials; asked again at the next read
 	StateSignIn  = "signin"  // the AWS profile's own program gave no credentials; Connect runs it again
 	StateIAM     = "iam"     // assume-role refused — an IAM grant, not our fault
 	StateDNS     = "dns"     // the name does not resolve from here
@@ -940,10 +941,10 @@ func (h *Health) answered(ctx context.Context, a probeAnswer, client *cluster.Cl
 	return probeResult{state: StateOK, detail: "the API server answered", version: a.version}
 }
 
-// signInOf names the AWS profile whose program is waited for: one Connect
-// serves every cluster of it.
+// signInOf names the AWS profile whose program, or AWS, is waited for: every
+// cluster of it waits alike.
 func signInOf(client *cluster.Client, result probeResult) probeResult {
-	if result.state == StateSignIn && client != nil && client.EKS != nil && client.EKS.Profile != "" {
+	if (result.state == StateSignIn || result.state == StateAWS) && client != nil && client.EKS != nil && client.EKS.Profile != "" {
 		result.detail = "AWS profile " + client.EKS.Profile + ": " + strings.TrimPrefix(result.detail, "the profile's ")
 	}
 	return result
@@ -1127,7 +1128,7 @@ func classify(err error) (state, detail, version string) {
 
 	case strings.Contains(lower, awsNoAnswer):
 		// Before the arm below, which its words would match: no grant is missing.
-		return StateTimeout, "AWS did not answer about the role", ""
+		return StateAWS, "no answer when asked for credentials", ""
 
 	case contains(lower, "assumerole", "accessdenied", "not authorized to perform"):
 		return StateIAM, "assume-role refused — an IAM grant; it fails from the host too", ""
@@ -1418,7 +1419,7 @@ func rank(state string) int {
 		return 3
 	case StateRefused:
 		return 4
-	case StateTimeout:
+	case StateTimeout, StateAWS:
 		return 5
 	case StateDNS:
 		return 6

@@ -48,8 +48,7 @@ func roles(t *testing.T, status func(region string) int) (asked func() []string)
 }
 
 // AWS that does not answer about a role is not a role refused. Over a program
-// it is a sign-in to do again, which ends by itself when AWS answers, and the
-// program is run once.
+// the next request asks again with what it gave, and it is run once.
 func TestAWSThatDoesNotAnswerAboutARolePasses(t *testing.T) {
 	for _, role := range []string{"", deployRole} {
 		for _, code := range []int{http.StatusServiceUnavailable, http.StatusTooManyRequests, 0} {
@@ -76,8 +75,7 @@ func TestAWSThatDoesNotAnswerAboutARolePasses(t *testing.T) {
 					t.Fatal(err)
 				}
 				for range 5 {
-					if _, err := signedNow(p); !errors.Is(err, ErrSignInNeeded) || !errors.Is(err, ErrNoAnswer) ||
-						strings.Contains(err.Error(), "AssumeRole") || p.SigningIn() {
+					if _, err := signedNow(p); errors.Is(err, ErrSignInNeeded) || !errors.Is(err, ErrNoAnswer) || p.SigningIn() {
 						t.Fatalf("AWS is down: %v", err)
 					}
 				}
@@ -93,8 +91,8 @@ func TestAWSThatDoesNotAnswerAboutARolePasses(t *testing.T) {
 	}
 }
 
-// The same over an SSO session: no program, so no sign-in to do again.
-func TestAWSThatDoesNotAnswerIsNotASignInWithoutAProgram(t *testing.T) {
+// The same over an SSO session.
+func TestAWSThatDoesNotAnswerOverASessionPasses(t *testing.T) {
 	signedInWith(t, sourceProfile, func(w http.ResponseWriter, _ *http.Request) {
 		roleCredentials(w, keyA, time.Now().Add(time.Hour))
 	})
@@ -115,7 +113,7 @@ func TestARegionThatIsDownKeepsNoOtherOut(t *testing.T) {
 		return http.StatusOK
 	})
 	all := clusters(t, new(Shared), "ops", 2)
-	if _, err := signedNow(all[1]); !errors.Is(err, ErrSignInNeeded) {
+	if _, err := signedNow(all[1]); !errors.Is(err, ErrNoAnswer) {
 		t.Fatalf("the region that is down: %v", err)
 	}
 	if _, err := signedNow(all[0]); err != nil {

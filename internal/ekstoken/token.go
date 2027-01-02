@@ -211,7 +211,7 @@ func (p *Provider) signed(ctx context.Context) (string, aws.Credentials, error) 
 
 	signer, err := p.credentials.Retrieve(ctx)
 	if err != nil {
-		return "", aws.Credentials{}, fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, p.failure(err))
+		return "", aws.Credentials{}, fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, failure(err))
 	}
 	// Not held when it fails: a token the authenticator will refuse is not one
 	// to keep, and an error here is a sentence internal/health can classify.
@@ -227,16 +227,10 @@ func (p *Provider) signed(ctx context.Context) (string, aws.Credentials, error) 
 }
 
 // failure is why there is no token. AWS that does not answer about a role is
-// not a role refused; over a program it waits for a Connect like the program's
-// own failures, and answers by itself when AWS is back.
-func (p *Provider) failure(err error) error {
+// not a role refused.
+func failure(err error) error {
 	err = profileError(err)
-	switch {
-	case errors.Is(err, ErrSignInNeeded) || !noAnswer(err):
-		return err
-	case p.base.overAProgram():
-		return fmt.Errorf("%w: %w", ErrSignInNeeded, ErrNoAnswer)
-	case errors.Is(err, ErrNoAnswer):
+	if errors.Is(err, ErrSignInNeeded) || errors.Is(err, ErrNoAnswer) || !noAnswer(err) {
 		return err
 	}
 	return fmt.Errorf("%w: %w", ErrNoAnswer, err)
@@ -263,7 +257,7 @@ func (p *Provider) sign(ctx context.Context, signer aws.Credentials) (string, er
 			})
 		})
 	if err != nil {
-		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, p.failure(err))
+		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, failure(err))
 	}
 
 	return composeToken(signed.URL, p.spec.Cluster)

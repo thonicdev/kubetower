@@ -211,6 +211,8 @@ func classifyRead(err error, scope api.Scope) *api.Failure {
 		return api.Fail(api.StateUnreadable, api.CodeCredentialsExpired, message).Within(scope).Retryable()
 	case health.StateSignIn:
 		return api.Fail(api.StateUnreadable, api.CodeSignInNeeded, message).Within(scope).Retryable()
+	case health.StateAWS:
+		return api.Fail(api.StateUnreadable, api.CodeAWSNoAnswer, message).Within(scope).Retryable()
 	case health.StatePlugin:
 		return api.Fail(api.StateUnreadable, api.CodeCredentialsRefused, message).Within(scope).Retryable()
 	}
@@ -791,6 +793,10 @@ func clusterState(name string, row health.Cluster, probed bool) (api.State, *api
 		// Asking again runs nothing: Connect does. Only while the program runs may
 		// the answer change on its own.
 		r := api.Because(api.CodeSignInNeeded, row.Detail).Retry(row.SigningIn).In(scope)
+		return api.StateUnreadable, &r
+
+	case health.StateAWS:
+		r := api.Because(api.CodeAWSNoAnswer, row.Detail).Retry(true).In(scope)
 		return api.StateUnreadable, &r
 
 	case health.StateIAM:

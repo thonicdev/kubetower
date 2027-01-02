@@ -384,4 +384,49 @@ describe('a program of the AWS profile that gave no credentials', () => {
       { timeout: 8_000 },
     );
   });
+
+  it('is not asked for when AWS itself did not answer', async () => {
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const message = 'AWS profile ops: no answer when asked for credentials';
+    const prod = {
+      name: 'prod',
+      label: 'prod',
+      state: 'unreadable',
+      aws: true,
+      reason: { code: 'aws_no_answer', message, retryable: true },
+      checkedAt: new Date().toISOString(),
+    };
+    let connects = 0;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const path = new URL(raw, 'http://console.test').pathname;
+      if (path === '/api/session')
+        return json({ identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' });
+      if (path === '/api/clusters') return json({ state: 'ok', items: [prod] });
+      if (init?.method === 'POST') {
+        if (path.endsWith('/connect')) {
+          connects += 1;
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        }
+        return json({ state: 'ok', data: prod });
+      }
+      return new Response(JSON.stringify({ status: 404, title: 'Not Found', code: 'not_found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/problem+json' },
+      });
+    });
+    mountApp('/c/prod/pods');
+    await waitFor(() => expect(document.querySelectorAll('[data-cluster-down="aws"]')).toHaveLength(1));
+    const panel = document.querySelector('[data-cluster-down="aws"]');
+    expect(panel?.querySelector('h1')?.textContent).toBe('AWS did not answer');
+    expect(document.body.textContent).not.toContain('sign-in needed');
+    const button = panel?.querySelector('button') as HTMLButtonElement;
+    expect([button.disabled, button.textContent]).toEqual([false, 'Connect']);
+    fireEvent.click(button);
+    await waitFor(() => expect(connects).toBe(1));
+    // No program is said to run: none was asked for.
+    expect(document.querySelector('[data-sign-in-why]')?.textContent).toBe(message);
+    await waitFor(() => expect(document.querySelector('[data-still-lapsed]')?.textContent).toContain('Checked at'));
+  });
 });

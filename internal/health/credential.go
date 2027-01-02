@@ -43,6 +43,9 @@ func Credential(err error) string {
 	if ssoWorded(message) {
 		return StateSSO
 	}
+	if strings.Contains(lower, awsNoAnswer) {
+		return StateAWS
+	}
 	if strings.Contains(lower, "failed with exit code") {
 		return StatePlugin
 	}

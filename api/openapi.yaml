@@ -4134,6 +4134,7 @@ components:
         - credentials_expired      # a session lapsed. The operator renews it in one command.
         - credentials_refused      # the credential plugin ran and refused. Its own words are not in the error.
         - sign_in_needed           # the AWS profile's own program gave no credentials. Connect runs it again.
+        - aws_no_answer            # AWS did not answer when asked for credentials; nobody refused anything.
         - name_not_resolved        # the address does not resolve from where this process runs.
         - connection_refused       # something answered the address and said no.
         - unclassified             # none of the known shapes. The error is carried in `detail`.
