@@ -32,7 +32,7 @@ for (const hasTouch of [false, true]) {
   test.describe(hasTouch ? 'with a finger' : 'with a mouse, in a narrow window', () => {
     test.use({ hasTouch });
     test(`the name of a namespace has ${hasTouch ? 'its area' : 'no area past its words'}`, async ({ page }) => {
-      await open(page, 'extra-netinspect', 390, 'main [data-phone-list] [data-namespace]');
+      await open(page, 'extra-netinspect', 390, 'main [data-phone-list] [data-namespace]', '[data-list-tab="namespaces"]');
       const all = await areas(page, 'main [data-phone-list] [data-namespace] [data-name] button');
       expect(all.length).toBeGreaterThan(1);
       expect(new Set(all)).toEqual(new Set([hasTouch ? 'absolute' : 'none']));
