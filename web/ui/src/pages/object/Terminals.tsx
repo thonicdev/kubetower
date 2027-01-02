@@ -650,7 +650,7 @@ export function Terminals({
           // `text-xs` tall (`h-lh`), which is exactly what the word gives its
           // neighbors, so the button is their height whichever of them are
           // present - and it follows the type scale rather than a pinned figure.
-          className={`${btn} ${smallTouch} border-line text-muted hover:border-claude hover:bg-panel-2 disabled:hover:border-line disabled:hover:bg-transparent`}
+          className={`${btn} ${smallTouch} border-line text-muted hover:border-claude hover:bg-panel-2`}
         >
           <span data-line-box="" className="flex h-lh items-center">
             <Icon name="claude" />

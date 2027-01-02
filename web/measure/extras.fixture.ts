@@ -940,7 +940,6 @@ export const REDIS_INSTANCE_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   [`${base('redis')}services/shop/cart-redis-master`]: { namespace: 'shop', service: 'cart-redis-master', deployments: [CART] } satisfies ServiceAnswer,
 };
 
-/** One namespace, cut short: pods not read, nothing behind a Service, a Cluster of six, a name as long as they come, and one outside. */
 /** The same, a thousand keys of a scan that is not finished: `partial` beside the `⋯`. */
 export const REDIS_THOUSAND_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   ...REDIS_INSTANCE_ANSWERS,
@@ -956,6 +955,7 @@ export const REDIS_THOUSAND_ANSWERS: Readonly<Record<string, ExtraAnswer>> = {
   },
 };
 
+/** One namespace, cut short: pods not read, nothing behind a Service, a Cluster of six, a name as long as they come, and one outside. */
 const REDIS_ODD: Inventory = {
   scope: 'shop',
   complete: false,

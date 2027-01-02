@@ -300,7 +300,7 @@ export function ExtraSettingsModal({
             // and the form's own guard refuses a second save.
             disabled={!writable && columns.length === 0}
             aria-disabled={saving || undefined}
-            className={btnPrimary}
+            className={`${btnPrimary} ${saving ? '!cursor-wait' : ''}`}
           >
             {saving ? 'Saving…' : 'Save'}
           </button>

@@ -14,6 +14,12 @@ async function openKeys(page: Page, width: number): Promise<void> {
 for (const width of [320, 390, 768, 1024, 1280]) {
   test(`the menu of a thousand keys is whole at ${String(width)}, and exports`, async ({ page }) => {
     await openKeys(page, width);
+    // At the end of its row, whatever stands before it.
+    const end = await page.locator('[data-exports="Export keys"]').evaluate((e) => {
+      const row = e.parentElement!;
+      return row.getBoundingClientRect().right - Number.parseFloat(getComputedStyle(row).paddingRight) - e.getBoundingClientRect().right;
+    });
+    expect(Math.abs(end)).toBeLessThanOrEqual(2);
     await page.getByRole('button', { name: 'Export keys' }).click();
     const menu = page.getByRole('menu', { name: 'Export keys' });
     // What a person can press is what is drawn on top, at each corner.
@@ -126,4 +132,59 @@ test('a disabled item of a menu is read, and is not taken for one that can be pr
   const [can, cannot] = [await read(open), await read(evict)];
   expect(cannot.contrast).toBeGreaterThanOrEqual(4.5);
   expect(cannot.word).not.toBe(can.word);
+});
+
+/** The window of a tile's icon, with no background color picked. */
+async function openIcon(page: Page): Promise<void> {
+  await page.goto('/?scene=names&at=%2F');
+  const tile = page.locator('#rail a[data-cluster]').first();
+  await tile.waitFor();
+  await tile.click({ button: 'right' });
+  await page.getByRole('menuitem', { name: 'Change color and icon' }).click();
+  await page.locator('[data-editor]').getByRole('button', { name: 'Customize icon…' }).click();
+  const icon = page.getByRole('dialog', { name: /^Icon for / });
+  await icon.waitFor();
+  await icon.getByTitle("The style's own colors").first().click();
+}
+
+/** What tells a button that cannot be pressed: its frame, its words, its cursor. */
+async function look(one: Locator): Promise<string[]> {
+  return one.evaluate((e) => {
+    const style = getComputedStyle(e);
+    return [style.borderTopStyle, style.borderTopColor, style.color, style.cursor, style.opacity];
+  });
+}
+
+test('the shell of a pod whose containers wait is drawn disabled, its menu too', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  const [shell, menu] = [page.getByRole('button', { name: 'Shell', exact: true }), page.getByRole('button', { name: 'Shell menu' })];
+  await page.goto('/?scene=console-pods-open&welcome=off');
+  await expect(shell).toBeEnabled();
+  const can = await look(shell);
+  await page.addInitScript(() => {
+    const text = Response.prototype.text;
+    const waiting = async (of: Response): Promise<string> => (await text.call(of)).replaceAll('"state":"running"', '"state":"waiting"');
+    Response.prototype.text = function () { return waiting(this); };
+    Response.prototype.json = async function () { return JSON.parse(await waiting(this)) as unknown; };
+  });
+  await page.reload();
+  await expect(shell).toBeDisabled();
+  const cannot = await look(shell);
+  expect([can[0], cannot[0], cannot[3], cannot[4]]).toEqual(['solid', 'dashed', 'not-allowed', '1']);
+  expect(cannot[1]).not.toBe(can[1]);
+  expect(await look(menu)).toEqual(cannot);
+  // Nor under the pointer.
+  await shell.hover({ force: true });
+  expect(await look(shell)).toEqual(cannot);
+});
+
+test('the choice made in a disabled group is still told from the others', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openIcon(page);
+  const group = page.getByRole('radiogroup', { name: /^Background fill/ });
+  const [chosen, other] = [group.getByRole('radio', { checked: true }), group.getByRole('radio', { checked: false }).first()];
+  await expect(chosen).toBeDisabled();
+  const [one, two] = [await look(chosen), await look(other)];
+  expect([one[0], two[0]]).toEqual(['dashed', 'dashed']);
+  expect(one[1]).not.toBe(two[1]);
 });

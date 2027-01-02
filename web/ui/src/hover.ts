@@ -39,4 +39,4 @@
  * redundant is looking at two different inputs.
  */
 export const watching =
-  'hover:border-accent hover:text-fg disabled:hover:border-line disabled:hover:text-muted';
+  'hover:border-accent hover:text-fg disabled:hover:border-muted/35 disabled:hover:text-muted/90';

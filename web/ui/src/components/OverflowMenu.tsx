@@ -75,7 +75,7 @@ import { MenuScrim } from './MenuScrim';
  *
  * The panel hangs from the trigger's right edge. A trigger at the left of its
  * page would put it past that edge, where the page cuts it: it is moved over by
- * what is missing, as it opens.
+ * what is missing.
  */
 export interface OverflowMenuProps {
   /** The trigger's accessible name. Stable whatever the state, see above. */
@@ -118,14 +118,15 @@ export function OverflowMenu({
   const [over, setOver] = useState(0);
 
   // From where the trigger is and not from where the panel was moved to, so
-  // measuring twice gives the same answer.
+  // measuring twice gives the same answer: at each drawing, as an item may come
+  // after the menu has opened.
   useLayoutEffect(() => {
     if (!open || trigger.current === null || panel.current === null) return;
     const right = trigger.current.getBoundingClientRect().right;
     const [from, to] = seen(trigger.current);
     const width = panel.current.offsetWidth;
     setOver(Math.max(from + ROOM, Math.min(right, to - ROOM) - width) - (right - width));
-  }, [open]);
+  }, [open, children]);
 
   const close = (): void => {
     setOpen(false);

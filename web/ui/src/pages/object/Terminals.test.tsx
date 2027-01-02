@@ -549,11 +549,11 @@ describe('the ways into a terminal on one object', () => {
     // A disabled control that lights under the pointer promises a click it
     // refuses - the same guard the row's other controls carry on their own
     // hover.
-    expect(claude.className).toContain('disabled:hover:bg-transparent');
+    expect(claude.className).toContain('disabled:bg-transparent');
     // Both channels, because the button gained a second one: a disabled control
     // that draws Claude's frame under the pointer promises a click it refuses,
     // and the guard that covered the fill alone would not have said so.
-    expect(claude.className).toContain('disabled:hover:border-line');
+    expect(claude.className).toContain('disabled:border-muted/35');
   });
 
   /**
@@ -1036,8 +1036,8 @@ describe("the terminal row's hovers name what each control is", () => {
     expect(classes).toContain('focus-visible:outline-accent');
     expect(classes).toContain('focus-visible:outline-offset-1');
     // And a disabled Shell - the pod has not answered yet - draws neither.
-    expect(classes).toContain('disabled:hover:border-line');
-    expect(classes).toContain('disabled:hover:text-muted');
+    expect(classes).toContain('disabled:hover:border-muted/35');
+    expect(classes).toContain('disabled:hover:text-muted/90');
   });
 
   it('gives the node shell the same arm, because it watches the same way', async () => {
