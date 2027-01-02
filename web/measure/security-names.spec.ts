@@ -12,7 +12,7 @@ const TABLES = {
 } as const;
 const FONTS = [
   ['its own font', ''],
-  ['a wide font', "* { font-family: 'DejaVu Sans', Verdana, sans-serif !important; }"],
+  ['a wide font', ":root { --font-sans: 'DejaVu Sans', Verdana, sans-serif !important; --font-mono: 'DejaVu Sans Mono', monospace !important; }"],
 ] as const;
 
 /** What a table scrolls by, the cells whose words are cut or leave them, and those on more than one line. */
