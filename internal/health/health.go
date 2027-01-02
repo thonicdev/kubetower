@@ -38,6 +38,7 @@ import (
 	"k8s.io/client-go/discovery"
 
 	"github.com/thonicdev/kubetower/internal/cluster"
+	"github.com/thonicdev/kubetower/internal/ekstoken"
 	"github.com/thonicdev/kubetower/safego"
 	"github.com/thonicdev/kubetower/textutil"
 )
@@ -46,6 +47,8 @@ import (
 const (
 	StateOK      = "ok"      // the API server answered
 	StateSSO     = "sso"     // the SSO session lapsed — the operator renews it
+	StateAWS     = "aws"     // AWS itself did not answer when asked for credentials; asked again at the next read
+	StateSignIn  = "signin"  // the AWS profile's own program gave no credentials; Connect runs it again
 	StateIAM     = "iam"     // assume-role refused — an IAM grant, not our fault
 	StateDNS     = "dns"     // the name does not resolve from here
 	StateRefused = "refused" // something answered the address and said no
@@ -94,6 +97,9 @@ type Cluster struct {
 	// operator runs: `aws sso login --profile p` on an AWS context whose SSO
 	// session lapsed. Empty everywhere else.
 	Command string `json:"command,omitempty"`
+	// SigningIn is whether the AWS profile's own program is running, on
+	// StateSignIn: it ends by itself, and a Connect would start nothing.
+	SigningIn bool `json:"signingIn,omitempty"`
 }
 
 // OK is a convenience for templates, which should not compare strings.
@@ -107,7 +113,7 @@ func (c Cluster) OK() bool { return c.State == StateOK }
 // by installing it or by starting the console where it can be seen, both of
 // which are the operator's and neither of which is a ticket.
 func (c Cluster) Actionable() bool {
-	return c.State == StateSSO || c.State == StateMissing
+	return c.State == StateSSO || c.State == StateSignIn || c.State == StateMissing
 }
 
 // SSO session states.
@@ -526,6 +532,11 @@ func (h *Health) backgroundDue(name string, cached Cluster) bool {
 	h.mu.RUnlock()
 
 	wait := h.ttlFor(cached)
+	if cached.State == StateSignIn {
+		// Asking runs nothing and sends nothing until somebody connects, and then
+		// every cluster of the profile answers.
+		n = 1
+	}
 	for i := 1; i < n && wait < backgroundFailedMax; i++ {
 		wait *= 2
 	}
@@ -688,6 +699,7 @@ func (h *Health) probeAndStore(ctx context.Context, name string, background bool
 	row.CheckedAt = finished
 	row.State, row.Detail, row.Version = got.state, got.detail, got.version
 	row.Command = got.command
+	row.SigningIn = got.signingIn
 	row.Took = finished.Sub(started).Round(time.Millisecond).String()
 
 	// Only worth asking a cluster that answered, and it is the expensive half:
@@ -747,6 +759,8 @@ type probeResult struct {
 	abandoned bool
 	// command renews an SSO session, on StateSSO for an AWS context (ssoCommand).
 	command string
+	// signingIn is Cluster.SigningIn.
+	signingIn bool
 }
 
 func classified(err error) probeResult {
@@ -804,14 +818,14 @@ func (h *Health) probe(ctx context.Context, name string) probeResult {
 		if !errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			return probeResult{abandoned: true}
 		}
-		return h.timedOut()
+		return h.timedOut(client)
 	case <-running.done:
 		a := running.answer
 		// An ask started by an earlier probe ran on that probe's context, so
 		// an error that is its deadline or its cancellation says nothing about
 		// the cluster now: for this probe, it did not answer in time.
 		if joinedAsk && a.err != nil && (errors.Is(a.err, context.DeadlineExceeded) || errors.Is(a.err, context.Canceled)) {
-			return h.timedOut()
+			return h.timedOut(client)
 		}
 		return h.answered(ctx, a, client)
 	}
@@ -874,7 +888,13 @@ type probeAnswer struct {
 }
 
 // timedOut is the row for an ask our own deadline ended.
-func (h *Health) timedOut() probeResult {
+//
+// A program of the AWS profile still running is not the cluster being slow: it
+// may be asking a person.
+func (h *Health) timedOut(client *cluster.Client) probeResult {
+	if client != nil && client.EKS != nil && client.EKS.SigningIn != nil && client.EKS.SigningIn() {
+		return signInOf(client, probeResult{state: StateSignIn, detail: "the profile's credential_process is running", signingIn: true})
+	}
 	return probeResult{state: StateTimeout, detail: "no answer within " + h.timeout.String()}
 }
 
@@ -910,15 +930,24 @@ func (h *Health) answered(ctx context.Context, a probeAnswer, client *cluster.Cl
 		// deadline", which classify reads as `ko`, an unclassified red row,
 		// while Done is still open.
 		if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
-			return h.timedOut()
+			return h.timedOut(client)
 		}
-		result := withIdentity(heard(ctx, classified(a.err), execOf(client)), client)
+		result := signInOf(client, withIdentity(heard(ctx, classified(a.err), execOf(client)), client))
 		if result.state == StateSSO {
 			result.command = ssoCommand(client, execOf(client))
 		}
 		return result
 	}
 	return probeResult{state: StateOK, detail: "the API server answered", version: a.version}
+}
+
+// signInOf names the AWS profile whose program, or AWS, is waited for: every
+// cluster of it waits alike.
+func signInOf(client *cluster.Client, result probeResult) probeResult {
+	if (result.state == StateSignIn || result.state == StateAWS) && client != nil && client.EKS != nil && client.EKS.Profile != "" {
+		result.detail = "AWS profile " + client.EKS.Profile + ": " + strings.TrimPrefix(result.detail, "the profile's ")
+	}
+	return result
 }
 
 // withIdentity adds *as whom* to a failure that is about a credential.
@@ -1041,6 +1070,12 @@ func classify(err error) (state, detail, version string) {
 	denial := Denied(err)
 
 	switch {
+	case strings.Contains(lower, signInNeeded):
+		// Before the arm below: a program that hands out expired credentials is
+		// run again by Connect, and `aws sso login` renews nothing there.
+		_, why, _ := strings.Cut(message, ekstoken.ErrSignInNeeded.Error()+": ")
+		return StateSignIn, textutil.FirstLineN(why, detailLine), ""
+
 	case strings.Contains(lower, "aws credentials have expired and could not be renewed"):
 		// internal/ekstoken's own words. Before the arms below: under a role the
 		// message also holds "AssumeRole", and no IAM grant is missing.
@@ -1090,6 +1125,10 @@ func classify(err error) (state, detail, version string) {
 		// possible. classifysdk_test.go pins the strings and names where each comes
 		// from, so the next reader checks the module rather than trusting the test.
 		return StateSSO, "SSO session expired — sign in again on the host", ""
+
+	case strings.Contains(lower, awsNoAnswer):
+		// Before the arm below, which its words would match: no grant is missing.
+		return StateAWS, "no answer when asked for credentials", ""
 
 	case contains(lower, "assumerole", "accessdenied", "not authorized to perform"):
 		return StateIAM, "assume-role refused — an IAM grant; it fails from the host too", ""
@@ -1366,6 +1405,8 @@ func rank(state string) int {
 	switch state {
 	case StateSSO:
 		return 0
+	case StateSignIn:
+		return 0
 	case StateMissing:
 		// Beside StateSSO rather than down with the unclassified: it is the
 		// operator's, it is one install command, and the row says which binary.
@@ -1378,7 +1419,7 @@ func rank(state string) int {
 		return 3
 	case StateRefused:
 		return 4
-	case StateTimeout:
+	case StateTimeout, StateAWS:
 		return 5
 	case StateDNS:
 		return 6

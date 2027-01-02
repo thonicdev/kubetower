@@ -110,6 +110,8 @@ const (
 	// prose a client must not branch on.
 	CodeCredentialsExpired ReasonCode = "credentials_expired"
 	CodeCredentialsRefused ReasonCode = "credentials_refused"
+	CodeSignInNeeded       ReasonCode = "sign_in_needed"
+	CodeAWSNoAnswer        ReasonCode = "aws_no_answer"
 	CodeNameNotResolved    ReasonCode = "name_not_resolved"
 	CodeConnectionRefused  ReasonCode = "connection_refused"
 	CodeUnclassified       ReasonCode = "unclassified"
