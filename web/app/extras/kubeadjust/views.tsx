@@ -204,7 +204,8 @@ function NamespaceList({ cluster, cards }: { cluster: string; cards: readonly Na
   );
 }
 
-/** One resource of a namespace: requested ÷ used, and what is idle of what is requested. */
+/** One resource of a namespace: requested ÷ used, and what is idle of what is
+ *  requested. Each figure keeps to one line until it is wider than the row. */
 function Asked({ what, ratio, idle, request }: { what: string; ratio: string; idle: string; request: string }): ReactNode {
   return (
     <div data-asked={what} className="flex flex-wrap items-baseline gap-x-2 tabular-nums">
@@ -213,10 +214,10 @@ function Asked({ what, ratio, idle, request }: { what: string; ratio: string; id
         {ratio}
       </span>
       <span className="ml-auto text-right text-muted">
-        <span className="whitespace-nowrap" title={IDLE_TITLE}>
+        <span className="inline-block" title={IDLE_TITLE}>
           <span className="text-fg">{idle === '' ? '—' : idle}</span> idle
         </span>{' '}
-        {request === '' ? null : <span className="whitespace-nowrap">of {request}</span>}
+        {request === '' ? null : <span className="inline-block">of {request}</span>}
       </span>
     </div>
   );
