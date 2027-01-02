@@ -190,7 +190,7 @@ export function SessionInline(): ReactNode {
         title={[data === undefined ? 'Account' : `Signed in as ${data.identity}`, ...(badge.shown ? [badge.title] : [])].join('\n')}
         // An update behind the menu is its dot, described to a screen reader;
         // the trigger's name stays the account. Settings inside carries the "1".
-        {...(badge.shown ? { flagged: true, flaggedText: 'Update available' } : {})}
+        {...(badge.shown ? { flagged: true, flaggedText: badge.word } : {})}
         // The header's other text controls' box - `text-xs`, `py-0.5` - so the
         // name sits on their line, and drawn pressed while its menu is open.
         triggerClassName="flex min-h-6 items-center gap-1 rounded-md px-1.5 py-0.5 text-xs pointer-coarse:min-h-11 text-muted hover:bg-panel-2 hover:text-fg aria-expanded:bg-panel-2 aria-expanded:text-fg"
