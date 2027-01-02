@@ -1,5 +1,5 @@
 import { Fragment, type ReactNode } from 'react';
-import { btnSecondary } from '@kubetower/ui';
+import { BreakableName, btnSecondary } from '@kubetower/ui';
 
 import { PAGE_ROWS, n, type Counts, type Source, type State } from './data';
 
@@ -155,17 +155,19 @@ export function sourceState(s: Source): State | 'partial' {
  */
 export function SourcePills({ sources }: { sources: readonly Source[] }): ReactNode {
   return (
-    <ul aria-label="Sources" className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-full border border-line px-2.5 py-0.5" data-sources="">
+    <ul aria-label="Sources" className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-[1.75rem] border border-line px-2.5 py-0.5" data-sources="">{/* style-allow: round on one line, and clear of the names once they take several */}
       {sources.map((s) => {
         const state = sourceState(s);
         // The signatures are an annotation on pods: none found is no verdict, drawn `—`.
         const word = state === 'read' ? '' : state === 'partial' ? 'partial' : s.kind === 'signatures' && state === 'absent' ? '—' : STATE_WORD[state];
         const title = [`${n(s.reports)} ${s.kind === 'signatures' ? 'pods' : 'reports'}`, s.note].filter((x) => x !== undefined && x !== '').join(' · ');
         return (
-          <li key={s.kind} data-source={s.kind} data-state={state} title={`${STATE_WORD[s.state]}: ${title}`} className="flex items-center gap-1 text-2xs">
-            <span aria-hidden="true" className={`size-1.5 rounded-full ${STATE_DOT[state]}`} />
-            <span className="text-fg">{SOURCE_LABEL[s.kind] ?? s.kind}</span>
-            {word === '' ? null : <span className={STATE_LOOK[state]}>{word}</span>}
+          <li key={s.kind} data-source={s.kind} data-state={state} title={`${STATE_WORD[s.state]}: ${title}`} className="flex min-w-0 items-center gap-1 text-2xs">
+            <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${STATE_DOT[state]}`} />
+            <span className="flex min-w-0 flex-wrap gap-x-1">
+              <span className="wrap-anywhere text-fg"><BreakableName name={SOURCE_LABEL[s.kind] ?? s.kind} /></span>
+              {word === '' ? null : <span className={STATE_LOOK[state]}>{word}</span>}
+            </span>
           </li>
         );
       })}
