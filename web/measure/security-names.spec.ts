@@ -68,7 +68,7 @@ test('at 1280 a container and an image that each fit a line share the table', as
 });
 
 /* Between a phone and 1280 px, the image of a container has the column one line of it asks for, up to the most the cell may take. */
-for (const width of [820, 1024, 1152, 1240]) {
+for (const width of [640, 700, 767, 820, 1024, 1152, 1240]) {
   test(`at ${String(width)} the image of a container keeps its column`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.goto('/?scene=console-extra-security-workload&welcome=off');
@@ -77,21 +77,23 @@ for (const width of [820, 1024, 1152, 1240]) {
       if (style !== '') await page.addStyleTag({ content: style });
       const images = await page.locator('main [data-containers] td:nth-child(2)').evaluateAll((cells) =>
         cells.map((c) => {
+          const narrow = window.innerWidth < 768;
           const line = document.createElement('span');
           line.textContent = c.textContent;
           line.style.cssText = 'position: absolute; white-space: nowrap';
           c.append(line);
           const one = line.getBoundingClientRect().width + 16;
           line.remove();
-          // The most the cell may take: 24rem, and what the other columns leave of the table's frame.
-          const most = Math.min(384, c.closest('table')!.parentElement!.clientWidth - 543);
+          // The most the cell may take: 24rem, and from 768 px what the other columns leave of the table's frame.
+          const most = narrow ? 384 : Math.min(384, c.closest('table')!.parentElement!.clientWidth - 543);
           return { text: c.textContent, short: Math.max(0, Math.round(Math.min(one, most) - c.getBoundingClientRect().width)) };
         }),
       );
       expect(images.length).toBeGreaterThan(0);
       expect(images.filter((i) => i.short > 1), font).toEqual([]);
       const now = await read(page, '[data-containers]');
-      expect(now.sideways, font).toBe(0);
+      // Under 768 px the frame scrolls, as the set widths alone are wider than it.
+      if (width >= 768) expect(now.sideways, font).toBe(0);
       expect(now.out, font).toEqual([]);
     }
   });

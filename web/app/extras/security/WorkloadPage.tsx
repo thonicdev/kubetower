@@ -162,7 +162,7 @@ function Body({ detail, cluster }: { detail: Detail; cluster: string }): ReactNo
  * most its cell may take (that `max-w`, less the padding). Left to the table, a
  * name that may break anywhere gives its room to the other columns.
  */
-const IMAGE = 'max-xl:block max-xl:w-max max-xl:min-w-full max-xl:max-w-[min(--spacing(92),calc(100cqw_-_--spacing(139.75)))]';
+const IMAGE = 'max-xl:block max-xl:w-max max-xl:min-w-full max-md:max-w-92 md:max-xl:max-w-[min(--spacing(92),calc(100cqw_-_--spacing(139.75)))]';
 
 /** The containers, their images and OS, the scan, and how it is reached. */
 function Head({ detail }: { detail: Detail }): ReactNode {
