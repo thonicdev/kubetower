@@ -64,7 +64,7 @@ export function useObjectAct(
    *  it is answered and closed, so the dialog and Apply name one object. */
   busy: boolean;
   /** Why the last preview failed, while no dialog is open to say it. */
-  failure: string | null;
+  failure: Error | null;
   /** The plan dialog, or nothing. The caller draws it where it belongs. */
   dialog: ReactNode;
 } {
@@ -77,7 +77,7 @@ export function useObjectAct(
   const [asked, setAsked] = useState('');
   const [outcome, setOutcome] = useState<ActOutcome | undefined>(undefined);
   const [notice, setNotice] = useState<string | undefined>(undefined);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
   /**
    * Which confirmation this is, for the dialog's key. A new preview and a next
    * stage start a new one; the fresh plan a 409 carries does not.
@@ -125,7 +125,7 @@ export function useObjectAct(
       setNotice(undefined);
       setFailure(null);
     },
-    onError: (error: Error) => setFailure(error.message),
+    onError: (error: Error) => setFailure(error),
   });
 
   const commit = useMutation({
@@ -160,7 +160,7 @@ export function useObjectAct(
       onActed?.(result, asked);
     },
     onError: (error: Error) => {
-      setFailure(error.message);
+      setFailure(error);
       // A 409 spent the token and carries the plan as it stands now: the object
       // moved under the confirmation, and what the user reads next has to
       // be that, not the plan they already agreed to. Adopting it is what makes

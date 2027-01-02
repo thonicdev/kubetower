@@ -35,7 +35,7 @@ export function useDebugStart(onOpened?: (opened: boolean) => void, replaces?: s
   start: (on: DebugOn, choice: DebugChoice) => void;
   pending: boolean;
   dialog: ReactNode;
-  failure: string | null;
+  failure: Error | null;
 } {
   const dock = useDockIfPresent();
   // `arrived` is when the plan reached this browser, by its clock: with the
@@ -43,7 +43,7 @@ export function useDebugStart(onOpened?: (opened: boolean) => void, replaces?: s
   const [held, setHeld] = useState<
     { on: DebugOn; choice: DebugChoice; plan: ConfirmationPlan; arrived: number } | undefined
   >(undefined);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
   // Set at the press itself, not at the next render: two presses in one
   // frame would both read a mutation not yet pending.
   const asking = useRef(false);
@@ -60,7 +60,7 @@ export function useDebugStart(onOpened?: (opened: boolean) => void, replaces?: s
       setHeld({ ...asked, plan, arrived: Date.now() });
       setFailure(null);
     },
-    onError: (error: Error) => setFailure(error.message),
+    onError: (error: Error) => setFailure(error),
     onSettled: () => {
       asking.current = false;
     },

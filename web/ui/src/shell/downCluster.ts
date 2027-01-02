@@ -46,6 +46,13 @@ export const DOWN: State = 'unreachable';
  *  a locked menu still explains itself, where a reduced page would not. */
 export const RED: readonly State[] = ['forbidden', 'unreachable'];
 
+/** The reason code of a cluster whose AWS profile runs a program that gave no
+ *  credentials. */
+export const SIGN_IN = 'sign_in_needed';
+
+/** The reason code of a cluster for which AWS did not answer. */
+export const AWS_SILENT = 'aws_no_answer';
+
 /**
  * Whether this cluster's credentials are what every read fails on: its AWS SSO
  * session has lapsed, or its credential plugin ran and refused. Drawn as a down
@@ -60,19 +67,21 @@ export const RED: readonly State[] = ['forbidden', 'unreachable'];
  * what they can and say what failed, as before.
  *
  * **`credentials_refused` always**: the plugin refused before any request was
- * sent, so no API of this cluster can answer either.
+ * sent, so no API of this cluster can answer either. `sign_in_needed` too: the
+ * AWS profile's own program gave no credentials, and only Connect runs it again.
+ * And `aws_no_answer`: with no credentials, nothing is sent to the cluster.
  */
 export function expired(cluster: Cluster | undefined): boolean {
   if (cluster?.state !== 'unreadable') return false;
   const code = cluster.reason?.code;
-  if (code === 'credentials_refused') return true;
+  if (code === 'credentials_refused' || code === SIGN_IN || code === AWS_SILENT) return true;
   return code === 'credentials_expired' && (cluster.remedy?.command ?? '') !== '';
 }
 
 /** The reason codes a read carries when it failed at the credential step
  *  (`internal/web`'s `classifyRead`): a sign that the cluster's verdict may be
  *  older than its session (`clusters/credentialWatch.ts`). */
-export const CREDENTIAL_CODES: readonly string[] = ['credentials_expired', 'credentials_refused'];
+export const CREDENTIAL_CODES: readonly string[] = ['credentials_expired', 'credentials_refused', SIGN_IN, AWS_SILENT];
 
 /** Whether this entry is a down verdict younger than `VERDICT_FRESH_MS` at `now`. */
 export function freshAt(cluster: Cluster, now: number): boolean {

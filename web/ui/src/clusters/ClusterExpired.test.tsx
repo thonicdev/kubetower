@@ -1,4 +1,4 @@
-import { waitFor } from '@testing-library/react';
+import { fireEvent, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { resetKeyboardStack } from '../keyboard/stack';
@@ -291,5 +291,147 @@ describe('a credential plugin that refused', () => {
     expect(panel?.querySelector('h1')?.textContent).toBe('The credentials behind this cluster were refused');
     expect(panel?.textContent).toContain('the credential plugin ran and refused');
     expect(panel?.querySelector('[data-command]')).toBeNull();
+  });
+});
+
+describe('a program of the AWS profile that gave no credentials', () => {
+  it('is one screen with why, and Connect, which answers for the click', { timeout: 40_000 }, async () => {
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const prod = {
+      name: 'prod',
+      label: 'prod',
+      state: 'unreadable',
+      aws: true,
+      reason: { code: 'sign_in_needed', message: 'AWS profile ops: credential_process failed', retryable: false },
+      checkedAt: new Date().toISOString(),
+    };
+    const sent: string[] = [];
+    let signedIn = false;
+    let running = false;
+    let answer = (): void => undefined;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const path = new URL(raw, 'http://console.test').pathname;
+      if (path === '/api/session')
+        return json({ identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' });
+      const now = signedIn
+        ? { name: 'prod', label: 'prod', state: 'ok' }
+        : running
+          ? { ...prod, reason: { code: 'sign_in_needed', message: 'credential_process is running', retryable: true } }
+          : prod;
+      if (path === '/api/clusters') return json({ state: 'ok', items: [now] });
+      if (init?.method !== undefined && init.method !== 'GET') {
+        sent.push(path);
+        if (path.endsWith('/connect')) await new Promise<void>((resolve) => (answer = resolve));
+        return json({ state: 'ok', data: now });
+      }
+      return new Response(JSON.stringify({ status: 404, title: 'Not Found', code: 'not_found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/problem+json' },
+      });
+    });
+    mountApp('/c/prod/pods');
+    await waitFor(() => {
+      expect(document.querySelectorAll('[data-cluster-down="sign-in"]')).toHaveLength(1);
+    });
+    const panel = document.querySelector('[data-cluster-down="sign-in"]');
+    expect(panel?.querySelector('h1')?.textContent).toBe('AWS sign-in needed');
+    expect(panel?.textContent).toContain('AWS profile ops: credential_process failed');
+    expect(panel?.querySelector('[data-command]')).toBeNull();
+    expect([...(panel?.querySelectorAll('button') ?? [])].map((button) => button.textContent)).toEqual(['Connect']);
+
+    fireEvent.click(panel?.querySelector('button') as HTMLButtonElement);
+    // At once, before Connect or any read has answered: the failure is no longer what is happening.
+    const why = () => document.querySelector('[data-sign-in-why]')?.textContent;
+    await waitFor(() => expect(sent.filter((path) => path.endsWith('/connect'))).toHaveLength(1));
+    expect(why()).toBe('AWS profile ops: credential_process is running');
+    // Connect returns before the program has ended: not checked yet.
+    running = true;
+    answer();
+    await waitFor(() => expect(why()).toBe('credential_process is running'));
+    running = false;
+    await waitFor(() => expect(why()).toBe('AWS profile ops: credential_process failed'), { timeout: 8_000 });
+    await waitFor(() => {
+      expect(document.querySelector('[data-still-lapsed]')?.textContent).toContain('Checked at');
+    });
+    expect(sent.filter((path) => path.endsWith('/connect'))).toHaveLength(1);
+
+    // The program runs, started from here or from another cluster: nothing to
+    // press until it ends.
+    const button = () => document.querySelector<HTMLButtonElement>('[data-cluster-down] button');
+    running = true;
+    await waitFor(() => expect([button()?.disabled, button()?.textContent]).toEqual([true, 'Connecting…']), { timeout: 8_000 });
+    expect(document.querySelector('[data-cluster-down]')?.textContent).toContain('is running');
+    running = false;
+    await waitFor(() => expect([button()?.disabled, button()?.textContent]).toEqual([false, 'Connect']), { timeout: 8_000 });
+    expect(sent.filter((path) => path.endsWith('/connect'))).toHaveLength(1);
+
+    // A page nobody sees does not look.
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const probes = () => sent.filter((path) => path.endsWith('/probe')).length;
+    const before = probes();
+    await new Promise((resolve) => setTimeout(resolve, 6_000));
+    expect(probes()).toBe(before);
+    hidden.mockRestore();
+
+    // Signed in since, by the program or from another cluster: the page follows.
+    signedIn = true;
+    await waitFor(
+      () => {
+        expect(document.querySelector('[data-cluster-down]')).toBeNull();
+      },
+      { timeout: 8_000 },
+    );
+  });
+
+  it('is not asked for when AWS itself did not answer', { timeout: 20_000 }, async () => {
+    const json = (body: unknown) =>
+      new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    const message = 'AWS profile ops: no answer when asked for credentials';
+    const prod = {
+      name: 'prod',
+      label: 'prod',
+      state: 'unreadable',
+      aws: true,
+      reason: { code: 'aws_no_answer', message, retryable: true },
+      checkedAt: new Date().toISOString(),
+    };
+    let connects = 0;
+    let looks = 0;
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+      const path = new URL(raw, 'http://console.test').pathname;
+      if (path === '/api/session')
+        return json({ identity: 'alice', idleExpiresAt: '2999-01-01T00:00:00Z', absoluteExpiresAt: '2999-01-01T00:00:00Z' });
+      if (path === '/api/clusters') return json({ state: 'ok', items: [prod] });
+      if (init?.method === 'POST') {
+        if (path.endsWith('/connect')) {
+          connects += 1;
+          await new Promise((resolve) => setTimeout(resolve, 300));
+        } else looks += 1;
+        return json({ state: 'ok', data: prod });
+      }
+      return new Response(JSON.stringify({ status: 404, title: 'Not Found', code: 'not_found' }), {
+        status: 404,
+        headers: { 'Content-Type': 'application/problem+json' },
+      });
+    });
+    mountApp('/c/prod/pods');
+    await waitFor(() => expect(document.querySelectorAll('[data-cluster-down="aws"]')).toHaveLength(1));
+    const panel = document.querySelector('[data-cluster-down="aws"]');
+    expect(panel?.querySelector('h1')?.textContent).toBe('AWS did not answer');
+    expect(document.body.textContent).not.toContain('sign-in needed');
+    const button = panel?.querySelector('button') as HTMLButtonElement;
+    expect([button.disabled, button.textContent]).toEqual([false, 'Connect']);
+    // The page looks on its own, and says it looked only to who pressed.
+    await waitFor(() => expect(looks).toBeGreaterThan(1), { timeout: 12_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(document.querySelector('[data-still-lapsed]')).toBeNull();
+    fireEvent.click(button);
+    await waitFor(() => expect(connects).toBe(1));
+    // No program is said to run: none was asked for.
+    expect(document.querySelector('[data-sign-in-why]')?.textContent).toBe(message);
+    await waitFor(() => expect(document.querySelector('[data-still-lapsed]')?.textContent).toContain('Checked at'));
   });
 });

@@ -228,7 +228,7 @@ func TestAResizeTheClusterRefusesInItsDryRunIsNotSent(t *testing.T) {
 	req := lowerMemory("deployments", "api")
 	req.Precondition, req.PreconditionUID = "4", "uid-api"
 	_, err := h.runner.Resize(context.Background(), req)
-	if out := refusal(t, err); out.Kind != edit.RefusedByAPI || !strings.Contains(out.Reason, "minimum memory") {
+	if out := refusal(t, err); out.Kind != edit.RefusedByPolicy || !strings.Contains(out.Reason, "minimum memory") {
 		t.Fatalf("got %v: %s", out.Kind, out.Reason)
 	}
 	for _, w := range h.writes() {
