@@ -310,6 +310,8 @@ describe("the page of one of the menu's headings", () => {
     const page = await open(cluster({ kinds: { deployments: kind(20) }, trouble: { state: 'ok', items } }));
     expect(page.querySelectorAll('tbody tr')).toHaveLength(10);
     expect([...page.querySelectorAll('th')].at(-1)?.textContent).toBe('Since');
+    // A dash in each row, or the cells would be one column to the left.
+    expect([...page.querySelectorAll('tbody tr')].map((row) => row.lastElementChild?.textContent)).toEqual(items.slice(0, 10).map(() => '—'));
   });
 
   it('leaves out the kinds the menu leaves out', async () => {

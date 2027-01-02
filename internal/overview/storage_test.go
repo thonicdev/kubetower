@@ -322,3 +322,33 @@ func TestAClaimIsNotAccusedOnWhatCouldNotBeRead(t *testing.T) {
 		t.Errorf("nothing may be read: partial %v, rows %v", got.Partial, details(got))
 	}
 }
+
+// A list of pods that fails is not a list where nobody waits.
+func TestAClaimLeftOutForPodsThatFailedIsSaid(t *testing.T) {
+	held := storage()
+	held.failing = "pods"
+	got := pageFrom(t, StorageGroup, storageKinds, held, anyone)
+	want := without(storageTrouble, "PersistentVolumeClaim shop/awaited", "PersistentVolumeClaim shop/batch-data")
+	if rows := details(got); !reflect.DeepEqual(rows, want) || !got.Partial {
+		t.Errorf("%v, partial %v; want %v, and that there may be more", rows, got.Partial, want)
+	}
+	if tile := tileOf(t, got, claimsSlug); tile.Unread != "pods not read" {
+		t.Errorf("the claims say %q; want that the pods were not read", tile.Unread)
+	}
+}
+
+// An event of the newer API has no last time, only the one it was made at.
+func TestTheReasonOfAClaimIsItsNewestWarning(t *testing.T) {
+	made := func(reason string, ago time.Duration) corev1.Event {
+		out := *warned("shop", "failing", reason, 0)
+		out.LastTimestamp, out.EventTime = metav1.Time{}, metav1.NewMicroTime(time.Now().Add(-ago))
+		return out
+	}
+	last := *warned("shop", "failing", "Between", time.Hour)
+	newest, oldest := made("Newest", time.Minute), made("Oldest", 2*time.Hour)
+	for _, events := range [][]corev1.Event{{newest, last, oldest}, {oldest, last, newest}, {last, newest, oldest}} {
+		if got := claimReasons(events)[claimKey{"shop", "failing"}]; got != "Newest" {
+			t.Errorf("%q; want the newest, whatever their order", got)
+		}
+	}
+}

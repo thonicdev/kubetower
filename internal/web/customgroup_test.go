@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/api"
@@ -87,6 +88,10 @@ func TestTheCustomResourcesPageHasTheMenusGroupsAndListsTheDefinitionsOnce(t *te
 			t.Errorf("%s: %s; want %s", group, got, want)
 		}
 	}
+	// Its names are accepted: it is not served, and that is no conflict of names.
+	if got := groupJSON(t, page, "example.com"); !strings.Contains(got, `"count":1,"word":"not established","tone":"bad"`) || strings.Contains(got, "conflict") {
+		t.Errorf("example.com: %s; want the one not established, in red", got)
+	}
 	rows := troubleOf(t, page)
 	if len(rows) != 4 || rows["gadgets.example.com"] != "Established: Installing" || rows["scaledjobs.keda.sh"] != "NamesAccepted: ShortNamesConflict" || rows["kafkarebalances.kafka.strimzi.io"] != "NamesAccepted: KindConflict" || rows["widgets.example.com"] != "Deleting" {
 		t.Errorf("rows: %v", rows)
@@ -133,5 +138,33 @@ func TestTheStateOfADefinitionIsNotToldToWhoMayNotListThem(t *testing.T) {
 				t.Errorf("%s: %s", slug, got)
 			}
 		}
+	}
+}
+
+// In the cluster, the menu leaves out a kind the console may list nowhere: so do
+// these pages.
+func TestTheCustomResourcesPagesLeaveOutTheKindsTheConsoleMayNotList(t *testing.T) {
+	s := projectServer(t, customServer(nil))
+	s.inCluster = true
+	s.gate = (&accesstest.Reviews{Answer: func(q accesstest.Question) (bool, error) {
+		return q.Attributes.Resource != "kafkarebalances" && q.Attributes.Resource != "issuers", nil
+	}}).Gate()
+	now := time.Now()
+	s.namespaces.held["prod"] = namespaceHold{names: []string{"default"}, at: now, readAt: now}
+	page, fail := apiReads{s: s}.GroupPage(context.Background(), "prod", navKey(customNavLabel), nil)
+	if fail != nil {
+		t.Fatalf("GroupPage: %+v", fail)
+	}
+	if _, drawn := page.Kinds["kafka.strimzi.io"]; drawn || len(page.Kinds) != 4 {
+		t.Errorf("%d groups, kafka.strimzi.io among them: %v; its only kind may not be listed", len(page.Kinds), drawn)
+	}
+	if got := groupJSON(t, page, "cert-manager.io"); !strings.Contains(got, `"total":1`) {
+		t.Errorf("cert-manager.io: %s; want the one kind of two", got)
+	}
+	if rows := troubleOf(t, page); rows["kafkarebalances.kafka.strimzi.io"] != "" {
+		t.Errorf("rows: %v; a definition of a kind that is left out is not said", rows)
+	}
+	if _, fail := (apiReads{s: s}).GroupPage(context.Background(), "prod", "kafka.strimzi.io", nil); fail == nil || fail.State != api.StateAbsent {
+		t.Errorf("the page of its group: %+v; want absent", fail)
 	}
 }

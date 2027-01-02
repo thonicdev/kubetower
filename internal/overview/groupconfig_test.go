@@ -34,6 +34,8 @@ import (
 // remembers the ones it was asked for whole rather than as metadata.
 type apiLists struct {
 	held map[string][]metav1.Object
+	// failing is the kind whose list the server does not answer.
+	failing string
 
 	mu    sync.Mutex
 	asked map[string]bool
@@ -52,6 +54,10 @@ func (f *apiLists) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	f.paths = append(f.paths, r.URL.Path)
 	f.whole[kind] = f.whole[kind] || !metadata
 	f.mu.Unlock()
+	if kind == f.failing {
+		http.Error(w, "no", http.StatusInternalServerError)
+		return
+	}
 	items := []any{}
 	for _, object := range f.held[kind] {
 		if one && object.GetNamespace() != in {

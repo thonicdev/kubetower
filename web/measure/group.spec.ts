@@ -90,6 +90,38 @@ test('a name with no place to break stays out of the figure beside it', async ({
   expect(past).toBeLessThanOrEqual(0);
 });
 
+test('a kind whose name has no room beside its figure goes on a line of its own, word by word', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 900 });
+  await page.addInitScript(() => {
+    localStorage.setItem('kubetower.menu.mode', 'hidden');
+  });
+  await page.goto('/?scene=group-configuration');
+  const name = page.locator('[data-kind-tile="horizontalpodautoscalers"] a');
+  await name.waitFor();
+  const lines = await name.evaluate((one) => {
+    const figure = one.nextElementSibling;
+    if (figure !== null) figure.textContent = '≥ 12,345';
+    const out: string[] = [];
+    let top = Number.NEGATIVE_INFINITY;
+    const walk = document.createTreeWalker(one, NodeFilter.SHOW_TEXT);
+    for (let node = walk.nextNode(); node !== null; node = walk.nextNode()) {
+      for (const [i, letter] of [...(node.nodeValue ?? '')].entries()) {
+        const range = document.createRange();
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const at = range.getBoundingClientRect().top;
+        if (at > top + 1) out.push('');
+        top = Math.max(top, at);
+        out.push(`${out.pop() ?? ''}${letter}`);
+      }
+    }
+    return out;
+  });
+  expect(lines.length).toBeGreaterThan(1);
+  expect(lines.join('')).toBe('HorizontalPodAutoscalers');
+  expect(lines.filter((line) => !/^[A-Z]/.test(line))).toEqual([]);
+});
+
 /** The menu's headings: the name opens the page, the chevron folds, and both can
  *  be touched on a phone. */
 test('a heading with a page has two controls, each a finger wide', async ({ browser }) => {
