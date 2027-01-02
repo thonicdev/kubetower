@@ -546,21 +546,24 @@ describe('a confirmation about one object says it once', () => {
     expect(box.textContent).not.toContain('1 object');
   });
 
-  it('draws a refused row of a selection in the refusal tone, with its reason', () => {
+  it('says who refused a row of a selection, with the reason under it in the muted tone', () => {
     const box = draw(
       podRestart({
         targets: [
           { kind: 'pods', namespace: 'team-a', name: 'a-0' },
           { kind: 'pods', namespace: 'team-b', name: 'b-0', refused: true, code: 'verb_denied', note: 'pods is forbidden for you' },
+          { kind: 'pods', namespace: 'team-c', name: 'c-0', refused: true, code: 'not_told_yet' as 'verb_denied', note: 'a rule nobody knows' },
+          { kind: 'pods', namespace: 'shop', name: 'web-0', note: 'evicted by the drain' },
         ],
       }),
     );
 
     const rows = [...box.querySelectorAll('li')];
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.querySelector('.text-bad')).toBeNull();
-    expect(rows[1]?.querySelector('.text-bad')?.textContent).toContain('pods is forbidden for you');
-    expect(rows[1]?.querySelector('[data-tone="warn"]')?.textContent).toBe('Missing right');
+    expect(rows.map((row) => row.querySelector('[data-tone="warn"]')?.textContent)).toEqual([undefined, 'Missing right', 'Refused', undefined]);
+    expect(rows.map((row) => row.querySelector('p.text-muted')?.textContent)).toEqual([undefined, 'pods is forbidden for you', 'a rule nobody knows', undefined]);
+    expect(rows.some((row) => row.querySelector('.text-bad') !== null)).toBe(false);
+    // A note that is no refusal stays on the line of its name.
+    expect(rows[3]?.textContent).toBe('shop/web-0 · evicted by the drain');
   });
 
   it('draws a note-only recap as a sentence rather than inside a frame', () => {

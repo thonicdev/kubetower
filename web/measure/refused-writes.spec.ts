@@ -35,15 +35,37 @@ const SET = {
   ],
 };
 
-/** Answer the act itself, and leave every read and preview to the scene. */
-async function answer(page: Page, status: number, body: object): Promise<void> {
+const target = (name: string, more: object = {}): object => ({ kind: 'pods', namespace: 'shop', name, ...more });
+/** A set before it is confirmed: some of its rows are refused already. */
+const PREVIEW = {
+  token: 'p',
+  expiresAt: '2999-01-01T00:00:00Z',
+  sentence: 'Delete 4 pods.',
+  facts: {
+    verb: 'delete',
+    button: 'Delete 4 pods',
+    count: 4,
+    destructive: true,
+    irreversible: true,
+    targets: [
+      target(LONG),
+      target('api-1', { refused: true, code: 'verb_denied', note: 'User "jane" cannot delete resource "pods" in API group "" in the namespace "shop"' }),
+      target(LONG.replace('x2k9p', 'q7m4d'), { refused: true, code: 'not_told_yet', note: POLICY }),
+      target('api-2', { note: 'owned by nothing' }),
+    ],
+    confirmation: { kind: 'count', expected: '4', label: 'Type 4 to confirm' },
+  },
+};
+
+/** Answer the act itself, or what `at` names, and leave every other read and preview to the scene. */
+async function answer(page: Page, status: number, body: object, at = '/(actions|bulk)$'): Promise<void> {
   await page.evaluate(
     (given) => {
       const real = window.fetch.bind(window);
       window.fetch = (input, init) => {
         const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
         const path = new URL(raw, window.location.href).pathname;
-        if (!/\/(actions|bulk)$/.test(path)) return real(input, init);
+        if (!new RegExp(given.at).test(path)) return real(input, init);
         return Promise.resolve(
           new Response(JSON.stringify(given.body), {
             status: given.status,
@@ -52,7 +74,7 @@ async function answer(page: Page, status: number, body: object): Promise<void> {
         );
       };
     },
-    { status, body },
+    { status, body, at },
   );
 }
 
@@ -125,6 +147,28 @@ for (const width of WIDTHS) {
       if (name === null) throw new Error('a row has no name');
       const level = Math.abs(name.y + name.height / 2 - (badge.y + badge.height / 2));
       if (badge.y < name.y + name.height - 1) expect(level).toBeLessThanOrEqual(2);
+    }
+    expect(await outside(page)).toEqual([]);
+  });
+
+  test(`at ${String(width)}, the preview of a set says who refuses a row, and the sentence under it`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto('/?scene=console-pods-bulk');
+    const box = page.getByRole('checkbox', { name: /^Select [^ ]+\/[^ ]+$/ });
+    await box.first().waitFor();
+    await box.first().press('Space');
+    await answer(page, 200, PREVIEW, '/bulk/preview$');
+    await page.locator('#bulk-bar').getByRole('button', { name: 'Delete' }).press('Enter');
+
+    const rows = page.locator('[role="dialog"] li');
+    await expect(rows).toHaveCount(4);
+    const said = rows.filter({ has: page.locator('[data-tone]') });
+    await expect(said.locator('[data-tone="warn"]')).toHaveText(['Missing right', 'Refused']);
+    for (const one of await said.all()) {
+      const badge = await one.locator('[data-tone]').boundingBox();
+      const sentence = await one.locator('p').boundingBox();
+      if (badge === null || sentence === null) throw new Error('a row is not drawn');
+      expect(sentence.y).toBeGreaterThanOrEqual(badge.y + badge.height - 1);
     }
     expect(await outside(page)).toEqual([]);
   });

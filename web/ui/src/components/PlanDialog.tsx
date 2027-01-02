@@ -438,18 +438,21 @@ export function PlanDialog({
             {(facts.targets ?? []).map((target) => (
               <li
                 key={`${target.namespace ?? ''}/${target.name}`}
-                className="border-b border-line px-2 py-0.5 font-mono last:border-b-0"
+                className="border-b border-line px-2 py-0.5 font-mono wrap-anywhere last:border-b-0"
               >
                 {target.namespace === undefined || target.namespace === ''
                   ? target.name
                   : `${target.namespace}/${target.name}`}
-                {target.refused === true && refusalWord(target.code) !== undefined ? (
-                  <span className="ml-2 inline-flex align-middle font-sans">
-                    <RefusalWord code={target.code} />
-                  </span>
-                ) : null}
-                {target.note === undefined ? null : (
-                  <span className={target.refused === true ? 'text-bad' : 'text-muted'}> · {target.note}</span>
+                {/* A refusal reads as on a row of the outcome: who refused, and the sentence under it. */}
+                {target.refused === true ? (
+                  <>
+                    <span className="ml-2 inline-flex align-middle font-sans">
+                      <RefusalWord code={wordedCode(target.code)} />
+                    </span>
+                    {target.note === undefined ? null : <p className="font-sans text-muted">{target.note}</p>}
+                  </>
+                ) : target.note === undefined ? null : (
+                  <span className="text-muted"> · {target.note}</span>
                 )}
               </li>
             ))}
@@ -648,7 +651,7 @@ function Outcome({
               </span>
               {/* Who refused, where the code says it, and the sentence under it. */}
               <span className={refused(one) ? 'flex' : verdictOf(one).tone} data-verdict={verdictOf(one).word}>
-                {refused(one) ? <RefusalWord code={rowCode(one)} /> : verdictOf(one).word}
+                {refused(one) ? <RefusalWord code={wordedCode(one.reason?.code)} /> : verdictOf(one).word}
               </span>
               {one.message === undefined && one.reason?.message === undefined ? null : (
                 <span className={`min-w-0 wrap-anywhere text-muted ${refused(one) ? 'basis-full' : ''}`}>
@@ -702,13 +705,12 @@ function verdictOf(one: ActResult): { word: string; tone: string } {
     case 'not_probed_yet':
       return { word: 'not sent', tone: 'text-muted' };
     default:
-      return { word: refusalWord(rowCode(one)) ?? 'Refused', tone: 'text-bad' };
+      return { word: refusalWord(wordedCode(one.reason?.code)) ?? 'Refused', tone: 'text-bad' };
   }
 }
 
-/** The code a failed row's word is read from. */
-function rowCode(one: ActResult): string {
-  const code = one.reason?.code;
+/** The code a refused row's word is read from: one that has no word is a refusal all the same. */
+function wordedCode(code: string | undefined): string {
   return code === undefined || refusalWord(code) === undefined ? 'write_refused' : code;
 }
 
