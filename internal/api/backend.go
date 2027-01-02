@@ -91,6 +91,16 @@ var (
 	ErrMCPStaysOff = errors.New("the MCP server stays off")
 )
 
+// ClusterRefusal is a write the cluster refused for another reason than the
+// person's rights, or failed on: Code says which, and decides the status.
+// Sentence is the cluster's own and the whole of the problem's detail.
+type ClusterRefusal struct {
+	Code     ProblemCode
+	Sentence string
+}
+
+func (r *ClusterRefusal) Error() string { return r.Sentence }
+
 // Deps is everything the router is given. Every field may be nil, and a nil
 // field is answered honestly rather than by pretending: an enveloped read says
 // `absent`, and anything else says so with a problem object. Nil happens in

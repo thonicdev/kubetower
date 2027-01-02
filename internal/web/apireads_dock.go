@@ -10,6 +10,7 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/edit"
 	"github.com/thonicdev/kubetower/internal/forward"
 	"github.com/thonicdev/kubetower/internal/logs"
 )
@@ -333,6 +334,11 @@ func forwardRefusal(err error) error {
 		// it has its own response.
 		return fmt.Errorf("%w: %s", api.ErrLimitReached, firstLine(err.Error()))
 	case http.StatusForbidden:
+		// A missing right only in the authorizer's own words, whether or not the
+		// upgrade kept the answer's type.
+		if edit.ClusterKind(err) != edit.RefusedByRight && !strings.Contains(err.Error(), `" cannot create resource "pods/portforward"`) {
+			return &api.ClusterRefusal{Code: api.ProblemWriteRefused, Sentence: firstLine(err.Error())}
+		}
 		return fmt.Errorf("%w: %s", api.ErrRefused, firstLine(err.Error()))
 	}
 	return errors.New(firstLine(err.Error()))

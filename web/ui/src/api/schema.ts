@@ -2398,7 +2398,7 @@ export interface components {
          * @description Stable and branchable. `Reason.message` is display text and may be reworded in any release; a client that branches on the message is branching on prose.
          * @enum {string}
          */
-        ReasonCode: "empty_scope" | "read_denied" | "undecodable" | "not_installed" | "no_such_kind" | "no_such_object" | "cluster_unreachable" | "cluster_disconnected" | "timeout" | "verb_denied" | "not_supported_here" | "not_probed_yet" | "stale_reading" | "truncated" | "container_not_started" | "access_unreviewable" | "rbac_not_in_profile" | "credentials_expired" | "credentials_refused" | "name_not_resolved" | "connection_refused" | "unclassified" | "no_shell" | "pod_security" | "admission_denied" | "no_session" | "no_kubeconfig";
+        ReasonCode: "empty_scope" | "read_denied" | "undecodable" | "not_installed" | "no_such_kind" | "no_such_object" | "cluster_unreachable" | "cluster_disconnected" | "timeout" | "verb_denied" | "not_supported_here" | "not_probed_yet" | "stale_reading" | "truncated" | "container_not_started" | "access_unreviewable" | "rbac_not_in_profile" | "credentials_expired" | "credentials_refused" | "name_not_resolved" | "connection_refused" | "unclassified" | "no_shell" | "pod_security" | "admission_denied" | "quota_exceeded" | "disruption_budget" | "cluster_error" | "write_refused" | "no_session" | "no_kubeconfig";
         /** @description What was asked. Without it, "unreachable" does not say unreachable for what. */
         Scope: {
             cluster?: string;
@@ -2462,6 +2462,7 @@ export interface components {
          *     `session_store_unreachable` is a **503 the guard answers before any operation**, on any address: the store the console keeps its single sign-on sessions and its confirmation plans in - shared by every replica where there are several - did not answer, so the request's session could not be read. It is not `session_expired`, and the difference is the instruction: signing in again needs the same store. It also answers a preview or a confirmation whose plan could not be kept or read.
          *     `rbac_denied` on a preview or an act is also the **access review** answering no: before any write, the console asks the cluster whether the signed-in person may make it (a SubjectAccessReview naming them; the console's own credentials for the shared password account and on the desktop) and sends nothing when the answer is no. `access_unreviewable` is a **503** for the case where that question could not be asked - the write was not attempted, and nobody said no - and, titled "Audit record could not be written", for a write not made because its audit record could not be written first.
          *     `rbac_not_in_profile` is a **403** on a preview or an act that would change RBAC (roles, cluster roles and their bindings, group `rbac.authorization.k8s.io`) under the server profile: this version does not make such a change whoever asks, because the console does not yet review the `bind` and `escalate` verbs. It is refused before any review and before anything is sent; it is never `rbac_denied`, since nobody's rights said no and no RoleBinding changes the answer. The desktop profiles are unchanged.
+         *     Five more **403**s are a preview or an act the cluster refused for another reason than a right, each told from the API server's own answer and never `rbac_denied`: `quota_exceeded` is a ResourceQuota, `admission_denied` an admission webhook, a ValidatingAdmissionPolicy or a LimitRange, `pod_security` the namespace's Pod Security level, `disruption_budget` a PodDisruptionBudget protecting the pod, and `write_refused` any other reason. `cluster_error` is a **502**: the API server failed, or was too busy to answer; nobody said no, and a write may have been made before it failed. With each, `detail` carries the cluster's own sentence.
          *     Two more answers about a write that is neither a refusal nor done, each with its own code so that a client branches on `code` and never on the title. `not_sent` is a **503**: the write never left the console - its time ran out before it was handed to the client, the console's rate limit for the cluster held it, or no connection to the API server was made - so nothing reached the cluster and running it again is safe. `not_answered` is a **504**: the write left and no answer came back - the deadline cut it, or the connection ended after it was written - or the API server answered that it timed out, so it may still happen; either way whether it happened is not known, and a client must not run it again on its own.
          *     `not_saved` is a **500** on a write to the console's own preferences: the change took effect and could not be written down, so it is in effect now and gone at the next start. It is never `invalid_request`, which says nothing happened.
          */
@@ -2480,7 +2481,7 @@ export interface components {
              * @description Stable and branchable, as ReasonCode is for states.
              * @enum {string}
              */
-            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "mcp_off" | "mcp_read_only";
+            code: "session_expired" | "not_authenticated" | "origin_rejected" | "read_only" | "not_available_in_this_profile" | "rbac_denied" | "not_found" | "invalid_request" | "invalid_selector" | "plan_expired" | "plan_changed" | "conflict" | "limit_reached" | "rate_limited" | "internal" | "session_store_unreachable" | "access_unreviewable" | "not_sent" | "not_answered" | "not_saved" | "rbac_not_in_profile" | "quota_exceeded" | "admission_denied" | "pod_security" | "disruption_budget" | "write_refused" | "cluster_error" | "mcp_off" | "mcp_read_only";
             scope?: components["schemas"]["Scope"];
             /** @description On a `plan_changed` 409 only: the plan as it stands **now**, re-derived from the same request, so the operator reads what changed and confirms that rather than being handed a spent token and a sentence. */
             plan?: components["schemas"]["ConfirmationPlan"];
@@ -5187,6 +5188,8 @@ export interface components {
             note?: string;
             /** @description Set on a selection's preview for a target the person may not act on; `note` then carries the refusal's reason. */
             refused?: boolean;
+            /** @description With `refused`: who refused it, as the code of a result's row does. */
+            code?: components["schemas"]["ReasonCode"];
         };
         /** @description How the person is asked to agree. `count` means they type or confirm the number of targets rather than a name - a decision already taken in this product, carried here so that the front end cannot quietly choose an easier gesture. `number` is for a scale, which asks for a replica count: a value the act needs rather than a gesture proving intent. */
         Confirmation: {
@@ -5834,6 +5837,15 @@ export interface components {
         };
         /** @description The console did not make the write, and nobody said no. `code` says why: `access_unreviewable` when it could not ask the cluster whether the person may make it, or could not write the audit record first; `not_sent` when the write never left the console - its time ran out, the console's rate limit for the cluster held it, or no connection to the API server was made. Nothing reached the cluster, so it is safe to make again - unlike the 504 `not_answered`, which may still happen. */
         CouldNotAct: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `cluster_error`: the API server failed, or was too busy to answer. Nobody said no. `detail` is its own sentence. On an act the write may have been made before the failure: look before making it again. A preview changes nothing. */
+        ClusterFailed: {
             headers: {
                 [name: string]: unknown;
             };
@@ -8041,6 +8053,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PlanStale"];
+            502: components["responses"]["ClusterFailed"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
         };
@@ -8078,6 +8091,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LimitReached"];
+            502: components["responses"]["ClusterFailed"];
             503: components["responses"]["CouldNotAct"];
         };
     };
@@ -8145,6 +8159,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LimitReached"];
+            502: components["responses"]["ClusterFailed"];
             503: components["responses"]["CouldNotAct"];
         };
     };
@@ -8181,6 +8196,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PlanStale"];
+            502: components["responses"]["ClusterFailed"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
         };
@@ -8249,6 +8265,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LimitReached"];
+            502: components["responses"]["ClusterFailed"];
             503: components["responses"]["CouldNotAct"];
         };
     };
@@ -8285,6 +8302,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PlanStale"];
+            502: components["responses"]["ClusterFailed"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
         };
@@ -8322,6 +8340,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LimitReached"];
+            502: components["responses"]["ClusterFailed"];
         };
     };
     runAction: {
@@ -8357,6 +8376,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PlanStale"];
+            502: components["responses"]["ClusterFailed"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
         };
@@ -8394,6 +8414,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LimitReached"];
+            502: components["responses"]["ClusterFailed"];
         };
     };
     runBulk: {
@@ -8428,6 +8449,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             409: components["responses"]["PlanStale"];
+            502: components["responses"]["ClusterFailed"];
         };
     };
     previewNodeShell: {
@@ -8462,6 +8484,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             409: components["responses"]["LimitReached"];
+            502: components["responses"]["ClusterFailed"];
         };
     };
     previewDebug: {
@@ -8496,6 +8519,7 @@ export interface operations {
             401: components["responses"]["Unauthenticated"];
             403: components["responses"]["Refused"];
             409: components["responses"]["LimitReached"];
+            502: components["responses"]["ClusterFailed"];
         };
     };
     getPrereq: {
@@ -8558,6 +8582,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["LimitReached"];
+            502: components["responses"]["ClusterFailed"];
             503: components["responses"]["CouldNotAct"];
         };
     };
@@ -8596,6 +8621,7 @@ export interface operations {
             403: components["responses"]["Refused"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["PlanStale"];
+            502: components["responses"]["ClusterFailed"];
             503: components["responses"]["CouldNotAct"];
             504: components["responses"]["NotAnswered"];
         };

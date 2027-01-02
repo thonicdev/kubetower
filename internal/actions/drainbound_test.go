@@ -2,6 +2,7 @@ package actions
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -10,6 +11,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	k8stesting "k8s.io/client-go/testing"
 
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
@@ -143,12 +145,40 @@ func TestABudgetsRefusalInADrainIsStillReportedAsTheBudgets(t *testing.T) {
 		t.Fatalf("drain: %v", err)
 	}
 	ref := result.Plan.Evict[0]
-	if !ref.Failed || !strings.Contains(ref.Outcome, "PodDisruptionBudget refused") ||
+	if !ref.Failed || ref.Refusal != edit.RefusedByBudget || !strings.Contains(ref.Outcome, "violate the pod's disruption budget") ||
 		strings.Contains(ref.Outcome, "did not answer") {
 		t.Errorf("a budget's refusal reads %q", ref.Outcome)
 	}
 	if result.Plan.NotAttempted != 0 || !strings.Contains(result.Message, "1 were refused") {
 		t.Errorf("plan %+v, message %q", result.Plan, result.Message)
+	}
+}
+
+// A pod that went between the plan and its eviction, or a sentence nobody here
+// knows, is no missing right: only the authorizer's own words are.
+func TestADrainSaysAMissingRightOnlyForOne(t *testing.T) {
+	pods := schema.GroupResource{Resource: "pods"}
+	for _, tc := range []struct {
+		name string
+		err  error
+		want edit.RefusalKind
+	}{
+		{"already gone", apierrors.NewNotFound(pods, "a-1"), edit.RefusedByAPI},
+		{"words nobody here knows", apierrors.NewForbidden(pods, "a-1", errors.New("not today")), edit.RefusedByAPI},
+		{"a missing right", apierrors.NewForbidden(pods, "a-1",
+			errors.New(`User "jane" cannot create resource "pods/eviction" in API group "" in the namespace "prod"`)), edit.RefusedByRight},
+	} {
+		h := newHarness(t, nil, node("node-a"), pod("prod", "a-1", ownedBy("ReplicaSet", "a")))
+		h.evictErr = tc.err
+		result, err := h.runner.Run(context.Background(), Request{
+			Target: target("nodes", "", "node-a"), Verb: Drain, Confirm: "node-a", Stage: StageEvict,
+		})
+		if err != nil {
+			t.Fatalf("%s: %v", tc.name, err)
+		}
+		if ref := result.Plan.Evict[0]; !ref.Failed || ref.Refusal != tc.want || !strings.Contains(ref.Outcome, tc.err.Error()) {
+			t.Errorf("%s reads %+v, want kind %v in the cluster's words", tc.name, ref, tc.want)
+		}
 	}
 }
 

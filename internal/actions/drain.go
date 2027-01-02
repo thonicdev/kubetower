@@ -70,6 +70,9 @@ type PodRef struct {
 	NotAttempted bool
 	Unanswered   bool
 	TimedOut     bool
+	// Refusal is who refused this pod's eviction, where somebody did: Failed,
+	// and none of the three above.
+	Refusal edit.RefusalKind
 }
 
 // evictionTimeout bounds one eviction and drainBudget the whole eviction stage.
@@ -288,7 +291,7 @@ func (r *Runner) plan(ctx context.Context, req Request) (DrainPlan, error) {
 		return err
 	})
 	if err != nil {
-		kind := edit.RefusedByAPI
+		kind := edit.ClusterKind(err)
 		if errors.Is(err, access.ErrUnreviewable) {
 			// The review could not be made: its own refusal, a 503 not a 403.
 			kind = edit.RefusedUnreviewable
@@ -507,7 +510,11 @@ func (r *Runner) evictAll(ctx context.Context, req Request, plan *DrainPlan) {
 			}
 		}
 		if err != nil {
+			if _, refused := edit.AsRefusal(err); !refused {
+				err = edit.EvictionRefusal(err)
+			}
 			ref.Outcome = refusalReason(err)
+			ref.Refusal = refusalKind(err)
 			ref.Failed = true
 			plan.Failed++
 			continue
