@@ -141,16 +141,32 @@ export function phoneList({ scene, rows, press, grid, small, without, adds, apar
   const UPRIGHT = [390, 844, 'li'] as const;
   const ASIDE = [844, 390, 'tr'] as const;
   type Way = typeof UPRIGHT | typeof ASIDE;
-  /** Turns the phone each way: each time the row that `held` names is there, once and in sight. The page notes the row being read once it has stood still. */
+  /**
+   * Turns the phone each way: each time the row that `held` names is there, once, and the row being read is in sight. That is
+   * the one that `held` names, unless a row of another list is in sight at the middle of the window. At the top of the page nobody
+   * has read past its head: it stays there, but for the row a turn has brought. The page notes the row once it has stood still.
+   */
   const turned = async (page: Page, ways: readonly Way[], held: (was: string) => Promise<string>, then: (row: Locator) => Promise<void>): Promise<void> => {
     let key = '';
+    let read: { key: string; other: boolean } | undefined;
     for (const [width, height, kind] of ways) {
       await page.waitForTimeout(300);
       key = await held(key);
+      const now = await page.evaluate((at) => {
+        const row = [...document.querySelectorAll('main :is(li, tr)[data-row-key]')].find((e) => e.getBoundingClientRect().bottom >= window.innerHeight / 2);
+        return {
+          focused: document.activeElement?.closest('[data-row-key]') != null,
+          top: [...document.querySelectorAll('*')].every((e) => e.scrollTop === 0),
+          other: row === undefined || row.matches(at) || row.getBoundingClientRect().top >= window.innerHeight ? '' : (row.getAttribute('data-row-key') ?? ''),
+        };
+      }, rows);
+      if (now.focused || (!now.top && now.other === '')) read = { key, other: false };
+      else if (!now.top) read = { key: now.other, other: true };
       await page.setViewportSize({ width, height });
       const row = page.locator(`main ${kind}${rows}[data-row-key=${JSON.stringify(key)}]`);
       await expect(row).toHaveCount(1);
-      await expect(row).toBeInViewport();
+      if (read === undefined) expect(await page.evaluate(() => [...document.querySelectorAll('*')].every((e) => e.scrollTop === 0))).toBe(true);
+      else await expect(page.locator(`main ${kind}${read.other ? `:not(${rows})` : rows}[data-row-key=${JSON.stringify(read.key)}]`)).toBeInViewport();
       await then(row);
     }
   };

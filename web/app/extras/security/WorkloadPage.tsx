@@ -42,7 +42,7 @@ import {
   type WorkloadRef,
 } from './data';
 import { PolicyResults } from './PoliciesView';
-import { Pager, SEV, SevBar, SevChip, SevCounts, SevLine, SourcePills, levelOf, sourceState } from './parts';
+import { PackagePath, Pager, SEV, SevBar, SevChip, SevCounts, SevLine, SourcePills, levelOf, sourceState, widthFor, wraps } from './parts';
 import { SbomTab } from './SbomTab';
 
 /**
@@ -157,11 +157,20 @@ function Body({ detail, cluster }: { detail: Detail; cluster: string }): ReactNo
   );
 }
 
+/**
+ * An image under the width of a computer: as wide as one line of it, up to the
+ * most its cell may take (that `max-w`, less the padding). Left to the table, a
+ * name that may break anywhere gives its room to the other columns.
+ */
+const IMAGE = 'max-xl:block max-xl:w-max max-xl:min-w-full max-md:max-w-92 md:max-xl:max-w-[min(--spacing(92),calc(100cqw_-_--spacing(139.75)))]';
+
 /** The containers, their images and OS, the scan, and how it is reached. */
 function Head({ detail }: { detail: Detail }): ReactNode {
   const listRef = useRef<HTMLDivElement>(null);
   const phone = usePhone(listRef);
   const max = Math.max(0, ...detail.containers.map((c) => total(c.counts)));
+  // The containers and the images share a line: the longer the names of the first, the sooner the second wrap.
+  const whole = Math.min(44, 62 - Math.min(32, Math.max(0, ...detail.containers.map((c) => c.container.length))));
   return (
     <section aria-label="Containers" className="flex min-w-0 flex-col gap-2 rounded-lg border border-line bg-panel px-3.5 py-3">
       <div className="flex flex-wrap items-center gap-2 text-xs" data-exposure="">
@@ -183,7 +192,7 @@ function Head({ detail }: { detail: Detail }): ReactNode {
             <table className={`${TABLE} w-full`} data-containers="">
               <thead>
                 <tr className={HEAD_ROW}>
-                  <th className={`${headCell()} w-32`}>Container</th>
+                  <th className={`${headCell()} ${widthFor(detail.containers.map((c) => c.container), 'w-32')}`}>Container</th>
                   <th className={headCell()}>Image</th>
                   <th className={`${headCell()} w-36`}>OS</th>
                   <th className={`${headCell()} w-40`}>Severity</th>
@@ -196,9 +205,9 @@ function Head({ detail }: { detail: Detail }): ReactNode {
               <tbody>
                 {detail.containers.map((c) => (
                   <tr key={c.container} data-row-key={c.container} className={ROW} data-container={c.container}>
-                    <td className={bodyCell(true)}>{c.container}</td>
-                    <td className={`${bodyCell(true)} max-w-96 truncate text-xs md:max-w-[min(--spacing(96),calc(100cqw_-_--spacing(135.75)))]`} title={c.image}>
-                      {c.image}
+                    <td className={`${bodyCell(true)} ${wraps(c.container)}`}>{c.container}</td>
+                    <td className={`${bodyCell(true)} max-w-96 ${wraps(c.image, whole)} text-xs md:max-w-[min(--spacing(96),calc(100cqw_-_--spacing(135.75)))]`} title={c.image}>
+                      <span className={IMAGE}>{c.image}</span>
                     </td>
                     <td className={`${bodyCell(true)} text-xs`}>
                       <span className="text-muted">{c.os ?? '—'}</span>
@@ -298,6 +307,8 @@ function CveTab({ detail, source }: { detail: Detail; source: Source | undefined
   const filtered = useMemo(() => filterCves(detail.cves, { severity, fixable }), [detail.cves, severity, fixable]);
   const { rows, page, pages } = useMemo(() => pageOf(filtered, at), [filtered, at]);
   if (!readable(source)) return <Unread source={source} />;
+  // A container's name too long for its column takes what the set widths leave before it breaks.
+  const room = (width: string): string => widthFor(rows.map((c) => c.container), width, 28);
   const unscanned = detail.containers.every((c) => c.scanned === undefined);
   return (
     <div className="flex flex-col gap-2">
@@ -357,13 +368,13 @@ function CveTab({ detail, source }: { detail: Detail; source: Source | undefined
               <table className={`${TABLE} w-full`} data-cves="">
                 <thead>
                   <tr className={HEAD_ROW}>
-                    <th className={`${headCell()} w-40`}>ID</th>
-                    <th className={`${headCell()} w-24`}>Severity</th>
+                    <th className={`${headCell()} ${room('w-40')}`}>ID</th>
+                    <th className={`${headCell()} ${room('w-24')}`}>Severity</th>
                     <th className={`${headCell()} w-14 text-right`}>Score</th>
                     <th className={headCell()}>Package</th>
                     <th className={headCell()}>Installed</th>
                     <th className={headCell()}>Fixed</th>
-                    <th className={`${headCell()} w-28`}>Container</th>
+                    <th className={`${headCell()} ${room('w-28')}`}>Container</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -425,16 +436,16 @@ function CveRow({ c }: { c: Cve }): ReactNode {
         <SevChip severity={c.severity} />
       </td>
       <td className={`${bodyCell(true)} text-right text-xs tabular-nums`}>{c.score === undefined ? '—' : c.score.toFixed(1)}</td>
-      <td className={`${bodyCell(true)} max-w-56 truncate text-xs md:max-w-[min(--spacing(56),calc(50cqw_-_--spacing(57.625)))]`} title={c.pkg}>
-        {c.pkg}
+      <td className={`${bodyCell(true)} max-w-56 ${wraps(c.pkg, 28)} text-xs md:max-w-[min(--spacing(56),calc(50cqw_-_--spacing(57.625)))]`} title={c.pkg}>
+        <PackagePath path={c.pkg} whole={28} />
       </td>
-      <td className={`${bodyCell(true)} max-w-40 truncate font-mono text-xs md:max-xl:break-words md:max-xl:whitespace-normal md:max-w-[min(--spacing(40),calc(25cqw_-_--spacing(16.812)))] text-muted`} title={c.installed}>
+      <td className={`${bodyCell(true)} max-w-40 ${wraps(c.installed, 20)} font-mono text-xs md:max-w-[min(--spacing(40),calc(25cqw_-_--spacing(16.812)))] text-muted`} title={c.installed}>
         {c.installed}
       </td>
-      <td className={`${bodyCell(true)} max-w-40 truncate font-mono text-xs md:max-xl:break-words md:max-xl:whitespace-normal md:max-w-[min(--spacing(40),calc(25cqw_-_--spacing(16.812)))] ${c.fixed === '' ? 'text-muted' : 'text-ok'}`} title={c.fixed}>
+      <td className={`${bodyCell(true)} max-w-40 ${wraps(c.fixed, 20)} font-mono text-xs md:max-w-[min(--spacing(40),calc(25cqw_-_--spacing(16.812)))] ${c.fixed === '' ? 'text-muted' : 'text-ok'}`} title={c.fixed}>
         {c.fixed === '' ? '—' : c.fixed}
       </td>
-      <td className={`${bodyCell(true)} truncate text-xs text-muted`}>{c.container}</td>
+      <td className={`${bodyCell(true)} ${wraps(c.container, 28)} text-xs text-muted`}>{c.container}</td>
     </tr>
   );
 }

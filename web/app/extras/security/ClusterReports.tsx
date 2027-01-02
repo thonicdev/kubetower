@@ -4,7 +4,7 @@ import { useSearchParams } from 'react-router';
 import { Failure, HEAD_ROW, ROW, TABLE, bodyCell, focusRing, headCell, PhoneList, PhoneRow, usePhone, Breakable } from '@kubetower/ui';
 
 import { ago, findingsQuery, n, pageOf, total, type Counts, type FindingRow, type Source } from './data';
-import { Pager, SevBar, SevCounts, SevLine, scaleOf, sourceLabel, sourceState, tabLook } from './parts';
+import { Pager, SevBar, SevCounts, SevLine, scaleOf, sourceLabel, sourceState, tabLook, wraps } from './parts';
 
 const severity = (c: Counts) => c.critical + c.high + c.medium + c.low;
 
@@ -180,18 +180,21 @@ function FindingTable({ rows, read }: { rows: readonly FindingRow[]; read: strin
                 {shown.map((r, i) => (
                   <tr key={`${r.source}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} data-row-key={`${r.source}/${r.namespace ?? ''}/${r.kind}/${r.name}/${String(i)}`} className={ROW} data-finding={`${r.source}/${r.kind}/${r.name}`}>
                     <td className={`${bodyCell(true)} text-xs text-muted`}>{sourceLabel(r.source)}</td>
-                    <td className={`${bodyCell(true)} max-w-72 truncate @wide:max-w-96`} title={[r.kind, r.namespace, r.name].filter((x) => x !== undefined && x !== '').join('/')}>
-                      {r.kind === '' ? null : <span className="text-muted">{r.kind}/</span>}
-                      {r.namespace === undefined || r.namespace === '' ? null : <span className="text-muted">{r.namespace}/</span>}
-                      {r.name}
+                    <td className={`${bodyCell(true)} wrap`} title={[r.kind, r.namespace, r.name].filter((x) => x !== undefined && x !== '').join('/')}>
+                      {/* As wide as its text, up to a point: the image beside it gives its room first. */}
+                      <span className="block w-max max-w-68 @wide:max-w-92">
+                        {r.kind === '' ? null : <span className="text-muted">{r.kind}/</span>}
+                        {r.namespace === undefined || r.namespace === '' ? null : <span className="text-muted">{r.namespace}/</span>}
+                        {r.name}
+                      </span>
                       {(r.image === undefined || r.image === '') && r.scanned === undefined ? null : (
-                        <span data-under="" className="block truncate text-2xs text-muted @wide:hidden">
+                        <span data-under="" className="block max-w-68 text-2xs text-muted @wide:hidden">
                           {[r.image, r.scanned === undefined ? undefined : ago(r.scanned, read)].filter((x) => x !== undefined && x !== '').join(' · ')}
                         </span>
                       )}
                     </td>
                     {images ? (
-                      <td className={`${bodyCell(true)} ${ROOM} max-w-72 truncate text-xs`} title={r.image}>
+                      <td className={`${bodyCell(true)} ${ROOM} max-w-72 ${wraps(r.image, 28)} text-xs`} title={r.image}>
                         {r.image ?? ''}
                       </td>
                     ) : null}

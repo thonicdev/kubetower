@@ -3,7 +3,7 @@ import { useMemo, useRef, useState, type ReactNode } from 'react';
 import { Failure, HEAD_ROW, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, FilterBox, PhoneList, PhoneRow, usePhone, Breakable } from '@kubetower/ui';
 
 import { n, pageOf, type WorkloadRef } from './data';
-import { Pager, sourceState } from './parts';
+import { PackagePath, Pager, sourceState, widthFor, wraps } from './parts';
 import { TOP_LICENSES, filterComponents, sbomAbsent, sbomQuery, verdictMark, verdictTitle, type Component, type Sbom, type Signature, type Tally } from './supply';
 
 /**
@@ -104,7 +104,7 @@ function Body({ sbom, signature }: { sbom: Sbom; signature: Signature | null | u
                         <th className={headCell()}>Version</th>
                         <th className={`${headCell()} w-32`}>Type</th>
                         <th className={headCell()}>License</th>
-                        <th className={`${headCell()} w-28`}>Container</th>
+                        <th className={`${headCell()} ${widthFor(rows.map((c) => c.container), 'w-28')}`}>Container</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -183,15 +183,15 @@ function ImageList({ images }: { images: Sbom['images'] }): ReactNode {
 function ComponentRow({ c, rowKey }: { c: Component; rowKey: string }): ReactNode {
   return (
     <tr className={ROW} data-row-key={rowKey} data-component={c.name} title={c.purl}>
-      <td className={`${bodyCell(true)} max-w-72 truncate text-xs md:max-w-[min(--spacing(72),calc(40cqw_-_--spacing(23.7)))]`}>{c.name}</td>
-      <td className={`${bodyCell(true)} max-w-48 truncate font-mono text-xs md:max-w-[min(--spacing(48),calc(25cqw_-_--spacing(12.812)))] text-muted`} title={c.version}>
+      <td className={`${bodyCell(true)} max-w-72 ${wraps(c.name)} text-xs md:max-w-[min(--spacing(72),calc(40cqw_-_--spacing(23.7)))]`}><PackagePath path={c.name} /></td>
+      <td className={`${bodyCell(true)} max-w-48 ${wraps(c.version, 24)} font-mono text-xs md:max-w-[min(--spacing(48),calc(25cqw_-_--spacing(12.812)))] text-muted`} title={c.version}>
         {c.version === '' ? '—' : c.version}
       </td>
       <td className={`${bodyCell(true)} text-xs text-muted`}>{c.type === '' ? '—' : c.type}</td>
-      <td className={`${bodyCell(true)} max-w-64 truncate text-xs md:max-w-[min(--spacing(64),calc(30cqw_-_--spacing(13.775)))]`} title={c.license}>
+      <td className={`${bodyCell(true)} max-w-64 ${wraps(c.license)} text-xs md:max-w-[min(--spacing(64),calc(30cqw_-_--spacing(13.775)))]`} title={c.license}>
         {c.license === '' ? <span className="text-muted">—</span> : c.license}
       </td>
-      <td className={`${bodyCell(true)} truncate text-xs text-muted`}>{c.container}</td>
+      <td className={`${bodyCell(true)} ${wraps(c.container)} text-xs text-muted`}>{c.container}</td>
     </tr>
   );
 }
@@ -220,7 +220,7 @@ function Images({ sbom, signature }: { sbom: Sbom; signature: Signature | null |
             <table className={`${TABLE} w-full`} data-sbom-images="">
               <thead>
                 <tr className={HEAD_ROW}>
-                  <th className={`${headCell()} w-32`}>Container</th>
+                  <th className={`${headCell()} ${widthFor(sbom.images.map((i) => i.container), 'w-32')}`}>Container</th>
                   <th className={headCell()}>Image</th>
                   <th className={headCell()}>Digest</th>
                   <th className={`${headCell()} w-28 text-right`}>Components</th>
@@ -229,8 +229,8 @@ function Images({ sbom, signature }: { sbom: Sbom; signature: Signature | null |
               <tbody>
                 {sbom.images.map((i) => (
                   <tr key={i.container} data-row-key={i.container} className={ROW} data-sbom-image={i.container}>
-                    <td className={bodyCell(true)}>{i.container}</td>
-                    <td className={`${bodyCell(true)} max-w-96 truncate text-xs md:max-w-[min(--spacing(96),calc(50cqw_-_--spacing(41.875)))]`} title={i.image}>
+                    <td className={`${bodyCell(true)} ${wraps(i.container)}`}>{i.container}</td>
+                    <td className={`${bodyCell(true)} max-w-96 ${wraps(i.image, 44)} text-xs md:max-w-[min(--spacing(96),calc(50cqw_-_--spacing(41.875)))]`} title={i.image}>
                       {i.image}
                     </td>
                     <td className={`${bodyCell(true)} max-w-64 truncate font-mono text-xs md:max-w-[min(--spacing(64),calc(50cqw_-_--spacing(57.875)))] text-muted`} title={i.digest}>
