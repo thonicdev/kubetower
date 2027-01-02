@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 
 import type { ActOutcome, DetailAction } from '../../api';
 import { Icon, type IconName } from '../../components/Icon';
+import { WriteRefused } from '../../components/WriteRefused';
 import { btnDanger, btnSecondary } from '../../components/buttons';
 import { smallTouchRow } from '../../components/smallTouch';
 import type { ObjectIdentity } from './address';
@@ -94,9 +95,7 @@ export function Verbs({
       ))}
 
       {act.failure === null ? null : (
-        <span role="alert" className="text-xs text-bad">
-          {act.failure}
-        </span>
+        <WriteRefused error={act.failure} />
       )}
 
       {owned === undefined ? act.dialog : null}

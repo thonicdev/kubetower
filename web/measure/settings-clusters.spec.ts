@@ -24,8 +24,8 @@ async function cut(page: Page): Promise<string[]> {
       if (['auto', 'scroll'].includes(look.overflowY) && el.scrollHeight > el.clientHeight + 1) out.push(`scrolls: ${el.tagName}`);
     }
     // In the list, a row's words end before its gear and its switch.
-    for (const row of card.querySelectorAll('li')) {
-      const [words, ...rest] = [...row.children].map((el) => el.getBoundingClientRect());
+    for (const row of card.querySelectorAll('li > :first-child')) {
+      const [words, ...rest] = [...row.children].filter((el) => !el.classList.contains('sr-only')).map((el) => el.getBoundingClientRect());
       const first = Math.min(...rest.filter((box) => box.width > 0).map((box) => box.left));
       for (const el of row.children[0]?.querySelectorAll('*') ?? []) {
         if (words !== undefined && el.getBoundingClientRect().right > Math.min(first, words.right) + 0.5) out.push(`under the gear: ${el.textContent.slice(0, 40)}`);
@@ -53,6 +53,41 @@ for (const width of [320, 390, 1280]) {
     for (const scene of ['settings-clusters-unread', 'settings-clusters-unread-shared']) {
       await page.goto(`/?scene=${scene}`);
       await page.locator('[data-unread="clusters"]').waitFor();
+      expect(await cut(page), scene).toEqual([]);
+      expect(await sideways(page), scene).toBe(0);
+    }
+  });
+}
+
+/** Under the row of a file that does not read: its path, then the line and the reason, both whole (#1094). */
+for (const width of [320, 390, 820, 1023, 1024, 1280]) {
+  test(`at ${String(width)}, a broken kubeconfig beside a good one says its path and why, whole`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    for (const [scene, file, reason] of [
+      ['settings-kubeconfig', '/home/user/.kube/broken.yaml', 'Line 12: did not find expected key'],
+      [
+        'settings-kubeconfig-broken',
+        '/home/user/projects/infrastructure/environments/production-eu-west-1/generated/kubeconfig-production-eu-west-1-administrators.yaml',
+        'Line 128: mapping values are not allowed in this context',
+      ],
+    ] as const) {
+      await page.goto(`/?scene=${scene}`);
+      await page.locator(`${LIST} [data-context="prod-eu-west"]`).waitFor();
+      const why = page.locator('[data-why-unreadable]');
+      await expect(why).toHaveCount(1);
+      expect(await why.locator('p').allTextContents(), scene).toEqual([file, reason]);
+      const row = await page.locator('[data-unreadable]').boundingBox();
+      // Every letter, by the boxes of the text itself, is inside the card.
+      const letters = await why.evaluate((e) => {
+        const range = document.createRange();
+        range.selectNodeContents(e);
+        const card = e.closest('[data-kubeconfig]')?.getBoundingClientRect();
+        const boxes = [...range.getClientRects()];
+        return { top: Math.min(...boxes.map((b) => b.top)), past: boxes.filter((b) => card === undefined || b.left < card.left || b.right > card.right + 0.5).length };
+      });
+      expect(letters.past, scene).toBe(0);
+      // Under the row of the table, within that of the list.
+      if (width >= 1024 && row !== null) expect(letters.top, scene).toBeGreaterThanOrEqual(row.y + row.height - 1);
       expect(await cut(page), scene).toEqual([]);
       expect(await sideways(page), scene).toBe(0);
     }
