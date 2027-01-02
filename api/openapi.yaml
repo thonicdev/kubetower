@@ -4828,8 +4828,13 @@ components:
         unreadable:
           type: boolean
           description: >-
-            A file that could not be read, as a row with an empty name. The
-            reason is not sent: a parse error may quote the file.
+            A file that could not be read, as a row with an empty name.
+        reason:
+          description: >-
+            Why, on an `unreadable` row and on no other: the line and what was
+            expected there, in words that quote nothing of the file. The
+            parser's own message may quote it, and is not sent here.
+          allOf: [{ $ref: '#/components/schemas/Reason' }]
         shadowed:
           type: boolean
           description: An earlier file declares the same context, so this entry is discarded whole.
