@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { LARGER, twiceAsLarge } from './larger';
 import { phoneList } from './phone-list';
 
 /** What a workload's row does not say in the list: its components, counted on its page; the zeros of `Clean`; what a scan that was not made would count; and a signature there is none of. */
@@ -131,26 +132,21 @@ for (const scene of ['extra-security-large-compliance', 'extra-security-sbom']) 
 
 /* Four counts of five figures take two lines when the text is large, and stay in their row. */
 for (const [view, rows] of [['', '[data-workload-row]'], ['-rbac', '[data-finding]'], ['-workload', '[data-container]']] as const) {
-  test(`the four counts of extra-security-large${view} stay inside their row with the text twice as large`, async ({ page }) => {
+  for (const larger of LARGER)
+  test(`the four counts of extra-security-large${view} stay inside their row with ${larger} twice as large`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 900 });
     await page.goto(`/?scene=console-extra-security-large${view}&welcome=off`);
     const list = page.locator(`main li${rows}`);
     await list.first().waitFor();
     expect(await list.locator('[data-count]').count()).toBeGreaterThanOrEqual(4);
-    // What the browser's own size scales, then the letters, whose sizes are in pixels.
-    for (const property of ['font-size', '--text-xs']) {
-      const out = await list.evaluateAll((all, name) => {
-        const root = document.documentElement;
-        root.style.setProperty(name, `${String(2 * parseFloat(getComputedStyle(root).getPropertyValue(name)))}px`);
-        const past = all.flatMap((li) => {
-          const row = li.getBoundingClientRect();
-          return [...li.querySelectorAll('[data-count]')].filter((c) => c.getBoundingClientRect().left < row.left || c.getBoundingClientRect().right > row.right).map((c) => c.textContent);
-        });
-        root.style.removeProperty(name);
-        return past;
-      }, property);
-      expect(out, property).toEqual([]);
-    }
+    await twiceAsLarge(page, larger);
+    const past = await list.evaluateAll((all) =>
+      all.flatMap((li) => {
+        const row = li.getBoundingClientRect();
+        return [...li.querySelectorAll('[data-count]')].filter((c) => c.getBoundingClientRect().left < row.left || c.getBoundingClientRect().right > row.right).map((c) => c.textContent);
+      }),
+    );
+    expect(past).toEqual([]);
   });
 }
 

@@ -79,9 +79,9 @@ export function FlowsBadge({
       data-flows-short={usable && flows.short !== undefined && flows.short.length > 0 ? '' : undefined}
       title={hint}
       aria-describedby={notes.length > 0 ? described : undefined}
-      className={`inline-flex items-center gap-2 rounded-full border px-2.5 py-0.5 text-xs ${usable && on ? 'border-ok/50 bg-ok/10' : 'border-line'} ${usable ? '' : 'text-muted'} ${focusRing}`}
+      className={`inline-flex max-w-full flex-wrap items-center gap-x-2 rounded-full border px-2.5 py-0.5 text-xs ${usable && on ? 'border-ok/50 bg-ok/10' : 'border-line'} ${usable ? '' : 'text-muted'} ${focusRing}`}
     >
-      <svg viewBox="0 0 24 6" className="h-1.5 w-6" aria-hidden="true">
+      <svg viewBox="0 0 24 6" className="h-1.5 w-6 shrink-0" aria-hidden="true">
         <line x1="0" y1="3" x2="24" y2="3" stroke={usable ? 'var(--color-ok)' : 'var(--color-muted)'} strokeWidth="2" />
       </svg>
       <strong className={`font-semibold ${usable ? 'text-ok' : ''}`}>Observed</strong>
