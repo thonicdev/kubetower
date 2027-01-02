@@ -200,6 +200,20 @@ test.describe('on a phone in the console', () => {
   }
 });
 
+/* The 44px of a run's name are a finger's, on a phone: a mouse, or a wider page, has the name alone. So is the height its cell keeps. */
+for (const [width, hasTouch, area, kept] of [[390, false, 'none', false], [639, true, 'absolute', true], [640, true, 'none', false]] as const) {
+  test.describe(hasTouch ? 'with a finger' : 'with a mouse', () => {
+    test.use({ hasTouch });
+    test(`at ${String(width)}, what is drawn over the name of a run is ${area}`, async ({ page }) => {
+      const day = await pickedDay(page, width, 'payments', 'invoice-export');
+      const drawn = await day.locator('[data-run] a').evaluateAll((all) => all.map((e) => (getComputedStyle(e, '::after').content === 'none' ? 'none' : getComputedStyle(e, '::after').position)));
+      expect(drawn).toEqual([area, area]);
+      const heights = await day.locator('[data-run] td:has(a)').evaluateAll((all) => all.map((e) => getComputedStyle(e).minHeight === '44px'));
+      expect(heights).toEqual([kept, kept]);
+    });
+  });
+}
+
 /* A month's name is on the week of its first day, and starts with it. On the last week drawn it ends with it: the edge is at its right. */
 test.describe('the names of the months', () => {
   const names = (page: Page) =>

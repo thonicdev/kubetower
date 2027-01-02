@@ -2574,6 +2574,16 @@ export const NETINSPECT_ANSWERS: Readonly<Record<string, unknown>> = {
   '/x/production/netinspect/flows?ns=shop': SHOP_FLOWS,
 };
 
+/** A namespace as long as a cluster takes one, with no hyphen to end a line at. */
+export const LONGEST_SPACE = 'storefrontrecommendationenginebackgroundworkercanaryeuwestthree';
+/** The same cluster with that namespace in the menu: chosen, it has the sides and the workloads of `shop`. */
+export const NETINSPECT_LONGEST_ANSWERS: Readonly<Record<string, unknown>> = {
+  ...NETINSPECT_ANSWERS,
+  '/x/production/netinspect/': { ...CLUSTER, choices: [...CLUSTER.namespaces.map((row) => row.name), LONGEST_SPACE] },
+  [`/x/production/netinspect/?ns=${LONGEST_SPACE}`]: JSON.parse(JSON.stringify(SHOP).replaceAll('"shop"', `"${LONGEST_SPACE}"`).replaceAll('shop/', `${LONGEST_SPACE}/`)),
+  [`/x/production/netinspect/flows?ns=${LONGEST_SPACE}`]: JSON.parse(JSON.stringify(SHOP_FLOWS).replaceAll('"shop"', `"${LONGEST_SPACE}"`).replaceAll('shop/', `${LONGEST_SPACE}/`)),
+};
+
 /** Where each scene opens, under `/c/production/`. */
 export const NETINSPECT_AT = {
   cluster: "x/netinspect?from=shop/storefront-7d9f8b6c5d-akxqb&to=payments/gateway-7d9f8b6c5d-akxqb&port=8443",
@@ -2700,6 +2710,12 @@ function manyGraph(cap: number): Overview['graph'] {
   return { scope: 'cluster', nodes: [...kept, others], edges: [...merged.values()], folded: rest.length, edgesTotal: edges.length };
 }
 
+/** Peers of two labels, as the server writes them: no space after the comma. */
+const TWO_LABELS: Readonly<Record<string, Partial<Overview['policies'][number]>>> = {
+  'old-etl': { ingress: ['from pods app=scheduler,tier=batch in this namespace, on 9000/TCP'] },
+  'sso-to-idp': { egress: ['to endpoints app=collector,tier=edge in namespace monitoring, on 3000/TCP'] },
+};
+
 function manyCluster(cap: number): Overview {
   const rows = TENANTS.map((name, i) => {
     const pods = 1 + spread(i, 6);
@@ -2708,6 +2724,7 @@ function manyCluster(cap: number): Overview {
   const pods = CLUSTER.summary.pods + rows.reduce((s, r) => s + r.pods, 0);
   return {
     ...CLUSTER,
+    policies: CLUSTER.policies.map((p) => ({ ...p, ...TWO_LABELS[p.name] })),
     summary: { ...CLUSTER.summary, pods, policies: CLUSTER.summary.policies + rows.reduce((s, r) => s + r.policies, 0) },
     namespaces: [...CLUSTER.namespaces, ...rows],
     namespacesTotal: CLUSTER.namespaces.length + rows.length,

@@ -395,7 +395,7 @@ function Controls({
                 aria-pressed={on}
                 title={choice.available === true ? choice.label : refusal(choice)}
                 onClick={() => onPick(choice.key)}
-                className={`${btnToggle(on)} disabled:border-line disabled:text-muted`}
+                className={btnToggle(on)}
               >
                 {glyph === undefined ? null : <Icon name={glyph} />}
                 {choice.label}
@@ -471,7 +471,7 @@ function WindowButton({
       title={refused === undefined ? undefined : `No Prometheus detected: ${refused}`}
       onClick={onPick}
       {...(refused === undefined ? intent : {})}
-      className={`${btnToggle(on)} disabled:border-line disabled:text-muted`}
+      className={btnToggle(on)}
     >
       {label}
     </button>

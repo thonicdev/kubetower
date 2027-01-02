@@ -478,7 +478,7 @@ export function Terminals({
                         onClick={() => {
                           openExec(one.name, one.image);
                         }}
-                        className={`flex w-full flex-col items-start gap-0.5 rounded-sm px-1 py-1 text-left text-sm hover:bg-panel disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent ${focusRing}`}
+                        className={`flex w-full flex-col items-start gap-0.5 rounded-sm px-1 py-1 text-left text-sm hover:bg-panel disabled:cursor-not-allowed disabled:text-muted disabled:hover:bg-transparent ${focusRing}`}
                       >
                         <span className="max-w-full truncate">{one.name}</span>
                         {/* The image beneath the name, because on a pod with a
@@ -651,7 +651,7 @@ export function Terminals({
           // `text-xs` tall (`h-lh`), which is exactly what the word gives its
           // neighbors, so the button is their height whichever of them are
           // present - and it follows the type scale rather than a pinned figure.
-          className={`${btn} ${smallTouch} border-line text-muted hover:border-claude hover:bg-panel-2 disabled:hover:border-line disabled:hover:bg-transparent`}
+          className={`${btn} ${smallTouch} border-line text-muted hover:border-claude hover:bg-panel-2`}
         >
           <span data-line-box="" className="flex h-lh items-center">
             <Icon name="claude" />

@@ -1,5 +1,5 @@
-import type { ReactNode } from 'react';
-import { btnSecondary } from '@kubetower/ui';
+import { Fragment, type ReactNode } from 'react';
+import { BreakableName, btnSecondary } from '@kubetower/ui';
 
 import { PAGE_ROWS, n, type Counts, type Source, type State } from './data';
 
@@ -155,17 +155,19 @@ export function sourceState(s: Source): State | 'partial' {
  */
 export function SourcePills({ sources }: { sources: readonly Source[] }): ReactNode {
   return (
-    <ul aria-label="Sources" className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-full border border-line px-2.5 py-0.5" data-sources="">
+    <ul aria-label="Sources" className="flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-[1.75rem] border border-line px-2.5 py-0.5" data-sources="">{/* style-allow: round on one line, and clear of the names once they take several */}
       {sources.map((s) => {
         const state = sourceState(s);
         // The signatures are an annotation on pods: none found is no verdict, drawn `—`.
         const word = state === 'read' ? '' : state === 'partial' ? 'partial' : s.kind === 'signatures' && state === 'absent' ? '—' : STATE_WORD[state];
         const title = [`${n(s.reports)} ${s.kind === 'signatures' ? 'pods' : 'reports'}`, s.note].filter((x) => x !== undefined && x !== '').join(' · ');
         return (
-          <li key={s.kind} data-source={s.kind} data-state={state} title={`${STATE_WORD[s.state]}: ${title}`} className="flex items-center gap-1 text-2xs">
-            <span aria-hidden="true" className={`size-1.5 rounded-full ${STATE_DOT[state]}`} />
-            <span className="text-fg">{SOURCE_LABEL[s.kind] ?? s.kind}</span>
-            {word === '' ? null : <span className={STATE_LOOK[state]}>{word}</span>}
+          <li key={s.kind} data-source={s.kind} data-state={state} title={`${STATE_WORD[s.state]}: ${title}`} className="flex min-w-0 items-center gap-1 text-2xs">
+            <span aria-hidden="true" className={`size-1.5 shrink-0 rounded-full ${STATE_DOT[state]}`} />
+            <span className="flex min-w-0 flex-wrap gap-x-1">
+              <span className="wrap-anywhere text-fg"><BreakableName name={SOURCE_LABEL[s.kind] ?? s.kind} /></span>
+              {word === '' ? null : <span className={STATE_LOOK[state]}>{word}</span>}
+            </span>
           </li>
         );
       })}
@@ -193,3 +195,32 @@ export function Pager({ page, pages, count, onPage }: { page: number; pages: num
   );
 }
 
+/** The letters a name may have and still be one line of its column. */
+const ONE_LINE = 32;
+
+/**
+ * The cell of a name: on one line, and over `whole` letters on as many as it
+ * needs in the room its table has. Left to the table, a short name beside a long
+ * one may be the one that breaks, so it is held to its line where the table has
+ * the width of a computer. A cell that has a `max-w` asks for no more than that,
+ * and keeps the columns where they are whatever the name.
+ */
+export function wraps(text: string | undefined, whole = ONE_LINE): string {
+  return text !== undefined && text.length > whole ? 'wrap' : 'break-words max-xl:whitespace-normal';
+}
+
+/** The path of a package: one too long for a line ends it after a `/` rather than in a word. */
+export function PackagePath({ path, whole = ONE_LINE }: { path: string; whole?: number }): ReactNode {
+  if (path.length <= whole) return path;
+  return path.split(/(?<=\/)/).map((piece, i) => (
+    <Fragment key={i}>
+      {i === 0 ? null : <wbr />}
+      {piece}
+    </Fragment>
+  ));
+}
+
+/** The set width of a column of names, or none where one of them needs the room. */
+export function widthFor(names: readonly (string | undefined)[], width: string, whole = ONE_LINE): string {
+  return names.some((x) => (x?.length ?? 0) > whole) ? '' : width;
+}

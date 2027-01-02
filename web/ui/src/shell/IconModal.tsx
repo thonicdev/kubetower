@@ -185,7 +185,7 @@ export function IconModal({
               onClick={() => {
                 if (!pending) onSave(recipe);
               }}
-              className={`${btnPrimary} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`}
+              className={btnPrimary}
             >
               Save
             </button>

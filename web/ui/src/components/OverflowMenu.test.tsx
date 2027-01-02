@@ -167,6 +167,32 @@ describe('the overflow menu', () => {
     expect(document.activeElement).toBe(trigger);
   });
 
+  it('is moved over again when a wider item comes after it has opened', () => {
+    let width = 80;
+    const spies = [
+      vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(() => width),
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(70, 0, 30, 20)),
+    ];
+    try {
+      const menu = (label: string) => (
+        <KeyboardStack>
+          <OverflowMenu label={MORE}>
+            <OverflowMenuItem label={label} onSelect={() => undefined} />
+          </OverflowMenu>
+        </KeyboardStack>
+      );
+      const { rerender } = render(menu('Open'));
+      open();
+      expect(screen.getByRole('menu').style.right).toBe('');
+      width = 200;
+      rerender(menu('Export every key of this round'));
+      // 200px from a button that ends at 100px: 8px are kept at the left edge.
+      expect(screen.getByRole('menu').style.right).toBe('-108px');
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
+  });
+
   it('draws the glyph an item is given before its label, and none where it is given none', () => {
     // The account menu's Settings and Log out carry their
     // glyphs. The log pane's and a list row's items pass none and draw none.

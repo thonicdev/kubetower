@@ -80,15 +80,16 @@ export function NetInspect(): ReactNode {
           </ul>
           <ModeBadge mode={overview?.mode ?? 'rules'} on={!hidden.has('rules')} onToggle={() => toggle('rules')} />
           <FlowsBadge flows={flows.data} pending={flows.isFetching} failed={flows.isError} on={!hidden.has('observed')} onToggle={() => toggle('observed')} />
-          <div className="ml-auto flex flex-wrap items-center gap-2">
+          <div className="ml-auto flex min-w-0 flex-wrap items-center gap-2">
             <FlowUIButtons cluster={cluster} namespace={ask.ns} />
-            <label className="flex items-center gap-1.5 text-xs text-muted">
+            <label className="flex min-w-0 max-w-full flex-wrap items-center gap-1.5 text-xs text-muted">
               <span>Namespace</span>
               <select
                 data-namespace-menu=""
                 value={ask.ns}
+                title={ask.ns === '' ? undefined : ask.ns}
                 onChange={(event) => go({ ns: event.target.value, show: '', offset: '', node: '' })}
-                className={`rounded-md border border-line bg-panel-2 px-2 py-1 text-xs text-fg ${focusRing}`}
+                className={`min-w-0 max-w-full truncate rounded-md border border-line bg-panel-2 px-2 py-1 text-xs text-fg ${focusRing}`}
               >
                 <option value="">All namespaces</option>
                 {choicesOf(overview).map((name) => (
@@ -176,7 +177,7 @@ function Body({
       <Tiles overview={overview} ask={ask} list={list} go={go} />
       <div className="grid grid-cols-1 gap-4 xl:grid-cols-3">
         <section aria-label="Rules" className="flex flex-col gap-2 xl:col-span-2">
-          <h2 className="text-sm font-medium">
+          <h2 className="text-sm font-medium wrap-anywhere">
             {overview.graph.scope === 'cluster' ? 'Namespaces' : overview.namespace}
           </h2>
           {overview.view === undefined ? (

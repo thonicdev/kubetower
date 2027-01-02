@@ -3,6 +3,7 @@ import {
   useContext,
   useEffect,
   useId,
+  useLayoutEffect,
   useRef,
   useState,
   type CSSProperties,
@@ -69,6 +70,12 @@ import { MenuScrim } from './MenuScrim';
  * window's, a pane's height away - at the dock's 120 px minimum, less than four
  * items - so the log pane opens it upward, over the page that is always above
  * the dock.
+ *
+ * ## Whole, wherever the trigger is
+ *
+ * The panel hangs from the trigger's right edge. A trigger at the left of its
+ * page would put it past that edge, where the page cuts it: it is moved over by
+ * what is missing.
  */
 export interface OverflowMenuProps {
   /** The trigger's accessible name. Stable whatever the state, see above. */
@@ -107,6 +114,19 @@ export function OverflowMenu({
   const panelId = useId();
   const flaggedId = useId();
   const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const [over, setOver] = useState(0);
+
+  // From where the trigger is and not from where the panel was moved to, so
+  // measuring twice gives the same answer: at each drawing, as an item may come
+  // after the menu has opened.
+  useLayoutEffect(() => {
+    if (!open || trigger.current === null || panel.current === null) return;
+    const right = trigger.current.getBoundingClientRect().right;
+    const [from, to] = seen(trigger.current);
+    const width = panel.current.offsetWidth;
+    setOver(Math.max(from + ROOM, Math.min(right, to - ROOM) - width) - (right - width));
+  }, [open, children]);
 
   const close = (): void => {
     setOpen(false);
@@ -152,6 +172,8 @@ export function OverflowMenu({
           id={panelId}
           label={label}
           close={close}
+          panelRef={panel}
+          style={over === 0 ? undefined : { right: -over }}
           onDismiss={() => {
             setOpen(false);
           }}
@@ -162,6 +184,21 @@ export function OverflowMenu({
       ) : null}
     </div>
   );
+}
+
+/** What is kept between a menu and the edge of what shows it. */
+const ROOM = 8;
+
+/** The left and the right edge of what shows this element: the window, less
+ *  what each box around it cuts. */
+function seen(element: HTMLElement): [number, number] {
+  let [from, to] = [0, window.innerWidth];
+  for (let box = element.parentElement; box !== null; box = box.parentElement) {
+    if (getComputedStyle(box).overflowX === 'visible') continue;
+    const edge = box.getBoundingClientRect();
+    [from, to] = [Math.max(from, edge.left), Math.min(to, edge.right)];
+  }
+  return [from, to];
 }
 
 /**
@@ -270,7 +307,7 @@ function items(panel: HTMLElement | null): HTMLElement[] {
 // No color here: an item is `text-fg`, or `text-bad` where the server flagged
 // its verb destructive, and two color utilities on one element are settled by
 // the stylesheet's order rather than by which was meant.
-const ITEM = `flex w-full items-center gap-2 rounded-sm px-1.5 py-1 text-left text-xs hover:bg-panel ${focusRingInside}`;
+const ITEM = `flex w-full items-center gap-2 rounded-sm px-1.5 py-1 text-left text-xs ${focusRingInside}`;
 
 /** A toggle behind the `⋯`. The tick is the state drawn; `aria-checked` is the
  *  state said. Its box keeps its width when empty, so the labels stay in line. */
@@ -297,7 +334,7 @@ export function OverflowMenuCheck({
         onChange(!checked);
         close();
       }}
-      className={`${ITEM} text-fg`}
+      className={`${ITEM} text-fg hover:bg-panel`}
     >
       <span aria-hidden="true" className="inline-block w-3 shrink-0">
         {checked ? '✓' : ''}
@@ -314,7 +351,8 @@ export function OverflowMenuCheck({
  * verb (a list row's menu): red from the flag and never
  * from the word, as `destructive.ts` says, and a verb the server refused drawn
  * and refused rather than hidden, its reason as the title - `Verbs.tsx`'s rule.
- * A refused item keeps its place in the arrows' walk, `aria-disabled` and not
+ * A refused item is muted, which still reads, where the others are in full.
+ * It keeps its place in the arrows' walk, `aria-disabled` and not
  * `disabled`, so a reader moving through the menu meets it and hears why it is
  * there.
  *
@@ -360,7 +398,7 @@ export function OverflowMenuItem({
         onSelect();
         close();
       }}
-      className={`${ITEM} ${destructive ? 'text-bad' : 'text-fg'}${disabled ? ' cursor-not-allowed opacity-50' : ''}`}
+      className={`${ITEM} ${disabled ? 'cursor-not-allowed text-muted' : `hover:bg-panel ${destructive ? 'text-bad' : 'text-fg'}`}`}
     >
       {icon === undefined ? <span aria-hidden="true" className="inline-block w-3 shrink-0" /> : <Icon name={icon} />}
       <span>{label}</span>

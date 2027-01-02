@@ -32,7 +32,7 @@ import type { Cell, Grid, Square, StateFilter } from './calendar';
 /** The square, and the legend's swatches: the one size token. */
 export const CELL = 'size-3';
 /** At the last week the step does nothing and keeps the focus, which `disabled` would drop. */
-const step = `${btnSecondary} aria-disabled:cursor-not-allowed aria-disabled:opacity-50 aria-disabled:hover:text-muted`;
+const step = btnSecondary;
 
 /** Between two squares, across and down. */
 export const GAP = 'gap-0.75';

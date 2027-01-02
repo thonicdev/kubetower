@@ -4,7 +4,7 @@ import { Link, useSearchParams } from 'react-router';
 import { WayBack, Failure, HEAD_ROW, PageHeader, Pending, ROW, TABLE, bodyCell, focusRing, headCell, useDebounced, useUrlParameter, FilterBox, PhoneList, PhoneRow, usePhone, Breakable } from '@kubetower/ui';
 
 import { n, pageOf, workloadHref } from './data';
-import { Pager, SEV, SevChip, SourcePills } from './parts';
+import { Pager, SEV, SevChip, SourcePills, widthFor, wraps } from './parts';
 import {
   filterPolicies,
   filterResources,
@@ -411,7 +411,7 @@ function Resources({ rows, total, cluster }: { rows: readonly PolicyResource[]; 
                 <table className={`${TABLE} w-full`} data-resource-table="">
                   <thead>
                     <tr className={HEAD_ROW}>
-                      <th className={`${headCell()} w-28`}>Namespace</th>
+                      <th className={`${headCell()} ${widthFor(shown.map((r) => r.namespace), 'w-28')}`}>Namespace</th>
                       <th className={headCell()}>Resource</th>
                       <th className={`${headCell()} w-40`}>Results</th>
                       <th className={`${headCell()} w-28 text-right`} title="Fail · Error · Warn">
@@ -423,8 +423,8 @@ function Resources({ rows, total, cluster }: { rows: readonly PolicyResource[]; 
                   <tbody>
                     {shown.map((r) => (
                       <tr key={`${r.namespace ?? ''}/${r.kind}/${r.name}`} data-row-key={`${r.namespace ?? ''}/${r.kind}/${r.name}`} className={ROW} data-resource-row={`${r.namespace ?? ''}/${r.kind}/${r.name}`}>
-                        <td className={`${bodyCell(true)} text-muted`}>{r.namespace ?? ''}</td>
-                        <td className={bodyCell(true)}>
+                        <td className={`${bodyCell(true)} ${wraps(r.namespace)} text-muted`}>{r.namespace ?? ''}</td>
+                        <td className={`${bodyCell(true)} ${wraps(`${r.kind}/${r.name}`, 48)}`}>
                           <ResourceName r={r} cluster={cluster} />
                         </td>
                         <td className={bodyCell(true)}>
