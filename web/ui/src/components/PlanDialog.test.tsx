@@ -369,8 +369,8 @@ describe('the outcome, per target', () => {
       {
         target: { kind: 'pods', namespace: 'kube-system', name: 'dns-0' },
         ok: false,
-        message: 'a disruption budget would be violated',
-        reason: { code: 'verb_denied', message: 'a disruption budget would be violated' },
+        message: 'User "jane" cannot delete resource "pods" in API group "" in the namespace "kube-system"',
+        reason: { code: 'verb_denied', message: 'User "jane" cannot delete resource "pods"' },
       },
     ],
   };
@@ -483,8 +483,8 @@ describe('the outcome, per target', () => {
       ],
     };
     const word = draw(podRestart(), odd).querySelector('[data-verdict]');
-    expect(word?.textContent).toBe('refused');
-    expect(word?.className).toContain('text-bad');
+    expect(word?.textContent).toBe('Refused');
+    expect(word?.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('warn');
   });
 
   it('keeps the server’s summary above the rows', () => {
@@ -551,7 +551,7 @@ describe('a confirmation about one object says it once', () => {
       podRestart({
         targets: [
           { kind: 'pods', namespace: 'team-a', name: 'a-0' },
-          { kind: 'pods', namespace: 'team-b', name: 'b-0', refused: true, note: 'pods is forbidden for you' },
+          { kind: 'pods', namespace: 'team-b', name: 'b-0', refused: true, code: 'verb_denied', note: 'pods is forbidden for you' },
         ],
       }),
     );
@@ -560,6 +560,7 @@ describe('a confirmation about one object says it once', () => {
     expect(rows).toHaveLength(2);
     expect(rows[0]?.querySelector('.text-bad')).toBeNull();
     expect(rows[1]?.querySelector('.text-bad')?.textContent).toContain('pods is forbidden for you');
+    expect(rows[1]?.querySelector('[data-tone="warn"]')?.textContent).toBe('Missing right');
   });
 
   it('draws a note-only recap as a sentence rather than inside a frame', () => {

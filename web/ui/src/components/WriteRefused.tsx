@@ -17,6 +17,9 @@ const WORDS: Readonly<Record<string, string>> = {
   rbac_denied: 'Missing right',
   verb_denied: 'Missing right',
   rbac_not_in_profile: 'Not in this profile',
+  write_refused: 'Refused',
+  not_found: 'Refused',
+  conflict: 'Refused',
   cluster_error: 'Cluster error',
 };
 

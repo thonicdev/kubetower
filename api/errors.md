@@ -100,13 +100,16 @@ A write the cluster refuses for another reason than a right is never
 | an admission webhook, a ValidatingAdmissionPolicy or a LimitRange says no | 403 `admission_denied` |
 | the namespace's Pod Security level says no | 403 `pod_security` |
 | a PodDisruptionBudget protects the pod | 403 `disruption_budget` |
-| 5xx or an overload: it failed, and nobody weighed the write | 502 `cluster_error` |
+| any other 403, such as a namespace being deleted | 403 `write_refused` |
+| 5xx or an overload: it failed, and the write may have been made before it did | 502 `cluster_error` |
 
 Kubernetes answers a quota, Pod Security and a policy with the 403 of a missing
 right, so they are told apart by the opening of its sentence, which each of them
-writes itself. A sentence the console does not recognize stays `rbac_denied`. A
-row of an act carries the same codes in `reason.code`, and `verb_denied` for a
-missing right.
+writes itself. `rbac_denied` is the console's own access review saying no, or the
+API server's `User "..." cannot ...`, and nothing else: a sentence the console
+does not recognize is `write_refused`. A row of an act carries the same codes in
+`reason.code`, with `verb_denied` for a missing right, and `write_refused` for an
+object already gone or changed.
 
 ## The envelope is a value wrapper, not a response wrapper
 

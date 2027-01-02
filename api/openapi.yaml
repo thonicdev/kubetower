@@ -2585,6 +2585,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/PlanStale' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
         # The re-checked dry run, or the write itself, never sent: `not_sent`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
         # The write sent and not answered: it may still happen.
@@ -2619,6 +2620,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/LimitReached' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
         # A dry run that did not complete: `not_sent`, never `not_answered`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
 
@@ -2677,6 +2679,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/LimitReached' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
         # A dry run that did not complete: `not_sent`, never `not_answered`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
 
@@ -2704,6 +2707,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/PlanStale' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
         # The re-checked dry run, or the write itself, never sent: `not_sent`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
         # The write sent and not answered: it may still happen.
@@ -2776,6 +2780,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/LimitReached' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
         # A dry run that did not complete: `not_sent`, never `not_answered`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
 
@@ -2803,6 +2808,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/PlanStale' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
         # The re-checked dry run, or the write itself, never sent: `not_sent`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
         # The write sent and not answered: it may still happen.
@@ -2836,6 +2842,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/LimitReached' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
 
   /api/c/{cluster}/actions:
     post:
@@ -2861,6 +2868,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/PlanStale' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
         '503': { $ref: '#/components/responses/CouldNotAct' }
         '504': { $ref: '#/components/responses/NotAnswered' }
 
@@ -2893,6 +2901,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/LimitReached' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
 
   /api/c/{cluster}/bulk:
     post:
@@ -2922,6 +2931,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
         '409': { $ref: '#/components/responses/PlanStale' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
 
   /api/c/{cluster}/nodeshell/preview:
     post:
@@ -2951,6 +2961,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
         '409': { $ref: '#/components/responses/LimitReached' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
 
   /api/c/{cluster}/debug/preview:
     post:
@@ -2983,6 +2994,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthenticated' }
         '403': { $ref: '#/components/responses/Refused' }
         '409': { $ref: '#/components/responses/LimitReached' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
 
   # -------------------------------------------------------------------------
   # Prerequisites. An operator an extra page reads from, installed by the
@@ -3054,6 +3066,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/LimitReached' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
         # A dry run that did not complete: `not_sent`, never `not_answered`.
         '503': { $ref: '#/components/responses/CouldNotAct' }
 
@@ -3089,6 +3102,7 @@ paths:
         '403': { $ref: '#/components/responses/Refused' }
         '404': { $ref: '#/components/responses/NotFound' }
         '409': { $ref: '#/components/responses/PlanStale' }
+        '502': { $ref: '#/components/responses/ClusterFailed' }
         '503': { $ref: '#/components/responses/CouldNotAct' }
         '504': { $ref: '#/components/responses/NotAnswered' }
 
@@ -3984,6 +3998,16 @@ components:
         application/problem+json:
           schema: { $ref: '#/components/schemas/Problem' }
 
+    ClusterFailed:
+      description: >-
+        `cluster_error`: the API server failed, or was too busy to answer.
+        Nobody said no. `detail` is its own sentence. On an act the write may
+        have been made before the failure: look before making it again. A
+        preview changes nothing.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+
     NotAnswered:
       description: >-
         `not_answered`: the write left the console and no answer came back - the
@@ -4157,6 +4181,10 @@ components:
         - quota_exceeded
         - disruption_budget
         - cluster_error
+        # An act's row refused for any other reason: the object is already gone
+        # or changed, its namespace is being deleted, or the cluster's sentence
+        # is one the console does not know. Never `verb_denied`.
+        - write_refused
         # On `GET /api/health`'s AWS SSO check, with `state: empty`: this machine
         # holds no SSO session. Not `not_installed` - a
         # session is not something one installs - and not a failure: nothing was
@@ -4334,16 +4362,16 @@ components:
         rights said no and no RoleBinding changes the answer. The desktop
         profiles are unchanged.
 
-        Four more **403**s are a preview or an act the cluster refused for
+        Five more **403**s are a preview or an act the cluster refused for
         another reason than a right, each told from the API server's own answer
         and never `rbac_denied`: `quota_exceeded` is a ResourceQuota,
         `admission_denied` an admission webhook, a ValidatingAdmissionPolicy or a
         LimitRange, `pod_security` the namespace's Pod Security level,
-        `disruption_budget` a PodDisruptionBudget protecting the pod.
-        `cluster_error` is a **502**: the API server failed, or was too busy to
-        answer, and nobody weighed the write. With each, `detail` is the
-        cluster's own sentence and nothing else. An answer the console does not
-        recognize stays `rbac_denied`, as Kubernetes says Forbidden for both.
+        `disruption_budget` a PodDisruptionBudget protecting the pod, and
+        `write_refused` any other reason. `cluster_error` is a **502**: the API
+        server failed, or was too busy to answer; nobody said no, and a write may
+        have been made before it failed. With each, `detail` carries the
+        cluster's own sentence.
 
         Two more answers about a write that is neither a refusal nor done, each
         with its own code so that a client branches on `code` and never on the
@@ -4415,8 +4443,11 @@ components:
             - admission_denied
             - pod_security
             - disruption_budget
+            # The same for any other reason: a namespace being deleted, a
+            # sentence the console does not know.
+            - write_refused
             # A write the API server failed on, or was too busy to answer: a
-            # 502, and nobody said no.
+            # 502. Nobody said no, and it may have been made before the failure.
             - cluster_error
             # A request of `kubetower mcp` while its switch in Settings is
             # off: a 403, and the switch ends every MCP session at once.
@@ -9724,6 +9755,10 @@ components:
           description: >-
             Set on a selection's preview for a target the person may not act on;
             `note` then carries the refusal's reason.
+        code:
+          $ref: '#/components/schemas/ReasonCode'
+          description: >-
+            With `refused`: who refused it, as the code of a result's row does.
 
     Confirmation:
       type: object

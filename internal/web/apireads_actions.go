@@ -51,9 +51,9 @@ func writeError(err error) error {
 				return fmt.Errorf("%w: %s", sentinel, refusal.Reason)
 			}
 			if refusal.Kind == edit.RefusedByAPI {
-				return fmt.Errorf("%w: %s", api.ErrRefused, refusal.Reason)
+				return &api.ClusterRefusal{Code: api.ProblemWriteRefused, Sentence: refusal.Reason}
 			}
-		case edit.RefusedByAccess:
+		case edit.RefusedByAccess, edit.RefusedByRight:
 			return fmt.Errorf("%w: %s", api.ErrRefused, refusal.Reason)
 		case edit.RefusedUnreviewable:
 			return fmt.Errorf("%w: %s", api.ErrUnreviewable, refusal.Reason)
@@ -73,13 +73,22 @@ func writeError(err error) error {
 	if sentinel := notOfRights(err); sentinel != nil {
 		return fmt.Errorf("%w: %s", sentinel, firstLine(err.Error()))
 	}
-	// The read a write starts with, answered by the API server and not by
-	// internal/edit: its failure is the cluster's, and its 403 a right.
+	// The read a write starts with, answered by the access review or by the API
+	// server and not by internal/edit. The review first: one that could not be
+	// made answers as a 503 and is not the cluster failing.
+	switch {
+	case errors.Is(err, access.ErrUnreviewable):
+		return fmt.Errorf("%w: %s", api.ErrUnreviewable, firstLine(err.Error()))
+	case errors.Is(err, access.ErrUnrecorded):
+		return fmt.Errorf("%w: %s", api.ErrUnrecorded, firstLine(err.Error()))
+	case edit.ClusterKind(err) == edit.RefusedByRight:
+		return fmt.Errorf("%w: %s", api.ErrRefused, firstLine(err.Error()))
+	}
 	if code, ok := problemOfCluster[edit.ClusterKind(err)]; ok {
 		return &api.ClusterRefusal{Code: code, Sentence: firstLine(err.Error())}
 	}
 	if apierrors.IsForbidden(err) {
-		return fmt.Errorf("%w: %s", api.ErrRefused, firstLine(err.Error()))
+		return &api.ClusterRefusal{Code: api.ProblemWriteRefused, Sentence: firstLine(err.Error())}
 	}
 	return fmt.Errorf("%w: %s", api.ErrInvalid, firstLine(err.Error()))
 }
@@ -96,7 +105,10 @@ var problemOfCluster = map[edit.RefusalKind]api.ProblemCode{
 }
 
 // refusedRow is the reason of a row the cluster refused: the same words as the
-// problem codes, and `verb_denied` for a missing right.
+// problem codes, and `verb_denied` for a missing right and nothing else. What
+// has no code of its own - an object already gone or changed, a sentence nobody
+// here knows - is `write_refused`. An act held back because its review or its
+// record could not be made was never sent, as a drain's unsent eviction.
 func refusedRow(kind edit.RefusalKind, message string) api.Reason {
 	code, ok := map[edit.RefusalKind]api.ReasonCode{
 		edit.RefusedByQuota:        api.CodeQuotaExceeded,
@@ -104,9 +116,15 @@ func refusedRow(kind edit.RefusalKind, message string) api.Reason {
 		edit.RefusedByPodSecurity:  api.CodePodSecurity,
 		edit.RefusedByBudget:       api.CodeDisruptionBudget,
 		edit.RefusedByClusterError: api.CodeClusterError,
+		edit.RefusedByAccess:       api.CodeVerbDenied,
+		edit.RefusedByRight:        api.CodeVerbDenied,
+		edit.RefusedNotInProfile:   api.CodeRBACNotInProfile,
 	}[kind]
-	if !ok {
-		code = api.CodeVerbDenied
+	switch {
+	case kind == edit.RefusedUnreviewable, kind == edit.RefusedUnrecorded:
+		return api.Because(api.CodeNotProbedYet, message).Retry(true)
+	case !ok:
+		code = api.CodeWriteRefused
 	}
 	return api.Because(code, message)
 }
@@ -529,11 +547,12 @@ func (a apiActs) PreviewBulk(ctx context.Context, name string, req api.BulkReque
 			if first == nil {
 				first = review.Err
 			}
-			reason := review.Err.Error()
+			reason, kind := review.Err.Error(), edit.ClusterKind(review.Err)
 			if refusal, ok := edit.AsRefusal(review.Err); ok {
-				reason = refusal.Reason
+				reason, kind = refusal.Reason, refusal.Kind
 			}
 			targets[i].Refused = true
+			targets[i].Code = refusedRow(kind, reason).Code
 			targets[i].Note = firstLine(reason)
 		}
 		if allowed == 0 && first != nil {
@@ -652,8 +671,6 @@ func bulkReason(outcome actions.BulkOutcome) api.Reason {
 		return api.Because(api.CodeNotProbedYet, outcome.Message).Retry(true)
 	case edit.RefusedUnanswered:
 		return api.Because(api.CodeTimeout, outcome.Message)
-	case edit.RefusedNotInProfile:
-		return api.Because(api.CodeRBACNotInProfile, outcome.Message)
 	}
 	return refusedRow(outcome.Refusal, outcome.Message)
 }

@@ -129,7 +129,9 @@ const (
 	RefusedImmutable
 	// RefusedConflict is a save built on a version of the object that has moved.
 	RefusedConflict
-	// RefusedByAPI is what the dry run came back with.
+	// RefusedByAPI is the cluster's no for a reason this package has no kind
+	// for: an object already gone, a namespace being deleted, a sentence it
+	// does not know. Never a missing right, which is RefusedByRight.
 	RefusedByAPI
 	// RefusedNoChange is an editor saved without an edit.
 	RefusedNoChange
@@ -176,15 +178,18 @@ const (
 	RefusedByPodSecurity
 	// RefusedByBudget is a PodDisruptionBudget protecting the pod.
 	RefusedByBudget
-	// RefusedByClusterError is the API server failing, or too busy to answer:
-	// nobody weighed the request.
+	// RefusedByClusterError is the API server failing, or too busy to answer.
+	// Nobody said no, and a write may have been made before it failed.
 	RefusedByClusterError
+	// RefusedByRight is the API server's own 403 for a right the account does
+	// not have. RefusedByAccess is the same no, from the review before sending.
+	RefusedByRight
 )
 
 // ByCluster reports whether the cluster is what said no.
 func (k RefusalKind) ByCluster() bool {
 	switch k {
-	case RefusedByAPI, RefusedByQuota, RefusedByPolicy, RefusedByPodSecurity, RefusedByBudget, RefusedByClusterError:
+	case RefusedByAPI, RefusedByRight, RefusedByQuota, RefusedByPolicy, RefusedByPodSecurity, RefusedByBudget, RefusedByClusterError:
 		return true
 	}
 	return false
@@ -359,7 +364,8 @@ func apiRefusal(err error) error {
 	}
 	// Before the statuses: a webhook chooses the one it denies with. In the
 	// cluster's own words, whole: the kind says who refused.
-	if kind := ClusterKind(err); kind != RefusedByAPI {
+	kind := ClusterKind(err)
+	if kind != RefusedByAPI && kind != RefusedByRight {
 		return refuseFrom(err, kind, "%s", clusterSentence(err))
 	}
 	if apierrors.IsConflict(err) {
@@ -371,7 +377,7 @@ func apiRefusal(err error) error {
 	if apierrors.IsBadRequest(err) {
 		return refuseFrom(err, RefusedInput, "the cluster refused the change: %s", strings.TrimSpace(err.Error()))
 	}
-	return refuseFrom(err, RefusedByAPI, "the cluster refused the change: %s", strings.TrimSpace(err.Error()))
+	return refuseFrom(err, kind, "the cluster refused the change: %s", strings.TrimSpace(err.Error()))
 }
 
 // notARefusal is err as the sentence for a write the API server did not

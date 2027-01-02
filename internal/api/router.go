@@ -669,6 +669,8 @@ func failOfCluster(w http.ResponseWriter, err *ClusterRefusal) {
 		refused(w, ProblemPodSecurity, err.Sentence)
 	case ProblemDisruptionBudget:
 		refused(w, ProblemDisruptionBudget, err.Sentence)
+	case ProblemWriteRefused:
+		refused(w, ProblemWriteRefused, err.Sentence)
 	default:
 		WriteProblem(w, http.StatusBadGateway, ProblemClusterError, "Cluster error", err.Sentence)
 	}

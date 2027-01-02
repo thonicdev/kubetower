@@ -153,9 +153,10 @@ func TestADrainOffersToIncludeUnownedPodsOnlyWhereSomeWereLeft(t *testing.T) {
 // one.
 func TestADrainsOutcomeCodesEachFailureForWhatItWas(t *testing.T) {
 	result := actions.Result{Plan: &actions.DrainPlan{
-		Node: "node-a", Failed: 6, NotAttempted: 1, Unanswered: 1, TimedOut: 1,
+		Node: "node-a", Failed: 7, NotAttempted: 1, Unanswered: 1, TimedOut: 1,
 		Evict: []actions.PodRef{
-			{Namespace: "prod", Name: "refused", Failed: true, Outcome: "no"},
+			{Namespace: "prod", Name: "refused", Failed: true, Refusal: edit.RefusedByAPI, Outcome: `pods "refused" not found`},
+			{Namespace: "prod", Name: "unallowed", Failed: true, Refusal: edit.RefusedByRight, Outcome: "no right"},
 			{Namespace: "prod", Name: "budgeted", Failed: true, Refusal: edit.RefusedByBudget, Outcome: "a disruption budget"},
 			{Namespace: "prod", Name: "broken", Failed: true, Refusal: edit.RefusedByClusterError, Outcome: "no leader"},
 			{Namespace: "prod", Name: "unanswered", Failed: true, Unanswered: true, Outcome: "not answered"},
@@ -166,7 +167,7 @@ func TestADrainsOutcomeCodesEachFailureForWhatItWas(t *testing.T) {
 	outcome := drainOutcome(api.ActionRequest{Verb: "drain", Target: api.PlanTarget{Kind: "nodes", Name: "node-a"},
 		Stage: actions.StageEvict}, result)
 	want := map[string]api.ReasonCode{
-		"refused": api.CodeVerbDenied, "budgeted": api.CodeDisruptionBudget, "broken": api.CodeClusterError, "unanswered": api.CodeTimeout, "timed-out": api.CodeTimeout,
+		"refused": api.CodeWriteRefused, "unallowed": api.CodeVerbDenied, "budgeted": api.CodeDisruptionBudget, "broken": api.CodeClusterError, "unanswered": api.CodeTimeout, "timed-out": api.CodeTimeout,
 		"skipped": api.CodeNotProbedYet,
 	}
 	for _, entry := range outcome.Results {
@@ -186,7 +187,13 @@ func TestABulkRowNeverSentIsNotCodedAsARefusal(t *testing.T) {
 	}{
 		{edit.RefusedNotSent, api.CodeNotProbedYet},
 		{edit.RefusedUnanswered, api.CodeTimeout},
-		{edit.RefusedByAPI, api.CodeVerbDenied},
+		{edit.RefusedByAPI, api.CodeWriteRefused},
+		{edit.RefusedInput, api.CodeWriteRefused},
+		{edit.RefusedConflict, api.CodeWriteRefused},
+		{edit.RefusedByRight, api.CodeVerbDenied},
+		{edit.RefusedByAccess, api.CodeVerbDenied},
+		{edit.RefusedUnreviewable, api.CodeNotProbedYet},
+		{edit.RefusedUnrecorded, api.CodeNotProbedYet},
 		{edit.RefusedByQuota, api.CodeQuotaExceeded},
 		{edit.RefusedByPolicy, api.CodeAdmissionDenied},
 		{edit.RefusedByPodSecurity, api.CodePodSecurity},

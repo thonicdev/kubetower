@@ -22,14 +22,15 @@ const row = (name: string, code: string, message: string): object => ({
 });
 const SET = {
   succeeded: 1,
-  failed: 5,
-  summary: '1 done, 5 refused.',
+  failed: 6,
+  summary: '1 done, 6 refused.',
   results: [
     row('ledger-0', 'disruption_budget', "Cannot evict pod as it would violate the pod's disruption budget."),
     row('api-1', 'quota_exceeded', 'pods "api-1" is forbidden: exceeded quota: compute, requested: pods=1, used: pods=20, limited: pods=20'),
     row(LONG, 'admission_denied', POLICY),
     row('api-2', 'verb_denied', 'User "jane" cannot delete resource "pods" in API group "" in the namespace "shop"'),
     row('api-3', 'cluster_error', 'Internal error occurred: etcdserver: no leader'),
+    row('api-4', 'write_refused', 'the cluster refused the change: pods "api-4" not found'),
     { target: { kind: 'pods', namespace: 'shop', name: 'mailer-0' }, ok: true },
   ],
 };
@@ -105,13 +106,14 @@ for (const width of WIDTHS) {
     await confirm(page, '30');
 
     const rows = page.locator('[role="dialog"] li[data-refusal]');
-    await expect(rows).toHaveCount(5);
+    await expect(rows).toHaveCount(6);
     expect(await rows.locator('[data-tone]').evaluateAll((all) => all.map((el) => [el.textContent, el.getAttribute('data-tone')]))).toEqual([
       ['Disruption budget', 'warn'],
       ['Quota', 'warn'],
       ['Policy', 'warn'],
       ['Missing right', 'warn'],
       ['Cluster error', 'bad'],
+      ['Refused', 'warn'],
     ]);
     for (const one of await rows.all()) {
       const badge = await one.locator('[data-tone]').boundingBox();

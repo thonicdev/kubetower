@@ -443,6 +443,11 @@ export function PlanDialog({
                 {target.namespace === undefined || target.namespace === ''
                   ? target.name
                   : `${target.namespace}/${target.name}`}
+                {target.refused === true && refusalWord(target.code) !== undefined ? (
+                  <span className="ml-2 inline-flex align-middle font-sans">
+                    <RefusalWord code={target.code} />
+                  </span>
+                ) : null}
                 {target.note === undefined ? null : (
                   <span className={target.refused === true ? 'text-bad' : 'text-muted'}> · {target.note}</span>
                 )}
@@ -643,7 +648,7 @@ function Outcome({
               </span>
               {/* Who refused, where the code says it, and the sentence under it. */}
               <span className={refused(one) ? 'flex' : verdictOf(one).tone} data-verdict={verdictOf(one).word}>
-                {refused(one) ? <RefusalWord code={one.reason?.code} /> : verdictOf(one).word}
+                {refused(one) ? <RefusalWord code={rowCode(one)} /> : verdictOf(one).word}
               </span>
               {one.message === undefined && one.reason?.message === undefined ? null : (
                 <span className={`min-w-0 wrap-anywhere text-muted ${refused(one) ? 'basis-full' : ''}`}>
@@ -686,8 +691,8 @@ type ActResult = NonNullable<ActOutcome['results']>[number];
  * that never left the console (`api/openapi.yaml`, ReasonCode). Anything else
  * that failed is a refusal, and its word is who refused (`refusalWord`): a
  * quota, a policy, a missing right. A code with no word - one this client does
- * not know yet - says "refused", so a new code is never drawn as better news
- * than it is.
+ * not know yet - is `write_refused`, "Refused", so a new code is never drawn as
+ * better news than it is, nor as a right nobody spoke of.
  */
 function verdictOf(one: ActResult): { word: string; tone: string } {
   if (one.ok === true) return { word: 'done', tone: 'text-ok' };
@@ -697,13 +702,19 @@ function verdictOf(one: ActResult): { word: string; tone: string } {
     case 'not_probed_yet':
       return { word: 'not sent', tone: 'text-muted' };
     default:
-      return { word: refusalWord(one.reason?.code) ?? 'refused', tone: 'text-bad' };
+      return { word: refusalWord(rowCode(one)) ?? 'Refused', tone: 'text-bad' };
   }
 }
 
-/** Whether a row failed for a reason that has a word. */
+/** The code a failed row's word is read from. */
+function rowCode(one: ActResult): string {
+  const code = one.reason?.code;
+  return code === undefined || refusalWord(code) === undefined ? 'write_refused' : code;
+}
+
+/** Whether somebody refused a row, rather than it being unsent or unanswered. */
 function refused(one: ActResult): boolean {
-  return one.ok !== true && refusalWord(one.reason?.code) !== undefined;
+  return one.ok !== true && one.reason?.code !== 'timeout' && one.reason?.code !== 'not_probed_yet';
 }
 
 /**

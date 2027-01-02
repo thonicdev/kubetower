@@ -82,8 +82,11 @@ const (
 	ProblemAdmissionDenied  ProblemCode = "admission_denied"
 	ProblemPodSecurity      ProblemCode = "pod_security"
 	ProblemDisruptionBudget ProblemCode = "disruption_budget"
-	// ProblemClusterError is the API server failing, or too busy to answer. A
-	// 502: nobody weighed the write.
+	// ProblemWriteRefused is the cluster's no for a reason the console has no
+	// word for: a 403, and never `rbac_denied`, which is a missing right.
+	ProblemWriteRefused ProblemCode = "write_refused"
+	// ProblemClusterError is the API server failing, or too busy to answer: a
+	// 502. Nobody said no, and the write may have been made before it failed.
 	ProblemClusterError ProblemCode = "cluster_error"
 	// ProblemMCPOff is a request of `kubetower mcp` while its switch in
 	// Settings is off (internal/mcp/mcpgate): turning the switch off ends every

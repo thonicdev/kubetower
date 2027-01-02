@@ -18,6 +18,9 @@ describe('a write that was not made', () => {
     ['disruption_budget', 'Disruption budget'],
     ['rbac_denied', 'Missing right'],
     ['rbac_not_in_profile', 'Not in this profile'],
+    ['write_refused', 'Refused'],
+    ['not_found', 'Refused'],
+    ['conflict', 'Refused'],
   ])('says who refused it: %s is %s, in orange', (code, word) => {
     render(<WriteRefused error={refusal(code)} />);
     const badge = screen.getByText(word);

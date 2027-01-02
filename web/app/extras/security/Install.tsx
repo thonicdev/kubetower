@@ -153,9 +153,9 @@ export function Install({ cluster, onInstalled }: { cluster: string; onInstalled
           {previewing ? 'Install…' : 'Install'}
         </button>
         {refused === null ? null : (
-          <span data-install-refused="">
+          <div data-install-refused="" className="min-w-0">
             <WriteRefused error={refused} />
-          </span>
+          </div>
         )}
       </>
     );

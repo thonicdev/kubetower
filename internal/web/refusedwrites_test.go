@@ -2,16 +2,20 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/rest"
 
+	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/actions"
 	"github.com/thonicdev/kubetower/internal/api"
@@ -84,6 +88,10 @@ func TestARefusedWriteSaysWhoRefusedIt(t *testing.T) {
 			403, api.ProblemDisruptionBudget, api.CodeDisruptionBudget, true},
 		{"missing right", 403, metav1.StatusReasonForbidden, pod + `User "jane" cannot delete resource "pods" in API group "" in the namespace "shop"`,
 			403, api.ProblemRBACDenied, api.CodeVerbDenied, false},
+		{"namespace being deleted", 403, metav1.StatusReasonForbidden, pod + "unable to create new content in namespace shop because it is being terminated",
+			403, api.ProblemWriteRefused, api.CodeWriteRefused, false},
+		{"already gone", 404, metav1.StatusReasonNotFound, `pods "api-1" not found`,
+			404, api.ProblemNotFound, api.CodeWriteRefused, false},
 		{"cluster error", 500, metav1.StatusReasonInternalError, "Internal error occurred: etcdserver: no leader",
 			502, api.ProblemClusterError, api.CodeClusterError, false},
 	} {
@@ -148,5 +156,42 @@ func TestARefusedWriteSaysWhoRefusedIt(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// The read a write starts with is answered before internal/edit classifies
+// anything: its 403 is a missing right only in the authorizer's own words, and
+// a review that could not be made is not the cluster failing.
+func TestTheReadAWriteStartsWithIsRefusedForWhatItWas(t *testing.T) {
+	pods := schema.GroupResource{Resource: "pods"}
+	var refusal *api.ClusterRefusal
+	if got := writeError(apierrors.NewForbidden(pods, "api-1", errors.New("not today"))); !errors.As(got, &refusal) || refusal.Code != api.ProblemWriteRefused {
+		t.Errorf("an unknown 403 answered %v, want write_refused", got)
+	}
+	if got := writeError(apierrors.NewForbidden(pods, "api-1", errors.New(`User "jane" cannot get resource "pods"`))); !errors.Is(got, api.ErrRefused) {
+		t.Errorf("a missing right answered %v, want ErrRefused", got)
+	}
+	if got := writeError(&access.Refused{Answer: access.Answer{Decision: access.Denied}}); !errors.Is(got, api.ErrRefused) {
+		t.Errorf("a review's no answered %v, want ErrRefused", got)
+	}
+	if got := writeError(&access.Refused{Answer: access.Answer{Decision: access.Unreviewable}}); !errors.Is(got, api.ErrUnreviewable) {
+		t.Errorf("a review that could not be made answered %v, want ErrUnreviewable", got)
+	}
+}
+
+// A port-forward the cluster refuses is a missing right only when the cluster
+// says so, whether or not the upgrade kept the answer's type.
+func TestARefusedForwardIsAMissingRightOnlyWhenItIs(t *testing.T) {
+	pods := schema.GroupResource{Resource: "pods"}
+	const right = `User "jane" cannot create resource "pods/portforward" in API group "" in the namespace "shop"`
+	for _, err := range []error{apierrors.NewForbidden(pods, "api-1", errors.New(right)),
+		errors.New(`error upgrading connection: pods "api-1" is forbidden: ` + right)} {
+		if got := forwardRefusal(err); !errors.Is(got, api.ErrRefused) {
+			t.Errorf("%v answered %v, want ErrRefused", err, got)
+		}
+	}
+	var refusal *api.ClusterRefusal
+	if got := forwardRefusal(apierrors.NewForbidden(pods, "api-1", errors.New("not today"))); !errors.As(got, &refusal) || refusal.Code != api.ProblemWriteRefused {
+		t.Errorf("an unknown 403 answered %v, want write_refused", got)
 	}
 }
