@@ -446,6 +446,14 @@ describe('one Kafka cluster', () => {
     expect(document.querySelector('[data-topic-flat="denied"] a')?.getAttribute('title')).toMatch(/^Not read: .+ · KafkaTopic not ready$/);
   });
 
+  it('says so of one that has a size too', async () => {
+    const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
+    const one = { ...(s.topics[0] as State['topics'][number]), name: 'denied', internal: false, offline: 0, under: 0, bytes: 1000, unread: { code: 'denied', message: 'no' } };
+    draw('/clusters/shop/events?as=map', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one] } });
+    await drawn('[data-treemap="1"]');
+    expect(document.querySelector('[data-treemap]')?.innerHTML).toContain('Not read: ');
+  });
+
   it('draws the state of its cluster, each broker once they answer, and every listener', async () => {
     const d = kafkaAnswers('demo')[EVENTS] as Detail;
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
@@ -1241,6 +1249,16 @@ describe('a cluster whose listeners ask for credentials', () => {
     expect(asked.find((a) => a.path === `${EVENTS}/${route}`)?.body).toBe(body);
   });
 
+  it.each([
+    ['the ACLs', '/clusters/shop/events?tab=acls&user=nightly-export', '[data-principal]', 'acls', '{"user":"billing-service"}'],
+    ['the groups', '/clusters/shop/events?tab=groups&user=nightly-export', '[data-group]', 'groups', '{"user":"billing-service"}'],
+  ])('is who %s are asked for again as, once another is picked', async (_, path, row, route, body) => {
+    const asked = draw(path, kafkaLockedAnswers('demo', 3));
+    await drawn(row);
+    fireEvent.change(pick() as Element, { target: { value: 'billing-service' } });
+    await waitFor(() => expect(asked.filter((a) => a.path === `${EVENTS}/${route}`).at(-1)?.body).toBe(body));
+  });
+
   it('names the Secret that was refused, and leaves another to be picked', async () => {
     draw('/clusters/shop/events?user=nightly-export', kafkaSecretRefusedAnswers('demo', (status, body) => json(body, status)));
     await drawn('[data-code="secret_denied"]');
@@ -1296,13 +1314,10 @@ describe('the ACLs', () => {
     await waitFor(() => expect(rules()).toEqual([['User:CN=billing-service', ['billing-service', 'invoice.', 'order.confirmed', 'billing-']]]));
   });
 
-  it('have a lock on "Denied", as each rule that is, and no other drawing', async () => {
+  it('have one drawing on "Denied", the lock', async () => {
     draw('/clusters/shop/events?tab=acls');
     await drawn('[data-principal]');
-    const path = (at: string) => document.querySelector(`${at} svg`)?.innerHTML;
-    expect(path('[data-part="denied"]')).toContain('<');
-    expect(path('[data-part="denied"]')).not.toBe(path('[data-part="undeclared"]'));
-    expect(document.querySelector('[data-part="denied"] [data-level]')).toBeNull();
+    expect(all('[data-part="denied"] svg').map((e) => e.querySelector('use')?.getAttribute('href'))).toEqual(['#i-lock']);
   });
 
   it('say nothing of what declares them where the KafkaUsers were not read, and what was left out', async () => {

@@ -28,6 +28,18 @@ test.describe('with a mouse, in a narrow window', () => {
   });
 });
 
+for (const hasTouch of [false, true]) {
+  test.describe(hasTouch ? 'with a finger' : 'with a mouse, in a narrow window', () => {
+    test.use({ hasTouch });
+    test(`the name of a namespace has ${hasTouch ? 'its area' : 'no area past its words'}`, async ({ page }) => {
+      await open(page, 'extra-netinspect', 390, 'main [data-phone-list] [data-namespace]');
+      const all = await areas(page, 'main [data-phone-list] [data-namespace] [data-name] button');
+      expect(all.length).toBeGreaterThan(1);
+      expect(new Set(all)).toEqual(new Set([hasTouch ? 'absolute' : 'none']));
+    });
+  });
+}
+
 test.describe('with a finger', () => {
   test.use({ hasTouch: true });
 
@@ -45,7 +57,8 @@ test.describe('with a finger', () => {
   test('a line of a rule ends after a comma', async ({ page }) => {
     await open(page, 'extra-netinspect-many', 320, 'main [data-phone-list] [data-policy]', '[data-list-tab="policies"]');
     const words = await page.locator('main [data-phone-list] [data-policy]').allTextContents();
-    expect(words.some((text) => text.includes(', '))).toBe(true);
+    // A selector, a rule in and a rule out.
+    for (const two of ['in (auth, monitoring)', 'app=scheduler, tier=batch', 'app=collector, tier=edge']) expect(words.join('\n')).toContain(two);
     expect(words.filter((text) => /,\S/.test(text))).toEqual([]);
   });
 

@@ -2700,6 +2700,12 @@ function manyGraph(cap: number): Overview['graph'] {
   return { scope: 'cluster', nodes: [...kept, others], edges: [...merged.values()], folded: rest.length, edgesTotal: edges.length };
 }
 
+/** Peers of two labels, as the server writes them: no space after the comma. */
+const TWO_LABELS: Readonly<Record<string, Partial<Overview['policies'][number]>>> = {
+  'old-etl': { ingress: ['from pods app=scheduler,tier=batch in this namespace, on 9000/TCP'] },
+  'sso-to-idp': { egress: ['to endpoints app=collector,tier=edge in namespace monitoring, on 3000/TCP'] },
+};
+
 function manyCluster(cap: number): Overview {
   const rows = TENANTS.map((name, i) => {
     const pods = 1 + spread(i, 6);
@@ -2708,6 +2714,7 @@ function manyCluster(cap: number): Overview {
   const pods = CLUSTER.summary.pods + rows.reduce((s, r) => s + r.pods, 0);
   return {
     ...CLUSTER,
+    policies: CLUSTER.policies.map((p) => ({ ...p, ...TWO_LABELS[p.name] })),
     summary: { ...CLUSTER.summary, pods, policies: CLUSTER.summary.policies + rows.reduce((s, r) => s + r.policies, 0) },
     namespaces: [...CLUSTER.namespaces, ...rows],
     namespacesTotal: CLUSTER.namespaces.length + rows.length,
