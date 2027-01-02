@@ -135,7 +135,14 @@ func (s *Shared) lease(last opened, read opener) *lease {
 
 func (l *lease) Retrieve(ctx context.Context) (aws.Credentials, error) {
 	from, last := l.now(ctx)
-	return from.retrieve(ctx, func(context.Context) (opened, error) { return last, nil })
+	return from.retrieve(ctx, func(context.Context) (opened, error) {
+		// These settings may serve again, when the files can no longer be read: what
+		// the SDK kept of their last exchange does not.
+		if kept, ok := last.provider.(*aws.CredentialsCache); ok {
+			kept.Invalidate()
+		}
+		return last, nil
+	})
 }
 
 // now is what this cluster signs with, and the settings that name it.

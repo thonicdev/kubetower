@@ -44,8 +44,8 @@ var errExpired = errors.New("the AWS credentials have expired and could not be r
 // session's for a few seconds, and expired credentials, returned with no error,
 // for a minute or more after a renewal that did not go through. Some cannot be
 // reached from here (a profile's `source_profile` has its own). So each
-// exchange starts from a provider open has just made, with nothing kept from
-// the last one, and what is good is kept here.
+// exchange starts from a provider open has just made, or from the last one read
+// with what it kept dropped, and what is good is kept here.
 //
 // What a program of the profile gives (`credential_process`) is held apart, with
 // no role assumed yet. So a role that AWS refuses, or does not answer about, is

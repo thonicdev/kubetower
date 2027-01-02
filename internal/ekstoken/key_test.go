@@ -82,8 +82,9 @@ func some(t *testing.T, v reflect.Value) {
 }
 
 // Whatever happens to the files, and in whatever order, a cluster signs as the
-// profile it read, and nobody else, and signs again as soon as the file is whole. Clusters open, sign, come to the end of what
-// they hold and sign in again, while the profile is edited, emptied and put back.
+// profile it read, and nobody else, and signs again as soon as the file is
+// whole. Clusters open, sign, come to the end of what they hold and sign in
+// again, while the profile is edited, emptied and put back.
 func TestAClusterSignsAsTheSettingsItRead(t *testing.T) {
 	const keyC, keyD = "AKIAIOSFODNN7EXAMPLC", "AKIAIOSFODNN7EXAMPLD"
 	a, startsA := made(t, prints(keyA))
@@ -108,7 +109,7 @@ func TestAClusterSignsAsTheSettingsItRead(t *testing.T) {
 		*Provider
 		who string
 	}
-	for seed := range int64(12) {
+	for seed := range int64(40) {
 		t.Run(fmt.Sprint(seed), func(t *testing.T) {
 			draw := rand.New(rand.NewSource(seed)) //nolint:gosec // events, not secrets
 			awsFiles(t, files[0].text, "")
@@ -146,15 +147,21 @@ func TestAClusterSignsAsTheSettingsItRead(t *testing.T) {
 				default:
 					// Some of them, at once.
 					var wg sync.WaitGroup
+					// All the ends before any signs: clusters share what they hold.
+					signing := make([]bool, len(all))
 					for i, c := range all {
-						if draw.Intn(3) == 0 {
-							continue
-						}
-						if draw.Intn(2) == 0 {
+						if signing[i] = draw.Intn(3) != 0; signing[i] && draw.Intn(2) == 0 {
 							expire(c.base.held(), []time.Duration{-time.Second, 4 * time.Minute}[draw.Intn(2)])
 						}
-						if c.base.held().due() && there {
+					}
+					for i, c := range all {
+						if signing[i] && c.base.held().due() && there {
 							c.who = files[at].who
+						}
+					}
+					for i, c := range all {
+						if !signing[i] {
+							continue
 						}
 						story = append(story, fmt.Sprintf("%d signs, as %q", i, c.who))
 						wg.Go(func() {
