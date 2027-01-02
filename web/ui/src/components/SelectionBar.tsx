@@ -12,6 +12,7 @@ import {
 } from '../api';
 import { btnDanger, btnSecondary } from './buttons';
 import { PlanDialog } from './PlanDialog';
+import { WriteRefused } from './WriteRefused';
 import type { Selection } from './useSelection';
 
 /**
@@ -130,7 +131,7 @@ export function SelectionBar({
      title does not move when the list is re-read under it. */
   const [acting, setActing] = useState(0);
   const [outcome, setOutcome] = useState<ActOutcome | undefined>(undefined);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
 
   const review = useMutation({
     mutationFn: (which: string) =>
@@ -139,7 +140,7 @@ export function SelectionBar({
       setPlan(made);
       setFailure(null);
     },
-    onError: (error: Error) => setFailure(error.message),
+    onError: (error: Error) => setFailure(error),
   });
 
   const commit = useMutation({
@@ -180,7 +181,7 @@ export function SelectionBar({
         result.results.map((one) => one.target),
       );
     },
-    onError: (error: Error) => setFailure(error.message),
+    onError: (error: Error) => setFailure(error),
   });
 
   // Kept while its dialog is up: an act that removed every ticked row empties
@@ -283,9 +284,7 @@ export function SelectionBar({
       })}
 
       {failure === null || plan !== undefined ? null : (
-        <span role="alert" className="text-bad text-xs">
-          {failure}
-        </span>
+        <WriteRefused error={failure} />
       )}
 
       {plan === undefined ? null : (

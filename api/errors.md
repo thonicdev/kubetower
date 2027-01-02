@@ -88,17 +88,28 @@ the server profile in this version". It is never `rbac_denied`: no RoleBinding
 changes the answer. The desktop profiles are unchanged. A bulk row refused for
 this reason carries `reason.code` `rbac_not_in_profile`, never `verb_denied`.
 
-A write the cluster refuses for another reason than a right is never a 403, and
-`detail` keeps the cluster's sentence:
+A write the cluster refuses for another reason than a right is never
+`rbac_denied`, and `detail` keeps the cluster's sentence:
 
 | The cluster answers | This API answers |
 |---|---|
 | 400, 413 or 422: malformed, too large, not valid | 400 `invalid_request` |
 | 409: an object of this name exists, or it changed | 409 `conflict` |
 | 404: the object or its namespace is not there | 404 `not_found` |
+| a ResourceQuota is used up, or asks for a request the pod does not set | 403 `quota_exceeded` |
+| an admission webhook, a ValidatingAdmissionPolicy or a LimitRange says no | 403 `admission_denied` |
+| the namespace's Pod Security level says no | 403 `pod_security` |
+| a PodDisruptionBudget protects the pod | 403 `disruption_budget` |
+| any other 403, such as a namespace being deleted | 403 `write_refused` |
+| 5xx or an overload: it failed, and the write may have been made before it did | 502 `cluster_error` |
 
-A quota, Pod Security and an admission policy that answers 403 are still
-`rbac_denied`: Kubernetes answers them as it does a missing right.
+Kubernetes answers a quota, Pod Security and a policy with the 403 of a missing
+right, so they are told apart by the opening of its sentence, which each of them
+writes itself. `rbac_denied` is the console's own access review saying no, or the
+API server's `User "..." cannot ...`, and nothing else: a sentence the console
+does not recognize is `write_refused`. A row of an act carries the same codes in
+`reason.code`, with `verb_denied` for a missing right, and `write_refused` for an
+object already gone or changed.
 
 ## The envelope is a value wrapper, not a response wrapper
 

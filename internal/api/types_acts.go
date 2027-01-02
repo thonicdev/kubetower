@@ -129,6 +129,8 @@ type PlanTarget struct {
 	// Refused is set on a selection's preview for a target the person may not
 	// act on; Note then carries the refusal's reason.
 	Refused bool `json:"refused,omitempty"`
+	// Code says who refused it, as the code of a result's row does.
+	Code ReasonCode `json:"code,omitempty"`
 }
 
 // Confirmation is how the operator is asked to agree, carried so that the front

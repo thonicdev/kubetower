@@ -231,7 +231,7 @@ func TestEveryWriteSaysWhatItsAuditRecordSays(t *testing.T) {
 		{"refused, 403", func(t *testing.T) *rest.Config {
 			srv, _ := budgetServer(t, apiForbidden)
 			return &rest.Config{Host: srv.URL, RateLimiter: limited()}
-		}, time.Minute, RefusedByAPI, "Forbidden", "refused-by-the-cluster", []string{"the cluster refused the change", "forbidden"}, "not known"},
+		}, time.Minute, RefusedByRight, "Forbidden", "refused-by-the-cluster", []string{"the cluster refused the change", "forbidden"}, "not known"},
 	}
 	for _, write := range writes {
 		for _, outcome := range outcomes {
@@ -245,7 +245,7 @@ func TestEveryWriteSaysWhatItsAuditRecordSays(t *testing.T) {
 					t.Fatal("the write answered nothing")
 				}
 				line := outcome.line
-				if outcome.kind == RefusedByAPI && write.name == "delete" {
+				if outcome.kind == RefusedByRight && write.name == "delete" {
 					// A delete's error comes back unclassified, as client-go
 					// sent it, and its line names the API server's
 					// reason; a patch's and a create's, classified on the way

@@ -236,6 +236,9 @@ func failureWord(err error) string {
 		return "unsent"
 	}
 	if refusal, ok := AsRefusal(err); ok {
+		if refusal.Kind.ByCluster() {
+			return "refused-by-the-cluster"
+		}
 		switch refusal.Kind {
 		case RefusedUnsent:
 			return "unsent"
@@ -245,8 +248,6 @@ func failureWord(err error) string {
 			return access.FailureWord(err)
 		case RefusedConflict:
 			return "conflict"
-		case RefusedByAPI:
-			return "refused-by-the-cluster"
 		case RefusedInput:
 			return "input"
 		}

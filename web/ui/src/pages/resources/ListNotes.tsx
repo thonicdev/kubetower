@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react';
 
 import type { ListPage } from '../../api';
+import { WriteRefused } from '../../components/WriteRefused';
 import type { useOpenInDrawer } from './useOpenInDrawer';
 
 /**
@@ -17,7 +18,7 @@ export function ListNotes({
   page: ListPage | undefined;
   gone: ReturnType<typeof useOpenInDrawer>['gone'];
   /** The row verb's failure, `null` where there is none. */
-  failure: string | null;
+  failure: Error | null;
 }): ReactNode {
   return (
     <>
@@ -76,9 +77,9 @@ export function ListNotes({
         there is a dialog to say it in.
       */}
       {failure === null ? null : (
-        <p data-note="row-act" role="alert" className="border-b border-line px-3 py-1.5 text-xs text-bad">
-          {failure}
-        </p>
+        <div data-note="row-act" className="border-b border-line px-3 py-1.5">
+          <WriteRefused error={failure} />
+        </div>
       )}
     </>
   );
