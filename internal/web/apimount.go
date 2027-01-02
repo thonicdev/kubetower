@@ -1269,7 +1269,7 @@ func (a apiSettings) Settings() api.Settings {
 }
 
 // KubeconfigContexts is the kubeconfig the manager holds, context by context,
-// and a row for each file that does not read now.
+// and a row for each file that does not read now, with why (#1094).
 //
 // Taken on every read from the manager (cluster.Manager.Survey), so the list
 // follows the rail: a context added, removed or made current shows here once
@@ -1287,7 +1287,9 @@ func (a apiSettings) KubeconfigContexts() []api.KubeconfigContext {
 	}
 	for _, f := range survey.Files {
 		if f.Problem != "" {
-			out = append(out, api.KubeconfigContext{File: f.Path, Unreadable: true})
+			why := f.Why()
+			reason := api.Because(api.CodeUndecodable, strings.ToUpper(why[:1])+why[1:])
+			out = append(out, api.KubeconfigContext{File: f.Path, Unreadable: true, Reason: &reason})
 		}
 	}
 	return out

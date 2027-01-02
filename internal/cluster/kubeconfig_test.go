@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -589,5 +590,103 @@ func TestAServerWithNoHostIsNotSentAsWritten(t *testing.T) {
 		if got := serverHost(server); got != want {
 			t.Errorf("serverHost(%q) = %q, want %q", server, got, want)
 		}
+	}
+}
+
+// A file that does not read always has a reason, whatever stopped it, and the
+// reason never names an anchor or an alias, which is a word of the file.
+func TestWhyIsNeverEmptyForAFileThatDoesNotReadAndNamesNoAnchor(t *testing.T) {
+	const word = "inventedword"
+	file := func(body string) func(*testing.T, string) {
+		return func(t *testing.T, path string) {
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, tc := range []struct {
+		name string
+		make func(*testing.T, string)
+		want string
+	}{
+		{"no right to read it", func(t *testing.T, path string) {
+			if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+				t.Skip("chmod 0 does not stop a read on Windows, nor by root")
+			}
+			file("kind: Config\n")(t, path)
+			if err := os.Chmod(path, 0); err != nil {
+				t.Fatal(err)
+			}
+		}, "permission denied"},
+		{"a folder", func(t *testing.T, path string) {
+			if err := os.Mkdir(path, 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}, "is a directory"},
+		{"a link to itself", func(t *testing.T, path string) {
+			if err := os.Symlink(path, path); err != nil {
+				t.Fatal(err)
+			}
+		}, "could not be read"},
+		{"an unknown alias", file("kind: *" + word + "\n"), "not a kubeconfig"},
+		{"an unknown alias on a later line", file("kind: Config\nusers:\n- name: u\n  user: *" + word + "\n"), "not a kubeconfig"},
+		{"an anchor that holds itself", file("kind: Config\nusers: &" + word + "\n- *" + word + "\n"), "not a kubeconfig"},
+		{"an anchor before a broken line", file("users: &" + word + "\n- name: [u\n  user: *" + word + "\n"), "line "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config")
+			tc.make(t, path)
+			got := Kubeconfig{path}.Survey().Files[0]
+			if got.Problem == "" {
+				t.Fatalf("surveyed %+v, want a problem", got)
+			}
+			if why := got.Why(); !strings.HasPrefix(why, tc.want) || strings.Contains(why, word) {
+				t.Errorf("Why() = %q, want %q and never %q (problem %q)", why, tc.want, word, got.Problem)
+			}
+		})
+	}
+
+	// The same of any words a reader may use, those no file above produces included.
+	for _, problem := range []string{" ", "yaml: ", errSurveyMismatch, "yaml: line 3: unknown anchor '" + word + "' referenced", "yaml: unknown anchor '" + word + "' referenced"} {
+		if why := (KubeconfigFile{Problem: problem}).Why(); why == "" || strings.Contains(why, word) {
+			t.Errorf("Why() of %q = %q", problem, why)
+		}
+	}
+
+	// A file the system would not hand over is not called broken, in its words on Windows too.
+	for problem, want := range map[string]string{
+		`open C:\kube\config: Access is denied.`: "permission denied",
+		`open C:\kube\config: The process cannot access the file because it is being used by another process.`: "could not be read",
+		`read C:\kube\config: input/output error`:                                                              "could not be read",
+		errTorn.Error():   "could not be read",
+		errSurveyMismatch: "could not be read",
+	} {
+		if why := (KubeconfigFile{Path: `C:\kube\config`, Problem: problem}).Why(); why != want {
+			t.Errorf("Why() of %q = %q, want %q", problem, why, want)
+		}
+	}
+
+	// The line is the one to repair, whichever part of the library stopped there.
+	for body, want := range map[string]string{
+		"users:\n- name: u\n  user:\n    a: b\n   c: d\n":   "line 5: did not find expected key",
+		"users:\n- name: u\n  c: d\n  e: [f\n  g: h\n":      "line 5: did not find expected ',' or ']'",
+		"users:\n- name: u\n  c: d: e\n":                    "line 3: mapping values are not allowed in this context",
+		"users:\n- name: u\n  c: @d\n":                      "line 3: found character that cannot start any token",
+		"kind: Config\nusers:\n- name: u\n  user: !x!y z\n": "line 4: found undefined tag handle",
+	} {
+		path := filepath.Join(t.TempDir(), "config")
+		file(body)(t, path)
+		if got := (Kubeconfig{path}).Survey().Files[0]; got.Why() != want {
+			t.Errorf("Why() of %q = %q, want %q (problem %q)", body, got.Why(), want, got.Problem)
+		}
+	}
+
+	// A link to nothing is a file that is not there yet, not one that does not read.
+	path := filepath.Join(t.TempDir(), "config")
+	if err := os.Symlink(path+"-gone", path); err != nil {
+		t.Fatal(err)
+	}
+	if got := (Kubeconfig{path}).Survey().Files[0]; !got.Absent || got.Problem != "" || got.Why() != "" {
+		t.Errorf("a link to nothing: %+v, want absent", got)
 	}
 }
