@@ -54,3 +54,54 @@ for (const names of ['held', 'names', 'longest'] as const) {
     });
   }
 }
+
+test('at 1280 a container and an image that each fit a line share the table', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/?scene=console-extra-security-paired-workload&welcome=off');
+  await page.locator('main table[data-containers] tbody tr').first().waitFor();
+  for (const [font, style] of FONTS) {
+    if (style !== '') await page.addStyleTag({ content: style });
+    const now = await read(page, '[data-containers]');
+    expect(now.sideways, font).toBe(0);
+    expect(now.out, font).toEqual([]);
+  }
+});
+
+/* Between a phone and 1280 px, the image of a container has the column one line of it asks for, up to the most the cell may take. */
+for (const width of [820, 1024, 1152, 1240]) {
+  test(`at ${String(width)} the image of a container keeps its column`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto('/?scene=console-extra-security-workload&welcome=off');
+    await page.locator('main table[data-containers] tbody tr').first().waitFor();
+    for (const [font, style] of FONTS) {
+      if (style !== '') await page.addStyleTag({ content: style });
+      const images = await page.locator('main [data-containers] td:nth-child(2)').evaluateAll((cells) =>
+        cells.map((c) => {
+          const line = document.createElement('span');
+          line.textContent = c.textContent;
+          line.style.cssText = 'position: absolute; white-space: nowrap';
+          c.append(line);
+          const one = line.getBoundingClientRect().width + 16;
+          line.remove();
+          // The most the cell may take: 24rem, and what the other columns leave of the table's frame.
+          const most = Math.min(384, c.closest('table')!.parentElement!.clientWidth - 543);
+          return { text: c.textContent, short: Math.max(0, Math.round(Math.min(one, most) - c.getBoundingClientRect().width)) };
+        }),
+      );
+      expect(images.length).toBeGreaterThan(0);
+      expect(images.filter((i) => i.short > 1), font).toEqual([]);
+      const now = await read(page, '[data-containers]');
+      expect(now.sideways, font).toBe(0);
+      expect(now.out, font).toEqual([]);
+    }
+  });
+}
+
+test('at 1024 the line under a long name is no wider than its column was', async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await page.goto('/?scene=console-extra-security-longest-cluster&welcome=off');
+  const under = page.locator('main [data-findings] [data-under]:visible');
+  await under.first().waitFor();
+  const wide = await under.evaluateAll((all) => all.map((e) => e.getBoundingClientRect().width));
+  expect(Math.max(...wide)).toBeLessThanOrEqual(272);
+});

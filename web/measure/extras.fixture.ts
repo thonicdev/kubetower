@@ -2033,6 +2033,8 @@ const HELD_NAMES: Names = {
   pkg: 'github.com/example/storefron',
   version: '1:1.2.11.dfsg-2+deb1',
 };
+/** A container and an image that each fit a line, and not the same one. */
+const PAIRED_NAMES: Names = { ...HELD_NAMES, container: 'community-management-web-mgmt', image: 'registry.example.com/comms/webhook-mgmt:2.14' };
 /** One name in two is long, so that each table holds both. */
 const everyOther = <T,>(all: readonly T[], with_: (x: T) => T): T[] => all.map((x, i) => (i % 2 === 0 ? with_(x) : x));
 const securityNamed = (to: Names): Readonly<Record<string, ExtraAnswer>> => {
@@ -2608,9 +2610,9 @@ export const EXTRA_SCENES = {
       { key: 'security', answers: SECURITY_LARGE_ANSWERS, at: `x/security${at}` },
     ]),
   ),
-  // The same views with names that just fit a line, the names people have, then the longest a cluster takes.
+  // The same views with names that just fit a line, a pair that shares one, the names people have, then the longest a cluster takes.
   ...Object.fromEntries(
-    Object.entries({ held: HELD_NAMES, names: USUAL_NAMES, longest: LONGEST_NAMES }).flatMap(([label, to]) =>
+    Object.entries({ held: HELD_NAMES, paired: PAIRED_NAMES, names: USUAL_NAMES, longest: LONGEST_NAMES }).flatMap(([label, to]) =>
       Object.entries({ cluster: '', rbac: '?view=rbac', policies: '?view=policies', policy: '?view=policies&policy=kyverno%2Frequire-run-as-nonroot', workload: '/shop/Deployment/checkout-api', sbom: '/shop/Deployment/checkout-api?tab=sbom' }).map(([view, at]) => [
         `extra-security-${label}-${view}`,
         { key: 'security', answers: securityNamed(to), at: `x/security${at}` },
