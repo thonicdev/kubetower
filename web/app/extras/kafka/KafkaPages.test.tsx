@@ -449,9 +449,15 @@ describe('one Kafka cluster', () => {
   it('says so of one that has a size too', async () => {
     const s = kafkaAnswers('demo')[`${EVENTS}/brokers`] as State;
     const one = { ...(s.topics[0] as State['topics'][number]), name: 'denied', internal: false, offline: 0, under: 0, bytes: 1000, unread: { code: 'denied', message: 'no' } };
-    draw('/clusters/shop/events?as=map', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one] } });
-    await drawn('[data-treemap="1"]');
-    expect(document.querySelector('[data-treemap]')?.innerHTML).toContain('Not read: ');
+    // The map draws its tiles in the width it is given.
+    const room = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 900, 300));
+    try {
+      draw('/clusters/shop/events?as=map', { ...kafkaAnswers('demo'), [`${EVENTS}/brokers`]: { ...s, topics: [one] } });
+      await drawn('[data-treemap] [data-area] a');
+      expect(document.querySelector('[data-treemap] [data-area] a')?.getAttribute('title')).toMatch(/^denied · Not read: ./);
+    } finally {
+      room.mockRestore();
+    }
   });
 
   it('draws the state of its cluster, each broker once they answer, and every listener', async () => {
