@@ -188,7 +188,7 @@ func TestExpiredCredentialsAreNotSignedWith(t *testing.T) {
 		t.Fatalf("the first credentials did not sign: %v", err)
 	}
 	down.Store(true)
-	expire(p.base, -time.Second)
+	expire(p.base.from, -time.Second)
 	if _, err := signedNow(p); err == nil {
 		t.Error("a token was signed with expired credentials")
 	}
@@ -253,7 +253,11 @@ func TestARoleRefusedBeforeItsEndStillSigns(t *testing.T) {
 				t.Fatalf("the role did not sign: %v", err)
 			}
 			status.Store(http.StatusForbidden)
-			expire(p.credentials.(*held), 4*time.Minute)
+			signing, own := p.credentials.(*held)
+			if !own {
+				signing = p.base.from
+			}
+			expire(signing, 4*time.Minute)
 			for range 20 {
 				if url, err := signedNow(p); err != nil || !strings.Contains(url, keyB) {
 					t.Fatalf("keys good for four minutes no longer sign: %v", err)
@@ -307,7 +311,7 @@ func TestTheIdentityIsTheOneThatSigns(t *testing.T) {
 			refusedAs("111111111111")
 
 			c.change(t, &key)
-			expire(p.base, -time.Second)
+			expire(p.base.from, -time.Second)
 			if url, err := signedNow(p); err != nil || !strings.Contains(url, keyB) {
 				t.Fatalf("the second account did not sign: %v", err)
 			}
@@ -370,14 +374,14 @@ func TestAConfigurationBrokenWhileRunningLosesNoCluster(t *testing.T) {
 					t.Fatal("the edited configuration is accepted, so this proves nothing")
 				}
 				key.Store(keyB)
-				expire(p.base, -time.Second)
+				expire(p.base.from, -time.Second)
 				if h, ok := p.credentials.(*held); ok {
 					expire(h, -time.Second)
 				}
 				if _, err := signedNow(p); err != nil {
 					t.Fatalf("the cluster is lost: %v", err)
 				}
-				if got := p.base.creds.AccessKeyID; got != keyB {
+				if got := p.base.from.creds.AccessKeyID; got != keyB {
 					t.Errorf("it signs with %q, not the SSO session's", got)
 				}
 			})
@@ -413,7 +417,7 @@ func TestARefusalNamesWhoSignedTheRefusedToken(t *testing.T) {
 // The diagnosis of a role names what it was assumed with.
 func TestTheIdentityNamesTheBaseOfARole(t *testing.T) {
 	p := provider(t, &stubIdentities{arn: "arn:aws:iam::1:user/x", acct: "1"}, "AssumeRoleProvider")
-	p.base = &held{creds: aws.Credentials{Source: "SSOProvider"}}
+	p.base = &lease{from: &held{creds: aws.Credentials{Source: "SSOProvider"}}}
 	if found, err := p.Identity(context.Background()); err != nil || found.Base != "SSOProvider" {
 		t.Errorf("Identity: base %q, %v", found.Base, err)
 	}

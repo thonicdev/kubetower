@@ -4,6 +4,7 @@ import {
   ApiError,
   CopyButton,
   PlanDialog,
+  WriteRefused,
   btnSecondary,
   focusRing,
   installPrereq,
@@ -51,9 +52,9 @@ export function Install({ cluster, onInstalled }: { cluster: string; onInstalled
   const facts = useQuery(prereqQuery(cluster, OPERATOR));
   const [plan, setPlan] = useState<ConfirmationPlan | undefined>(undefined);
   const [previewing, setPreviewing] = useState(false);
-  const [refused, setRefused] = useState<string | null>(null);
+  const [refused, setRefused] = useState<Error | null>(null);
   const [pending, setPending] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
   const [outcome, setOutcome] = useState<ActOutcome | undefined>(undefined);
   const [installed, setInstalled] = useState(false);
   const later = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -88,7 +89,7 @@ export function Install({ cluster, onInstalled }: { cluster: string; onInstalled
     try {
       setPlan(await previewPrereq(cluster, OPERATOR));
     } catch (error) {
-      setRefused(error instanceof Error ? error.message : String(error));
+      setRefused(error instanceof Error ? error : new Error(String(error)));
     } finally {
       setPreviewing(false);
     }
@@ -106,7 +107,7 @@ export function Install({ cluster, onInstalled }: { cluster: string; onInstalled
       if (later.current !== null) clearTimeout(later.current);
       later.current = setTimeout(onInstalled, REREAD_AFTER_MS);
     } catch (error) {
-      setFailure(error instanceof Error ? error.message : String(error));
+      setFailure(error instanceof Error ? error : new Error(String(error)));
       // A 409 carries the plan as it stands now; the person reads that one.
       if (error instanceof ApiError && error.plan !== undefined) setPlan(error.plan);
     } finally {
@@ -152,9 +153,9 @@ export function Install({ cluster, onInstalled }: { cluster: string; onInstalled
           {previewing ? 'Install…' : 'Install'}
         </button>
         {refused === null ? null : (
-          <span data-install-refused="" className={`${pill} border-bad/50 text-bad`} title={refused}>
-            refused
-          </span>
+          <div data-install-refused="" className="min-w-0">
+            <WriteRefused error={refused} />
+          </div>
         )}
       </>
     );

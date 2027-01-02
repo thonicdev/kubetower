@@ -215,6 +215,10 @@ func healthCountCode(label string) api.ReasonCode {
 		return ""
 	case "SSO session":
 		return api.CodeCredentialsExpired
+	case "sign-in needed":
+		return api.CodeSignInNeeded
+	case "AWS did not answer":
+		return api.CodeAWSNoAnswer
 	case "IAM refused":
 		return api.CodeReadDenied
 	case "does not resolve":

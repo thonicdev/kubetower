@@ -70,6 +70,16 @@ func TestAnExpiredSessionOnAReadIsCredentialsExpiredAndRetryable(t *testing.T) {
 			`get credentials: failed to refresh cached credentials, refresh cached SSO token failed`),
 		state: api.StateUnreadable, code: api.CodeCredentialsExpired, retryable: true,
 	}, {
+		name: "a program of the AWS profile that gave no credentials",
+		err: errors.New(`listing pods: Get "https://x/api/v1/pods": signing a token for "demo": ` +
+			`an AWS sign-in is needed: the profile's credential_process failed`),
+		state: api.StateUnreadable, code: api.CodeSignInNeeded, retryable: true,
+	}, {
+		name: "AWS that did not answer about a role",
+		err: errors.New(`listing pods: Get "https://x/api/v1/pods": signing a token for "demo": ` +
+			`AWS did not answer: operation error STS: AssumeRole, request send failed, EOF`),
+		state: api.StateUnreadable, code: api.CodeAWSNoAnswer, retryable: true,
+	}, {
 		// The AWS CLI run by client-go: its words are lost, the step is not.
 		name:  "an exec plugin that refused",
 		err:   errors.New(`listing pods: Get "https://x/api/v1/pods": getting credentials: exec: executable aws failed with exit code 255`),

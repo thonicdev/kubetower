@@ -50,6 +50,8 @@ func TestAResourceRefusalIsClassifiableAndKeepsItsSentence(t *testing.T) {
 		edit.RefusedUnreviewable: extension.ErrUnreviewable,
 		edit.RefusedConflict:     extension.ErrChanged,
 		edit.RefusedByAPI:        extension.ErrRefused,
+		edit.RefusedByQuota:      extension.ErrRefused,
+		edit.RefusedByPolicy:     extension.ErrRefused,
 		edit.RefusedNoChange:     extension.ErrNoChange,
 		edit.RefusedInput:        extension.ErrUnmade,
 		edit.RefusedImmutable:    extension.ErrUnmade,

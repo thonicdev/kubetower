@@ -12,6 +12,7 @@ import {
 } from '../../api';
 import { CopyButton } from '../../components/CopyButton';
 import { externalHref } from '../../externalHref';
+import { WriteRefused } from '../../components/WriteRefused';
 import { btnSecondary, btnToggle } from '../../components/buttons';
 import { focusRingTight } from '../../focus';
 import { forwardLink, type Scheme } from '../forwards/address';
@@ -166,7 +167,7 @@ function Row({
   forward: Forward | undefined;
 }): ReactNode {
   const client = useQueryClient();
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
   // The user's scheme, tied to the forward it was chosen for: a choice made
   // on one tunnel must not outlive it and apply to the next one opened on the
   // same port, whose default the server may have got right.
@@ -202,7 +203,7 @@ function Row({
       ]);
       void client.invalidateQueries({ queryKey: queryKeys.forwards });
     },
-    onError: (error: Error) => setFailure(error.message),
+    onError: (error: Error) => setFailure(error),
   });
 
   const close = useMutation({
@@ -216,7 +217,7 @@ function Row({
     },
     // The address stays: a stop the server refused is a forward still open,
     // and taking the link away would say otherwise.
-    onError: (error: Error) => setFailure(error.message),
+    onError: (error: Error) => setFailure(error),
   });
 
   return (
@@ -325,9 +326,9 @@ function Row({
         // The server's own sentence, drawn rather than paraphrased - a refused
         // forward says whether the cap was reached, whether the cluster refused
         // it, or whether nothing was listening.
-        <span role="alert" className="w-full text-xs wrap-anywhere text-bad">
-          {failure}
-        </span>
+        <div className="w-full">
+          <WriteRefused error={failure} />
+        </div>
       )}
       {port.forwardable !== true && port.reason?.message !== undefined ? (
         <span className="w-full text-xs wrap-anywhere text-muted">{port.reason.message}</span>
