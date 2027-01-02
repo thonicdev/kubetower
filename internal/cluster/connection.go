@@ -146,16 +146,16 @@ func (m *Manager) Connect(context string) error {
 // signInAgain lets the context's AWS profile sign in again.
 func (m *Manager) signInAgain(context string) {
 	m.mu.RLock()
-	defer m.mu.RUnlock()
-	entry := m.raw.Contexts[context]
-	if entry == nil {
-		return
+	var spec ekstoken.Spec
+	var ours bool
+	if entry := m.raw.Contexts[context]; entry != nil {
+		if user := m.raw.AuthInfos[entry.AuthInfo]; user != nil {
+			spec, ours = ekstoken.Parse(user.Exec)
+		}
 	}
-	user := m.raw.AuthInfos[entry.AuthInfo]
-	if user == nil {
-		return
-	}
-	if spec, ok := ekstoken.Parse(user.Exec); ok {
+	m.mu.RUnlock()
+	if ours {
+		// Outside the lock: it reads the AWS files.
 		m.aws.SignInAgain(spec)
 	}
 }

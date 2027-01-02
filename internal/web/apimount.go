@@ -735,12 +735,12 @@ func plateColourKey(context string, plate nameplates.Nameplate) string {
 // is the point: the rail's tooltip and that page must not describe one cluster
 // two ways. Nothing new is composed here.
 //
-// **Absent is three different things and all three are correct.** A cluster that
+// **Absent is four different things and all four are correct.** A cluster that
 // answered has no failure to attribute; a cluster nobody has probed yet has not
 // failed at all — and `whoFixes` would hand it the "not one of the known shapes"
-// arm, which is a sentence about a failure that has not happened; and a state
+// arm, which is a sentence about a failure that has not happened; a state
 // with no classification is left to say so through `reason` rather than through
-// an invented remedy.
+// an invented remedy; and AWS that did not answer is said whole by its `reason`.
 func clusterRemedy(row health.Cluster, probed bool) *api.Remedy {
 	if !probed || row.State == "" || row.State == health.StateOK {
 		return nil

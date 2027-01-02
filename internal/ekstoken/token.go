@@ -125,16 +125,12 @@ func (s *Shared) New(ctx context.Context, spec Spec) (*Provider, error) {
 	if err != nil {
 		return nil, err
 	}
-	// A configuration that can no longer be used, once the context signs here,
-	// leaves it the one it started with: a profile that has just been given
-	// static keys over its SSO session signs on as the SSO identity, which is
-	// also the CLI's.
-	started := openedFrom(cfg)
-	base := s.lease(ctx, signInOf(spec), started.settings, func(ctx context.Context) (opened, error) {
-		if now, err := load(ctx, spec); err == nil {
-			return openedFrom(now), nil
+	base := s.lease(openedFrom(cfg, spec), func(ctx context.Context) (opened, error) {
+		now, err := load(ctx, spec)
+		if err != nil {
+			return opened{}, err
 		}
-		return started, nil
+		return openedFrom(now, spec), nil
 	})
 	cfg.Credentials = base
 
@@ -187,9 +183,7 @@ func (p *Provider) SigningIn() bool {
 	if p.base == nil {
 		return false
 	}
-	p.base.mu.Lock()
-	defer p.base.mu.Unlock()
-	return p.base.from.waiting()
+	return p.base.held().waiting()
 }
 
 // Token returns a token, minting one when the held one is old enough.
@@ -207,6 +201,10 @@ func (p *Provider) signed(ctx context.Context) (string, aws.Credentials, error) 
 	p.mu.Unlock()
 	if recent {
 		return token, signer, nil
+	}
+	if p.base != nil {
+		// Under a role of `--role-arn`, nobody asks it before that role ends.
+		p.base.held().retry(ctx)
 	}
 
 	signer, err := p.credentials.Retrieve(ctx)

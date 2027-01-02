@@ -157,7 +157,8 @@ func whoFixes(state string) (who, what string) {
 	case health.StateSignIn:
 		return "You", "Connect, on the cluster's page"
 	case health.StateAWS:
-		return "Whoever runs the network", "AWS, or the way to it, gave no answer."
+		// The row's own line says it all.
+		return "", ""
 	case health.StateIAM:
 		return "Your cloud administrator",
 			"The role cannot be assumed by this identity. It fails identically from the host — " +

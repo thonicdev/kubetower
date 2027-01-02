@@ -4,14 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"reflect"
 	"sync"
 	"time"
 
 	"github.com/thonicdev/kubetower/safego"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/config"
 )
 
 const (
@@ -30,10 +28,11 @@ const (
 
 	// A program of the profile (`credential_process`) may ask a person. Its
 	// limit leaves an exchange the time to assume a role after it. A renewal that
-	// failed waits longer for the next one: no more than three fit in
-	// renewBefore, and then the program is left alone.
+	// failed waits longer for the next one, and after programTries it is left
+	// alone.
 	programLimit = 75 * time.Second
 	programAgain = 2 * time.Minute
+	programTries = 3
 )
 
 var errExpired = errors.New("the AWS credentials have expired and could not be renewed")
@@ -48,35 +47,41 @@ var errExpired = errors.New("the AWS credentials have expired and could not be r
 // exchange starts from a provider open has just made, with nothing kept from
 // the last one, and what is good is kept here.
 //
-// What a program of the profile gives (`credential_process`) is held apart, in
-// a held of its own under the one of the profile, with no role assumed yet. So
-// a role that AWS refuses, or does not answer about, is asked for again without
-// running the program. And the program is not run again after a failure, as it
-// may be asking a person for a passphrase: that failure stays until
-// Shared.SignInAgain.
+// What a program of the profile gives (`credential_process`) is held apart, with
+// no role assumed yet. So a role that AWS refuses, or does not answer about, is
+// asked for again without running the program. And the program is not run again
+// after a failure, as it may be asking a person for a passphrase: that failure
+// stays until Shared.SignInAgain. Only a failure met while the clusters still
+// sign is tried again on its own, a few times, before they stop.
 type held struct {
-	open opener
-	// program is whether this is what a program gives, and nothing over it, and
-	// made the settings that name it.
+	// shared is where the program's is found, nil for what is not shared.
+	shared *Shared
+	open   opener
+	// program is whether this is what a program gives, and nothing over it.
 	program bool
-	made    *config.SharedConfig
 
 	mu    sync.Mutex
 	creds aws.Credentials
-	// since is when creds came, and read the settings they came from.
+	// since is when creds came, and life how long they were good for then.
 	since time.Time
-	read  *config.SharedConfig
-	// under is what the profile's program gives, nil when it runs none.
-	under *held
+	life  time.Duration
+	// over is the settings of the program under this, nil when there is none.
+	over *opened
 	// replaced is whether another held took this one's place: it signs to its
 	// end and asks for nothing more.
 	replaced bool
-	// refused is the program's failure, nil when nothing failed.
+	// refused is the program's failure, nil when nothing failed, and tries how
+	// many there were in a row.
 	refused *exchange
+	tries   int
+	// silent is whether the last exchange ended with AWS that did not answer.
+	silent bool
 	// again is when a renewal may next be tried ahead of time.
 	again time.Time
 	// asking is the exchange under way, nil when there is none.
 	asking *exchange
+	// used is when a cluster last came for this.
+	used time.Time
 }
 
 // opener makes the provider of one exchange.
@@ -85,8 +90,9 @@ type opener func(context.Context) (opened, error)
 // opened is where one exchange gets its credentials.
 type opened struct {
 	provider aws.CredentialsProvider
-	// settings are those the provider was made from, nil when there are none.
-	settings *config.SharedConfig
+	// key names the settings the provider was made from, and programKey those of
+	// the program alone.
+	key, programKey key
 	// over is the profile's roles over what its program gives, nil when it runs
 	// none; provider is then the program alone.
 	over func(aws.CredentialsProvider) aws.CredentialsProvider
@@ -97,11 +103,13 @@ type exchange struct {
 	done  chan struct{}
 	creds aws.Credentials
 	err   error
-	// read is closed once settings are known, and settings is under the mutex
-	// of held.
-	read     chan struct{}
-	settings *config.SharedConfig
+	// ahead is whether the clusters still sign without it.
+	ahead bool
 }
+
+// stillSigns marks the context of an exchange made ahead of time, for what is
+// asked under it.
+type stillSigns struct{}
 
 // Retrieve never answers expired credentials, and never waits past ctx.
 func (h *held) Retrieve(ctx context.Context) (aws.Credentials, error) {
@@ -112,6 +120,7 @@ func (h *held) Retrieve(ctx context.Context) (aws.Credentials, error) {
 func (h *held) retrieve(ctx context.Context, open opener) (aws.Credentials, error) {
 	creds, asking := h.ready(ctx, open)
 	if asking == nil {
+		h.retry(ctx)
 		return creds, nil
 	}
 	select {
@@ -128,10 +137,13 @@ func (h *held) ready(ctx context.Context, open opener) (aws.Credentials, *exchan
 	defer h.mu.Unlock()
 	now := time.Now()
 	left := h.left(now)
-	if left > renewBefore || left > 0 && (h.replaced || now.Before(h.again)) {
+	switch {
+	case left > h.before(), left > 0 && (h.replaced || now.Before(h.again)):
 		return h.creds, nil
-	}
-	if h.refused != nil && left <= 0 {
+	case h.refused == nil || h.asking != nil || h.mayRetry(now, left > 0 || ctx.Value(stillSigns{}) != nil):
+	case left > 0:
+		return h.creds, nil
+	default:
 		return aws.Credentials{}, h.refused
 	}
 	if h.asking == nil {
@@ -142,6 +154,59 @@ func (h *held) ready(ctx context.Context, open opener) (aws.Credentials, *exchan
 		return h.creds, nil
 	}
 	return aws.Credentials{}, h.asking
+}
+
+// mayRetry is whether the program that failed is run again with nobody asking
+// for it, under h.mu.
+func (h *held) mayRetry(now time.Time, ahead bool) bool {
+	return ahead && !h.replaced && h.tries < programTries && !now.Before(h.again)
+}
+
+// retry runs the program under these credentials again when its renewal failed.
+// What is over it may be good for long after the program's own end, and would
+// not ask before its own.
+func (h *held) retry(ctx context.Context) {
+	program := h.under()
+	if program == nil {
+		return
+	}
+	program.mu.Lock()
+	defer program.mu.Unlock()
+	if program.refused != nil && program.asking == nil && program.mayRetry(time.Now(), true) {
+		program.ask(context.WithValue(ctx, stillSigns{}, true), program.open)
+	}
+}
+
+// under is what the program under this gives, nil when there is none.
+func (h *held) under() *held {
+	h.mu.Lock()
+	over, shared := h.over, h.shared
+	h.mu.Unlock()
+	if over == nil {
+		return nil
+	}
+	return shared.under(*over)
+}
+
+// runs notes the program of these settings.
+func (h *held) runs(from opened) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if from.over != nil && h.over == nil {
+		if h.shared == nil {
+			h.shared = new(Shared)
+		}
+		h.over = &from
+	}
+}
+
+// before is how long before their end these credentials are renewed, under h.mu:
+// less for those that do not live long.
+func (h *held) before() time.Duration {
+	if h.life > 0 {
+		return min(renewBefore, h.life/3)
+	}
+	return renewBefore
 }
 
 // left is how long the credentials are still good, under h.mu.
@@ -158,8 +223,11 @@ func (h *held) left(now time.Time) time.Duration {
 // ask starts an exchange, under h.mu. It outlives the request that started it:
 // the next one finds its answer.
 func (h *held) ask(ctx context.Context, open opener) {
-	asking := &exchange{done: make(chan struct{}), read: make(chan struct{})}
+	asking := &exchange{done: make(chan struct{}), ahead: h.left(time.Now()) > 0 || ctx.Value(stillSigns{}) != nil}
 	h.asking = asking
+	if asking.ahead {
+		ctx = context.WithValue(ctx, stillSigns{}, true)
+	}
 	most := askLimit
 	if h.program {
 		most = programLimit
@@ -174,7 +242,11 @@ func (h *held) ask(ctx context.Context, open opener) {
 		if err != nil {
 			return err
 		}
-		provider := h.reads(asking, from)
+		provider := from.provider
+		if from.over != nil {
+			h.runs(from)
+			provider = from.over(h.under())
+		}
 		if creds, err = provider.Retrieve(ctx); err == nil && creds.Expired() {
 			err = errExpired
 		}
@@ -186,32 +258,6 @@ func (h *held) ask(ctx context.Context, open opener) {
 	})
 }
 
-// reads notes the settings of this exchange, and is what to ask: the provider,
-// or the profile's roles over what its program gave. Another program, or the
-// same one under other settings, starts from nothing.
-func (h *held) reads(asking *exchange, from opened) aws.CredentialsProvider {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	asking.settings = from.settings
-	close(asking.read)
-	if from.over == nil {
-		if h.asking == asking {
-			h.under = nil
-		}
-		return from.provider
-	}
-	under := h.under
-	if under == nil || !reflect.DeepEqual(under.made, from.settings) {
-		under = &held{program: true, made: from.settings, open: func(context.Context) (opened, error) {
-			return opened{provider: from.provider, settings: from.settings}, nil
-		}}
-		if h.asking == asking {
-			h.under = under
-		}
-	}
-	return from.over(under)
-}
-
 // answered ends an exchange with its first answer; a later one is dropped.
 func (h *held) answered(asking *exchange, creds aws.Credentials, err error) {
 	h.mu.Lock()
@@ -220,12 +266,17 @@ func (h *held) answered(asking *exchange, creds aws.Credentials, err error) {
 		return
 	}
 	h.asking = nil
+	h.silent = err != nil && !errors.Is(err, ErrSignInNeeded) && noAnswer(err)
 	now, again := time.Now(), renewAgain
 	if h.program {
 		again = programAgain
 		if err == nil {
-			h.refused = nil
+			h.refused, h.tries = nil, 0
 		} else {
+			h.tries++
+			if !asking.ahead {
+				h.tries = programTries
+			}
 			err = signInNeeded(err)
 			h.refused = &exchange{done: make(chan struct{}), err: err}
 			close(h.refused.done)
@@ -234,9 +285,12 @@ func (h *held) answered(asking *exchange, creds aws.Credentials, err error) {
 	switch {
 	case err == nil:
 		if creds.AccessKeyID != h.creds.AccessKeyID || !creds.Expires.Equal(h.creds.Expires) {
-			h.since = now
+			h.since, h.life = now, 0
+			if creds.CanExpire {
+				h.life = creds.Expires.Sub(now)
+			}
 		}
-		h.creds, h.read = creds, asking.settings
+		h.creds = creds
 		// Credentials that live less than renewBefore are not asked for at each
 		// request either.
 		h.again = now.Add(again)
@@ -246,42 +300,10 @@ func (h *held) answered(asking *exchange, creds aws.Credentials, err error) {
 		h.again = now.Add(again)
 	default:
 		creds = aws.Credentials{}
+		h.again = now.Add(again)
 	}
 	asking.creds, asking.err = creds, err
 	close(asking.done)
-}
-
-// settled waits until the exchange under way has read its settings.
-func (h *held) settled(ctx context.Context) {
-	h.mu.Lock()
-	asking := h.asking
-	h.mu.Unlock()
-	if asking == nil {
-		return
-	}
-	select {
-	case <-asking.read:
-	case <-asking.done:
-	case <-ctx.Done():
-	}
-}
-
-// fits is whether what is here was read from these settings: the credentials,
-// and the exchange under way. One that has read nothing yet reads them from here
-// on.
-func (h *held) fits(settings *config.SharedConfig) bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	all := []*config.SharedConfig{h.read}
-	if h.asking != nil {
-		all = append(all, h.asking.settings)
-	}
-	for _, read := range all {
-		if read != nil && !reflect.DeepEqual(read, settings) {
-			return false
-		}
-	}
-	return true
 }
 
 // spent is whether these credentials no longer sign, or never did.
@@ -295,30 +317,54 @@ func (h *held) spent() bool {
 func (h *held) due() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.left(time.Now()) <= renewBefore
+	return h.left(time.Now()) <= h.before()
 }
 
-// keeps is whether a person who asks to sign in again gets what is here: the
-// exchange under way, or credentials that have just come. Over a program, the
-// exchange that counts is the program's: one that only meets its failure again
-// is not a sign-in.
+// keeps is whether a person who asks to sign in again gets what is here:
+// credentials that have just come, or the exchange under way. Over a program, the
+// exchange that counts is the program's: one that only meets its failure again is
+// not a sign-in.
 func (h *held) keeps() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if h.refused == nil && h.creds.HasKeys() && time.Since(h.since) < renewAgain {
-		return true
-	}
-	if h.under != nil {
-		return h.under.keeps()
-	}
-	return h.asking != nil
+	return h.asking != nil && h.over == nil ||
+		h.refused == nil && h.creds.HasKeys() && time.Since(h.since) < renewAgain
+}
+
+// unanswered is whether AWS did not answer the last time.
+func (h *held) unanswered() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.silent
+}
+
+// good is whether these credentials sign, and nothing failed since.
+func (h *held) good() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.refused == nil && h.left(time.Now()) > mintInterval
+}
+
+func (h *held) touch() {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.used = time.Now()
+}
+
+// idle is whether nothing is lost by forgetting this: a failure is kept, or the
+// program would be run again for it.
+func (h *held) idle() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	now := time.Now()
+	return h.asking == nil && h.refused == nil && now.Sub(h.used) > askLimit &&
+		(h.left(now) <= 0 || !h.creds.CanExpire && !h.program)
 }
 
 // waiting is whether a program is running and there is nothing to sign with.
 func (h *held) waiting() bool {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	return h.under != nil && h.left(time.Now()) <= mintInterval && h.under.running()
+	program := h.under()
+	return program != nil && h.spent() && program.running()
 }
 
 func (h *held) running() bool {

@@ -11,6 +11,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/credentials/processcreds"
+	"github.com/aws/smithy-go"
 	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
@@ -31,6 +32,13 @@ var ErrNoAnswer = errors.New("AWS did not answer")
 func noAnswer(err error) bool {
 	var answer *smithyhttp.ResponseError
 	var unsent *smithyhttp.RequestSendError
+	// The machine's own metadata address, asked when nothing else gives
+	// credentials: there is none outside AWS, and no AWS that is down.
+	for at, call := err, (*smithy.OperationError)(nil); errors.As(at, &call); at = call.Err {
+		if call.ServiceID == "ec2imds" {
+			return false
+		}
+	}
 	switch {
 	case errors.Is(err, ErrNoAnswer), errors.As(err, &unsent):
 		return true

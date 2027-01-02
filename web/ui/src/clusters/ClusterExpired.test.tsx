@@ -385,7 +385,7 @@ describe('a program of the AWS profile that gave no credentials', () => {
     );
   });
 
-  it('is not asked for when AWS itself did not answer', async () => {
+  it('is not asked for when AWS itself did not answer', { timeout: 20_000 }, async () => {
     const json = (body: unknown) =>
       new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
     const message = 'AWS profile ops: no answer when asked for credentials';
@@ -398,6 +398,7 @@ describe('a program of the AWS profile that gave no credentials', () => {
       checkedAt: new Date().toISOString(),
     };
     let connects = 0;
+    let looks = 0;
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const path = new URL(raw, 'http://console.test').pathname;
@@ -408,7 +409,7 @@ describe('a program of the AWS profile that gave no credentials', () => {
         if (path.endsWith('/connect')) {
           connects += 1;
           await new Promise((resolve) => setTimeout(resolve, 300));
-        }
+        } else looks += 1;
         return json({ state: 'ok', data: prod });
       }
       return new Response(JSON.stringify({ status: 404, title: 'Not Found', code: 'not_found' }), {
@@ -423,6 +424,10 @@ describe('a program of the AWS profile that gave no credentials', () => {
     expect(document.body.textContent).not.toContain('sign-in needed');
     const button = panel?.querySelector('button') as HTMLButtonElement;
     expect([button.disabled, button.textContent]).toEqual([false, 'Connect']);
+    // The page looks on its own, and says it looked only to who pressed.
+    await waitFor(() => expect(looks).toBeGreaterThan(1), { timeout: 12_000 });
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(document.querySelector('[data-still-lapsed]')).toBeNull();
     fireEvent.click(button);
     await waitFor(() => expect(connects).toBe(1));
     // No program is said to run: none was asked for.
