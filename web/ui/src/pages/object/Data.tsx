@@ -16,6 +16,7 @@ import { Dialog } from '../../components/Dialog';
 import { DialogFoot } from '../../components/DialogFoot';
 import { FindBar, FindButton, Marked, type Hit } from '../../components/FindBar';
 import { Icon } from '../../components/Icon';
+import { WriteRefused } from '../../components/WriteRefused';
 import { findRanges, useFind, type Range } from '../../components/useFind';
 import { btnPrimary, btnSecondary } from '../../components/buttons';
 import { focusRing, focusRoom } from '../../focus';
@@ -323,7 +324,7 @@ function Entry({
   const [wrap, setWrap] = useState(true);
   const [draft, setDraft] = useState<string | undefined>(undefined);
   const [plan, setPlan] = useState<ConfirmationPlan | undefined>(undefined);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<Error | null>(null);
 
   // What the reveal is for rides with the request rather than in a second piece
   // of state: the answer decides what opens, and only the answer. `'edit'` is
@@ -361,7 +362,7 @@ function Entry({
       setPlan(made);
       setFailure(null);
     },
-    onError: (error: Error) => setFailure(error.message),
+    onError: (error: Error) => setFailure(error),
   });
 
   const commit = useMutation({
@@ -388,7 +389,7 @@ function Entry({
     },
     onError: (error: Error) => {
       setPlan(undefined);
-      setFailure(error.message);
+      setFailure(error);
     },
   });
 
@@ -590,11 +591,7 @@ function Entry({
             {refused}
           </p>
         )}
-        {failure === null ? null : (
-          <p role="alert" className="text-xs text-bad">
-            {failure}
-          </p>
-        )}
+        {failure === null ? null : <WriteRefused error={failure} />}
       </div>
 
       {plan === undefined ? null : (

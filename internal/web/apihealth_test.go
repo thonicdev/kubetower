@@ -39,6 +39,10 @@ func TestEveryClassifiedStateKeepsAnAnswerOfItsOwn(t *testing.T) {
 			"the role cannot be assumed by this identity; nothing here can change it"},
 		{health.StatePlugin, api.CodeCredentialsRefused, api.StateUnreadable, false, true,
 			"the plugin ran and refused, which sends an operator somewhere else than an IAM grant"},
+		{health.StateSignIn, api.CodeSignInNeeded, api.StateUnreadable, false, true,
+			"asking again runs nothing: Connect starts the profile's program"},
+		{health.StateAWS, api.CodeAWSNoAnswer, api.StateUnreadable, true, false,
+			"AWS that is down refused nobody, the next read asks it again, and the row's own line says it"},
 		{health.StateMissing, api.CodeNotInstalled, api.StateAbsent, false, true,
 			"nothing refused anything; there was no program to ask"},
 		{health.StateDNS, api.CodeNameNotResolved, api.StateUnreachable, true, true,
@@ -75,6 +79,15 @@ func TestEveryClassifiedStateKeepsAnAnswerOfItsOwn(t *testing.T) {
 		if got := clusterRemedy(row, true) != nil; got != want.remedy {
 			t.Errorf("%s: remedy present = %v, want %v", want.state, got, want.remedy)
 		}
+	}
+}
+
+// While the profile's program runs, the answer may change on its own, and the
+// console offers no second Connect.
+func TestARunningSignInIsRetryable(t *testing.T) {
+	_, reason := clusterState("prod", health.Cluster{Name: "prod", State: health.StateSignIn, SigningIn: true}, true)
+	if reason == nil || reason.Code != api.CodeSignInNeeded || reason.Retryable == nil || !*reason.Retryable {
+		t.Errorf("reason = %+v", reason)
 	}
 }
 

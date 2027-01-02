@@ -42,7 +42,7 @@ func TestTheErrorsOfAProfileAreShort(t *testing.T) {
 				}
 				_, signing := p.Token(context.Background())
 				_, asking := p.Identity(context.Background())
-				if want := `signing a token for "prod": ` + c.want.Error(); signing == nil || signing.Error() != want {
+				if want := `signing a token for "prod": an AWS sign-in is needed: ` + c.want.Error(); signing == nil || signing.Error() != want {
 					t.Errorf("Token: %v, want %s", signing, want)
 				}
 				// Nobody signed, so there is nobody to ask STS about.

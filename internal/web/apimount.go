@@ -182,10 +182,16 @@ func classifyRead(err error, scope api.Scope) *api.Failure {
 		return api.Fail(api.StateUnreadable, api.CodeUnclassified, message).Within(scope)
 	}
 	if refusal, ok := edit.AsRefusal(err); ok {
+		if refusal.Kind == edit.RefusedByClusterError {
+			return api.Fail(api.StateUnreadable, api.CodeClusterError, refusal.Reason).Within(scope).Retryable()
+		}
+		if refusal.Kind.ByCluster() {
+			return api.Forbidden(refusal.Reason).Within(scope)
+		}
 		switch refusal.Kind {
 		case edit.RefusedReadOnly:
 			return api.Forbidden(refusal.Reason).Within(scope)
-		case edit.RefusedByAPI, edit.RefusedByAccess, edit.RefusedNotInProfile:
+		case edit.RefusedByAccess, edit.RefusedNotInProfile:
 			return api.Forbidden(refusal.Reason).Within(scope)
 		case edit.RefusedUnreviewable, edit.RefusedUnrecorded, edit.RefusedNotSent:
 			// The same code for all three - the contract has one for "the
@@ -209,6 +215,10 @@ func classifyRead(err error, scope api.Scope) *api.Failure {
 	switch health.Credential(err) {
 	case health.StateSSO:
 		return api.Fail(api.StateUnreadable, api.CodeCredentialsExpired, message).Within(scope).Retryable()
+	case health.StateSignIn:
+		return api.Fail(api.StateUnreadable, api.CodeSignInNeeded, message).Within(scope).Retryable()
+	case health.StateAWS:
+		return api.Fail(api.StateUnreadable, api.CodeAWSNoAnswer, message).Within(scope).Retryable()
 	case health.StatePlugin:
 		return api.Fail(api.StateUnreadable, api.CodeCredentialsRefused, message).Within(scope).Retryable()
 	}
@@ -731,12 +741,12 @@ func plateColourKey(context string, plate nameplates.Nameplate) string {
 // is the point: the rail's tooltip and that page must not describe one cluster
 // two ways. Nothing new is composed here.
 //
-// **Absent is three different things and all three are correct.** A cluster that
+// **Absent is four different things and all four are correct.** A cluster that
 // answered has no failure to attribute; a cluster nobody has probed yet has not
 // failed at all — and `whoFixes` would hand it the "not one of the known shapes"
-// arm, which is a sentence about a failure that has not happened; and a state
+// arm, which is a sentence about a failure that has not happened; a state
 // with no classification is left to say so through `reason` rather than through
-// an invented remedy.
+// an invented remedy; and AWS that did not answer is said whole by its `reason`.
 func clusterRemedy(row health.Cluster, probed bool) *api.Remedy {
 	if !probed || row.State == "" || row.State == health.StateOK {
 		return nil
@@ -783,6 +793,16 @@ func clusterState(name string, row health.Cluster, probed bool) (api.State, *api
 		// themselves** — in one command, in ten seconds. `read_denied` with
 		// `retryable: false` would be the opposite advice.
 		r := api.Because(api.CodeCredentialsExpired, row.Detail).Retry(true).In(scope)
+		return api.StateUnreadable, &r
+
+	case health.StateSignIn:
+		// Asking again runs nothing: Connect does. Only while the program runs may
+		// the answer change on its own.
+		r := api.Because(api.CodeSignInNeeded, row.Detail).Retry(row.SigningIn).In(scope)
+		return api.StateUnreadable, &r
+
+	case health.StateAWS:
+		r := api.Because(api.CodeAWSNoAnswer, row.Detail).Retry(true).In(scope)
 		return api.StateUnreadable, &r
 
 	case health.StateIAM:
@@ -1269,7 +1289,7 @@ func (a apiSettings) Settings() api.Settings {
 }
 
 // KubeconfigContexts is the kubeconfig the manager holds, context by context,
-// and a row for each file that does not read now.
+// and a row for each file that does not read now, with why (#1094).
 //
 // Taken on every read from the manager (cluster.Manager.Survey), so the list
 // follows the rail: a context added, removed or made current shows here once
@@ -1287,7 +1307,9 @@ func (a apiSettings) KubeconfigContexts() []api.KubeconfigContext {
 	}
 	for _, f := range survey.Files {
 		if f.Problem != "" {
-			out = append(out, api.KubeconfigContext{File: f.Path, Unreadable: true})
+			why := f.Why()
+			reason := api.Because(api.CodeUndecodable, strings.ToUpper(why[:1])+why[1:])
+			out = append(out, api.KubeconfigContext{File: f.Path, Unreadable: true, Reason: &reason})
 		}
 	}
 	return out

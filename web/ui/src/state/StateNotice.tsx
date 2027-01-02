@@ -264,6 +264,9 @@ export const REFUSED_CODES: ReadonlySet<string> = new Set([
   'verb_denied',
   'pod_security',
   'admission_denied',
+  'quota_exceeded',
+  'disruption_budget',
+  'write_refused',
 ]);
 
 /** What the server answered with. Read off the error and not off its class: an

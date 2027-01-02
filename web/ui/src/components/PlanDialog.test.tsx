@@ -369,8 +369,8 @@ describe('the outcome, per target', () => {
       {
         target: { kind: 'pods', namespace: 'kube-system', name: 'dns-0' },
         ok: false,
-        message: 'a disruption budget would be violated',
-        reason: { code: 'verb_denied', message: 'a disruption budget would be violated' },
+        message: 'User "jane" cannot delete resource "pods" in API group "" in the namespace "kube-system"',
+        reason: { code: 'verb_denied', message: 'User "jane" cannot delete resource "pods"' },
       },
     ],
   };
@@ -395,7 +395,7 @@ describe('the outcome, per target', () => {
     const rows = [...draw(podRestart(), outcome).querySelectorAll('li')];
 
     expect(rows[0]?.textContent).toContain('kube-system/dns-0');
-    expect(rows[0]?.textContent).toContain('refused');
+    expect(rows[0]?.textContent).toContain('Missing right');
     expect(rows[1]?.textContent).toContain('done');
   });
 
@@ -421,7 +421,7 @@ describe('the outcome, per target', () => {
           target: { kind: 'pods', namespace: 'shop', name: 'budgeted' },
           ok: false,
           message: 'a PodDisruptionBudget refused this eviction',
-          reason: { code: 'verb_denied', message: 'a PodDisruptionBudget refused this eviction' },
+          reason: { code: 'disruption_budget', message: 'a PodDisruptionBudget refused this eviction' },
         },
         {
           target: { kind: 'pods', namespace: 'shop', name: 'unanswered' },
@@ -446,8 +446,8 @@ describe('the outcome, per target', () => {
       return word;
     };
 
-    expect(verdict('budgeted').textContent).toBe('refused');
-    expect(verdict('budgeted').className).toContain('text-bad');
+    expect(verdict('budgeted').textContent).toBe('Disruption budget');
+    expect(verdict('budgeted').querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('warn');
 
     expect(verdict('unanswered').textContent).toBe('no answer');
     expect(verdict('unanswered').className).toContain('text-muted');
@@ -460,7 +460,7 @@ describe('the outcome, per target', () => {
     expect(verdict('gone').textContent).toBe('done');
     // The code stays on the row as data, whatever the word.
     expect(rows.map((one) => one.getAttribute('data-refusal'))).toEqual([
-      'verb_denied',
+      'disruption_budget',
       'timeout',
       'not_probed_yet',
       null,
@@ -483,8 +483,8 @@ describe('the outcome, per target', () => {
       ],
     };
     const word = draw(podRestart(), odd).querySelector('[data-verdict]');
-    expect(word?.textContent).toBe('refused');
-    expect(word?.className).toContain('text-bad');
+    expect(word?.textContent).toBe('Refused');
+    expect(word?.querySelector('[data-tone]')?.getAttribute('data-tone')).toBe('warn');
   });
 
   it('keeps the server’s summary above the rows', () => {
@@ -546,20 +546,24 @@ describe('a confirmation about one object says it once', () => {
     expect(box.textContent).not.toContain('1 object');
   });
 
-  it('draws a refused row of a selection in the refusal tone, with its reason', () => {
+  it('says who refused a row of a selection, with the reason under it in the muted tone', () => {
     const box = draw(
       podRestart({
         targets: [
           { kind: 'pods', namespace: 'team-a', name: 'a-0' },
-          { kind: 'pods', namespace: 'team-b', name: 'b-0', refused: true, note: 'pods is forbidden for you' },
+          { kind: 'pods', namespace: 'team-b', name: 'b-0', refused: true, code: 'verb_denied', note: 'pods is forbidden for you' },
+          { kind: 'pods', namespace: 'team-c', name: 'c-0', refused: true, code: 'not_told_yet' as 'verb_denied', note: 'a rule nobody knows' },
+          { kind: 'pods', namespace: 'shop', name: 'web-0', note: 'evicted by the drain' },
         ],
       }),
     );
 
     const rows = [...box.querySelectorAll('li')];
-    expect(rows).toHaveLength(2);
-    expect(rows[0]?.querySelector('.text-bad')).toBeNull();
-    expect(rows[1]?.querySelector('.text-bad')?.textContent).toContain('pods is forbidden for you');
+    expect(rows.map((row) => row.querySelector('[data-tone="warn"]')?.textContent)).toEqual([undefined, 'Missing right', 'Refused', undefined]);
+    expect(rows.map((row) => row.querySelector('p.text-muted')?.textContent)).toEqual([undefined, 'pods is forbidden for you', 'a rule nobody knows', undefined]);
+    expect(rows.some((row) => row.querySelector('.text-bad') !== null)).toBe(false);
+    // A note that is no refusal stays on the line of its name.
+    expect(rows[3]?.textContent).toBe('shop/web-0 · evicted by the drain');
   });
 
   it('draws a note-only recap as a sentence rather than inside a frame', () => {

@@ -24,7 +24,12 @@ type service struct {
 }
 
 func (s *service) held() *held {
-	return &held{open: func(context.Context) (aws.CredentialsProvider, error) { return s, nil }}
+	return &held{open: opens(s)}
+}
+
+// opens is a cluster whose exchanges ask p.
+func opens(p aws.CredentialsProvider) opener {
+	return func(context.Context) (opened, error) { return opened{provider: p}, nil }
 }
 
 func (s *service) Retrieve(ctx context.Context) (aws.Credentials, error) {
@@ -174,7 +179,7 @@ func TestAnExchangeEnds(t *testing.T) {
 
 // A panic in the SDK is a failure for those who wait, not a wait without end.
 func TestAPanicInAnExchangeIsAFailure(t *testing.T) {
-	h := &held{open: func(context.Context) (aws.CredentialsProvider, error) { panic("made up") }}
+	h := &held{open: func(context.Context) (opened, error) { panic("made up") }}
 	for range 2 {
 		if _, err := h.Retrieve(t.Context()); err == nil {
 			t.Error("a panic gave credentials")
@@ -229,12 +234,12 @@ func TestAnExchangeThatDoesNotStopIsLeftBehind(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stuck := deaf{until: make(chan struct{})}
 		good := &service{life: time.Hour}
-		var opened atomic.Int32
-		h := &held{open: func(context.Context) (aws.CredentialsProvider, error) {
-			if opened.Add(1) == 1 {
-				return stuck, nil
+		var count atomic.Int32
+		h := &held{open: func(ctx context.Context) (opened, error) {
+			if count.Add(1) == 1 {
+				return opens(stuck)(ctx)
 			}
-			return good, nil
+			return opens(good)(ctx)
 		}}
 		if _, err := h.Retrieve(t.Context()); !errors.Is(err, context.DeadlineExceeded) {
 			t.Errorf("the stuck exchange: %v, want its limit", err)

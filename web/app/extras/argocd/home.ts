@@ -25,20 +25,40 @@ export async function home(cluster: string, signal: AbortSignal): Promise<Extens
     const apps = list.state === 'ok' ? list.items : [];
     engines.push({ absent: refusal === 'kind_unknown', wrong: apps.flatMap(troublesOf), total: apps.length, floor: incomplete !== undefined || list.state === 'unreadable' });
   }
+  const argoHere = engines[0]?.absent === false;
+  // The ApplicationSets are in the report alone, which lists the cluster again:
+  // it is asked for only where Argo CD is present and not in red already, and
+  // beside Flux so a Flux that never answers does not use up the time left.
+  const needReport = tool !== 'flux' && argoHere && stateOf(engines).level !== 'bad';
+  const reportAbort = new AbortController();
+  const onAbort = () => reportAbort.abort(signal.reason);
+  // Left already, and no event will say so.
+  signal.throwIfAborted();
+  if (needReport) signal.addEventListener('abort', onAbort, { once: true });
+  const reportRead = needReport
+    ? secondRead((own) => getReport(cluster, own), since, reportAbort.signal).then(
+        (answer) => ({ ok: true as const, answer }),
+        (error: unknown) => ({ ok: false as const, error }),
+      )
+    : undefined;
   // What Argo CD said stands where Flux is refused, fails or is late.
   let unread: ExtensionState | undefined;
-  if (tool !== 'argocd') {
-    const alone = engines[0]?.absent !== false;
-    const read = async (own: AbortSignal) => engineOfFlux(await getFlux(cluster, own));
-    const flux = alone ? await read(signal) : await secondRead(read, since, signal);
-    if (flux === undefined) unread = { level: 'unknown', text: 'Flux not read' };
-    else engines.push(flux);
+  try {
+    if (tool !== 'argocd') {
+      const read = async (own: AbortSignal) => engineOfFlux(await getFlux(cluster, own));
+      const flux = argoHere ? await secondRead(read, since, signal) : await read(signal);
+      if (flux === undefined) unread = { level: 'unknown', text: 'Flux not read' };
+      else engines.push(flux);
+    }
+    const state = graver(stateOf(engines), unread);
+    if (reportRead === undefined || state.level === 'bad') return state;
+    const report = await reportRead;
+    if (!report.ok) throw report.error;
+    return graver(state, stateOfReport(report.answer));
+  } finally {
+    signal.removeEventListener('abort', onAbort);
+    reportAbort.abort();
   }
-  const state = graver(stateOf(engines), unread);
-  // The ApplicationSets are in the report alone, which lists the cluster again:
-  // it is asked for only where the rest is not in red already.
-  if (tool === 'flux' || engines[0]?.absent === true || state.level === 'bad') return state;
-  return graver(state, stateOfReport(await secondRead((own) => getReport(cluster, own), since, signal)));
 }
 
 function engineOfFlux({ list, cut, refusal }: Flux): Engine {

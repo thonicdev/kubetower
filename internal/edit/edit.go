@@ -129,7 +129,9 @@ const (
 	RefusedImmutable
 	// RefusedConflict is a save built on a version of the object that has moved.
 	RefusedConflict
-	// RefusedByAPI is what the dry run came back with.
+	// RefusedByAPI is the cluster's no for a reason this package has no kind
+	// for: an object already gone, a namespace being deleted, a sentence it
+	// does not know. Never a missing right, which is RefusedByRight.
 	RefusedByAPI
 	// RefusedNoChange is an editor saved without an edit.
 	RefusedNoChange
@@ -165,7 +167,33 @@ const (
 	// with its own sentence; never RefusedByAccess, which would send the person
 	// to an administrator for a RoleBinding that changes nothing.
 	RefusedNotInProfile
+	// The cluster's refusals that are not about a right, told apart by
+	// ClusterKind; RefusedByAPI is the rest. RefusedByQuota is a
+	// ResourceQuota.
+	RefusedByQuota
+	// RefusedByPolicy is an admission webhook, a ValidatingAdmissionPolicy or
+	// a LimitRange.
+	RefusedByPolicy
+	// RefusedByPodSecurity is the namespace's Pod Security level.
+	RefusedByPodSecurity
+	// RefusedByBudget is a PodDisruptionBudget protecting the pod.
+	RefusedByBudget
+	// RefusedByClusterError is the API server failing, or too busy to answer.
+	// Nobody said no, and a write may have been made before it failed.
+	RefusedByClusterError
+	// RefusedByRight is the API server's own 403 for a right the account does
+	// not have. RefusedByAccess is the same no, from the review before sending.
+	RefusedByRight
 )
+
+// ByCluster reports whether the cluster is what said no.
+func (k RefusalKind) ByCluster() bool {
+	switch k {
+	case RefusedByAPI, RefusedByRight, RefusedByQuota, RefusedByPolicy, RefusedByPodSecurity, RefusedByBudget, RefusedByClusterError:
+		return true
+	}
+	return false
+}
 
 // Refusal is a write that was not sent, with the sentence to put on screen.
 type Refusal struct {
@@ -334,6 +362,12 @@ func apiRefusal(err error) error {
 	if outcome := notARefusal(err); outcome != nil {
 		return outcome
 	}
+	// Before the statuses: a webhook chooses the one it denies with. In the
+	// cluster's own words, whole: the kind says who refused.
+	kind := ClusterKind(err)
+	if kind != RefusedByAPI && kind != RefusedByRight {
+		return refuseFrom(err, kind, "%s", clusterSentence(err))
+	}
 	if apierrors.IsConflict(err) {
 		return refuseFrom(err, RefusedConflict, conflictSentence, "object")
 	}
@@ -343,7 +377,7 @@ func apiRefusal(err error) error {
 	if apierrors.IsBadRequest(err) {
 		return refuseFrom(err, RefusedInput, "the cluster refused the change: %s", strings.TrimSpace(err.Error()))
 	}
-	return refuseFrom(err, RefusedByAPI, "the cluster refused the change: %s", strings.TrimSpace(err.Error()))
+	return refuseFrom(err, kind, "the cluster refused the change: %s", strings.TrimSpace(err.Error()))
 }
 
 // notARefusal is err as the sentence for a write the API server did not
