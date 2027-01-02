@@ -11,6 +11,7 @@ import (
 	"reflect"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -60,10 +61,10 @@ func TestAWSThatDoesNotAnswerAboutARolePasses(t *testing.T) {
 					profile = "login"
 				}
 				awsFiles(t, config, "")
-				up := false
+				var up atomic.Bool
 				roles(t, func(string) int {
 					switch {
-					case up:
+					case up.Load():
 						return http.StatusOK
 					case code == 0:
 						panic(http.ErrAbortHandler)
@@ -79,7 +80,7 @@ func TestAWSThatDoesNotAnswerAboutARolePasses(t *testing.T) {
 						t.Fatalf("AWS is down: %v", err)
 					}
 				}
-				up = true
+				up.Store(true)
 				if url, err := signedNow(p); err != nil || !strings.Contains(url, keyB) {
 					t.Errorf("AWS is back: %v", err)
 				}
