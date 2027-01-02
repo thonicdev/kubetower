@@ -61,7 +61,7 @@ export function getUpdateInstall(signal?: AbortSignal): Promise<UpdateInstall> {
 }
 
 /** The phases that move on their own, read again until they settle. */
-const MOVING: ReadonlySet<string> = new Set(['downloading', 'verifying', 'installing']);
+export const MOVING: ReadonlySet<string> = new Set(['downloading', 'verifying', 'installing']);
 
 /** The phases a page knows how to draw; any other is drawn as nothing. */
 export const PHASES: ReadonlySet<string> = new Set([
