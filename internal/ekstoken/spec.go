@@ -25,6 +25,8 @@
 package ekstoken
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"strings"
 
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
@@ -52,7 +54,8 @@ type Spec struct {
 	// bare `Unauthorized` where a dock terminal running the real CLI works.
 	Profile string
 	// Own is what the block says for itself of where the profile's credentials
-	// come from, empty for most. It only keeps its sign-in apart (Shared).
+	// come from, as a digest (there may be keys in it), empty for most. It only
+	// keeps its sign-in apart (Shared).
 	Own string
 }
 
@@ -105,10 +108,15 @@ func Parse(exec *clientcmdapi.ExecConfig) (Spec, bool) {
 	if spec.Profile == "" {
 		spec.Profile = envValue(exec.Env, "AWS_PROFILE")
 	}
+	var own []string
 	for _, name := range signInVariables {
 		if value, set := envLookup(exec.Env, name); set {
-			spec.Own += name + "=" + value + "\n"
+			own = append(own, name, value)
 		}
+	}
+	if own != nil {
+		sum := sha256.Sum256([]byte(strings.Join(own, "\x00")))
+		spec.Own = hex.EncodeToString(sum[:])
 	}
 	if spec.Cluster == "" {
 		// Without it there is no `x-k8s-aws-id` to sign, and a token signed for

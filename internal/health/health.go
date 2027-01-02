@@ -1125,6 +1125,10 @@ func classify(err error) (state, detail, version string) {
 		// from, so the next reader checks the module rather than trusting the test.
 		return StateSSO, "SSO session expired — sign in again on the host", ""
 
+	case strings.Contains(lower, awsNoAnswer):
+		// Before the arm below, which its words would match: no grant is missing.
+		return StateTimeout, "AWS did not answer about the role", ""
+
 	case contains(lower, "assumerole", "accessdenied", "not authorized to perform"):
 		return StateIAM, "assume-role refused — an IAM grant; it fails from the host too", ""
 

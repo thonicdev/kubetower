@@ -303,12 +303,13 @@ describe('a program of the AWS profile that gave no credentials', () => {
       label: 'prod',
       state: 'unreadable',
       aws: true,
-      reason: { code: 'sign_in_needed', message: "the profile's credential_process failed", retryable: false },
+      reason: { code: 'sign_in_needed', message: 'AWS profile ops: credential_process failed', retryable: false },
       checkedAt: new Date().toISOString(),
     };
     const sent: string[] = [];
     let signedIn = false;
     let running = false;
+    let answer = (): void => undefined;
     vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
       const raw = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const path = new URL(raw, 'http://console.test').pathname;
@@ -322,6 +323,7 @@ describe('a program of the AWS profile that gave no credentials', () => {
       if (path === '/api/clusters') return json({ state: 'ok', items: [now] });
       if (init?.method !== undefined && init.method !== 'GET') {
         sent.push(path);
+        if (path.endsWith('/connect')) await new Promise<void>((resolve) => (answer = resolve));
         return json({ state: 'ok', data: now });
       }
       return new Response(JSON.stringify({ status: 404, title: 'Not Found', code: 'not_found' }), {
@@ -335,11 +337,21 @@ describe('a program of the AWS profile that gave no credentials', () => {
     });
     const panel = document.querySelector('[data-cluster-down="sign-in"]');
     expect(panel?.querySelector('h1')?.textContent).toBe('AWS sign-in needed');
-    expect(panel?.textContent).toContain("the profile's credential_process failed");
+    expect(panel?.textContent).toContain('AWS profile ops: credential_process failed');
     expect(panel?.querySelector('[data-command]')).toBeNull();
     expect([...(panel?.querySelectorAll('button') ?? [])].map((button) => button.textContent)).toEqual(['Connect']);
 
     fireEvent.click(panel?.querySelector('button') as HTMLButtonElement);
+    // At once, before Connect or any read has answered: the failure is no longer what is happening.
+    const why = () => document.querySelector('[data-sign-in-why]')?.textContent;
+    await waitFor(() => expect(sent.filter((path) => path.endsWith('/connect'))).toHaveLength(1));
+    expect(why()).toBe('AWS profile ops: credential_process is running');
+    // Connect returns before the program has ended: not checked yet.
+    running = true;
+    answer();
+    await waitFor(() => expect(why()).toBe('credential_process is running'));
+    running = false;
+    await waitFor(() => expect(why()).toBe('AWS profile ops: credential_process failed'), { timeout: 8_000 });
     await waitFor(() => {
       expect(document.querySelector('[data-still-lapsed]')?.textContent).toContain('Checked at');
     });
@@ -354,6 +366,14 @@ describe('a program of the AWS profile that gave no credentials', () => {
     running = false;
     await waitFor(() => expect([button()?.disabled, button()?.textContent]).toEqual([false, 'Connect']), { timeout: 8_000 });
     expect(sent.filter((path) => path.endsWith('/connect'))).toHaveLength(1);
+
+    // A page nobody sees does not look.
+    const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+    const probes = () => sent.filter((path) => path.endsWith('/probe')).length;
+    const before = probes();
+    await new Promise((resolve) => setTimeout(resolve, 6_000));
+    expect(probes()).toBe(before);
+    hidden.mockRestore();
 
     // Signed in since, by the program or from another cluster: the page follows.
     signedIn = true;

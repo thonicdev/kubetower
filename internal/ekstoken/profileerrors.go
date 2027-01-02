@@ -4,10 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"os/exec"
 	"strings"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/aws/retry"
 	"github.com/aws/aws-sdk-go-v2/credentials/processcreds"
+	smithyhttp "github.com/aws/smithy-go/transport/http"
 )
 
 var (
@@ -20,14 +24,31 @@ var (
 // started again on its own (held). What it wraps says why.
 var ErrSignInNeeded = errors.New("an AWS sign-in is needed")
 
-// signInNeeded is what the failure of a profile that runs a program becomes. A
-// failure that is not the program's, such as a role that AWS refuses, keeps its
-// own words.
+// ErrNoAnswer is AWS that could not be reached, or that failed on its side.
+var ErrNoAnswer = errors.New("AWS did not answer")
+
+// noAnswer is whether err passes by itself: nothing refused anybody.
+func noAnswer(err error) bool {
+	var answer *smithyhttp.ResponseError
+	var unsent *smithyhttp.RequestSendError
+	switch {
+	case errors.Is(err, ErrNoAnswer), errors.As(err, &unsent):
+		return true
+	case errors.As(err, &answer) && answer.HTTPStatusCode() >= http.StatusInternalServerError:
+		return true
+	}
+	return retry.IsErrorThrottles(retry.DefaultThrottles).IsErrorThrottle(err) == aws.TrueTernary
+}
+
+// signInNeeded is what the failure of a profile's program becomes.
 func signInNeeded(err error) error {
 	if errors.Is(err, context.DeadlineExceeded) {
 		err = errProcessTimeout
 	}
-	return asNeeded(err)
+	if err = asNeeded(err); !errors.Is(err, ErrSignInNeeded) {
+		err = asNeeded(errProcess)
+	}
+	return err
 }
 
 // asNeeded marks one of this package's own sentences.

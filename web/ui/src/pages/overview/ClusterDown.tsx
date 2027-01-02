@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 import {
   probeCluster,
@@ -210,15 +210,25 @@ const LOOK_MS = 5_000;
  */
 function SignInNeeded({ cluster, why, running }: { cluster: string; why: string; running: boolean }): ReactNode {
   const client = useQueryClient();
-  // When a Connect left the cluster signed out: without it, the screen would
-  // look as it did before the click.
+  // When the program a Connect started was seen to have given nothing: without
+  // it, the screen would look as it did before the click.
   const [checkedAt, setCheckedAt] = useState<Date | null>(null);
+  const connected = useRef(false);
+  const look = useCallback(async () => {
+    const answer = await probeCluster(cluster);
+    if (connected.current && answer.state === 'ok' && answer.data.reason?.retryable !== true) {
+      connected.current = false;
+      setCheckedAt(new Date());
+    }
+    return answer;
+  }, [cluster]);
   const connect = useMutation({
     mutationFn: async () => {
       setCheckedAt(null);
       const answer = await setClusterConnection(cluster, 'connect');
       if (answer.state !== 'ok') throw new Error(answer.reason.message);
-      setCheckedAt(new Date());
+      connected.current = true;
+      await look();
     },
     onSettled: () =>
       Promise.all([
@@ -228,16 +238,20 @@ function SignInNeeded({ cluster, why, running }: { cluster: string; why: string;
       ]),
   });
   const busy = connect.isPending || running;
+  // From the press on, the last failure is no longer what is happening: the
+  // server's words for a running program, before the next read brings them.
+  const said = connect.isPending && !running ? `${/^AWS profile .*: (?=credential_process)/.exec(why)?.[0] ?? ''}credential_process is running` : why;
   // The program may answer long after Connect, or for another cluster of the
-  // profile. Looking starts nothing.
+  // profile. Looking starts nothing, and a page nobody sees does not look.
   useEffect(() => {
     const timer = setInterval(() => {
-      probeCluster(cluster)
+      if (document.hidden) return;
+      look()
         .then((answer) => (answer.state === 'ok' && answer.data.reason?.message === why ? undefined : client.invalidateQueries({ queryKey: queryKeys.clusters })))
         .catch(() => undefined);
     }, LOOK_MS);
     return () => clearInterval(timer);
-  }, [client, cluster, why]);
+  }, [client, look, why]);
   return (
     <section
       data-cluster-down="sign-in"
@@ -247,7 +261,7 @@ function SignInNeeded({ cluster, why, running }: { cluster: string; why: string;
       <h1 id="cluster-down-title" className="text-base font-semibold text-warn">
         AWS sign-in needed
       </h1>
-      {why === '' ? null : <p className="text-sm wrap-anywhere text-muted">{why}</p>}
+      {said === '' ? null : <p data-sign-in-why className="text-sm wrap-anywhere text-muted">{said}</p>}
       {connect.error === null ? null : (
         <p role="status" data-connect-failed className="text-xs wrap-anywhere text-warn">
           Connect failed: {connect.error.message}

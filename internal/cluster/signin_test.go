@@ -13,15 +13,17 @@ import (
 	"time"
 )
 
-// Five clusters of one profile whose program fails: it starts once, once more
-// on Connect, and that Connect serves the four others.
-func TestConnectSignsInForEveryClusterOfTheProfile(t *testing.T) {
+// fiveOfOneProfile is five clusters of one profile, c0 to c4, whose program
+// writes a line in count each time it starts, waits while hold is there, and
+// fails until answer is.
+func fiveOfOneProfile(t *testing.T) (m *Manager, write func(name, body string) string, starts func() int) {
+	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("the fixture is a shell script")
 	}
 	dir := t.TempDir()
 	count, answer, hold := filepath.Join(dir, "count"), filepath.Join(dir, "answer"), filepath.Join(dir, "hold")
-	write := func(name, body string) string {
+	write = func(name, body string) string {
 		t.Helper()
 		path := filepath.Join(dir, name)
 		if err := os.WriteFile(path, []byte(body), 0o700); err != nil {
@@ -38,7 +40,7 @@ func TestConnectSignsInForEveryClusterOfTheProfile(t *testing.T) {
 	} {
 		t.Setenv(name, value)
 	}
-	starts := func() int {
+	starts = func() int {
 		lines, _ := os.ReadFile(count)
 		return strings.Count(string(lines), "x")
 	}
@@ -48,7 +50,7 @@ func TestConnectSignsInForEveryClusterOfTheProfile(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"kind":"NamespaceList","apiVersion":"v1","items":[]}`))
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	var b strings.Builder
 	b.WriteString("apiVersion: v1\nkind: Config\nclusters:\n- name: c\n  cluster: {insecure-skip-tls-verify: true, server: " + srv.URL + "}\ncontexts:\n")
 	for i := range 5 {
@@ -63,6 +65,40 @@ func TestConnectSignsInForEveryClusterOfTheProfile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return m, write, starts
+}
+
+const signInAnswer = `{"Version":1,"AccessKeyId":"AKIAEXAMPLE","SecretAccessKey":"fixture"}`
+
+// A client built while Connect drops the others is built on the new sign-in,
+// not on the failure.
+func TestAClientBuiltDuringConnectSignsIn(t *testing.T) {
+	m, write, starts := fiveOfOneProfile(t)
+	read := func(name string) error {
+		c, err := m.Client(name)
+		if err != nil {
+			return err
+		}
+		return listNamespaces(c)
+	}
+	if read("c0") == nil {
+		t.Fatal("the program failed and the cluster answers")
+	}
+	write("answer", signInAnswer)
+	var during error
+	m.OnDisconnect(func(name string) { during = read(name) })
+	if err := m.Connect("c0"); err != nil {
+		t.Fatal(err)
+	}
+	if during != nil || starts() != 2 {
+		t.Errorf("%d starts and %v, want 2 and an answer", starts(), during)
+	}
+}
+
+// Five clusters of one profile whose program fails: it starts once, once more
+// on Connect, and that Connect serves the four others.
+func TestConnectSignsInForEveryClusterOfTheProfile(t *testing.T) {
+	m, write, starts := fiveOfOneProfile(t)
 	ask := func(wantErr bool) {
 		t.Helper()
 		var wg sync.WaitGroup
@@ -85,8 +121,8 @@ func TestConnectSignsInForEveryClusterOfTheProfile(t *testing.T) {
 	if got := starts(); got != 1 {
 		t.Fatalf("the program started %d times, want 1", got)
 	}
-	write("answer", `{"Version":1,"AccessKeyId":"AKIAEXAMPLE","SecretAccessKey":"fixture"}`)
-	write("hold", "")
+	write("answer", signInAnswer)
+	hold := write("hold", "")
 	if err := m.Connect("c0"); err != nil {
 		t.Fatal(err)
 	}

@@ -153,7 +153,7 @@ func whoFixes(state string) (who, what string) {
 				"exact command is on this card when the AWS CLI's own SSO cache shows a lapsed " +
 				"session; without it, this line is the whole answer."
 	case health.StateSignIn:
-		return "You", "Connect"
+		return "You", "Connect, on the cluster's page"
 	case health.StateIAM:
 		return "Your cloud administrator",
 			"The role cannot be assumed by this identity. It fails identically from the host — " +

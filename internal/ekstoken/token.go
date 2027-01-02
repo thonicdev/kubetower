@@ -3,6 +3,7 @@ package ekstoken
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -128,10 +129,10 @@ func (s *Shared) New(ctx context.Context, spec Spec) (*Provider, error) {
 	// leaves it the one it started with: a profile that has just been given
 	// static keys over its SSO session signs on as the SSO identity, which is
 	// also the CLI's.
-	started := cfg.Credentials
-	base := s.lease(ctx, signInOf(spec), func(ctx context.Context) (aws.CredentialsProvider, error) {
+	started := openedFrom(cfg)
+	base := s.lease(ctx, signInOf(spec), started.settings, func(ctx context.Context) (opened, error) {
 		if now, err := load(ctx, spec); err == nil {
-			return now.Credentials, nil
+			return openedFrom(now), nil
 		}
 		return started, nil
 	})
@@ -141,8 +142,8 @@ func (s *Shared) New(ctx context.Context, spec Spec) (*Provider, error) {
 		// Assumed with the profile's own credentials, as `--role-arn` does, and
 		// held so AssumeRole runs once an hour, not once a token.
 		assumed := stscreds.NewAssumeRoleProvider(sts.NewFromConfig(cfg), spec.RoleARN)
-		cfg.Credentials = &held{open: func(context.Context) (aws.CredentialsProvider, error) {
-			return assumed, nil
+		cfg.Credentials = &held{open: func(context.Context) (opened, error) {
+			return opened{provider: assumed}, nil
 		}}
 	}
 
@@ -210,7 +211,7 @@ func (p *Provider) signed(ctx context.Context) (string, aws.Credentials, error) 
 
 	signer, err := p.credentials.Retrieve(ctx)
 	if err != nil {
-		return "", aws.Credentials{}, fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, profileError(err))
+		return "", aws.Credentials{}, fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, p.failure(err))
 	}
 	// Not held when it fails: a token the authenticator will refuse is not one
 	// to keep, and an error here is a sentence internal/health can classify.
@@ -223,6 +224,22 @@ func (p *Provider) signed(ctx context.Context) (string, aws.Credentials, error) 
 	defer p.mu.Unlock()
 	p.token, p.minted, p.signer = token, time.Now(), signer
 	return token, signer, nil
+}
+
+// failure is why there is no token. AWS that does not answer about a role is
+// not a role refused; over a program it waits for a Connect like the program's
+// own failures, and answers by itself when AWS is back.
+func (p *Provider) failure(err error) error {
+	err = profileError(err)
+	switch {
+	case errors.Is(err, ErrSignInNeeded) || !noAnswer(err):
+		return err
+	case p.base.overAProgram():
+		return fmt.Errorf("%w: %w", ErrSignInNeeded, ErrNoAnswer)
+	case errors.Is(err, ErrNoAnswer):
+		return err
+	}
+	return fmt.Errorf("%w: %w", ErrNoAnswer, err)
 }
 
 // sign presigns the URL with signer and wraps it as a token.
@@ -246,7 +263,7 @@ func (p *Provider) sign(ctx context.Context, signer aws.Credentials) (string, er
 			})
 		})
 	if err != nil {
-		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, profileError(err))
+		return "", fmt.Errorf("signing a token for %q: %w", p.spec.Cluster, p.failure(err))
 	}
 
 	return composeToken(signed.URL, p.spec.Cluster)

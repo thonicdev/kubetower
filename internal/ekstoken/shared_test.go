@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/config"
 	"github.com/aws/aws-sdk-go-v2/credentials/processcreds"
 	clientcmdapi "k8s.io/client-go/tools/clientcmd/api"
 )
@@ -145,27 +146,26 @@ func TestAProgramThatAnswersStartsOnce(t *testing.T) {
 	}
 }
 
-// program is a service the SDK reports as a `credential_process`.
+// program is a service a profile reaches as its `credential_process`.
 type program struct{ service }
 
-func (*program) ProviderSources() []aws.CredentialSource {
-	return []aws.CredentialSource{aws.CredentialSourceProfileProcess, aws.CredentialSourceProcess}
+func (p *program) opens(context.Context) (opened, error) {
+	return opened{provider: p, over: func(under aws.CredentialsProvider) aws.CredentialsProvider { return under }}, nil
 }
 
 // shared is n clusters on this program.
 func (p *program) shared(n int) (*Shared, []*lease) {
-	s := &Shared{current: map[signIn]*profile{{profile: "ops"}: {held: &held{}}}}
+	s := &Shared{current: map[signIn]*held{{profile: "ops"}: {}}}
 	all := make([]*lease, n)
 	for i := range all {
-		all[i] = &lease{shared: s, of: signIn{profile: "ops"}, from: s.current[signIn{profile: "ops"}].held,
-			open: func(context.Context) (aws.CredentialsProvider, error) { return p, nil }}
+		all[i] = &lease{shared: s, of: signIn{profile: "ops"}, from: s.current[signIn{profile: "ops"}], open: p.opens}
 	}
 	return s, all
 }
 
 // A program is run again before its credentials end, once for all. When that
-// fails, they sign to their end and the program is left alone.
-func TestAProgramRenewsOnceBeforeTheEnd(t *testing.T) {
+// fails it is tried three times while they are good, spaced, and then no more.
+func TestAProgramIsTriedThreeTimesBeforeTheEnd(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		s := &program{service{life: time.Hour}}
 		_, all := s.shared(5)
@@ -178,22 +178,175 @@ func TestAProgramRenewsOnceBeforeTheEnd(t *testing.T) {
 				synctest.Wait()
 			}
 		}
-		each(nil)
-		time.Sleep(56 * time.Minute)
-		each(nil)
-		if s.asks() != 2 {
-			t.Fatalf("%d starts four minutes before the end, want 2", s.asks())
+		starts := func(want int, when string) {
+			t.Helper()
+			if s.asks() != want {
+				t.Fatalf("%s: %d starts, want %d", when, s.asks(), want)
+			}
 		}
+		minutes := func(n int) {
+			t.Helper()
+			for range n * 6 {
+				time.Sleep(10 * time.Second)
+				each(nil)
+			}
+		}
+		each(nil)
+		minutes(54)
+		starts(1, "six minutes before the end")
+		minutes(2)
+		starts(2, "four minutes before the end")
+
+		// One failure, and the next try answers.
 		s.set(0, errProcessFailed)
-		for range 59 {
+		minutes(54)
+		starts(3, "a renewal that failed")
+		s.set(time.Hour, nil)
+		minutes(1)
+		starts(3, "a minute after it")
+		minutes(2)
+		starts(4, "three minutes after it")
+
+		s.set(0, errProcessFailed)
+		for range 70 * 60 / 10 {
+			time.Sleep(10 * time.Second)
+			for _, l := range all {
+				if _, err := l.Retrieve(t.Context()); err != nil && !errors.Is(err, ErrSignInNeeded) {
+					t.Fatal(err)
+				}
+			}
+		}
+		each(ErrSignInNeeded)
+		starts(7, "after the end")
+	})
+}
+
+// What one cluster signs in with serves the others when theirs is to be
+// renewed: none of them runs the program again.
+func TestASignInServesTheRenewalOfTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &program{service{life: time.Hour}}
+		shared, all := s.shared(3)
+		each := func(want string) {
+			t.Helper()
+			for _, l := range all {
+				if creds, err := l.Retrieve(t.Context()); err != nil || creds.AccessKeyID != want {
+					t.Fatalf("signs with %q, %v; want %q", creds.AccessKeyID, err, want)
+				}
+				synctest.Wait()
+			}
+		}
+		each("K")
+		time.Sleep(30 * time.Minute)
+		shared.SignInAgain(Spec{Profile: "ops"})
+		again := &lease{shared: shared, of: signIn{profile: "ops"}, open: s.opens, from: shared.current[signIn{profile: "ops"}]}
+		if creds, _ := again.Retrieve(t.Context()); creds.AccessKeyID != "KK" {
+			t.Fatalf("the cluster that signed in has %q", creds.AccessKeyID)
+		}
+		each("K")
+		time.Sleep(26 * time.Minute)
+		each("KK")
+		if s.asks() != 2 {
+			t.Errorf("%d starts, want 2", s.asks())
+		}
+	})
+}
+
+// A failure that a later renewal made good is forgotten: credentials that ended
+// while nobody asked start the program, as on the first day.
+func TestAFailureMadeGoodIsForgotten(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &program{service{life: time.Hour}}
+		_, all := s.shared(1)
+		next := func(after time.Duration) error {
+			time.Sleep(after)
+			_, err := all[0].Retrieve(t.Context())
+			synctest.Wait()
+			return err
+		}
+		_ = next(0)
+		s.set(0, errProcessFailed)
+		_ = next(56 * time.Minute)
+		s.set(time.Hour, nil)
+		_ = next(150 * time.Second)
+		if err := next(2 * time.Hour); err != nil || s.asks() != 4 {
+			t.Errorf("%d starts, %v; want 4 and credentials", s.asks(), err)
+		}
+	})
+}
+
+// Credentials about to end, met again by a renewal that failed, have not just
+// come: a person who signs in again starts the program.
+func TestARenewalThatFailedIsNotASignIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &program{service{life: time.Hour}}
+		shared, all := s.shared(1)
+		_, _ = all[0].Retrieve(t.Context())
+		s.set(0, errProcessFailed)
+		for range 2 {
+			time.Sleep(28*time.Minute + 30*time.Second)
+			_, _ = all[0].Retrieve(t.Context())
+			synctest.Wait()
+		}
+		if s.asks() != 2 {
+			t.Fatalf("%d starts, want a renewal", s.asks())
+		}
+		shared.SignInAgain(Spec{Profile: "ops"})
+		if shared.current[all[0].of] == all[0].from {
+			t.Error("the sign-in started nothing")
+		}
+	})
+}
+
+// The same when that sign-in failed: the others sign to their end, and run
+// nothing either.
+func TestASignInThatFailedStartsNothingForTheOthers(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &program{service{life: time.Hour}}
+		shared, all := s.shared(3)
+		_, _ = all[0].Retrieve(t.Context())
+		time.Sleep(30 * time.Minute)
+		s.set(0, errProcessFailed)
+		shared.SignInAgain(Spec{Profile: "ops"})
+		again := &lease{shared: shared, of: signIn{profile: "ops"}, open: s.opens, from: shared.current[signIn{profile: "ops"}]}
+		_, _ = again.Retrieve(t.Context())
+		for range 29 {
 			time.Sleep(time.Minute)
-			each(nil)
+			for _, l := range all {
+				if creds, err := l.Retrieve(t.Context()); err != nil || creds.AccessKeyID != "K" {
+					t.Fatalf("good credentials were lost: %q, %v", creds.AccessKeyID, err)
+				}
+			}
+			synctest.Wait()
 		}
 		time.Sleep(time.Minute)
-		each(ErrSignInNeeded)
-		if s.asks() != 3 {
-			t.Errorf("%d starts, want 3: a renewal that failed was tried again", s.asks())
+		if _, err := all[1].Retrieve(t.Context()); !errors.Is(err, ErrSignInNeeded) {
+			t.Errorf("after the end: %v", err)
 		}
+		if s.asks() != 2 {
+			t.Errorf("%d starts, want 2", s.asks())
+		}
+	})
+}
+
+// A person signs in again while a request meets the failure once more: that
+// request is not the sign-in they asked for.
+func TestARequestThatMeetsTheFailureIsNotASignIn(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		s := &program{service{err: errProcessFailed}}
+		shared, all := s.shared(1)
+		_, _ = all[0].Retrieve(t.Context())
+		slow := &lease{shared: shared, of: all[0].of, from: all[0].from, open: func(ctx context.Context) (opened, error) {
+			time.Sleep(time.Second)
+			return s.opens(ctx)
+		}}
+		go func() { _, _ = slow.Retrieve(t.Context()) }()
+		synctest.Wait()
+		shared.SignInAgain(Spec{Profile: "ops"})
+		if shared.current[all[0].of] == all[0].from {
+			t.Error("the sign-in started nothing")
+		}
+		time.Sleep(2 * time.Second)
 	})
 }
 
@@ -237,6 +390,64 @@ func TestTwoProfilesShareNothing(t *testing.T) {
 	signs(first[0], keyB)
 }
 
+// A sign-in serves a new cluster only when it was read from the settings that
+// cluster opens with, whatever the files said when it was first opened.
+func TestASignInIsSharedForTheSettingsItWasReadWith(t *testing.T) {
+	a, startsA := made(t, prints(keyA))
+	b, _ := made(t, prints(keyB))
+	signs := func(p *Provider, key string) {
+		t.Helper()
+		if url, err := signedNow(p); err != nil || !strings.Contains(url, key) {
+			t.Errorf("does not sign with its own key: %v", err)
+		}
+	}
+	var s Shared
+	awsFiles(t, programProfile("a", a), "")
+	first := clusters(t, &s, "a", 1)[0]
+	signs(first, keyA)
+	awsFiles(t, programProfile("a", b), "")
+	expire(first.base.from, -time.Second)
+	signs(first, keyB)
+
+	awsFiles(t, programProfile("a", a), "")
+	back := clusters(t, &s, "a", 2)
+	signs(back[0], keyA)
+	signs(back[1], keyA)
+	signs(first, keyB)
+	if startsA() != 2 {
+		t.Errorf("%d starts of the first program, want 2", startsA())
+	}
+
+	// Renewed from other settings while a cluster opens: what the exchange under
+	// way reads counts too.
+	synctest.Test(t, func(t *testing.T) {
+		of, before, after := signIn{profile: "a"}, &config.SharedConfig{Region: "1"}, &config.SharedConfig{Region: "2"}
+		slow := &service{life: time.Hour, takes: time.Second}
+		open := func(context.Context) (opened, error) { return opened{provider: slow, settings: after}, nil }
+		var s Shared
+		one := s.lease(t.Context(), of, before, open)
+		go func() { _, _ = one.Retrieve(t.Context()) }()
+		synctest.Wait()
+		if other := s.lease(t.Context(), of, before, open); other.from == one.from {
+			t.Error("a cluster joined an exchange that reads other settings")
+		}
+		time.Sleep(2 * time.Second)
+
+		// The same before it has said what it reads.
+		var late Shared
+		first := late.lease(t.Context(), of, before, func(ctx context.Context) (opened, error) {
+			time.Sleep(time.Second)
+			return open(ctx)
+		})
+		go func() { _, _ = first.Retrieve(t.Context()) }()
+		synctest.Wait()
+		if other := late.lease(t.Context(), of, before, open); other.from == first.from {
+			t.Error("a cluster joined an exchange before it read its settings")
+		}
+		time.Sleep(2 * time.Second)
+	})
+}
+
 // A person who signs in again and is refused takes nothing from the clusters
 // whose credentials are good, and the exchange under way is theirs.
 func TestSignInAgainLeavesGoodCredentials(t *testing.T) {
@@ -246,13 +457,13 @@ func TestSignInAgainLeavesGoodCredentials(t *testing.T) {
 		_, _ = all[0].Retrieve(t.Context())
 		_, _ = all[1].Retrieve(t.Context())
 		shared.SignInAgain(Spec{Profile: "ops"})
-		if shared.current[signIn{profile: "ops"}].held != all[0].from {
+		if shared.current[signIn{profile: "ops"}] != all[0].from {
 			t.Error("credentials that have just come were dropped")
 		}
 		time.Sleep(2 * time.Minute)
 		s.set(0, errProcessFailed)
 		shared.SignInAgain(Spec{Profile: "ops"})
-		again := &lease{shared: shared, of: signIn{profile: "ops"}, open: all[0].open, from: shared.current[signIn{profile: "ops"}].held}
+		again := &lease{shared: shared, of: signIn{profile: "ops"}, open: all[0].open, from: shared.current[signIn{profile: "ops"}]}
 		go func() { _, _ = again.Retrieve(t.Context()) }()
 		synctest.Wait()
 		if !again.from.waiting() || all[0].from.waiting() {
@@ -293,12 +504,12 @@ func TestALateAnswerLeavesTheExchangeUnderWay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		stuck := deaf{until: make(chan struct{})}
 		good := &service{life: time.Hour, takes: 10 * time.Second}
-		var opened atomic.Int32
-		h := &held{open: func(context.Context) (aws.CredentialsProvider, error) {
-			if opened.Add(1) == 1 {
-				return stuck, nil
+		var count atomic.Int32
+		h := &held{open: func(ctx context.Context) (opened, error) {
+			if count.Add(1) == 1 {
+				return opens(stuck)(ctx)
 			}
-			return good, nil
+			return opens(good)(ctx)
 		}}
 		_, _ = h.Retrieve(t.Context())
 		got := make(chan aws.Credentials, 1)
@@ -308,6 +519,9 @@ func TestALateAnswerLeavesTheExchangeUnderWay(t *testing.T) {
 		synctest.Wait()
 		if len(got) != 0 {
 			t.Error("the late answer ended the exchange under way")
+		}
+		if !h.spent() {
+			t.Error("the late answer signs")
 		}
 		if creds := <-got; creds.AccessKeyID != "K" {
 			t.Errorf("signed with %q, want the second exchange's", creds.AccessKeyID)
@@ -322,10 +536,24 @@ func TestWhatIsAskedAgainAfterARefusal(t *testing.T) {
 	command, starts := made(t, prints(keyA))
 	signedIn(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) })
 	awsFiles(t, programProfile("login", command)+"[profile ops]\nrole_arn = "+deployRole+"\nsource_profile = login\n", "")
-	stsServer(t, new(atomic.Int32), func() int { return http.StatusForbidden })
-	for _, err := range ask(clusters(t, new(Shared), "ops", 5)) {
+	refused := atomic.Bool{}
+	refused.Store(true)
+	stsServer(t, new(atomic.Int32), func() int {
+		if refused.Load() {
+			return http.StatusForbidden
+		}
+		return http.StatusOK
+	})
+	all := clusters(t, new(Shared), "ops", 5)
+	for _, err := range ask(all) {
 		if errors.Is(err, ErrSignInNeeded) || !strings.Contains(fmt.Sprint(err), "AccessDenied") {
 			t.Fatalf("a refused role: %v", err)
+		}
+	}
+	refused.Store(false)
+	for _, err := range ask(all) {
+		if err != nil {
+			t.Fatalf("the role is granted and still refused: %v", err)
 		}
 	}
 	if got := starts(); got != 1 {

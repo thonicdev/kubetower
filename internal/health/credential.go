@@ -9,6 +9,8 @@ import (
 // signInNeeded is internal/ekstoken's own words, as the classifiers read them.
 var signInNeeded = strings.ToLower(ekstoken.ErrSignInNeeded.Error())
 
+var awsNoAnswer = strings.ToLower(ekstoken.ErrNoAnswer.Error())
+
 // Credential says whether a failed read failed at the credential step, before
 // any request reached the API server, and how: StateSSO when the error carries
 // an SSO session's own words (the AWS SDK signing an EKS context in this
