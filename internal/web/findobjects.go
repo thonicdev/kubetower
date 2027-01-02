@@ -10,11 +10,14 @@ package web
 // about their own matches. A kind that was not read, or not in every namespace,
 // is in NotRead with why; what was read of it is still answered.
 //
-// What a search read answers the same person's next ones for half a minute, and
-// the searches have a share of the cluster's requests (resources.NameHold).
+// What a search read answers the same person's next ones for half a minute, on
+// the same connection, and the searches have a share of the cluster's requests
+// (resources.NameHold).
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"slices"
 	"sort"
 	"strings"
@@ -23,6 +26,7 @@ import (
 
 	"github.com/thonicdev/kubetower/internal/access"
 	"github.com/thonicdev/kubetower/internal/api"
+	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/resources"
 	"github.com/thonicdev/kubetower/safego"
 )
@@ -75,6 +79,28 @@ type foundKind struct {
 	nowhere *access.Visible
 }
 
+// errConnectionChanged is a search whose cluster was connected again, or whose
+// context now names another server: it reads nothing more of the old one.
+var errConnectionChanged = errors.New("the connection to this cluster changed during the search")
+
+// stillOn says whether client is the one this context is read through now.
+func (s *Server) stillOn(name string, client *cluster.Client) error {
+	now, err := s.clusters.Client(name)
+	if err == nil && now != client {
+		return errConnectionChanged
+	}
+	return err
+}
+
+// unreadKind is why a kind was not read. The console's own two reasons are not
+// the cluster failing to answer.
+func unreadKind(err error, scope api.Scope) *api.Failure {
+	if errors.Is(err, errConnectionChanged) || errors.Is(err, resources.ErrNamesFull) {
+		return api.Fail(api.StateUnreadable, api.CodeUnclassified, err.Error()).Within(scope).Retryable()
+	}
+	return stateOf(err, scope)
+}
+
 // FindObjects answers the operation for the person behind ctx. wanted is
 // compared in lower case, which is what every Kubernetes name is in.
 func (c apiClusters) FindObjects(ctx context.Context, name, wanted string) (api.Found, *api.Failure) {
@@ -97,9 +123,12 @@ func (c apiClusters) FindObjects(ctx context.Context, name, wanted string) (api.
 		wg.Add(1)
 		slots <- struct{}{}
 		safego.Go("find: one kind", func() error {
+			if err := s.stillOn(name, client); err != nil {
+				return err
+			}
 			objects, seen, err := s.names.Names(ctx, reader, question)
 			if err != nil {
-				return err
+				return cmp.Or(s.stillOn(name, client), err)
 			}
 			if len(objects) == 0 && seen.Narrowed && !seen.Unreviewed {
 				kinds[i].nowhere = &seen
@@ -118,7 +147,7 @@ func (c apiClusters) FindObjects(ctx context.Context, name, wanted string) (api.
 			return nil
 		}, func(err error) {
 			if err != nil {
-				kinds[i] = foundKind{failure: stateOf(err, api.Scope{Cluster: name, Verb: "list", Resource: slug})}
+				kinds[i] = foundKind{failure: unreadKind(err, api.Scope{Cluster: name, Verb: "list", Resource: slug})}
 			}
 			<-slots
 			wg.Done()

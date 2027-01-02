@@ -96,6 +96,10 @@ func TestAClientAsksTheBucketOfItsCluster(t *testing.T) {
 	if !ok || m.limiterFor("one") != limiter || m.limiterFor("two") == limiter {
 		t.Fatal("a context has not one bucket of its own")
 	}
+	// A write the bucket held back is marked as not sent by access.Limiter.
+	if _, bare := limiter.RateLimiter.(*bucket); bare {
+		t.Error("the clients are given the bucket without the mark of access.Limiter")
+	}
 	for limiter.TryAccept() {
 		continue
 	}

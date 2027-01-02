@@ -29,7 +29,7 @@ type Named struct{ Namespace, Name string }
 //
 // An answer that is not metadata is refused, not decoded.
 func Names(ctx context.Context, r Reader, q Question) ([]Named, access.Visible, error) {
-	return namesFrom(ctx, r, q, func(ctx context.Context) ([]Named, error) { return readNames(ctx, r, q, nil) })
+	return namesFrom(ctx, r, q, func(ctx context.Context) ([]Named, error) { return readNames(ctx, r, q, nil, nil) })
 }
 
 // namesFrom reviews and narrows what read answers.
@@ -41,8 +41,9 @@ func namesFrom(ctx context.Context, r Reader, q Question, read func(context.Cont
 	return access.List(ctx, r.Gate, r.Cluster, q.Attrs, where, read)
 }
 
-// readNames is the read itself, page by page, each after turn when there is one.
-func readNames(ctx context.Context, r Reader, q Question, turn func(context.Context) error) ([]Named, error) {
+// readNames is the read itself, page by page: each after turn, and counted by
+// came, where there is one.
+func readNames(ctx context.Context, r Reader, q Question, turn func(context.Context) error, came func(int) error) ([]Named, error) {
 	read := 0
 	return Paged(ctx, r.options(), func(ctx context.Context, opts metav1.ListOptions) (*metav1.PartialObjectMetadataList, error) {
 		if read >= NamesRead {
@@ -69,6 +70,11 @@ func readNames(ctx context.Context, r Reader, q Question, turn func(context.Cont
 				q.Attrs.Resource, page.Kind)
 		}
 		read += len(page.Items)
+		if came != nil {
+			if err := came(len(page.Items)); err != nil {
+				return nil, err
+			}
+		}
 		return &page, nil
 	}, func(l *metav1.PartialObjectMetadataList) []Named {
 		out := make([]Named, len(l.Items))

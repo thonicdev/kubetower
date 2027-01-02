@@ -4,12 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"runtime"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+
 	"github.com/thonicdev/kubetower/internal/access"
+	"github.com/thonicdev/kubetower/internal/access/accesstest"
 	"github.com/thonicdev/kubetower/internal/cluster"
 	"github.com/thonicdev/kubetower/internal/identity"
 )
@@ -22,10 +30,13 @@ type slowRead struct {
 	started, stopped int
 }
 
-func (s *slowRead) read(ctx context.Context) ([]Named, error) {
+func (s *slowRead) read(ctx context.Context, came func(int) error) ([]Named, error) {
 	s.started++
 	select {
 	case <-time.After(s.d):
+		if err := came(s.n); err != nil {
+			return nil, err
+		}
 		return make([]Named, s.n), s.err
 	case <-ctx.Done():
 		s.stopped++
@@ -127,16 +138,19 @@ func TestAFailedReadIsNotKept(t *testing.T) {
 		if refused.started != 2 {
 			t.Errorf("%d reads, want 2: a failure says nothing of the next", refused.started)
 		}
-		// Cut short, it is kept as that and never as the whole kind.
-		long := &slowRead{n: 7, err: ErrTooManyNames}
-		for range 2 {
-			if names, err := h.ask(t.Context(), podsOf, long.read); !errors.Is(err, ErrTooManyNames) || len(names) != 0 {
-				t.Errorf("%d names, %v; want none and why", len(names), err)
+		// Cut short by this console, it is kept as that and never as the whole kind.
+		for _, bound := range []error{ErrTooManyNames, access.TooLargeToNarrow(), &TooLarge{}} {
+			long := &slowRead{n: 7, err: bound}
+			for range 2 {
+				if names, err := h.ask(t.Context(), podsOf, long.read); !errors.Is(err, bound) || len(names) != 0 {
+					t.Errorf("%d names, %v; want none and why", len(names), err)
+				}
 			}
-		}
-		synctest.Wait()
-		if long.started != 1 {
-			t.Errorf("%d reads, want 1", long.started)
+			synctest.Wait()
+			if long.started != 1 {
+				t.Errorf("%v: %d reads, want 1", bound, long.started)
+			}
+			h.Forget("prod")
 		}
 	})
 }
@@ -235,4 +249,198 @@ func TestASearchAsksForRoomBeforeEachRequest(t *testing.T) {
 	if of.Spare == nil || !errors.Is(of.Spare(ctx), context.Canceled) {
 		t.Error("the reader of a cluster does not ask that cluster for room")
 	}
+}
+
+// metadataServer answers every list with one name, and counts them.
+func metadataServer(t *testing.T) (kubernetes.Interface, *atomic.Int64) {
+	t.Helper()
+	var asked atomic.Int64
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		asked.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprint(w, `{"kind":"PartialObjectMetadataList","apiVersion":"meta.k8s.io/v1","items":[{"metadata":{"namespace":"pay","name":"api"}}]}`)
+	}))
+	t.Cleanup(server.Close)
+	client, err := kubernetes.NewForConfig(&rest.Config{Host: server.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client, &asked
+}
+
+// What one read answers is another's only where all of this is the same.
+func TestNamesAnswerForTheirOwnReadAlone(t *testing.T) {
+	client, asked := metadataServer(t)
+	r, q := allowed(client), InNamespace("", "v1", "pods", "")
+	r.Connection = "test\x001"
+	var h NameHold
+	for _, other := range []Reader{
+		r,
+		{Gate: r.Gate, Cluster: r.Cluster, Clients: r.Clients, Connection: "test\x002"},
+		{Gate: r.Gate, Cluster: r.Cluster, Clients: r.Clients, Connection: r.Connection, Selector: "app=web"},
+	} {
+		before := asked.Load()
+		for range 2 {
+			if _, _, err := h.Names(t.Context(), other, q); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if made := asked.Load() - before; made != 1 {
+			t.Errorf("connection %q, selector %q: %d reads, want one of its own", other.Connection, other.Selector, made)
+		}
+	}
+	if of := ReaderFor(nil, &cluster.Client{Context: "prod"}); of.Connection == "" {
+		t.Error("the reader of a cluster does not say which connection it is")
+	}
+}
+
+// A list read to be narrowed stops sooner than one read whole, and neither
+// answers for the other.
+func TestANarrowedReadIsNotAWholeOne(t *testing.T) {
+	for _, refused := range []bool{false, true} {
+		reviews := &accesstest.Reviews{Answer: func(question accesstest.Question) (bool, error) {
+			return !refused || question.Attributes.Namespace != "", nil
+		}}
+		gate := access.New(access.Options{Reviews: reviews.For, InCluster: true})
+		client, _ := metadataServer(t)
+		r := Reader{Gate: gate, Cluster: "test", Clients: client}
+		var h NameHold
+		ctx := identity.With(t.Context(), identity.Who{Name: "alice", Method: identity.SSO, Session: "1"})
+		if _, _, err := h.Names(ctx, r, InNamespace("", "v1", "pods", "")); err != nil {
+			t.Fatal(err)
+		}
+		if len(h.reads) != 1 {
+			t.Fatalf("%d reads kept, want 1", len(h.reads))
+		}
+		for key := range h.reads {
+			if key.narrowing != refused {
+				t.Errorf("refused everywhere %v: kept as narrowed %v", refused, key.narrowing)
+			}
+		}
+	}
+}
+
+// Each search narrows and sorts its own names.
+func TestASearchDoesNotChangeTheNamesOfTheNext(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var h NameHold
+		read := func(context.Context, func(int) error) ([]Named, error) { return []Named{{Name: "a"}, {Name: "b"}}, nil }
+		first, _ := h.ask(t.Context(), podsOf, read)
+		first[0].Name = "changed"
+		if next, _ := h.ask(t.Context(), podsOf, read); next[0].Name != "a" {
+			t.Errorf("the next search has %q", next[0].Name)
+		}
+	})
+}
+
+// A search that has ended starts nothing, where a kind was not begun.
+func TestAnEndedSearchStartsNoRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var h NameHold
+		source := &slowRead{n: 3, d: time.Second}
+		dropped, drop := context.WithCancel(t.Context())
+		drop()
+		late, stop := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
+		defer stop()
+		for _, ctx := range []context.Context{dropped, late} {
+			if _, err := h.ask(ctx, podsOf, source.read); !errors.Is(err, ctx.Err()) {
+				t.Errorf("%v, want %v", err, ctx.Err())
+			}
+		}
+		synctest.Wait()
+		if source.started != 0 || len(h.reads) != 0 {
+			t.Errorf("%d reads started and %d held by searches that had ended", source.started, len(h.reads))
+		}
+	})
+}
+
+// held counts the names of every read, under way or kept.
+func (h *NameHold) held() (names int) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, one := range h.reads {
+		names += one.size
+	}
+	return names
+}
+
+// The names of the reads under way count: they take the place of those kept,
+// and past the bound a read stops and says so.
+func TestTheReadsUnderWayCountInTheBound(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var h NameHold
+		at := func(i int) nameKey { key := podsOf; key.cluster = fmt.Sprintf("c%02d", i); return key }
+		whole := NamesHeld / NamesRead
+		for i := range whole {
+			if _, err := h.ask(t.Context(), at(i), (&slowRead{n: NamesRead}).read); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var full, read atomic.Int64
+		for i := range whole + 4 {
+			go func() {
+				_, err := h.ask(t.Context(), at(100+i), func(ctx context.Context, came func(int) error) ([]Named, error) {
+					for range NamesRead / PageSize {
+						time.Sleep(time.Second)
+						if err := came(PageSize); err != nil {
+							return nil, err
+						}
+					}
+					return make([]Named, NamesRead), nil
+				})
+				switch {
+				case err == nil:
+					read.Add(1)
+				case errors.Is(err, ErrNamesFull):
+					full.Add(1)
+				default:
+					t.Error(err)
+				}
+			}()
+		}
+		for range NamesRead/PageSize + 1 {
+			time.Sleep(time.Second)
+			synctest.Wait()
+			if held := h.held(); held > NamesHeld {
+				t.Fatalf("%d names held, over %d", held, NamesHeld)
+			}
+		}
+		if full.Load() != 4 || read.Load() != int64(whole) {
+			t.Errorf("%d reads stopped and %d whole; want 4 and %d", full.Load(), read.Load(), whole)
+		}
+	})
+}
+
+// What is let go is let go of: no timer keeps the names until its end.
+func TestNamesLetGoLeaveTheMemory(t *testing.T) {
+	var h NameHold
+	var gone atomic.Int64
+	const reads = 3 * NamesHeld / NamesRead
+	for i := range reads {
+		key := podsOf
+		key.cluster = fmt.Sprintf("c%02d", i)
+		if _, err := h.ask(t.Context(), key, func(_ context.Context, came func(int) error) ([]Named, error) {
+			names := make([]Named, NamesRead)
+			runtime.AddCleanup(&names[0], func(int) { gone.Add(1) }, 0)
+			return names, came(len(names))
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wait := func(want int64, when string) {
+		t.Helper()
+		for range 200 {
+			if runtime.GC(); gone.Load() >= want {
+				return
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+		t.Errorf("%s: %d reads left the memory, want %d", when, gone.Load(), want)
+	}
+	wait(reads-NamesHeld/NamesRead, "past the bound")
+	for i := range reads {
+		h.Forget(fmt.Sprintf("c%02d", i))
+	}
+	wait(reads, "forgotten")
+	runtime.KeepAlive(&h)
 }
