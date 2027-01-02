@@ -578,9 +578,12 @@ type KubeconfigContext struct {
 	Current  bool   `json:"current,omitempty"`
 	Shadowed bool   `json:"shadowed,omitempty"`
 	// Unreadable marks a file that could not be read: a row with no name,
-	// so a broken file is not silently missing from the list. The reason is
-	// not sent: a parse error may quote the file, credentials included.
+	// so a broken file is not silently missing from the list.
 	Unreadable bool `json:"unreadable,omitempty"`
+	// Reason is why, on an unreadable row alone. Its words are
+	// cluster.KubeconfigFile.Why's and never the parser's: a parse error may
+	// quote the file, credentials included.
+	Reason *Reason `json:"reason,omitempty"`
 }
 
 // SettingsInfo is the first-run information, a tab of the settings page rather
