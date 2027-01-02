@@ -332,7 +332,7 @@ function FlowList({ rows }: { rows: Flows['rows'] }): ReactNode {
                 </>
               )}
             </span>
-            <span className="ml-auto flex shrink-0 items-center gap-2">
+            <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-1">
               <span className="tabular-nums" title={f.last}>
                 {f.count} {f.count === 1 ? 'flow' : 'flows'}
               </span>

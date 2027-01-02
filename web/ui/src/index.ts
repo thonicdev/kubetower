@@ -119,6 +119,7 @@ export {
   type GridSort,
 } from './components/DataGrid';
 export { Breakable } from './components/Breakable';
+export { BreakableName } from './components/BreakableName';
 export { Remedy, type RemedyProps } from './components/Remedy';
 export { FilterBox, type FilterBoxProps } from './components/FilterBox';
 export { ViewChoice, type ViewChoiceItem } from './components/ViewChoice';
