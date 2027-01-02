@@ -155,6 +155,10 @@ func (c apiClusters) FindObjects(ctx context.Context, name, wanted string) (api.
 	}
 	wg.Wait()
 	s.sayNowhere(ctx, name, client.Context, kinds)
+	// What was found before the connection changed is the old server's.
+	if err := s.stillOn(name, client); err != nil {
+		return api.Found{}, unreadKind(err, api.Scope{Cluster: name, Verb: "list"})
+	}
 
 	if !slices.ContainsFunc(kinds, func(k foundKind) bool { return k.failure == nil || k.partial }) {
 		// Nothing was read: the search failed, it did not find nothing.

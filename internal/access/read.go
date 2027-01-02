@@ -309,6 +309,12 @@ func Narrowing(ctx context.Context) bool {
 // than NarrowedRows. List turns it into the refusal a person reads.
 func TooLargeToNarrow() error { return &tooLargeToNarrow{} }
 
+// IsTooLargeToNarrow is whether a read stopped there.
+func IsTooLargeToNarrow(err error) bool {
+	var tooLarge *tooLargeToNarrow
+	return errors.As(err, &tooLarge)
+}
+
 type tooLargeToNarrow struct{}
 
 func (*tooLargeToNarrow) Error() string {

@@ -220,9 +220,8 @@ func (h *NameHold) ended(key nameKey, one *nameRead, names []Named, err error) {
 // bounded is a read this console stopped at a bound of its own, where the next
 // one would stop too.
 func bounded(err error) bool {
-	var notNarrowed *access.NotNarrowed
 	var tooLarge *TooLarge
-	return errors.Is(err, ErrTooManyNames) || errors.As(err, &notNarrowed) || errors.As(err, &tooLarge)
+	return errors.Is(err, ErrTooManyNames) || access.IsTooLargeToNarrow(err) || errors.As(err, &tooLarge)
 }
 
 // fit drops the oldest names kept until NamesHeld are held, those of the reads

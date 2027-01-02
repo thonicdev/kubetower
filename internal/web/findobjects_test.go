@@ -462,6 +462,45 @@ func TestASearchStopsWhereItsClusterIsConnectedAgain(t *testing.T) {
 	}
 }
 
+// What the search had already found was the old server's too: none of it is
+// shown beside the kinds it did not read.
+func TestASearchShowsNothingOfTheConnectionBefore(t *testing.T) {
+	next := httptest.NewServer(namesIn("new"))
+	t.Cleanup(next.Close)
+	old := namesIn("old")
+	var lists atomic.Int32
+	arrived, release := make(chan struct{}, 2*len(findKinds)), make(chan struct{})
+	old.arrived = func() {
+		if lists.Add(1) > 1 {
+			arrived <- struct{}{}
+			<-release
+		}
+	}
+	c, path := findServerAt(t, false, old, nil)
+	type answer struct {
+		found api.Found
+		fail  *api.Failure
+	}
+	ended := make(chan answer)
+	go func() {
+		found, fail := c.FindObjects(context.Background(), "prod", "s")
+		ended <- answer{found, fail}
+	}()
+	// As many again as at once: the first one was read whole.
+	for range findInFlight {
+		<-arrived
+	}
+	pointAt(t, c, path, next.URL)
+	if err := c.s.clusters.Connect("prod"); err != nil {
+		t.Fatal(err)
+	}
+	got := <-ended
+	close(release)
+	if got.fail == nil || got.fail.Reason.Message != errConnectionChanged.Error() || len(got.found.Items) != 0 {
+		t.Errorf("%q, %+v; want nothing of the old server, and why", namesOf(got.found), got.fail)
+	}
+}
+
 // A search that has ended starts no kind it had not begun: what it was reading
 // is read on for the next one, which adds no more than the four at a time.
 func TestAnEndedSearchReadsNoOtherKind(t *testing.T) {
