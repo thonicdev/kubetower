@@ -305,7 +305,7 @@ function Policies({ rows, total }: { rows: readonly PolicyRow[]; total: number }
                         <td className={bodyCell(true)}>
                           <EngineChip engine={p.engine} />
                         </td>
-                        <td className={`${bodyCell(true)} wrap min-w-40 wrap-anywhere`}>
+                        <td className={`${bodyCell(true)} wrap min-w-36 wrap-anywhere`}>
                           <Link to={`?view=policies&policy=${encodeURIComponent(`${p.engine}/${p.name}`)}`} className={`text-accent hover:underline ${focusRing}`} title={p.kind}>
                             {p.name}
                           </Link>

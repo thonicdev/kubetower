@@ -100,7 +100,7 @@ test('a kind whose name has no room beside its figure goes on a line of its own,
   await name.waitFor();
   const lines = await name.evaluate((one) => {
     const figure = one.nextElementSibling;
-    if (figure !== null) figure.textContent = '≥ 1,234,567';
+    if (figure !== null) figure.textContent = '≥ 12,345';
     const out: string[] = [];
     let top = Number.NEGATIVE_INFINITY;
     const walk = document.createTreeWalker(one, NodeFilter.SHOW_TEXT);
